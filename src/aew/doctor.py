@@ -98,7 +98,7 @@ def _yaml() -> dict[str, str]:
 
 
 def _harness() -> dict[str, str]:
-    """The harness binary, a host prerequisite doctor names (CAPR-12; the designer's CAP-1 rule 9): where a launch
+    """The harness binary, a host prerequisite doctor names: where a launch
     from this environment finds it, without starting it. WARN when there is none: AEW runs, and harness launches are
     refused until it is there."""
     from aew.errors import AEWError

@@ -72,7 +72,7 @@ def fetch(payload: dict[str, Any]) -> bytes:
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         # `http.client`'s own errors (a bad proxy port, a proxy that does not answer in HTTP) are none of the
         # others
-        # Never the error's own text: it can carry a proxy's URL with its credentials (the designer's rule 1)
+        # Never the error's own text: it can carry a proxy's URL with its credentials
         code = fetch_reason(exc)
         raise Unavailable(f"the pinned payload could not be fetched from {shown}: {FETCH_REASONS[code]}",
                           source=shown, reason="fetch_failed", fetch_reason=code) from None

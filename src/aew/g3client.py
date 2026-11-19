@@ -429,7 +429,7 @@ NOTES: dict[tuple[str, str], Callable[[Any, str | None], str]] = {
 
 def note(receipt: dict[str, Any], standing: Any, answers: str | None = None) -> str | None:
     """What the operator is told of a receipt, or None. An admitted member with no effect observed says so. The first
-    member the owner did not admit for a reason the client explains ( :data:`NOTES`) gets that reason, with the way on:
+    member the owner did not admit for a reason the client explains (:data:`NOTES`) gets that reason, with the way on:
     a set of which some members were admitted names each side, since requesting all of it again would admit them twice.
     ``standing`` is the host's, as :func:`aew.g3standing.standing` gives it to a reader bound to no project, and
     ``answers`` is :func:`probe`'s."""

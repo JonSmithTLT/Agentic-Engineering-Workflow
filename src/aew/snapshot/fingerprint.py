@@ -22,7 +22,7 @@ hashes identically (it would also commit identically).
 A fingerprint is a read. In a non-writer process (a worker's
 ``aew``, the dashboard's server: :mod:`aew.process_kind`) nothing here writes an object: the temporary index is filled
 with blob ids hashed and never stored (``update-index --info-only``, from the statuses ``git add -A`` itself acts on),
-and every tree id is hashed in Python from the index entries ( :func:`_tree_id`) instead of written by ``write-tree``.
+and every tree id is hashed in Python from the index entries (:func:`_tree_id`) instead of written by ``write-tree``.
 So a reader computes a writer's value in its sandbox, where the real object store is read-only, and outside one,
 where writing it would add loose objects nobody asked for; there is nothing private to bound or clean up. A store
 writer keeps storing what it hashes (``git add -A``, ``write-tree``), with the same values: the reviewer's and
@@ -81,7 +81,7 @@ READ_ALL_CONTENT = {
 def _stores_objects() -> bool:
     """Whether this process stores the objects a fingerprint hashes: a store writer does, as before; a
     non-writer never writes the repository's object store. The process's declared kind is behaviour, not the
-    boundary ( :mod:`aew.process_kind`): in a reader's sandbox the store is read-only whatever a process declares."""
+    boundary (:mod:`aew.process_kind`): in a reader's sandbox the store is read-only whatever a process declares."""
     from aew import process_kind
 
     return process_kind.kind() != process_kind.NON_WRITER
@@ -143,7 +143,7 @@ def _working_index(workspace: Path, *, skip_aew: bool = False, stores: bool | No
     ``.aew/``'s working files are not read at all (the caller removes ``.aew/`` from the tree anyway): in the
     authoritative checkout it can hold thousands of uncommitted records (ADR-0011). Its blobs are
     stored (``git add -A``) when ``stores`` (default: :func:`_stores_objects`), and otherwise only hashed
-    ( :func:`_stage`)."""
+    (:func:`_stage`)."""
     stores = _stores_objects() if stores is None else stores
     real_index = Path(git.out("rev-parse", "--path-format=absolute", "--git-path", "index", cwd=workspace))
     tmpdir = Path(tempfile.mkdtemp(prefix="aew-idx-"))

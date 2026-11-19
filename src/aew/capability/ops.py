@@ -425,7 +425,7 @@ def _since(state: dict[str, Any], name: str, why: str | None) -> str | None:
 
 
 def flag_key(flag: dict[str, Any]) -> str:
-    """A flag's state: the operator's terminal hears of a tool once per state (the designer's rule 2)."""
+    """A flag's state: the operator's terminal hears of a tool once per state."""
     return f"{flag['served']}:{flag['reason']}:{flag['since']}"
 
 
@@ -460,7 +460,7 @@ def _command_of(entry: dict[str, Any]) -> str:
 
 def flag_line(flag: dict[str, Any]) -> str:
     """The operator's one line for a tool a run got without AEW's pinned copy: attention, not blocked-on-you, as the
-    run goes on (the designer's rule 3)."""
+    run goes on."""
     got = f"{GOT['host']} at {flag['path']}" if flag["served"] == "host" else GOT["stub"]
     since = f" (at {flag['since']})" if flag.get("since") else ""
     fix = flag["fix"] or "`aew capability check`"  # a printed command: its own constant, which both finders read
@@ -480,7 +480,7 @@ def flag_missing(tools: dict[str, Any] | None, directory: Path | None = None) ->
     """The operator's flag for what a launch bound without AEW's pinned copy: every run's
     record keeps its list (returned here); the operator's terminal gets one line per tool and state, not one per
     launch, and the next one once that tool's state changes; a tool bound again clears it. A worker's own `aew` and a
-    process with no terminal print nothing (the designer's rule 2)."""
+    process with no terminal print nothing."""
     flags = missing(tools, directory)
     if not tools or process_kind.kind() == process_kind.NON_WRITER:
         return flags

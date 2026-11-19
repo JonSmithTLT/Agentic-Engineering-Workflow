@@ -87,7 +87,7 @@ class Copy:
                 "checked_at": self.checked_at, "limitations": self.limitations, "reason": self.reason}
 
 
-# Why AEW's pinned copy does not serve, in AEW's own words: what the operator's flag says (the designer's rule 1)
+# Why AEW's pinned copy does not serve, in AEW's own words: what the operator's flag says
 NOT_SERVING_WHY = {
     "record_refused": "its record is refused",
     "no_payload_for_platform": "its record has no payload for this platform",

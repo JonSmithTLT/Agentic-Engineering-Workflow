@@ -19,7 +19,7 @@ Lead session, or an agent's own `aew`, is never asked.
 **A "no" is remembered** per tool and pinned payload, in the register's ``declined`` (:func:`status.declined`): AEW
 doesn't ask again until the pin changes or the operator runs `aew capability fetch`, and the tool stays visible as
 declined, with when and the command, wherever its status is read (`aew doctor`, `aew capability list`, a run's
-record). **A missing tool is logged, not voided** (the operator's condition): every run's record keeps it with its
+record). **A missing tool is logged, not voided**: every run's record keeps it with its
 closed reason, and the run goes on.
 """
 

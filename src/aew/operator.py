@@ -7,8 +7,8 @@ self-authorize by supplying a flag or boolean. The operator must type back a
 one-time challenge code displayed on that terminal.
 
 With no controlling terminal (the normal case for a harness tool call) the
-request is refused. Residual risk, accepted for M1 by review: a same-UID agent
-that deliberately fabricates a pseudo-terminal is outside the M1 threat model;
+request is refused. This check classifies the terminal it observes. Processes running under
+the same user account can control their own terminal allocation.
 future designs (operator-issued one-time token held outside the agent's reach,
 approval artifact, or formal lease expiry) close that gap.
 """

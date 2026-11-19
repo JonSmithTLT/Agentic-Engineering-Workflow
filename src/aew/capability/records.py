@@ -4,7 +4,7 @@ One record shape for every provider, AEW's shipped ones and the operator's (``ca
 shipped records are this module's text: read-only, changed only by a reviewed AEW release. The operator's records
 override a shipped record of the same name ( :mod:`.store` holds them, :mod:`.ops` writes them).
 
-The first shipped record is ripgrep, the base bundle's first member (CAPR-R03; the stage's FIRST-BUNDLE.md). Its
+The first shipped record is ripgrep, the base bundle's first member. Its
 version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH (measured in their CLI's own
 code, 2026-10-25), so the harness gets the ripgrep it was built against. Its payloads are the release's own archives
 (https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0): each archive matched the ``.sha256`` file the release
@@ -12,7 +12,7 @@ publishes beside it, and the executable's digest was taken from the archive befo
 the static musl build, which runs on the Rocky 8 family (glibc 2.28); aarch64 Linux takes the release's GNU build, the
 one OpenCode takes. It is needed: OpenCode's glob and grep tools run it, so its search fails without it.
 
-The rest of the first bundle (FIRST-BUNDLE.md): fd, jq, yq (mikefarah's, in Go), ast-grep and Universal Ctags. Each is
+The rest of the first bundle: fd, jq, yq (mikefarah's, in Go), ast-grep and Universal Ctags. Each is
 optional, since the harness runs none of them, and is offered under its own name, last on a contained context's PATH
 (``path: own_name``), so a project's own tools keep theirs. yq and Universal Ctags have other
 implementations under the plain name (a Python ``yq``; Rocky 8's Exuberant ``ctags``), so AEW's are ``yq-go`` and

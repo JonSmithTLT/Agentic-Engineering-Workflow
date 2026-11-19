@@ -37,9 +37,7 @@ ENV = "AEW_LEAD_TOKEN"
 
 def forms(name: str = ENV, label: str = "Lead token") -> dict[str, str]:
     """The per-session forms that set the secret variable ``name``, one per shell, asking with ``label``. The one
-    owner of these forms: the Lead credential's (:data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``).
-    Each was run once as written, with a synthetic value, before it went into this text where the shell was at hand
-    (Lead log #94)."""
+    owner of these forms: the Lead credential's (:data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``)."""
     return {
         "bash": f"read -rsp '{label}: ' {name}; echo; export {name}",
         "PowerShell 7": f'$env:{name} = Read-Host "{label}" -MaskInput',

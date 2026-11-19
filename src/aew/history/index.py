@@ -1,4 +1,4 @@
-"""The derived history lookup index: ``local/history.sqlite`` (investigation §3.3).
+"""The derived history lookup index: ``local/history.sqlite``.
 
 It is never authoritative. It records the root it was built against; ``sync`` brings it to a newer root by walking
 only the entries appended since (when the newer root extends the recorded one), and rebuilds it from the manifest

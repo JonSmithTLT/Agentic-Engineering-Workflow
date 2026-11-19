@@ -114,7 +114,7 @@ def _harness() -> dict[str, str]:
 
 
 def _capabilities() -> list[dict[str, str]]:
-    """One line per capability of the register, read from the status ``aew capability list`` shows
+    """One line per capability of the register, read from the status ``aew capability list`` shows.
     These are host checks, so show them outside a project too. WARN, never FAIL, where one is not usable: no provider is
     required for AEW to run."""
     from aew.capability import ops

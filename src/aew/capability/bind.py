@@ -14,7 +14,7 @@ tool under that name, and no stub: nothing looks it up unasked. One loop over th
 a new record needs no new mechanism.
 
 Two steps, around the sandbox's self-test (``probe.self_test``), which runs each candidate's health check inside:
-:func:`place` makes the entries before the sandbox exists, from what the host can see, and:func:`settle` rewrites
+:func:`place` makes the entries before the sandbox exists, from what the host can see, and :func:`settle` rewrites
 them from what the sandbox saw. A copy that matches its pin but cannot run there never serves, and a host copy the
 sandbox cannot see (a dangling link, which ``which`` would pass over) becomes the stub. Neither ever refuses a launch:
 no provider is required for AEW to run.

@@ -215,7 +215,7 @@ def _card_section(p: PackInputs) -> list[str]:
         *_bullets(card.get("responsibilities", [])),
         "",
         "Skills to load (how the work is done): " + (", ".join(card.get("skills", [])) or "none"),
-        # Only for a card with optional skills beyond `skills:` (the 2026-11-04 ruling, §1): conditional in its own
+        # Only for a card with optional skills beyond `skills:`: conditional in its own
         # words, since the pack never states what is shipped, so a re-hash between dispatch and relaunch moves nothing
         *(["Optional skills (load one only if the `skill` tool lists it and your task matches): "
            + ", ".join(optional)] if (optional := _optional_skills(card)) else []),
@@ -485,8 +485,8 @@ def _history(p: PackInputs) -> tuple[list[str], list[list[str]], list[str]]:
 
 # --------------------------------------------------------------------------------------------- context budget
 #
-# The order in which a pack's context is reserved when it has to fit a budget (architecture review response §10;
-# knowledge recall and routing design v0.3 §21). The order is not the document order: a pack reads in the order the
+# The order in which a pack's context is reserved when it has to fit a budget. The order is not the document
+# order: a pack reads in the order the
 # agent needs it, but the budget is spent tier by tier. Recall can never displace a guardrail because it is
 # the last tier to be funded, and a cut always falls on the lowest tier that has anything left to give up.
 

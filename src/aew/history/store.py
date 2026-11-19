@@ -55,7 +55,7 @@ _TAIL_PROVEN: set[tuple[str, int, str]] = set()
 TRANSIENT_READ_ERRORS = os.name == "nt"
 
 # Where history records live (relative to the AEW root): a terminal unit's bundle and annotations beside its other
-# records (investigation §3.1), the Lead's generations and audit records under history/.
+# records, the Lead's generations and audit records under history/.
 RECORD_GLOBS = ("work/*/archive.yaml", "work/*/annotations/*.yaml", "history/lead/*.yaml",
                 "history/lead/annotations/*.yaml", "history/audits/*.yaml")
 
@@ -96,7 +96,7 @@ Nested = Callable[[str, bytes], list[tuple[str, str]]]
 class History:
     """The history manifest under ``aew_root``.
 
-    Reads that may run outside the control lock (an audit, R2) take ``tail_raw``: the tail's bytes as copied under
+    Reads that may run outside the control lock (such as audit) take ``tail_raw``: the tail's bytes as copied under
     the lock together with the root (None: there was no tail file). Sealed segments and records are immutable, so
     only the tail needs the snapshot.
     """
@@ -196,12 +196,12 @@ class History:
           write (``pending_tail``: the snapshot's ``last_transition.txn.writes`` entry for the tail, given only while
           that revision's apply has not finished, ``ControlStore.applied``): the commit's apply has not reached it
           yet, or the committer died there and no locked reader has recovered it yet. After the apply, the same bytes
-          are a rollback made outside AEW, which recovery would not repair either (finding G);
+          are a rollback made outside AEW, which recovery would not repair either;
         - ``"busy"``, on Windows only (``TRANSIENT_READ_ERRORS``), the tail cannot be read for an operating-system
-          reason other than its absence: a read during the writer's replace is a sharing violation (finding H).
+          reason other than its absence: a read during the writer's replace is a sharing violation.
 
         - ``"moved"``, the tail ends exactly at the root and the whole history walks to it now: it caught up with the
-          root after the read failed (the commit's apply finished in between, nit I of #192's review).
+          root after the read failed (the commit's apply finished in between).
 
         Anything else (a missing or malformed tail, one that diverges from the root, or a history that ends at the
         root but does not walk to it) is None: damage."""
@@ -543,7 +543,7 @@ class History:
 
 
 def prewrite(aew_root: Path, rel: str, content: str) -> str:
-    """Write an immutable record before the transaction that references it (``Session.prewritten``; plan R8). The
+    """Write an immutable record before the transaction that references it (``Session.prewritten``). The
     record must be deterministic: if the file already exists it must hold exactly ``content`` (a retry after an
     interrupted migration), otherwise this refuses. Its SHA-256."""
     digest = sha256_text(content)

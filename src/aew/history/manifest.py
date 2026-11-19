@@ -1,5 +1,4 @@
-"""The history manifest's form: entries, the hash chain over them, and its bounded files (ADR-0011; implementation
-plan R1).
+"""The history manifest's form: entries, the hash chain over them, and its bounded files (ADR-0011).
 
 The authoritative history is an append-only sequence of entries. Each entry describes one immutable record (a
 terminal unit's bundle, an annotation, an audit record) by path and SHA-256. Entries are chained:

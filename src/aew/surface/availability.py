@@ -1,4 +1,4 @@
-"""Stage availability, composed per step from queryable guards (typed surface §3.3, §3.6).
+"""Stage availability, composed per step from queryable guards.
 
 A stage is legal now when each of its steps would be, in order. The composition asks the engine's guards
 (:meth:`aew.engine.api.Engine.guard_query`, the same functions the steps' own commits evaluate) and never models
@@ -9,17 +9,17 @@ legality itself:
   (declared ``produced_by`` on the catalog row, ``aew.surface.contract``) taken as satisfied: the query sees them as
   the earlier step would leave them (:func:`_overlay`). A step whose only input is an earlier step's dispatch decision
   (``dispatch.launch``) is covered by that decision and not queried;
-- **any other unmigrated input** (a guard with no query form) makes the step, and so the stage, ``UNKNOWN`` (frozen
-  decision 3), never ``BLOCKED``. A step whose producer found nothing to produce (it is blocked) is ``UNKNOWN`` too;
+- **any other unmigrated input** (a guard with no query form) makes the step, and so the stage, ``UNKNOWN``,
+never ``BLOCKED``. A step whose producer found nothing to produce (it is blocked) is ``UNKNOWN`` too;
 - **a request stage's dispatch** (``CARDS``) is asked once per card the stage launches, each with its card,
   and answers for all of them.
 
-The stage is ``BLOCKED`` when any step is (it would stop there, rule 3), or when an unfinished stage holds its subject
+The stage is ``BLOCKED`` when any step is, or when an unfinished stage holds its subject
 (the unit, or the project for a stage that creates its unit): opening refuses another stage there until the Lead
 resolves that one (``RESOLVE_STAGE``, pointing at ``resolve``). Else it is ``UNKNOWN`` when
 any step is, else ``AVAILABLE``. ``STAGES`` is the migrated stage table: each row's steps and how the call's arguments
 become each step's guard arguments. A stage outside it is ``UNKNOWN``. Availability is legality only:
-``auto_runnable`` stays the classifier's (a judgment-bearing stage never is, m2).
+``auto_runnable`` stays the classifier's (a judgment-bearing stage never is).
 """
 
 from __future__ import annotations
@@ -350,7 +350,7 @@ def _per_card(engine: Any, stage: str, arguments: dict[str, Any], current: dict[
         found = stage_cards(engine, stage, arguments, state=current)
     except AEWError as err:  # not a guard's answer (an integrity failure): the stage is UNKNOWN, never BLOCKED
         return {"availability": UNKNOWN, "reason_codes": [err.code], "blocking_conditions": [], "cards": []}
-    if found["unresolved"]:  # the planner's own refusal, as its blocker (one code on both paths: PR 182 review, n4)
+    if found["unresolved"]:  # the planner's own refusal, as its blocker
         err = card_choice_refusal(stage, found["unresolved"])
         return {"availability": BLOCKED, "reason_codes": [err.code], "cards": [],
                 "blocking_conditions": [{"code": err.code, "message": err.message, "details": dict(err.details)}]}

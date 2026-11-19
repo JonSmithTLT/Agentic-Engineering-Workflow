@@ -1,13 +1,4 @@
-"""Create a seeded sample project for exercising the workflow.
-
-The package stages the sample repository, initializes its policy, and sets
-the check command and the Lead and worker models selected by the operator.
-It then writes the opening request and instructions for the two independent
-fixes in the sample. ``receipt`` reads back the expected evidence.
-
-The engine owns initialization and the actual workflow. The kit checks the
-seeded layout and settings so a run starts from the intended fixture.
-"""
+"""Prepare the personal alpha's seeded project with models named by the operator."""
 
 from __future__ import annotations
 

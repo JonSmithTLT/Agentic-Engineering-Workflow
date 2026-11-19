@@ -110,7 +110,7 @@ def _delivered(name: str, files: dict[str, bytes]) -> dict[str, Any]:
 
 
 def plan(skills: list[str] | tuple[str, ...], optional: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
-    """What a run of a card with ``skills:`` and ``optional_skills`` gets (the 2026-11-04 ruling, §5).
+    """What a run of a card with ``skills:`` and ``optional_skills`` gets.
 
     ``requested`` is ``skills:``; ``offered`` is ``optional_skills`` beyond it (a name in both counts as ``skills:``);
     ``exposed`` is ``(requested ∪ offered) ∩ provided``, where provided means shipped and matching its manifest;
@@ -202,7 +202,7 @@ def _remove(path: Path) -> None:
 
 
 def pins(skills: list[str] | tuple[str, ...]) -> list[dict[str, Any]]:
-    """A pack's ``sources`` entries for the card's ``skills:`` (never ``optional_skills``: the 2026-11-04 ruling, §5),
+    """A pack's ``sources`` entries for the card's ``skills:`` (never ``optional_skills``),
     each shipped one by name, version and hash, as the manifest states them at dispatch. A name that is not shipped
     has nothing to pin. Pinning never affects a relaunch, which compares the rendered pack."""
     out = []

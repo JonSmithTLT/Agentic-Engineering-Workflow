@@ -1,21 +1,21 @@
 """The capability register's operations.
 
-*:func:`listing`: every capability's status on this host, its provider, its cause and its fix. A read: ``aew
+* :func:`listing`: every capability's status on this host, its provider, its cause and its fix. A read: ``aew
   capability list`` and ``aew doctor`` show it, and need no authorization.
-*:func:`check`: check every payload against its pin, run the health checks and record their results, and download
+* :func:`check`: check every payload against its pin, run the health checks and record their results, and download
   a tool this host lacks only where the operator named it. It writes the checks' results and payloads to an existing
   pin, never a record or a setting, so it changes no authority and needs none.
-*:func:`fetch`: the download itself, of the tools the operator chose: at their prompt (:mod:`.consent`), by name
+* :func:`fetch`: the download itself, of the tools the operator chose: at their prompt (:mod:`.consent`), by name
   (`aew capability fetch`), or by naming one to `aew capability check`. AEW downloads no tool unless the operator
   chooses it, so nothing else reaches it. Each payload is downloaded and checked against
   its pin with no lock held, and the register's lock is taken only to install it.
-*:func:`record_contained` and:func:`flag_missing`: at a contained context's launch, the health checks' results
+* :func:`record_contained` and :func:`flag_missing`: at a contained context's launch, the health checks' results
   from inside, and what the run got without AEW's pinned copy, on its record and once on the operator's terminal.
-  Neither ever stops a launch, and neither fetches. What the context gets is:mod:`.bind`'s.
+  Neither ever stops a launch, and neither fetches. What the context gets is :mod:`.bind`'s.
 * The operator's changes, ``import``, ``add``, ``remove`` and ``host-copies``, change what a contained context gets,
   so they are the operator's alone: a change is previewed
   (:func:`preview`), shown at the operator endpoint's console, and applied by the endpoint (:func:`apply`) once the
-  operator typed its code back.:func:`apply` takes the endpoint's ``OperatorPrincipal``, which only the endpoint
+  operator typed its code back. :func:`apply` takes the endpoint's ``OperatorPrincipal``, which only the endpoint
   constructs, and applies exactly what was shown: the bundle bytes the preview read, the record text it validated.
   A change that fails validation changes nothing, and says why.
 """
@@ -524,7 +524,7 @@ def results(missing_tools: dict[str, Any] | None) -> list[dict[str, str]]:
     since.
 
     Only AEW's closed words pass from the record: a command of a command's form (``bind.COMMAND``, as every record's
-    is),:data:`GOT`'s word for what served, and:data:`status.NOT_SERVING_WHY`'s reason. An entry with anything else
+    is), :data:`GOT`'s word for what served, and :data:`status.NOT_SERVING_WHY`'s reason. An entry with anything else
     is left out, and the host copy's path and the fix stay in the operator's line and `aew doctor`."""
     detail = (missing_tools or {}).get("detail") if isinstance(missing_tools, dict) else None
     out = []

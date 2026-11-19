@@ -5,14 +5,14 @@ Lead's start (`aew opencode`) when a needed tool is missing and the operator has
 fetch`. It fits one short screen:
 
 * each **needed** tool listed in full: its name, what it is for, its pinned version, its size, where it comes from and
-  what degrades without it (a record's ``needed`` and ``degrades``,:func:`records.needed`);
+  what degrades without it (a record's ``needed`` and ``degrades``, :func:`records.needed`);
 * the **optional** ones as a count, until the operator types ``pick``;
 * the choices: ``needed``, ``all``, ``pick`` or ``none``. **Enter takes the needed ones** only because the screen says
   what Enter downloads (their names, sizes and source); with nothing needed missing, Enter takes none.
 
 There is no timed default: a prompt that ends unanswered downloads nothing and records nothing. Off a terminal there
 is never a default: nothing downloads unless the tools are named (`aew init --fetch-tool NAME`, `aew capability fetch
-NAME`). A worker's launch never asks and never downloads: no human is there (it only flags,:func:`ops.flag_missing`).
+NAME`). A worker's launch never asks and never downloads: no human is there (it only flags, :func:`ops.flag_missing`).
 Only the operator can answer: the prompt reads the controlling terminal (:func:`aew.operator.ask`), never stdin, and a
 Lead session, or an agent's own `aew`, is never asked.
 

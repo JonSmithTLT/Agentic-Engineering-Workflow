@@ -88,7 +88,7 @@ def allocate_detached(
 
 
 # git's own paths below a worktree (``.git/worktrees/<name>/...``) and its files must fit the platform's limit; on
-# Windows without long paths that is 260 characters, and a deep workspaces root fails inside git (M4 spike fact 4).
+# Windows without long paths that is 260 characters, and a deep workspaces root fails inside git.
 LONG_PATH_HINTS = ("too big", "filename too long", "path too long", "name too long")
 
 

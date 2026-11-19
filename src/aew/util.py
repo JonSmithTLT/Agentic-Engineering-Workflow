@@ -28,7 +28,7 @@ _BYTE_ORDER_MARKS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-l
 def decode_text(raw: bytes, *, source: str) -> str:
     """Text given to AEW is UTF-8. A byte-order mark is honoured and removed: UTF-8's, which Windows PowerShell 5.1
     writes for ``-Encoding utf8``, and UTF-16's, which it writes for ``>`` and ``Out-File``. Anything else that is
-    not UTF-8 is refused: it is never decoded with a platform code page (found by the M3 step-8 live trials)."""
+    not UTF-8 is refused: it is never decoded with a platform code page."""
     encoding = "utf-8"
     for mark, codec in _BYTE_ORDER_MARKS:
         if raw.startswith(mark):
@@ -173,7 +173,7 @@ class _PyYAMLLayoutDumper(_Bounded, yaml.SafeDumper):
 
 
 def yaml_backend() -> str:
-    """``libyaml`` when PyYAML was built with it, else ``pure-python`` (``aew doctor`` reports it: M3 audit A2)."""
+    """``libyaml`` when PyYAML was built with it, else ``pure-python`` (``aew doctor`` reports it)."""
     return "libyaml" if _SafeLoader is getattr(yaml, "CSafeLoader", None) else "pure-python"
 
 

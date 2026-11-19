@@ -520,8 +520,8 @@ UNPROVEN = {
 
 
 def map_freshness(fresh: dict[str, Any], tally: Tally) -> dict[str, Any]:
-    """``maps.freshness.freshness``'s answer as a ``MapFreshness``: STALE and UNKNOWN stay visible with their reasons
-    ."""
+    """``maps.freshness.freshness``'s answer as a ``MapFreshness``: STALE and UNKNOWN stay visible with their
+    reasons."""
     status = str(fresh.get("status"))
     reasons = []
     for cause in fresh.get("reasons") or []:

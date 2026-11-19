@@ -1,9 +1,9 @@
-"""`aew g3`: the G3 client's command (the Lead's rulings of 2026-10-25).
+"""`aew g3`: the G3 client's command.
 
 * `request` asks the operator to approve a protected command set in the G3 confirmer, waits for the decision, and
   submits the approved set to the O-01 route (:mod:`aew.g3client`). It is the operator's, at their own terminal:
   it refuses in a Lead session (:func:`aew.engine.custody_ops.refuse_kept_out`) before it reads anything, and
-  once CS-4 contains the Lead, ``request.sock`` is out of its reach besides. A Lead asks through steering's
+  containment also hides ``request.sock`` from the Lead. A Lead asks through steering's
   ``request_confirmation``. Nothing here asks for the PIN, which is typed only in the confirmer.
 """
 

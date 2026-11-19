@@ -36,8 +36,8 @@ DEFAULT_GATES: dict[str, Any] = {
     },
     "post_integration": {"verification": True, "checks": ["unit"]},
     "waivable_gates": [],
-    # Non-mutating (evidence-only) Tickets: the executor's record, accepted by the Lead, is the output
-    # . Review/verification gates apply when a project adds them or an ancestor mandates them.
+    # Non-mutating (evidence-only) Tickets: the executor's record, accepted by the Lead, is the output.
+    # Review/verification gates apply when a project adds them or an ancestor mandates them.
     "non_mutating_paths": {
         "0": ["execute_record"],
         "1": ["accepted_plan", "execute_record"],

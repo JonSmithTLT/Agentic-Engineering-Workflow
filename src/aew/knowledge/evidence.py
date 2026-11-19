@@ -44,7 +44,7 @@ ENGINE_OWNED = {"schema", "id", "kind", "work_unit", "created_at", "evaluated_sn
 ENGINE_OWNED_PRODUCER = {"kind", "role", "invocation", "role_card", "execution_profile", "run", "credential",
                          "validation_run"}
 DECLARED_PRODUCER = {"model", "provider", "harness"}
-# Reserved for per-card output contracts (ADR-0006, post-M1): a card-declared contract name and a
+# Reserved for per-card output contracts (ADR-0006): a card-declared contract name and a
 # payload validated against that contract's schema. Rejected until contracts are implemented.
 RESERVED_FOR_CONTRACTS = {"contract", "payload"}
 CONTROL_FIELDS = {"state", "next_state", "transition", "classification", "remediation", "decision",

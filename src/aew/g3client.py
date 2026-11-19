@@ -8,7 +8,7 @@
     5. the record's ``set_digest`` is checked against the SW-02 digest of the set to be submitted (the G3-07
        invariant), and only then is the set submitted unchanged, with ``consent_set_ref`` set, to the O-01 route.
 
-It also holds an owner's call on the same socket,:func:`consume`, and the probe that consumes nothing.
+It also holds an owner's call on the same socket, :func:`consume`, and the probe that consumes nothing.
 
 It never asks for, receives or stores the PIN. The bearer token for the O-01 route is read from a file, sent
 in one header, and never printed, logged or put in an error. The G3 service and the O-01 route are both on this host:
@@ -429,7 +429,7 @@ NOTES: dict[tuple[str, str], Callable[[Any, str | None], str]] = {
 
 def note(receipt: dict[str, Any], standing: Any, answers: str | None = None) -> str | None:
     """What the operator is told of a receipt, or None. An admitted member with no effect observed says so. The first
-    member the owner did not admit for a reason the client explains (:data:`NOTES`) gets that reason, with the way on:
+    member the owner did not admit for a reason the client explains ( :data:`NOTES`) gets that reason, with the way on:
     a set of which some members were admitted names each side, since requesting all of it again would admit them twice.
     ``standing`` is the host's, as :func:`aew.g3standing.standing` gives it to a reader bound to no project, and
     ``answers`` is :func:`probe`'s."""

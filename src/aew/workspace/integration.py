@@ -1,4 +1,4 @@
-"""Git mechanics for controlled integration (WC §8.1, §13; ADR-0004, D-op-2).
+"""Git mechanics for controlled integration (Workflow Contract §8.1 and §13, and ADR-0004).
 
 validate, then publish:
 

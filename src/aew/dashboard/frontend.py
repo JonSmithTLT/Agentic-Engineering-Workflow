@@ -3,7 +3,7 @@
 ``src/aew/dashboard/static/`` holds the build the main line imported (``tools/dashboard/import_build.py``):
 ``index.html``, ``favicon.svg``, ``assets/*`` and ``BUILD.json``, which binds the frontend source commit, the
 contract digest, the builder and every file's SHA-256. ``aew dashboard serve --static DIR`` serves an unpacked build
-instead (the web agent's local runs).
+instead.
 
 Resolution. A request path is percent-decoded once and must then be a plain relative path: no ``..`` or ``.``
 segment, no backslash, no encoded separator (``%2F``, ``%5C``), no NUL, no empty segment (refused, ``400``). A path

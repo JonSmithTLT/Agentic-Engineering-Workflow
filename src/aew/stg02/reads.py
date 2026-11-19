@@ -43,7 +43,7 @@ class Reads:
         self.fx = fx
         self.engine = engine
         self.ledger = ledger
-        # AEW's engine has no per-recipient visibility (gap STG02-BE-16): its records are disclosed to this one
+        # AEW's engine has no per-recipient visibility: its records are disclosed to this one
         # recipient only, and to every other recipient they do not exist (no item, a nondisclosing 404 for their ids).
         self.real_recipient = real_recipient
         self._cursor_key = secrets.token_bytes(32)  # cursors are this process's; a restart makes them stale (409)

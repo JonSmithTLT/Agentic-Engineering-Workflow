@@ -24,7 +24,7 @@ from aew.stg02 import wire as W
 
 WORLD_PATH = Path(__file__).resolve().parent / "worlds" / "slice-world.json"
 AXES = ("HEB", "ADC", "WIS", "AEV", "R01", "IF10")
-# The slice's one delegation issuer, under the name the STG-02 handoff gives it. It is a fixture: AEW has no qualified
+# The delegation issuer in this view is a fixture: AEW has no qualified
 # delegation issuer (the registry's preview rule ONLY_WHEN_EXISTING_CURRENT_DELEGATION_ACTUALLY_QUALIFIES).
 DELEGATION_ISSUER = "delegation:fixture"
 # The work states a Ticket waits in, and the D-01 waiting cause each is (WaitingData.cause). The Lead or the operator

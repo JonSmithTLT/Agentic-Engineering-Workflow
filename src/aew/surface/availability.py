@@ -10,7 +10,7 @@ legality itself:
   the earlier step would leave them (:func:`_overlay`). A step whose only input is an earlier step's dispatch decision
   (``dispatch.launch``) is covered by that decision and not queried;
 - **any other unmigrated input** (a guard with no query form) makes the step, and so the stage, ``UNKNOWN``,
-never ``BLOCKED``. A step whose producer found nothing to produce (it is blocked) is ``UNKNOWN`` too;
+  never ``BLOCKED``. A step whose producer found nothing to produce (it is blocked) is ``UNKNOWN`` too;
 - **a request stage's dispatch** (``CARDS``) is asked once per card the stage launches, each with its card,
   and answers for all of them.
 

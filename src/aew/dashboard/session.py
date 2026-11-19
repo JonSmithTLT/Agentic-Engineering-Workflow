@@ -1,7 +1,7 @@
 """The dashboard's operator session (ADR-0005).
 
 A browser session is a credential of the kind ``operator_session``: the token record's shape, held only in this
-process's:class:`SessionTable`, verified by the engine's own ``authority.lookup`` over that table. It authenticates a
+process's :class:`SessionTable`, verified by the engine's own ``authority.lookup`` over that table. It authenticates a
 browser to the local server and authorizes nothing in the engine. The raw secret exists here between minting and the
 one-time exchange, then only as its verifier; it is never written to a file or logged.
 
@@ -66,7 +66,7 @@ def expired_cookie() -> str:
 
 
 def cross_site(headers: Any) -> bool:
-    """R9: the exchange is refused, without consuming the code, when the browser says the navigation did not start
+    """The exchange is refused, without consuming the code, when the browser says the navigation did not start
     from the user (the address bar, a bookmark, a paste) or from this origin."""
     site = headers.get("Sec-Fetch-Site")
     if site is not None and site.strip().lower() not in ("none", "same-origin"):

@@ -2,25 +2,25 @@
 
 A value on a command line lands in the shell's history file, and so does an ``export`` line holding one. So:
 
-* a command that needs the Lead credential takes it from ``AEW_LEAD_TOKEN`` (:data:`ENV`);
-* without it, on the operator's own terminal, it asks at a hidden prompt (:func:`operator.ask_hidden`) and uses what
+* a command that needs the Lead credential takes it from ``AEW_LEAD_TOKEN`` ( :data:`ENV`);
+* without it, on the operator's own terminal, it asks at a hidden prompt ( :func:`operator.ask_hidden`) and uses what
   is typed for that command only;
-* off a terminal it refuses, and the refusal gives the per-session form for each shell (:data:`SECURE_FORMS`), which
+* off a terminal it refuses, and the refusal gives the per-session form for each shell ( :data:`SECURE_FORMS`), which
   echoes nothing and leaves nothing in history. No text AEW shows offers a persistent variable or a startup-file line
-  ::data:`PER_SESSION_WHY` says why;
-* ``--token`` with a value is refused (:func:`token_value_refusal`), naming the prompt and the variable.
+  : :data:`PER_SESSION_WHY` says why;
+* ``--token`` with a value is refused ( :func:`token_value_refusal`), naming the prompt and the variable.
 
 This covers the Lead credential. A provider key's refusal gives the same per-session forms for its own name
-(:func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value: a
+( :func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value: a
 known limit, tracked in the register.
 
 Inside an AEW session (a Lead session, the contained Lead, a worker's run: :func:`in_session`) nothing asks: the
 contained Lead's harness has a terminal of its own, the relay's, and a prompt there would ask the operator to type the
 credential into a process the agent started. A Lead session's Lead-authenticated commands go through its broker
-instead; a worker's run has none, since a Lead command is the Lead's (:func:`session_kind` words the refusal for each).
+instead; a worker's run has none, since a Lead command is the Lead's ( :func:`session_kind` words the refusal for each).
 The variables :func:`session_kind` reads are how AEW's own processes behave, never a boundary (``aew.process_kind``); so
 the prompt also needs standard input to be the terminal, and it names who asked, as the operator's authorization
-prompt does (:func:`operator.challenge`).
+prompt does ( :func:`operator.challenge`).
 
 This module is the one place a command gets the credential from the operator.
 """
@@ -37,7 +37,7 @@ ENV = "AEW_LEAD_TOKEN"
 
 def forms(name: str = ENV, label: str = "Lead token") -> dict[str, str]:
     """The per-session forms that set the secret variable ``name``, one per shell, asking with ``label``. The one
-    owner of these forms: the Lead credential's (:data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``)."""
+    owner of these forms: the Lead credential's ( :data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``)."""
     return {
         "bash": f"read -rsp '{label}: ' {name}; echo; export {name}",
         "PowerShell 7": f'$env:{name} = Read-Host "{label}" -MaskInput',
@@ -84,7 +84,7 @@ def session_kind(env: os._Environ[str] | dict[str, str] | None = None) -> str | 
 
 
 def in_session(env: os._Environ[str] | dict[str, str] | None = None) -> bool:
-    """Whether this process runs inside an AEW session of either kind (:func:`session_kind`)."""
+    """Whether this process runs inside an AEW session of either kind ( :func:`session_kind`)."""
     return session_kind(env) is not None
 
 

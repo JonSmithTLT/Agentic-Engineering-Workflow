@@ -74,7 +74,7 @@ def _check_resolve(arguments: dict[str, Any]) -> None:
 
 
 def _check_steering(arguments: dict[str, Any]) -> None:
-    """The arguments each `steering` action needs and allows (frozen decision 8): a mismatch is an input
+    """The arguments each `steering` action needs and allows: a mismatch is an input
     error, never a partial request."""
     required, allowed = contract.STEERING_ARGUMENTS[arguments["action"]]
     given = set(arguments) - {"expect_rev", "action"}

@@ -177,7 +177,7 @@ def expand(argv: list[str], parser: argparse.ArgumentParser, *,
             raise UsageError(f"--fields: {REFUSED[name]}")
         option = f"--{name}"
         action = command._option_string_actions.get(option)
-        if action is None:  # Suggest the closest known option.
+        if action is None:  # Suggest a nearby known option when one matches.
             known = [o for o in command._option_string_actions if o.startswith("--") and o not in {OPTION, "--help"}]
             close = difflib.get_close_matches(option, known, n=1)
             raise UsageError(f"--fields: this command has no option {option}"

@@ -2,7 +2,7 @@
 
 One record shape for every provider, AEW's shipped ones and the operator's (``capability-records`` schema). The
 shipped records are this module's text: read-only, changed only by a reviewed AEW release. The operator's records
-override a shipped record of the same name (:mod:`.store` holds them,:mod:`.ops` writes them).
+override a shipped record of the same name ( :mod:`.store` holds them, :mod:`.ops` writes them).
 
 The first shipped record is ripgrep, the base bundle's first member (CAPR-R03; the stage's FIRST-BUNDLE.md). Its
 version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH (measured in their CLI's own

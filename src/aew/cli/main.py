@@ -85,7 +85,7 @@ def recall_search_for(argv: list[str], *, aew_root: Path | None = None) -> bool:
 
 def coordination_reads_for(argv: list[str], *, aew_root: Path | None = None) -> bool:
     """Whether the parser for ``argv`` registers `aew message`: only for a `message` command
-    (others pay nothing), never inside a worker's run (``AEW_AGENT_ENDPOINT`` set: D-21, no worker is offered reads of
+    (others pay nothing), never inside a worker's run (``AEW_AGENT_ENDPOINT`` set: no worker is offered reads of
     other threads), and only when the project (``-C`` applied, else the working directory, or ``aew_root``) has the
     switch on or holds a thread. No project found, or anything unreadable, is off."""
     if os.environ.get("AEW_AGENT_ENDPOINT"):

@@ -5,8 +5,8 @@ shipped records are this module's text: read-only, changed only by a reviewed AE
 override a shipped record of the same name (:mod:`.store` holds them, :mod:`.ops` writes them).
 
 The first shipped record is ripgrep, the base bundle's first member. Its
-version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH (measured in their CLI's own
-code, 2026-10-25), so the harness gets the ripgrep it was built against. Its payloads are the release's own archives
+version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH, so the harness gets the ripgrep
+it was built against. Its payloads are the release's own archives
 (https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0): each archive matched the ``.sha256`` file the release
 publishes beside it, and the executable's digest was taken from the archive before anything ran. x86_64 Linux takes
 the static musl build, which runs on the Rocky 8 family (glibc 2.28); aarch64 Linux takes the release's GNU build, the

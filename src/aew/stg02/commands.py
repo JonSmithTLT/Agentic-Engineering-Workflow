@@ -25,9 +25,9 @@ The continuation vector is never read here: admission checks the grant and HEB's
 tool calls are out of the slice's scope). **A protected member the service consumed** is admitted with its operation
 and no effect observed: no owner here performs a protected action, and the receipt says only what happened.
 
-**The sealed oracle disagrees here by ruling.** It answers REJECTED for a member with no origin, and this route answers
-HELD (the profile and the wire govern; the oracle is a regression aid, not a conformance claim). It stays
-this route's cross-check on everything else.
+**The sealed oracle differs on missing origins.** It answers REJECTED for a member with no origin. This route
+answers HELD (the profile and the wire govern; the oracle is a regression aid, not a conformance claim).
+The oracle stays this route's cross-check on everything else.
 """
 
 from __future__ import annotations

@@ -115,8 +115,7 @@ _SafeDumperBase = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
 
 # How deep a YAML document AEW reads or writes may nest, an implementation bound. libyaml's composer recurses in C with
 # no depth check: on Windows it overflows the stack and kills the process, with no RecursionError to catch, from about
-# 2,660 levels on Python 3.11 and 3,970 on 3.13 (measured 2026-10-23, PyYAML 6.0.3, the main thread; the nightly's
-# Python 3.11 job had crashed on a 3,000-level hostile document every night since 2026-10-13). The pure-Python
+# 2,660 levels on Python 3.11 and 3,970 on 3.13 (PyYAML 6.0.3, main thread). The pure-Python
 # composer raises RecursionError from about 490 levels (two frames a level; fewer from a deeper call stack), and the
 # pure-Python representer from about 330. The deepest document AEW has is 13 levels (the dashboard contract), and a
 # test keeps every YAML file in the repository within the bound. AEW's writer holds the same bound, so nothing AEW
@@ -270,7 +269,7 @@ def load_yaml(text: str, *, source: str = "<yaml>", remedy: str = _FLATTEN_IT) -
     on Windows, or a git checkout can write them and recompute the hash), so skipping the pass would turn a deep file
     into a process killed with no error. The pass costs 28-43% of a parse, once per version of a
     file a process parses (once per CLI command; again after each commit for a long-lived reader): 39 ms at 50 units,
-    379 ms at 500 (control state, Windows, libyaml, 2026-10-23)."""
+    379 ms at 500 (control state, Windows, libyaml)."""
     try:
         line = yaml_too_deep(text)
         if line is not None:

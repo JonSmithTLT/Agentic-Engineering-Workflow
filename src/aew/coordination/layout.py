@@ -1,7 +1,9 @@
 """Where coordination lives, how its ids look, and its bounds.
 
 A leaf module: paths and constants only. It imports nothing from ``aew.engine``, so any module
-can find a thread without depending on the engine.
+can find a thread without depending on the engine. The test
+``test_legality_modules_never_import_coordination`` checks the reverse
+boundary: legality modules never import coordination.
 """
 
 from __future__ import annotations

@@ -1,12 +1,12 @@
 """The carrier's key ledger and the fixture HEB owner's operation records, in one SQLite file.
 
-**Compare-and-fence across processes** (the slice's push-back 3). The profile models a key lookup, HEB's state check
+**Compare-and-fence across processes.** The profile models a key lookup, HEB's state check
 and its one effect as one atomic step. Here each submission runs in one ``BEGIN IMMEDIATE`` transaction over this
 file: SQLite takes the database's write lock before the first read, so two server processes given the same key (or
 two submissions racing for HEB's state) serialize, and the second sees the first's ledger entry and replays it. The
 lock wait is bounded (:data:`BUSY_TIMEOUT_S`); a timeout is a ``503 owner_unavailable``, never a second dispatch.
 
-**Retention** (push-back 4; the contract leaves durations open, these are the slice's choices):
+**Retention.** The fixture sets the durations the contract leaves open.
 
 - a receipt is valid for the world's ``receipt_valid_s`` (900 s) after it is issued; then an identical retry is
   ``409 unresolved_no_redispatch``, and a new effect needs a new key;

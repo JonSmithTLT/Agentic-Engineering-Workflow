@@ -28,7 +28,6 @@ where writing it would add loose objects nobody asked for; there is nothing priv
 writer keeps storing what it hashes (``git add -A``, ``write-tree``), with the same values: the reviewer's and
 verifier's packs diff the base against the snapshot's tree, and a mutated workspace's refusal names the paths
 between two snapshots, both read from the store (``engine.context_ops``, ``evidence_ops._paths_between``).
-``working_diff`` was removed (2026-11-11, no caller; packs diff the snapshot tree).
 
 Index flags. The temporary index
 starts as a copy of the real one (for its stat cache), so flags that make Git
@@ -334,7 +333,7 @@ def _entries(workspace: Path, env: dict[str, str], *, intent_to_add: bool = Fals
 
 def _intent_to_add(workspace: Path, env: dict[str, str]) -> set[bytes]:
     """The intent-to-add entries of the index in ``env``: what a diff against the empty tree lists, minus what it lists
-    once they are invisible (git >= 2.17; CS-2 plan, measured 2026-10-23)."""
+    once they are invisible (Git 2.17 and later)."""
     empty = _hash(_object_format(workspace), b"tree", b"")
 
     def listed(*flags: str) -> set[bytes]:

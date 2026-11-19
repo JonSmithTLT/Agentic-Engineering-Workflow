@@ -11,8 +11,7 @@ A value on a command line lands in the shell's history file, and so does an ``ex
 * ``--token`` with a value is refused (:func:`token_value_refusal`), naming the prompt and the variable.
 
 This covers the Lead credential. A provider key's refusal gives the same per-session forms for its own name
-(:func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value: a
-known limit, tracked in the register.
+(:func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value.
 
 Inside an AEW session (a Lead session, the contained Lead, a worker's run: :func:`in_session`) nothing asks: the
 contained Lead's harness has a terminal of its own, the relay's, and a prompt there would ask the operator to type the

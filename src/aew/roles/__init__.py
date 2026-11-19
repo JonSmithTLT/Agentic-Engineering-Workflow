@@ -3,7 +3,9 @@
 The catalog loads built-in cards and project cards from the role directories.
 Each card extends a built-in archetype and describes responsibilities, skills,
 capabilities, knowledge and outputs. The catalog validates declarations and
-permits cards to narrow the archetype's permissions.
+permits cards to narrow the archetype's permissions. A card can never widen
+its archetype's authority. AEW enforces that at catalog load and again at
+dispatch.
 
 The engine owns the actual permission checks. The archetype definitions and
 the engine's operation table must agree on what a credential can do.

@@ -7,6 +7,8 @@ view can expose. ``contract`` loads the dashboard API schema and checks
 compatibility. ``frontend`` serves the packaged browser application when
 available.
 
-Project reads require an authenticated session. The dashboard leaves
+Project reads require an authenticated session. The browser exchanges a
+one-time URL for an ``HttpOnly`` cookie. The server keeps the session in
+memory, so the session ends when the server stops. The dashboard leaves
 workflow changes to the engine.
 """

@@ -5,8 +5,13 @@ manifest of shipped IDs and hashes. It reports which are available and why
 each missing or invalid skill was left out. ``deliver`` copies only manifest
 files into the run's folder and verifies their hashes after copying. The
 harness makes the delivered skills available through its own skill tool.
+Skill IDs resolve by manifest lookup, never by joining an ID to a path.
+A project cannot add to or override the shipped skills.
 
-The allowlist covers each skill's instructions, references and examples.
+The allowlist covers each skill's own ``SKILL.md``, references and examples.
+It excludes ``evals/`` and any ``SKILL.md`` at the root of the delivered deck:
+OpenCode lists a skill's files to the model and would discover a root
+``SKILL.md`` as a separate skill.
 Skill text provides technique. The role card and engine still define what
 the run is authorized to do. ADR-0006 describes the role-card boundary.
 """

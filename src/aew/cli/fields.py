@@ -151,7 +151,7 @@ def _scalar(value: Any, key: str) -> str:
 def expand(argv: list[str], parser: argparse.ArgumentParser, *,
            read: Callable[[str], str] = read_text_input) -> list[str]:
     """Replace ``--fields FILE|-`` with ``--name=value`` arguments, one per value, never through a shell. ``read`` gets
-    the mapping's text: D2's O-CMD gives it a printed heredoc's body, on whatever thread judges the output."""
+    the mapping's text. The command printer supplies the heredoc's body on the thread that judges the output."""
     at = [i for i, a in enumerate(argv) if a == OPTION or a.startswith(OPTION + "=")]
     if not at:
         return argv

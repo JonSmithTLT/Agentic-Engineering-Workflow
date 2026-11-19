@@ -453,8 +453,8 @@ GOT = {"host": "the host's unpinned copy", "stub": "a stub that fails"}
 
 
 def _command_of(entry: dict[str, Any]) -> str:
-    """A missing tool's command. A run recorded before the field was named ``command`` named it ``tool`` (D2's O-CMD
-    sweep: a payload's ``tool`` names a typed Lead tool), and its record is read as it was written."""
+    """A missing tool's command. Older runs stored this field as ``tool``, so read either record form. In a current
+    payload, ``tool`` names a typed Lead tool."""
     return str(entry.get("command") or entry.get("tool"))
 
 
@@ -556,9 +556,9 @@ def unavailable(missing_tools: dict[str, Any] | None, directory: Path | None = N
 def available(tools: dict[str, Any] | None, directory: Path | None = None) -> list[dict[str, str]]:
     """The tools a contained run has, from its self-test (``probe.self_test``'s ``tools``, as its label records it):
     each one a copy served, AEW's or the host's, as ``{command, purpose}``, in the plan's order. Its system text names
-    them, so an agent knows them by the names it calls them, `yq-go` and `uctags` among them (the Lead's ruling on
-    card-capability resolution, 2026-11-07). The name is the one the bind placed on its ``PATH``, as the label records
-    it (``bind.settle``, AEW's own, host-side); the register gives only what it is for. Only a served copy of a provider
+    them by the names the agent can call, including `yq-go` and `uctags`. Each name is the one placed on ``PATH`` by
+    the bind and recorded on the label (``bind.settle``, AEW's own, host-side). The register gives only what it is for.
+    Only a served copy of a provider
     in force is named, and not one whose command the register now names otherwise: its purpose would be another
     tool's."""
     try:

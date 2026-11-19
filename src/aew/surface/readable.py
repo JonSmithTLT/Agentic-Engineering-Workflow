@@ -37,7 +37,7 @@ from aew.harness.contract import redact, wait_rule, wake_step
 from aew.surface import contract
 from aew.surface.scrubbing import scrub
 
-ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, beside its sidebar (watched, 2026-11-04)
+ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, beside its sidebar
 ROWS = 3  # a value takes at most this many, so one long value cannot fill the view: room for why a call stopped, or a
 #           hint (one ran to five rows, 362 characters, in the sizing corpus); the JSON keeps all of it
 WHY_ROWS = 2 * ROWS  # the reason, up to this many rows, when the outcome line had to shorten it

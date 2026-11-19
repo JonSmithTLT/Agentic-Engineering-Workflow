@@ -60,7 +60,7 @@ HEALTH_TIMEOUT_S = 30.0  # one step of a health check: `--version`, or the fixtu
 
 CHECK = "aew capability check"
 FETCH = "aew capability fetch"  # with the provider's own name: AEW downloads only what the operator chooses
-IMPORT = "aew capability import"  # given the operator's bundle: a path, never a placeholder in a fix (D2 O-IDS)
+IMPORT = "aew capability import"  # given the operator's bundle: a path, never a placeholder in a fix
 
 
 def fetch_fix(name: str) -> str:

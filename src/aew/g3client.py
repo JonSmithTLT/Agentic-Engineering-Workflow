@@ -330,7 +330,7 @@ def submit(cset: dict[str, Any], url: str, token: str) -> dict[str, Any]:
                            o01_code=code, status=status)
 
 
-# True for every owner that holds on a None (the review of G3-C's owner side, m2): each adds what only its own route
+# True for every owner that holds on a None: each adds what only its own route
 # needs, as the O-01 carrier does with HELD_ON_THE_ROUTE, and the operator endpoint with the command that asks again.
 _HELD_WAY_ON = "This action is not admitted. Request it again once this is fixed, with a new approval"
 HELD_ON_THE_ROUTE = f"On this route, request it {_NEW_KEY}"

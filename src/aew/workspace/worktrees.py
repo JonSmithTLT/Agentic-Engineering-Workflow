@@ -136,7 +136,7 @@ def inspect(path: str, base_commit: str | None, *, cache_patterns: tuple[tuple[s
     with index flags neutralized) or the index as staged differs from HEAD's tree, False when both are
     exactly HEAD, and None when that cannot be established (sparse or unmerged entries) — callers
     deciding on removal must treat None as dirty. ``git status`` is deliberately not used: it honours
-    assume-unchanged/skip-worktree (re-review B1). Both views are needed: working content cannot see a
+    assume-unchanged/skip-worktree. Both views are needed: working content cannot see a
     change that exists only in the index (foundation review).
     """
     ws = Path(path)

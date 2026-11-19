@@ -1,4 +1,4 @@
-"""How a command gets the Lead credential (STG-05 CS-4 addendum 12, ruling 2): never as a command-line value.
+"""How a command gets the Lead credential: never as a command-line value.
 
 A value on a command line lands in the shell's history file, and so does an ``export`` line holding one. So:
 
@@ -7,7 +7,7 @@ A value on a command line lands in the shell's history file, and so does an ``ex
   is typed for that command only;
 * off a terminal it refuses, and the refusal gives the per-session form for each shell (:data:`SECURE_FORMS`), which
   echoes nothing and leaves nothing in history. No text AEW shows offers a persistent variable or a startup-file line
-  (the designer, 2026-10-30): :data:`PER_SESSION_WHY` says why;
+  ::data:`PER_SESSION_WHY` says why;
 * ``--token`` with a value is refused (:func:`token_value_refusal`), naming the prompt and the variable.
 
 This covers the Lead credential. A provider key's refusal gives the same per-session forms for its own name
@@ -22,7 +22,7 @@ The variables :func:`session_kind` reads are how AEW's own processes behave, nev
 the prompt also needs standard input to be the terminal, and it names who asked, as the operator's authorization
 prompt does (:func:`operator.challenge`).
 
-This module is the one place a command gets the credential from the operator (ITEMS 54 reuses it).
+This module is the one place a command gets the credential from the operator.
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ def required(*, instead: str = "", force_prompt: bool = False) -> str:
         return token
     alternative = f" Or {instead}." if instead else ""
     kind = session_kind()
-    if kind == "worker":  # a worker's run has no broker and no terminal of its own (review of #316, m6)
+    if kind == "worker":  # a worker's run has no broker and no terminal of its own
         raise UsageError("Lead credential required, and nothing asks for it inside an AEW session: this is a worker's "
                          "run, and a Lead-authenticated command is the Lead's, not this run's. Say what it is needed "
                          "for in the evidence this run submits, and the Lead decides.",

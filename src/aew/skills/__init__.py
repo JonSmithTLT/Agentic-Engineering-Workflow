@@ -1,26 +1,14 @@
-"""The skills AEW's own install ships to its workers (register E127; the designer's rulings of 2026-11-03 §3 and
-2026-11-04, "skills by fit"; ADR-0006, amendment 2026-11-05).
+"""Resolve and deliver the procedural skills shipped with AEW.
 
-A skill is technique, never authority (ADR-0006): procedural text an agent loads by choice through its harness's own
-``skill`` tool, which lists each allowed skill's name and description. AEW's part is what a run may reach:
+``plan`` resolves a role card's requested and optional skills against the
+manifest of shipped IDs and hashes. It reports which are available and why
+each missing or invalid skill was left out. ``deliver`` copies only manifest
+files into the run's folder and verifies their hashes after copying. The
+harness makes the delivered skills available through its own skill tool.
 
-* **The install, not a project catalog.** The text ships as package data under ``shipped/<id>/``, with a manifest of
-  hashes over the allow-listed files (:data:`MANIFEST`). A project cannot add, replace or override one, so a role card
-  names a skill only by id, and an id resolves by manifest lookup (:func:`plan`), never by joining it to a path.
-* **The allow-list:** ``SKILL.md`` at the skill's root, and ``references/`` and ``examples/`` below it
-  (:func:`allowed`). ``evals/`` never ships: evaluations are never runtime resources (``docs/skills/specification.md``),
-  and OpenCode lists a skill's files to the model. No other ``SKILL.md`` and no file at the entry's root: OpenCode
-  scans ``{*.md,**/SKILL.md}`` there, so either would become a skill of its own (skills probe, 2026-11-04).
-* **What a run gets** is :func:`plan`'s, computed once for every caller (the launch contract carries it): the card's
-  ``skills:`` (``requested``), its ``optional_skills`` beyond them (``offered``), and of both what the install really
-  holds (``exposed``). A name that is not shipped, or whose files no longer match the manifest, reports why
-  (``reasons``) and the run goes on: a missing skill never fails a run.
-* **The copy** (:func:`deliver`): only exposed skills, only the manifest's files, re-hashed after copying, into the
-  run's own folder before its sandbox exists. What the run could reach is ``delivered``.
-
-Every skill here is labelled ``unevaluated`` (:data:`LABEL`): the operator released them for the personal alpha, and
-qualification is owed before anything beyond it. The package copy changes only by an explicit pull request that
-re-hashes the manifest (:func:`tree_sha256`); the candidate folder keeps its own state.
+The allowlist covers each skill's instructions, references and examples.
+Skill text provides technique. The role card and engine still define what
+the run is authorized to do. ADR-0006 describes the role-card boundary.
 """
 
 from __future__ import annotations
@@ -39,7 +27,8 @@ SKILL_FILE = "SKILL.md"
 ALLOWED_DIRS = ("references", "examples")
 LABEL = "unevaluated"
 
-# Why a skill a card names is not exposed (``reasons``): a closed set, for the system text, the Lead and E120's results
+# Why a skill a card names is not exposed (``reasons``): a closed set, for the system text, the Lead and the
+# coverage report
 NOT_SHIPPED = "not_shipped"            # not in AEW's install: the card may name it, nothing serves it
 HASH_MISMATCH = "hash_mismatch"        # the installed files differ from the manifest
 OUTSIDE_ALLOW_LIST = "outside_allow_list"  # the manifest names a file the allow-list keeps out

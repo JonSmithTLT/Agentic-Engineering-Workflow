@@ -1,4 +1,4 @@
-"""The Lead's guide with its stages, from the catalog (E130; the operator, 2026-11-04: nobody keeps this text by hand).
+"""The Lead's guide with its stages, from the catalog.
 
 The guide (:mod:`aew.engine.guide`) renders the Ticket path, and the engine never imports this package, so what it says
 about the typed tools is handed to it as data. This module builds that data from the two owners of a stage's contract:

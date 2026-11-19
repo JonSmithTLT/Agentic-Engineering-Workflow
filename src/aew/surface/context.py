@@ -1,4 +1,4 @@
-"""``SurfaceContext``: who is calling the typed surface, and through what (F15.1 plan §3.0).
+"""``SurfaceContext``: who is calling the typed surface, and through what.
 
 Context, never authority: the engine still validates the actual credential on every mutation. It holds no secret and
 is safe to log; the Lead credential travels separately, only to the runner's mutating step and the recovery escape.
@@ -39,7 +39,7 @@ class SurfaceContext:
     @classmethod
     def outside_session(cls, *, profile: str = NORMAL, ingress: str = "cli",
                         switches: frozenset[str] = frozenset()) -> SurfaceContext:
-        """An operator's own shell (ADR-0005): no broker; the credential, if any, is checked by the engine."""
+        """An operator's own shell: no broker; the credential, if any, is checked by the engine."""
         return cls(lead_session=None, generation=None, profile=profile, ingress=ingress, switches=switches)
 
 

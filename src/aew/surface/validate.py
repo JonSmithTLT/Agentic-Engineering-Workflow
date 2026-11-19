@@ -54,9 +54,9 @@ def check_call(name: Any, arguments: Any, profile: str, switches: frozenset[str]
 
 
 def _check_resolve(arguments: dict[str, Any]) -> None:
-    """Kept out of the schema to keep the advertised bytes (plan v3 §2.6), input errors all the same: the rationale is
-    never blank, only the `follow_up` choice takes, and needs, the `follow_up` Ticket (M4-E E5b), and only the
-    `replace_gate` choice takes, and needs, a `replacement` that is not blank (ITEMS 55, addendum 4)."""
+    """Kept out of the schema to keep the advertised bytes, input errors all the same: the rationale is
+    never blank, only the `follow_up` choice takes, and needs, the `follow_up` Ticket, and only the
+    `replace_gate` choice takes, and needs, a `replacement` that is not blank."""
     if not arguments["rationale"].strip():
         raise AdapterInputError("INVALID_ARGUMENTS", "resolve: the rationale says why, and is never blank",
                                 violations=["rationale: blank"])
@@ -65,7 +65,7 @@ def _check_resolve(arguments: dict[str, Any]) -> None:
             "INVALID_ARGUMENTS", "resolve: the follow_up choice names the Ticket that follows it up, and only it",
             violations=["follow_up: required for choice follow_up" if arguments["choice"] == "follow_up"
                         else f"follow_up: not taken by choice {arguments['choice']}"])
-    gate, given = arguments["choice"] in contract.GATE_CHOICES, "replacement" in arguments  # addendum 4 (ITEMS 55)
+    gate, given = arguments["choice"] in contract.GATE_CHOICES, "replacement" in arguments
     if gate != given or (gate and not arguments["replacement"].strip()):
         why = (f"replacement: not taken by choice {arguments['choice']}" if given and not gate else
                "replacement: blank" if given else "replacement: required for choice replace_gate")
@@ -74,7 +74,7 @@ def _check_resolve(arguments: dict[str, Any]) -> None:
 
 
 def _check_steering(arguments: dict[str, Any]) -> None:
-    """The arguments each `steering` action needs and allows (plan v3 §2.6; frozen decision 8): a mismatch is an input
+    """The arguments each `steering` action needs and allows (frozen decision 8): a mismatch is an input
     error, never a partial request."""
     required, allowed = contract.STEERING_ARGUMENTS[arguments["action"]]
     given = set(arguments) - {"expect_rev", "action"}
@@ -89,8 +89,8 @@ def _check_steering(arguments: dict[str, Any]) -> None:
 
 def _check_explain(arguments: dict[str, Any]) -> None:
     """`explain` names a unit, an invocation or a stage; a stage's `arguments` match that stage's own schema, its
-    `expect_rev` aside, and a stage takes none of the dispatch's arguments nor a second, different unit (M4-E E4; kept
-    out of the advertised schema, plan v3 §2.6). A mismatch is an input error."""
+    `expect_rev` aside, and a stage takes none of the dispatch's arguments nor a second, different unit. A
+    mismatch is an input error."""
     if not {"work_id", "invocation", "stage"} & set(arguments):
         raise AdapterInputError("INVALID_ARGUMENTS", "explain: name a work_id, an invocation or a stage",
                                 violations=["<arguments>: one of work_id, invocation or stage is required"])
@@ -100,7 +100,7 @@ def _check_explain(arguments: dict[str, Any]) -> None:
                                     violations=["arguments: given without stage"])
         return
     dispatch_only = sorted(set(arguments) & {"entrypoint", "role", "card", "scope", "invocation"})
-    if dispatch_only:  # they ask about a dispatch; a stage's steps ask nothing of them (PR #170 review, finding 5)
+    if dispatch_only:  # they ask about a dispatch; a stage's steps ask nothing of them
         raise AdapterInputError("INVALID_ARGUMENTS", f"explain: a stage takes no {', '.join(dispatch_only)}",
                                 violations=[f"{a}: not taken with stage" for a in dispatch_only])
     inner = (arguments.get("arguments") or {}).get("work_id")

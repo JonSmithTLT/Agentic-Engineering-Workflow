@@ -1,4 +1,4 @@
-"""Candidate-authority discovery for ``aew init`` (WC §15.7, KC §19; plan review §4).
+"""Candidate-authority discovery for ``aew init`` (Workflow Contract §15.7 and Knowledge Contract §19).
 
 Discovery never confers authority. Filesystem location alone does not make a
 README or docs directory normative: it may be stale, generated, historical or

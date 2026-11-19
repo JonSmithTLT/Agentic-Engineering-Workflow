@@ -1,4 +1,4 @@
-"""Reading, appending and verifying the history manifest of one AEW root (ADR-0011; implementation plan R1, R8).
+"""Reading, appending and verifying the history manifest of one AEW root.
 
 Every write goes through a control-store ``Session``, so a transition that archives history commits it together with
 the hot root at the one ADR-0001 commit point: the records first, then any sealed segment, then the tail. Each of
@@ -8,7 +8,7 @@ those writes carries a fault point that crash-safety tests use (``history.after_
 Reads take a root (``manifest.empty_root()`` shape) and never hold the control lock: sealed segments and records are
 immutable, and the tail is checked against the root it is read for. A tail that does not start at the newest sealed
 segment's end or does not end at that root (it was replaced since) is reported as an ``IntegrityError``; callers that
-read outside the lock copy the root and tail together (ADR-0011 audit, plan R2). Damage a read meets (bytes that are
+read outside the lock copy the root and tail together. Damage a read meets (bytes that are
 not UTF-8, a file that cannot be read) is an ``IntegrityError`` too, so verification reports it rather than raising.
 """
 
@@ -49,7 +49,7 @@ _PROVEN: dict[tuple[str, int, str], dict[int, str]] = {}
 _TAIL_PROVEN: set[tuple[str, int, str]] = set()
 
 
-# Whether an operating-system error reading a history file may be transient (review of #178, finding H): on Windows a
+# Whether an operating-system error reading a history file may be transient: on Windows a
 # read during a writer's replace is a sharing violation; on POSIX a replace is an atomic rename, so EACCES, EIO and the
 # like are persistent, and damage.
 TRANSIENT_READ_ERRORS = os.name == "nt"
@@ -88,7 +88,7 @@ class Verification:
 _READ: Any = object()  # read the tail from disk (rather than from a snapshot of its bytes)
 # The records an entry's own record pins by path and hash (an archived unit's evidence, plans, completion record and
 # packs): given the entry and its record's bytes, already verified. The history store knows no record format; the
-# engine passes this so that a verification covers every record reachable from the root (ADR-0011).
+# engine passes this so that a verification covers every record reachable from the root.
 Pinned = Callable[[dict[str, Any], bytes], list[tuple[str, str]]]
 Nested = Callable[[str, bytes], list[tuple[str, str]]]
 
@@ -184,7 +184,7 @@ class History:
 
     def race(self, root: dict[str, Any], pending_tail: dict[str, Any] | None = None) -> str | None:
         """Why a lock-free read of the history for ``root`` (a snapshot's, read without the control lock) failed, when
-        the failure is a race and not damage (review of #178, findings E and F): ``"moved"``, ``"busy"`` or None.
+        the failure is a race and not damage: ``"moved"``, ``"busy"`` or None.
 
         A commit replaces the control file first (its commit point) and then applies its staged writes, the tail among
         them (``ControlStore._commit``), so a reader can meet the tail on either side of the root it holds:
@@ -228,7 +228,7 @@ class History:
             return "moved"
         if end == {"count": root["count"], "h": root["head_h"]}:
             # The history has caught up with the root since the read failed (the commit's apply, marker included,
-            # finished in between: review of #192, nit I). The read was transient only if the same walk the index
+            # finished in between). The read was transient only if the same walk the index
             # sync makes now passes, so damage elsewhere in the history (a sealed segment) stays damage.
             try:
                 for _ in self.walk(root):
@@ -340,7 +340,7 @@ class History:
 
     def authenticate(self, root: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """The history's own copies of ``entries`` (from the derived index), each proven to be the entry ``root`` pins
-        at its sequence number (ADR-0011: the index locates entries, it never vouches for them). An entry that is not
+        at its sequence number (the index locates entries, it never vouches for them). An entry that is not
         is an ``EntryMismatch``; history files that do not prove what the root pins are an ``IntegrityError``. Each
         file is read and proven once per call, however many entries it holds."""
         docs: dict[int, dict[str, Any]] = {}
@@ -363,8 +363,8 @@ class History:
 
     def pinned_entry(self, root: dict[str, Any], seq: int) -> dict[str, Any]:
         """Entry ``seq`` of the history ``root`` pins, proven as ``authenticate`` proves an index row's (the tail may
-        hold later entries), for a reader that has only a position: the raw-history search's locator (register F21,
-        Arm B). An ``IntegrityError`` when ``root`` holds no such entry or its files do not prove it."""
+        hold later entries), for a reader that has only a position: the raw-history search's locator. An
+        ``IntegrityError`` when ``root`` holds no such entry or its files do not prove it."""
         if not isinstance(seq, int) or isinstance(seq, bool) or not 1 <= seq <= root["count"]:
             raise IntegrityError(f"the history root does not hold position {seq!r}")
         sealed = root["sealed_head"]
@@ -507,7 +507,7 @@ class History:
         return report
 
     def unreferenced(self, referenced: set[str]) -> list[str]:
-        """History records on disk that no entry references: benign unreachable objects (ADR-0011), for example a
+        """History records on disk that no entry references: benign unreachable objects, for example a
         bundle pre-written by a migration whose commit never happened."""
         found = {p.relative_to(self.root).as_posix() for pattern in RECORD_GLOBS for p in self.root.glob(pattern)
                  if p.is_file()}

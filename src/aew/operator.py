@@ -27,7 +27,7 @@ from aew.util import IS_WINDOWS
 
 DEFAULT_TIMEOUT_S = 300.0
 
-# Where a credential this authorization releases will go; the CLI sets it from `--print-credential` (ADR-0009).
+# Where a credential this authorization releases will go; the CLI sets it from `--print-credential`.
 TERMINAL_ONLY = "this terminal only"
 credential_destination: ContextVar[str] = ContextVar("aew_credential_destination", default=TERMINAL_ONLY)
 
@@ -44,8 +44,8 @@ def new_code() -> str:
 def challenge(code: str, text: str, *, requested_by: str | None = None, destination: str | None = None,
               instruction: str | None = None, purpose: str | None = None) -> str:
     """The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types
-    back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session
-    (F20.3), naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
+    back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session,
+    naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
     that releases no credential: it names what changes, in place of the credential's destination."""
     from aew.harness.procs import process_chain
 
@@ -65,7 +65,7 @@ def challenge(code: str, text: str, *, requested_by: str | None = None, destinat
 
 
 # The code is the authorization; a model that can run `aew dashboard open` from a shell with a terminal could ask the
-# human for it in chat (lead developer's review of F20.3). The prompt says so, every time.
+# human for it in chat. The prompt says so, every time.
 RELAY_WARNING = "Type it only into a terminal you opened yourself. Never give it to an agent or paste it into a chat."
 
 
@@ -96,9 +96,9 @@ def ask(prompt: str, *, timeout: float = DEFAULT_TIMEOUT_S) -> str:
 
 
 def ask_hidden(prompt: str, *, what: str, timeout: float = DEFAULT_TIMEOUT_S) -> str:
-    """:func:`ask` for a secret: what the operator types is never echoed (CS-4 addendum 12, the Lead credential's
-    prompt). The Windows console read never echoes; on POSIX the terminal's echo is off while it reads. ``what`` names
-    the secret in the refusal when the prompt times out or the terminal closes (review of #316, m6)."""
+    """:func:`ask` for a secret: what the operator types is never echoed. The Windows console read never echoes;
+    on POSIX the terminal's echo is off while it reads. ``what`` names
+    the secret in the refusal when the prompt times out or the terminal closes."""
     ends = (f"the prompt for {what} timed out", f"terminal closed before {what} was entered")
     return _ask_windows(prompt, timeout, ends=ends) if IS_WINDOWS else _ask_posix(prompt, timeout, hidden=True,
                                                                                   ends=ends)
@@ -265,10 +265,10 @@ def _ask_windows(prompt: str, timeout: float, *,
 
 def require_operator_attribution(claimed: bool, authorization: dict[str, str] | None, what: str) -> None:
     """A record that says the operator decided needs the operator's own confirmation, typed back at their terminal
-    (:func:`authorize`): a flag says who decided, it never proves it (operator, 2026-10-06: "if my name is attached to
-    it I should have actually approved"). The guarantee is the CLI's prompt, which asks before it calls the engine,
+    (:func:`authorize`): a flag says who decided, it never proves it. The guarantee is the CLI's prompt, which
+    asks before it calls the engine,
     and the Lead broker's refusal of the flag in a Lead session. This check only makes the engine refuse a caller that
-    did not ask: an in-process Python caller could supply the record itself (PR #103 re-review, N2)."""
+    did not ask: an in-process Python caller could supply the record itself."""
     if claimed and (authorization or {}).get("authorized_by") != "operator-tty":
         raise OperatorAuthorizationRequired(
             f"{what} recorded as the operator's needs the operator's confirmation at their own terminal: the "

@@ -38,7 +38,7 @@ def _blocker_text(unit: dict[str, Any]) -> str:
 
 
 def _priority_text(unit: dict[str, Any], now: dt.datetime | None) -> str:
-    """A Ticket's priority beside its line when it isn't the default (register E227): its level and reason, and how
+    """A Ticket's priority beside its line when it isn't the default: its level and reason, and how
     long a `low` one that has not started has waited, when ``now`` is given (``status``; the generated CURRENT.md
     gives none, so it stays a function of the state)."""
     found = PRIORITY.of(unit)
@@ -115,7 +115,7 @@ def render_current(state: dict[str, Any], project_name: str) -> str:
 
 
 def finished_summary(state: dict[str, Any]) -> dict[str, Any] | None:
-    """Archived work, bounded (ADR-0011; operator 2026-10-01): counts, the most recent units, the history path."""
+    """Archived work, bounded: counts, the most recent units, the history path."""
     counts = (state.get("cold") or {}).get("archived") or {}
     if not (counts.get("done") or counts.get("cancelled")):
         return None

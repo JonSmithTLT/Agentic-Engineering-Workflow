@@ -1,4 +1,4 @@
-"""Control-plane profiling (M3 plan §2.10): ``AEW_PROFILE=<file>`` records where each ``aew`` command spends its
+"""Control-plane profiling: ``AEW_PROFILE=<file>`` records where each ``aew`` command spends its
 time, as one JSON line per command appended to ``<file>``.
 
 Phases are exclusive (a nested phase's time is not counted in its parent):

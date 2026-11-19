@@ -1,10 +1,10 @@
-"""Cold history (ADR-0011): the immutable records of finished work, an append-only manifest that pins them by hash,
-and a derived lookup index.
+"""Store immutable records of finished work and index them for later reads.
 
-- ``manifest``: entries, the hash chain over them (plan R1), and the bounded files they live in.
-- ``store``: reading, appending (inside a control-store transaction), verifying and pre-writing records.
-- ``index``: the rebuildable SQLite lookup index under ``local/``.
+``manifest`` defines the ordered, hash-linked manifest and its segments.
+``store`` reads and verifies the records pinned by that manifest, and
+prepares appends inside the engine's control-store transaction.
+``index`` builds a disposable SQLite lookup index under ``local/``.
 
-Nothing here decides what is archived or when (that is the engine's transaction finalizer, plan R6); it keeps
-whatever it is given immutable, ordered and verifiable.
+The engine decides which records to archive. The manifest remains the
+authority for record identity when the derived index is stale.
 """

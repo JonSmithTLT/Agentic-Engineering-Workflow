@@ -1,4 +1,4 @@
-"""Which AEW processes may write the store (STG-05 CB-09; WIS-00 R2-2).
+"""Which AEW processes may write the store.
 
 Every AEW entry point is in :data:`ENTRY_POINTS` with its kind:
 
@@ -57,9 +57,8 @@ AGENT_ENDPOINT_ENV = "AEW_AGENT_ENDPOINT"  # aew.harness.bridge.ENV_ENDPOINT, na
 # Set in the contained Lead's sandbox (``aew.harness.opencode.lead``, which takes it from here): how AEW's own CLI
 # there behaves, never a boundary (see the module docstring).
 LEAD_CONTAINED_ENV = "AEW_LEAD_CONTAINED"
-# Set beside it to the masks in the Lead's own project, as JSON ``[[path, what put it there], ...]``
-# (``containment.layout.Layout.tree_masks``): how the CLI there explains a write that meets one (STG-05 CS-4,
-# addendum 7).
+# Set beside it to the masks in the Lead's own project, as JSON ``[[path, what put it there],...]``
+# (``containment.layout.Layout.tree_masks``): how the CLI there explains a write that meets one.
 LEAD_MASKS_ENV = "AEW_LEAD_MASKS"
 
 _declared: str | None = None
@@ -117,8 +116,8 @@ def kind() -> str:
 def require_writer(operation: str, *, writes: str | None = None) -> None:
     """Refuse ``operation`` in a non-writer process, before it starts: ``PERMISSION_DENIED``, reason
     ``non_writer_process``. Without ``writes`` the operation takes the control lock (``ControlStore.control_lock``, the
-    one opener); with it, the operation's purpose is the write ``writes`` names under ``.aew``, which is a writer's
-    (review of #231, m7), and the refusal says so."""
+    one opener); with it, the operation's purpose is the write ``writes`` names under ``.aew``, which is a writer's,
+    and the refusal says so."""
     if kind() != NON_WRITER:
         return
     from aew.errors import PermissionDenied

@@ -107,7 +107,7 @@ def sha256_file(path: Path) -> str | None:
 # --------------------------------------------------------------------------- YAML
 
 
-# libyaml when PyYAML was built with it (M3 step 7, m3-performance.md): about 6x faster in both directions on AEW's
+# libyaml when PyYAML was built with it: about 6x faster in both directions on AEW's
 # control state, with the same Python constructors and representers, so the values read and the bytes written are
 # identical (checked on every YAML document of a large project; tests/unit/test_yaml_backends.py).
 _SafeLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -125,7 +125,7 @@ _SafeDumperBase = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
 #
 # The bound is on the document's syntax: one level per mapping or sequence opened. An alias is a leaf, so a value built
 # from aliases can be deeper than the document that holds it; nothing that reads YAML may assume a value's depth is
-# within the bound (review of #236, N2).
+# within the bound.
 YAML_MAX_DEPTH = 64
 YAML_TOO_DEEP = "yaml_too_deep"  # the reason code a ValidationFailed carries for a document past the bound
 _OPENS = (yaml.SequenceStartEvent, yaml.MappingStartEvent)
@@ -203,7 +203,7 @@ def _bounded_dump(data: Any, source: str | None, **options: Any) -> str:
     try:
         return yaml.dump(data, **options)
     except _TooDeepToWrite:
-        # Named here, not in the representer: the refusal says what was refused (review of #236, F3). The key is found
+        # Named here, not in the representer: the refusal says what was refused. The key is found
         # again only on this path, so writing costs nothing for it.
         key = _top_level_key_too_deep(data)
         try:
@@ -218,8 +218,8 @@ def _bounded_dump(data: Any, source: str | None, **options: Any) -> str:
 def _top_level_key_too_deep(data: Any) -> Any:
     """The top-level key of a mapping under which the writer refused, or None. It walks as the writer writes: in
     insertion order, a mapping's key before its value (a top-level key too), each object expanded where it is first met
-    and an alias, a leaf, wherever it is met again, the top-level mapping included (review of #236, R2-F1: shared
-    objects are real, control state's snapshots are one). The empty tuple is the one object never aliased (R3-F1).
+    and an alias, a leaf, wherever it is met again, the top-level mapping included. The empty tuple is the one
+    object never aliased.
     Walked with a stack, not recursion: the data may be nested far deeper than Python's recursion limit."""
     if not isinstance(data, dict):
         return None
@@ -265,10 +265,10 @@ _FLATTEN_IT = f"flatten it to at most {YAML_MAX_DEPTH} levels of mappings and se
 def load_yaml(text: str, *, source: str = "<yaml>", remedy: str = _FLATTEN_IT) -> Any:
     """``text`` as YAML, safely: a syntax error, or a nesting deeper than :data:`YAML_MAX_DEPTH` (reason
     :data:`YAML_TOO_DEEP`), is a ValidationFailed, never a crash. ``remedy`` ends that refusal: what to do instead,
-    for a file whose remedy is not flattening it (review of #236, R2-F3). Every read in AEW passes the bound, the
+    for a file whose remedy is not flattening it. Every read in AEW passes the bound, the
     control store's own files included: their checksums keep out damage, not a writer (a same-account process, a worker
     on Windows, or a git checkout can write them and recompute the hash), so skipping the pass would turn a deep file
-    into a process killed with no error (review of #236, F1). The pass costs 28-43% of a parse, once per version of a
+    into a process killed with no error. The pass costs 28-43% of a parse, once per version of a
     file a process parses (once per CLI command; again after each commit for a long-lived reader): 39 ms at 50 units,
     379 ms at 500 (control state, Windows, libyaml, 2026-10-23)."""
     try:

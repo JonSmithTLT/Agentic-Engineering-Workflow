@@ -11,7 +11,7 @@ The mapping is parsed as data, not taken byte for byte. Scalars are read with YA
 JSON). Every YAML form that would silently change authored text is refused, with a hint: a ``#`` comment after an
 unquoted value (``Finish #1`` would be stored ``Finish``), an unquoted value continued on another line (the line
 break would become a space), a repeated key or two spellings of one option (only the last would be kept), and
-anchors, aliases and tags (independent audit I5).
+anchors, aliases and tags.
 
 Inside a Lead session the expansion happens in the ``aew`` client, so the broker receives the values as argument
 data, never as shell text.
@@ -85,7 +85,7 @@ def _refuse(what: str, at: Any) -> UsageError:
 
 
 def _text(node: Any, source: list[str], key: str) -> str:
-    """One authored value; refused where YAML would change the text as written (independent audit I5)."""
+    """One authored value; refused where YAML would change the text as written."""
     if not isinstance(node, yaml.ScalarNode):
         raise UsageError(f"--fields: {key} must be text or a list of texts, not a nested structure")
     if node.style is None:  # unquoted

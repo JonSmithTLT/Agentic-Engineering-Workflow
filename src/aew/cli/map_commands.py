@@ -1,4 +1,4 @@
-"""`aew map`: the structural codebase map (register F22.1; design v0.5 §2, §3; ADR-0015).
+"""`aew map`: the structural codebase map.
 
 A map is derived navigation context, never authority: no command here takes ``--expect-rev`` or changes control
 state. ``map generate`` writes under ``.aew/local/maps/`` and is Lead-authenticated (Lead-reachable in a Lead

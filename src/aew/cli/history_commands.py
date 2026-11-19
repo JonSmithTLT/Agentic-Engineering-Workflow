@@ -1,4 +1,4 @@
-"""`aew history`: the history surface and the integrity audit (ADR-0011; implementation plan §3)."""
+"""`aew history`: the history surface and the integrity audit."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def _audit(a: argparse.Namespace):
 
 
 def register(sub: argparse._SubParsersAction, *, recall_search: bool = False) -> None:
-    """``recall_search``: register `history search` (register F21, Arm B), which exists only while the adopted execution
+    """``recall_search``: register `history search`, which exists only while the adopted execution
     policy switches it on (``aew.engine.recall.recall_search_enabled``, computed by the caller). Off, the parser is
     exactly the one without it: its help, usage and invalid-choice list do not name it."""
     p = sub.add_parser("history", help="finished work: show, list, follow links, load as reference, audit")

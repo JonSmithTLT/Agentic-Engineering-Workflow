@@ -1,10 +1,10 @@
-"""A ``StageResult`` as the MCP ``text`` block: short for a person, whole for the Lead (E121; ITEMS 53).
+"""A ``StageResult`` as the MCP ``text`` block: short for a person, whole for the Lead.
 
 OpenCode 2.0.18 shows a person this text and never ``structuredContent``: nothing while the tool's row is closed, and
 all of it when the row is opened, with the view pinned to the bottom, so a tall row lands on its last lines
-(``routes/session/index.tsx:2551-2601``; watched on the pinned TUI, 2026-11-04). Its model reads the same text and
-nothing else (``core/src/session/runner/to-llm-message.ts:125-139``). The operator's measure, 2026-11-04: a person has
-to take in what happened at the speed the Lead works. So the text is, in order:
+(``routes/session/index.tsx:2551-2601``). Its model reads the same text and
+nothing else (``core/src/session/runner/to-llm-message.ts:125-139``). The text is ordered so a person
+can scan the result while following the Lead:
 
 * the head: the outcome, the next step, recorded coverage and advisory capability summaries, what happened, and what
   holds the work up. An outcome says what the call got: a wait says how its run ended, or that it timed out, and
@@ -53,7 +53,7 @@ JSON_MARKER = "For the Lead, the result as JSON on the next line."
 JSON_OVER_THE_CUT = (f"{JSON_MARKER} It is over OpenCode's {CUT_BYTES // 1024} KiB: if it is missing below, OpenCode's "
                      "note names the file holding it. OpenCode's `read` shows 2,000 characters of a line, which start "
                      "with the stop and the projection; the shell reads the rest.")
-# Top-level fields no Lead call takes and no guide, role text, hint or refusal asks it to quote (E121's sweep): the
+# Top-level fields no Lead call takes and no guide, role text, hint or refusal asks it to quote: the
 # surface's constant, the two operation classes, and the policy digests the runner already bound. `structuredContent`
 # keeps them. A field not named here stays, so a new field reaches the Lead by default.
 _NOT_ACTED_ON = frozenset({"surface", "base_operation_class", "effective_operation_class", "policy_binding"})
@@ -135,7 +135,7 @@ def _outcome(result: dict[str, Any]) -> str:
         return _one_line(f"{tool}: stopped at {stopped.get('at')} ({stopped.get('boundary')}): "
                          f"{error.get('message')}")
     payload = _payload(result)
-    if payload.get("headline"):  # the engine's own first line for a run that ended without its output (register U8)
+    if payload.get("headline"):  # the engine's own first line for a run that ended without its output
         return _one_line(f"{tool}: {payload['headline']}")
     if payload.get("timed_out"):
         runs = payload.get("statuses") or {payload.get("run"): payload.get("status")}

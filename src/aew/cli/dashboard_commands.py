@@ -1,13 +1,12 @@
-"""`aew dashboard`: serve the read-only dashboard, open a browser session, show its status (register F20.3; the design
-note §4.2 and §5.2; ADR-0005, amendment of 2026-10-05).
+"""`aew dashboard`: serve the read-only dashboard, open a browser session, show its status.
 
-``serve`` and ``open`` are credential-emitting commands (ADR-0009): the one-time session URL goes only to the
+``serve`` and ``open`` are credential-emitting commands: the one-time session URL goes only to the
 operator's terminal unless ``--print-credential`` puts it on standard output for a script, and a Lead session refuses
 both. Authorization is the operator's typed-back code: at this terminal for ``serve``, at the serving process's console
 for ``open``. No flag, environment variable, stdin input or file authorizes a session.
 
-The separate in-process ``aew opencode`` start issues only its first session without a code (operator decision,
-2026-11-07); it changes neither command's authorization here.
+The separate in-process ``aew opencode`` start issues only its first session without a code. Both commands here
+require a code.
 """
 
 from __future__ import annotations
@@ -90,7 +89,7 @@ def _serve(a: argparse.Namespace) -> None:
     except BaseException:
         svc.close()
         raise
-    log = RequestLog(sys.stderr)  # the request log (R23): method, redacted path, status, milliseconds; never blocks
+    log = RequestLog(sys.stderr)  # the request log: method, redacted path, status, milliseconds; never blocks
     log.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%dT%H:%M:%S"))
     logging.getLogger("aew.dashboard").addHandler(log)
     logging.getLogger("aew.dashboard").setLevel(logging.INFO)

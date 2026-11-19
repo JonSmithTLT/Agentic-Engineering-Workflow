@@ -1,4 +1,4 @@
-"""The slice's two fact providers: AEW's own engine state (real) and the labelled fixture world (STG-02).
+"""The slice's two fact providers: AEW's own engine state (real) and the labelled fixture world.
 
 **Real.** A project's committed control state, read lock-free through the dashboard's :class:`StateReader` (the same
 read the provisional dashboard API uses; nothing of that API's envelope or routes is reused). It owns the work units
@@ -138,7 +138,7 @@ class EngineSource:
 
     def execution_policy(self) -> dict[str, Any] | None:
         """The project's execution policy as a launch reads it, through its pin. None when it has none, or when it
-        cannot be read: nothing then says its launches run contained, so its G3 members are held (addendum 7)."""
+        cannot be read: nothing then says its launches run contained, so its G3 members are held."""
         from aew.errors import AEWError
 
         try:

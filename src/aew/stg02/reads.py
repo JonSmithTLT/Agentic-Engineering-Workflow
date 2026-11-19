@@ -34,7 +34,7 @@ class ReadProblem(Exception):
         self.code = code
 
 
-# The one owner an index item may list and its stamp may not name: gap entry STG02-BE-17, register E214.
+# The index can name this owner even when the record's owner stamp cannot.
 STAMPED_AS_CNI = "RESOURCE_POLICY_ISSUER"
 
 
@@ -383,9 +383,9 @@ class Reads:
                             basis)
 
     def _index_item(self, o: dict[str, Any], recipient: str) -> dict[str, Any]:
-        # The item's source is its own owner (OP-01), with that owner's fixture epoch, and its issuer where the fixture
+        # The item's source is its own owner, with that owner's fixture epoch, and its issuer where the fixture
         # world has one, never HEB's. SourceStamp cannot name one owner the entry can, so that item's stamp alone is
-        # CNI's unqualified report of the record, until D-01's next revision (the designer's bridge, register E214). It
+        # The integration owner's unqualified record label in the read contract. It
         # qualifies nothing: wire.stamp sets unqualified. The item's own data stays its real owner's.
         stamped = "CNI" if o["owner"] == STAMPED_AS_CNI else o["owner"]
         s = W.stamp(stamped, "op-record:" + o["operation_ref"], self.fx.owner_epoch(stamped),

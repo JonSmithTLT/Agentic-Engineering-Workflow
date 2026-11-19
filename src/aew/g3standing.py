@@ -1,5 +1,4 @@
-"""G3's standing on this host: whether an owner may accept G3 consent here now (A-37 `G3-12`; the STG-03 hand-off's
-addendum 7, ruling 2; the G3-C brief, PR C1).
+"""G3's standing on this host: whether an owner may accept G3 consent here now.
 
 One function computes it, and every reader prints what it says, so doctor, ``aew g3 request``, a held receipt's note
 and a weaker launch's line all use one reason and one fix. Its conditions, in order, the first failure deciding:
@@ -12,7 +11,7 @@ and a weaker launch's line all use one reason and one fix. Its conditions, in or
   3. **no weaker agent context was live on this host within the window,** in any project (``G3-06``'s window, owned
      by the register as ``WINDOW_S``), from the register of weaker contexts (:mod:`aew.harness.weaker_register`).
 
-Condition 4, "G3 answers", is the owner's consume call itself (G3-C's PR C2). The readers that are not an owner add a
+Condition 4, "G3 answers", is the owner's consume call itself. The readers that are not an owner add a
 probe that consumes nothing (:func:`aew.g3client.probe`). The standing is computed per call and never cached.
 """
 
@@ -24,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-# The confirmer's install path (G3-14), as `g3/install.sh`'s CONFIRM_LINK makes it: restated here, as the client
+# The confirmer's install path, as `g3/install.sh`'s CONFIRM_LINK makes it: restated here, as the client
 # restates REQUEST_SOCK, and held to the installer by a test
 CONFIRMER = "/usr/local/bin/aew-g3-confirm"
 INSTALL = "sudo sh g3/install.sh --operator <account> --wheelhouse <dir> --aew-wheel <aew-*.whl>"
@@ -156,7 +155,7 @@ def standing(policy: dict[str, Any] | None = None, *, project: bool = True, now:
 
 
 def weaker_launch_line(*, kind: str, project: str | None) -> str | None:
-    """What a weaker launch's line adds on a G3 host (addendum 7): when G3 counts again here, and, where the launch is
+    """What a weaker launch's line adds on a G3 host: when G3 counts again here, and, where the launch is
     weaker because its project's policy allows it, for that project while the policy says so. An eval lane is weaker
     whatever its project's policy says, so its line gives the host clause alone. None where G3 is not installed."""
     from aew.harness import weaker_register as W

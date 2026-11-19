@@ -24,7 +24,7 @@ def _check(name: str, status: str, detail: str) -> dict[str, str]:
 
 
 # Windows stays outside the enforced vertical gate, and UNQUALIFIED, until its containment exists and passes its
-# qualification; that state is never silently absent (operator decision 2026-10-11). The gate's verdicts and the docs
+# qualification; that state is never silently absent. The gate's verdicts and the docs
 # begin the same way.
 WINDOWS_UNQUALIFIED = "Windows: UNQUALIFIED (excluded from the enforced gate)"
 WINDOWS_WHY = ("runs here have workdir separation only: no OS filesystem containment, no isolation between runs, and "
@@ -44,7 +44,7 @@ def platform_qualification(platform_name: str | None = None) -> dict[str, str] |
 
 def environment_checks() -> list[dict[str, str]]:
     """The host's checks, each run through one guard: a check that raises is reported as FAIL with what it raised,
-    and the other checks still run (doctor reports, never crashes; review of #230, m5)."""
+    and the other checks still run."""
     checks: list[dict[str, str]] = []
     for name, check in (("platform", platform_qualification), ("python", _python), ("git", _git),
                         ("modules", _modules), ("yaml", _yaml), ("harness", _harness),
@@ -89,7 +89,7 @@ def _modules() -> list[dict[str, str]]:
 
 
 def _yaml() -> dict[str, str]:
-    from aew.util import yaml_backend  # the step-7 speed-up depends on it (m3-performance.md P1; M3 audit A2)
+    from aew.util import yaml_backend  # these reads avoid taking the writer lock
 
     if yaml_backend() == "libyaml":
         return _check("yaml", "PASS", "libyaml: PyYAML's C parser and emitter read and write the control state")
@@ -114,16 +114,16 @@ def _harness() -> dict[str, str]:
 
 
 def _capabilities() -> list[dict[str, str]]:
-    """One line per capability of the register (STG-15, CAP-1), read from the status ``aew capability list`` shows
-    (S01-21): the host's, so shown outside a project too. WARN, never FAIL, where one is not usable: no provider is
-    required for AEW to run (CAPR-12)."""
+    """One line per capability of the register, read from the status ``aew capability list`` shows
+    These are host checks, so show them outside a project too. WARN, never FAIL, where one is not usable: no provider is
+    required for AEW to run."""
     from aew.capability import ops
 
     return [_check(name, status, detail) for name, status, detail in ops.doctor_checks()]
 
 
 def g3_check(engine: Any = None, *, platform: str | None = None) -> dict[str, str] | None:
-    """The `g3` line (addendum 7, ruling 2; G3-C's PR C1), on Linux only: PASS when G3 counts, else WARN with the
+    """The `g3` line, on Linux only: PASS when G3 counts, else WARN with the
     standing's reason and fix, never FAIL, since G3 is optional. In a project it judges the project's policy, as a
     launch reads it; outside one, conditions 1 and 3, and says condition 2 is per project. The probe that consumes
     nothing says whether the service answers."""
@@ -143,7 +143,7 @@ def g3_check(engine: Any = None, *, platform: str | None = None) -> dict[str, st
 
 
 def run(cwd: str | None = None, *, refresh: bool = False, run_checks: bool = False) -> dict[str, Any]:
-    """Every check. Beyond the structural ones, two that run something (register E153; the designer's ruling): the
+    """Every check. Beyond the structural ones, two that run something: the
     harness's model list, read by default as a launch reads it and cached (``refresh`` reads it again); and the
     project's checks, run once on a disposable copy only with ``run_checks``, else a WARN that they were not."""
     project_checks: list[dict[str, str]] = []
@@ -213,7 +213,7 @@ def _switch_offers(engine: Any) -> list[dict[str, str]]:
 def readiness_findings(engine: Any) -> list[str]:
     """The readiness rows (:func:`aew.engine.readiness.readiness_checks`) a start shows: each FAIL and WARN, as one
     entry with its cause and fix; empty when every row passes. It never refuses and never raises: a policy it cannot
-    read is the start's own to report (register E125)."""
+    read is the start's own to report."""
     from aew.engine import readiness
 
     try:

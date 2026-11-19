@@ -156,7 +156,7 @@ class PackInputs:
     open_findings: list[dict[str, Any]] = field(default_factory=list)
     failure_evidence: dict[str, Any] | None = None
     card: dict[str, Any] | None = None
-    # M2 (ADR-0007/0008): hierarchy, pinned inputs, the record under review, parent children.
+    # Hierarchy, pinned inputs, the record under review, parent children.
     hierarchy: list[dict[str, Any]] = field(default_factory=list)
     inherited: dict[str, Any] | None = None
     inputs: list[dict[str, Any]] = field(default_factory=list)
@@ -165,9 +165,9 @@ class PackInputs:
     subject: dict[str, Any] | None = None
     children: list[dict[str, Any]] = field(default_factory=list)
     aggregate_diffstat: str | None = None
-    # ADR-0011: historical records the Lead loaded as reference (``aew history load``), pinned at dispatch.
+    # Historical records the Lead loaded as reference (``aew history load``), pinned at dispatch.
     history: list[dict[str, Any]] = field(default_factory=list)
-    # Register F22.1 (plan §5.4): the structural-map slice, rendered (``aew.maps.slices``); None when the switch is off
+    # The rendered structural-map slice (``aew.maps.slices``); None when the switch is off
     # or the role's context does not name codebase_map, and then the pack is exactly what it was without maps.
     codebase_map: list[str] | None = None
 
@@ -397,7 +397,7 @@ def _check_results(p: PackInputs) -> list[str]:
 
 
 def _hierarchy(p: PackInputs) -> list[str]:
-    """The ancestor chain and inherited obligations; siblings are never included (ADR-0007)."""
+    """The ancestor chain and inherited obligations; siblings are never included."""
     if not p.hierarchy and not p.inherited:
         return []
     lines = ["## Place in the work hierarchy (ancestors only)", ""]
@@ -630,7 +630,7 @@ def sections(p: PackInputs) -> list[Section]:
             "Implementer claims (NOT evidence — establish each outcome yourself):",
             *_bullets([f"files changed: {', '.join(s.get('files_changed', [])) or 'not reported'}",
                        f"checks run: {', '.join(s.get('checks_run', [])) or 'not reported'}"])], cuttable=True))
-    if p.codebase_map is not None:  # last of the source-and-evidence tier, so the budget cuts it first (plan §5.4)
+    if p.codebase_map is not None:  # last of the source-and-evidence tier, so the budget cuts it first
         out.append(_lines_section("codebase-map", EVIDENCE, ["", *p.codebase_map], cuttable=True))
     return [Section("contract", CONSTRAINTS, _launch_contract(p, {s.name for s in out})), *out]
 

@@ -1,4 +1,4 @@
-"""The carrier's key ledger and the fixture HEB owner's operation records, in one SQLite file (STG-02).
+"""The carrier's key ledger and the fixture HEB owner's operation records, in one SQLite file.
 
 **Compare-and-fence across processes** (the slice's push-back 3). The profile models a key lookup, HEB's state check
 and its one effect as one atomic step. Here each submission runs in one ``BEGIN IMMEDIATE`` transaction over this
@@ -9,7 +9,7 @@ lock wait is bounded (:data:`BUSY_TIMEOUT_S`); a timeout is a ``503 owner_unavai
 **Retention** (push-back 4; the contract leaves durations open, these are the slice's choices):
 
 - a receipt is valid for the world's ``receipt_valid_s`` (900 s) after it is issued; then an identical retry is
-  ``409 unresolved_no_redispatch`` (CS-04 step 4), and a new effect needs a new key;
+  ``409 unresolved_no_redispatch``, and a new effect needs a new key;
 - the stored receipt and member outcomes are kept :data:`RECEIPT_RETAIN_S` after that, then dropped;
 - the key itself and its request digest are **never** dropped: a key that came back unused would let a lost
   response's retry dispatch a second time. A key whose receipt was dropped is ``409 unresolved_no_redispatch``;
@@ -94,7 +94,7 @@ class Txn:
     def __init__(self, c: sqlite3.Connection) -> None:
         self.c = c
 
-    # ------------------------------------------------------------------ read entitlement (SW-07, SW-08)
+    # ------------------------------------------------------------------ read entitlement
 
     def entitled(self, recipient: str) -> bool:
         """Only a stated entitlement counts: a recipient with no row is not entitled (CS-04 step 1, "or the world does
@@ -104,7 +104,7 @@ class Txn:
 
     def seed_entitlement(self, recipients: list[str]) -> None:
         """Record the world's stated entitlements at start. A grant the world no longer states is dropped (review
-        R2-M2: an earlier world's statement is not this world's); a recorded withdrawal is kept across restarts."""
+        An earlier world's statement is not this world's); a recorded withdrawal is kept across restarts."""
         granted = [row["recipient"] for row in self.c.execute("SELECT recipient FROM entitlement WHERE entitled = 1")]
         for r in granted:
             if r not in recipients:
@@ -116,7 +116,7 @@ class Txn:
         self.c.execute("INSERT INTO entitlement (recipient, entitled) VALUES (?, ?) "
                        "ON CONFLICT (recipient) DO UPDATE SET entitled = excluded.entitled", (recipient, int(entitled)))
 
-    # ------------------------------------------------------------------ the key ledger (CS-03, CS-04, CS-08)
+    # ------------------------------------------------------------------ the key ledger
 
     def key(self, installation: str, recipient: str, client_key: str) -> dict[str, Any] | None:
         row = self.c.execute("SELECT * FROM keys WHERE installation = ? AND recipient = ? AND client_key = ?",
@@ -137,7 +137,7 @@ class Txn:
                        (installation, recipient, client_key, full, json.dumps(receipt, sort_keys=True),
                         json.dumps(members, sort_keys=True), W.utc(now), receipt["source_valid_until"]))
 
-    # ------------------------------------------------------------------ the HEB owner's records (OP-08)
+    # ------------------------------------------------------------------ the HEB owner's records
 
     def add_owner_op(self, record: dict[str, Any], issued_at: datetime) -> None:
         self.c.execute("INSERT INTO owner_ops VALUES (?, ?, ?, ?, ?, ?, ?)",

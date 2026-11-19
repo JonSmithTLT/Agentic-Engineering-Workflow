@@ -1,12 +1,11 @@
 """The dashboard contract as data: load the accepted OpenAPI document, hash it, and compile its response schemas into
-``jsonschema`` validators (register F20.2: every response is validated against the contract in the tests).
+``jsonschema`` validators.
 
 The contract's schema objects are JSON Schema 2020-12 (OpenAPI 3.1); the ``x-`` extension keywords are ignored by the
 validator, as the specification says they must be. A ``$ref`` of the form ``#/components/schemas/<Name>`` is resolved
 against the whole document, so each validator's root is the document itself with the wanted schema at its top.
 
-**Versions and compatibility (register F20.8; the maps and history search change note,
-``docs/design/proposals/dashboard-maps-and-history-search-v0.1.md``).** The accepted contract may be any ``0.1.x`` at
+**Versions and compatibility.** The accepted contract may be any ``0.1.x`` at
 or above ``0.1.2`` (:data:`CONTRACT_SERIES`): a rule, not a list, so the web developer's next minor version needs no
 edit here. A minor version only adds; what it may not change is decided by :func:`compatibility`, one element-wise
 check used for every comparison (the new contract against 0.1.2, the packaged build's contract against the accepted
@@ -54,13 +53,13 @@ RESPONSE_SCHEMAS: dict[str, str] = {
     "/history/{id}": "HistoryResponse",
     "/attention": "AttentionListResponse",
     "/activity": "ActivityListResponse",
-    # contract 0.1.3 (register F20.8, S1)
+    # contract 0.1.3
     "/maps": "MapsResponse",
     "/maps/structural": "StructuralListResponse",
     "/maps/structural/{root}": "StructuralDetailResponse",
     "/maps/structural/{root}/inputs": "StructuralInputsResponse",
     "/maps/diff": "MapDiffResponse",
-    "/history/search": "HistorySearchResponse",  # conditional (register F20.8, S2)
+    "/history/search": "HistorySearchResponse",  # conditional
 }
 ERROR_SCHEMA = "Error"
 METHODS = ("get", "head")

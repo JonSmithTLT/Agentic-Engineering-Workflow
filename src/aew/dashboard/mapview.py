@@ -1,5 +1,4 @@
-"""The maps projections' pure part: allowlists, caps, the byte cut and the typed diff (register F20.8, S1; the change
-note ``docs/design/proposals/dashboard-maps-and-history-search-v0.1.md`` §4.2 and Appendix A).
+"""The maps projections' pure part: allowlists, caps, the byte cut and the typed diff.
 
 A stored map is derived context, and its record is trusted no further than its schema (``codebase-map.schema.json``),
 which bounds only the top-level section lists: the item objects, ``limits`` and every string are open, and an
@@ -179,7 +178,7 @@ def _vocabulary(rules_sha: str, data_json: str) -> dict[str, frozenset[str]]:
 
 def vocabulary(rules: Rules) -> dict[str, frozenset[str]]:
     """The installed generator's fixed vocabulary, by field: the values ``structural.py`` writes and the installed
-    rule table's own (change note §4.2). A value outside it never reaches a response."""
+    rule table's own. A value outside it never reaches a response."""
     return _vocabulary(rules.sha256, json.dumps(rules.data, sort_keys=True))
 
 
@@ -262,7 +261,7 @@ def project_item(raw: Any, spec: dict[str, Field], vocab: dict[str, frozenset[st
                 elif isinstance(value, str) and value in vocab[f.kind]:
                     kept = value
                 else:
-                    raise _Drop  # an unknown vocabulary value: the whole item goes (change note §4.2)
+                    raise _Drop  # an unknown vocabulary value: the whole item goes
                 if kept is None:
                     if f.required:
                         raise _Drop
@@ -398,7 +397,7 @@ LIMITS = {"tracked_paths": {"seen": INT, "capped": "bool"},
 
 
 def project_limits(raw: Any, tally: Tally) -> dict[str, Any]:
-    """``limits``, allowlisted field by field: nothing else under it is projected (the change note §4.2)."""
+    """``limits``, allowlisted field by field: nothing else under it is projected."""
     out: dict[str, Any] = {}
     if not isinstance(raw, dict):
         tally.dropped_fields += 1
@@ -522,7 +521,7 @@ UNPROVEN = {
 
 def map_freshness(fresh: dict[str, Any], tally: Tally) -> dict[str, Any]:
     """``maps.freshness.freshness``'s answer as a ``MapFreshness``: STALE and UNKNOWN stay visible with their reasons
-    (T5-INV-10)."""
+    ."""
     status = str(fresh.get("status"))
     reasons = []
     for cause in fresh.get("reasons") or []:

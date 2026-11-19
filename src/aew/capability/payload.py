@@ -1,4 +1,4 @@
-"""A provider's payload: the pinned fetch, the offline import and the check of the pin (STG-15, A-38: CAPR-03, CAPR-04).
+"""A provider's payload: the pinned fetch, the offline import and the check of the pin.
 
 A payload is one executable, taken from a release archive or released bare. Both are pinned: the download by its
 SHA-256 and size (``archive_sha256``, ``archive_size``), the executable by its own SHA-256 and size. The download's pin
@@ -33,7 +33,7 @@ CHUNK = 1 << 16
 
 TAR_GZ, ZIP, EXECUTABLE = "tar.gz", "zip", "executable"
 ARCHIVES = {".tar.gz": TAR_GZ, ".zip": ZIP, ".whl": ZIP}  # a source's ending, and the archive it names
-# Archives AEW does not read: a source ending so is refused, never taken for a bare executable (review of #349, m2)
+# Archives AEW does not read: a source ending so is refused, never taken for a bare executable
 UNREAD = (".tar.xz", ".tgz", ".tar.bz2", ".tar.zst", ".7z", ".gz", ".xz", ".bz2", ".zst", ".rar", ".tar")
 
 
@@ -71,7 +71,7 @@ def fetch(payload: dict[str, Any]) -> bytes:
         raise
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         # `http.client`'s own errors (a bad proxy port, a proxy that does not answer in HTTP) are none of the
-        # others (quick check of #330, m-b)
+        # others
         # Never the error's own text: it can carry a proxy's URL with its credentials (the designer's rule 1)
         code = fetch_reason(exc)
         raise Unavailable(f"the pinned payload could not be fetched from {shown}: {FETCH_REASONS[code]}",
@@ -139,7 +139,7 @@ def member(data: bytes, payload: dict[str, Any]) -> bytes:
     executable's download is the executable: it is checked against the executable's pin as it stands."""
     if kind(payload["source"]) == EXECUTABLE:
         # The second check of these bytes: every caller checked them against the download's pin, which validation
-        # makes the executable's own, so this fails only if a caller skips that check (review of #349, n1)
+        # makes the executable's own, so this fails only if a caller skips that check
         return _pinned_body(data, payload, "the downloaded executable")
     name = payload["member"]
     try:
@@ -161,7 +161,7 @@ def member(data: bytes, payload: dict[str, Any]) -> bytes:
         raise PinMismatch(f"the pinned archive holds no regular file {name}", reason="member_missing",
                           member=name) from None
     except (zipfile.BadZipFile, tarfile.TarError, OSError, EOFError, zlib.error, RuntimeError,
-            NotImplementedError) as exc:  # the last three: an encrypted entry, an unknown method, damaged data (F7)
+            NotImplementedError) as exc:  # the last three: an encrypted entry, an unknown method, damaged data
         raise PinMismatch(f"the pinned archive cannot be read ({exc})", reason="archive_unreadable") from None
     return _pinned_body(body, payload, f"the archive's {name}")
 
@@ -197,7 +197,7 @@ def path_of(name: str, command: str, payload: dict[str, Any], directory: Path | 
 
 
 def verify(path: Path, payload: dict[str, Any]) -> str | None:
-    """None when the installed executable matches its pin; otherwise why not. Run at every check (CAPR-03)."""
+    """None when the installed executable matches its pin; otherwise why not. Run at every check."""
     digest = hashlib.sha256()
     try:
         with open(path, "rb") as fh:

@@ -1,5 +1,4 @@
-"""What a contained context gets of the register: one lookup that never misses (STG-15, A-38: CAPR-04, CAPR-12; the
-designer's CAP-1 ruling 1).
+"""What a contained context gets of the register: one lookup that never misses.
 
 OpenCode's ripgrep lookup is ``which("rg", PATH + <bin>)``, then ``<bin>/rg``, and only then a download, with no switch
 to turn it off (measured in its source, 2.0.18, ``core/src/ripgrep/binary.ts``). So every contained context has its
@@ -11,14 +10,14 @@ first`` it holds one entry under the record's command, which is one of:
 * AEW's failing stub, which prints the cause and exits non-zero, so the harness's lookup still ends here.
 
 A record of ``path: own_name`` gets a link in a second directory, last on ``PATH``, so the project keeps the host's
-tool under that name (CAPR-04), and no stub: nothing looks it up unasked. One loop over the records does all of it, so
+tool under that name, and no stub: nothing looks it up unasked. One loop over the records does all of it, so
 a new record needs no new mechanism.
 
 Two steps, around the sandbox's self-test (``probe.self_test``), which runs each candidate's health check inside:
-:func:`place` makes the entries before the sandbox exists, from what the host can see, and :func:`settle` rewrites
+:func:`place` makes the entries before the sandbox exists, from what the host can see, and:func:`settle` rewrites
 them from what the sandbox saw. A copy that matches its pin but cannot run there never serves, and a host copy the
 sandbox cannot see (a dangling link, which ``which`` would pass over) becomes the stub. Neither ever refuses a launch:
-no provider is required for AEW to run (CAPR-12).
+no provider is required for AEW to run.
 """
 
 from __future__ import annotations
@@ -100,7 +99,7 @@ def plan(directory: Path | None = None, *, state: dict[str, Any] | None = None,
 def _needed_first(item: tuple[str, dict[str, Any]]) -> tuple[bool, str]:
     """The plan's order, which the sandbox's self-test checks in, under one budget for every tool (``probe``'s
     ``TOOLS_BUDGET_S``): the tools the harness needs first, then by name, so an optional tool never spends what a
-    needed one's check needs (review of #349, m1)."""
+    needed one's check needs."""
     name, entry = item
     return not records.needed(entry["record"] or {}), name
 
@@ -222,7 +221,7 @@ def settle(root: Path, tools: tuple[Tool, ...], seen: dict[str, Any]) -> dict[st
 
 
 def safe_plan() -> tuple[Tool, ...]:
-    """:func:`plan`, whatever goes wrong: a launch never fails on the register (CAPR-12), and with nothing known of it
+    """:func:`plan`, whatever goes wrong: a launch never fails on the register, and with nothing known of it
     there is no entry to make, so the harness's own lookup is what remains."""
     try:
         return plan()

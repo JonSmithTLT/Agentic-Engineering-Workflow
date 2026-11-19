@@ -1,11 +1,11 @@
-"""Wire constants and builders shared by the slice's D-01 reads and O-01 commands (STG-02).
+"""Wire constants and builders shared by the slice's D-01 reads and O-01 commands.
 
 Everything here restates nothing normative that a vendored adopted file already holds: header values, Problem
 shapes and stamp shapes are the adopted 0.3.4 / 0.2 ones, and the tests check every emitted body against the vendored
 schemas (:mod:`aew.stg02.adopted`).
 
 **Stamps.** The slice never mints a qualified stamp. A qualified ``SourceStamp`` needs an owner-issued renewal with
-its own proof and finite validity (D01-WR-12..14), and no AEW owner issues one today; a renewal made up by this
+its own proof and finite validity, and no AEW owner issues one today; a renewal made up by this
 backend would be the carrier renewing an owner's conclusion, which the wire forbids. So a fact read from AEW's own
 engine state is stamped with its real identity (``aew:`` fact and epoch) and ``qualification: unqualified``; a fact
 served from the fixture world says so with a ``fixture:`` prefix and is unqualified too; an owner with no source at
@@ -102,7 +102,7 @@ RENEWAL_NONE: dict[str, Any] = {"kind": "none", "source_proof_ref": None, "valid
 def stamp(owner: str, fact_ref: str, epoch: str, version: str, observed_at: str, *, coverage_ref: str,
           issuer_ref: str) -> dict[str, Any]:
     """An unqualified report of an owner fact we can name (a real AEW record or a labelled fixture). Its currentness
-    is not established by any owner renewal, so it is never ``present_current`` (OP-03)."""
+    is not established by any owner renewal, so it is never ``present_current``."""
     return {"owner": owner, "fact_ref": fact_ref, "source_epoch": epoch, "source_version": version,
             "coverage_ref": coverage_ref, "observed_at": observed_at, "qualification": "unqualified",
             "observation_state": "unknown", "renewal": dict(RENEWAL_NONE), "closures": [],
@@ -140,10 +140,10 @@ def set_digest(req: dict[str, Any]) -> str:
 
 
 def full_digest(req: dict[str, Any]) -> str:
-    """CS-03: the client key binds the whole submitted request."""
+    """The client key binds the whole submitted request."""
     return hashlib.sha256(canonical(req)).hexdigest()
 
 
 def intent_digest(intent: dict[str, Any]) -> str:
-    """A-24 SW-04: a delegated grant is bound to the exact intent by this digest."""
+    """A delegated grant is bound to the exact intent by this digest."""
     return hashlib.sha256(canonical(intent)).hexdigest()

@@ -1,4 +1,4 @@
-"""The client side of the typed Lead surface inside a Lead session (F15.1 plan §4, §6).
+"""The client side of the typed Lead surface inside a Lead session.
 
 A transport inside a Lead session never runs the surface itself: it forwards each call to the session's Lead broker
 (``lead.tool``), which holds the Lead credential and runs the one runner. This module holds no credential and imports

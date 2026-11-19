@@ -1,4 +1,4 @@
-"""Conditional requests: the strong validator and ``If-None-Match`` (design note §4.12, R19; F20.4).
+"""Conditional requests: the strong validator and ``If-None-Match``.
 
 ``ETag: "<sha256-hex>"`` of ``scope + "\\n" + canonical_json(body without generated_at)``. The scope is the request
 path, the project and the normalized query (filters, limit, cursor), so two scopes with equal bodies never share a

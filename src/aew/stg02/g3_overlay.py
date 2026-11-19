@@ -3,8 +3,7 @@
 The sealed files are byte-pinned (:mod:`aew.stg02.adopted`), so a protected action that has a real owner today cannot be
 added to them. The overlay carries A-39's ``SET_STEERING_MODE`` forward from ``docs/contracts/A-43/``, a test pinning
 the equality, with one difference: the owner label is ``ADC``, because the pinned G3 wire allows only four owners and
-A-43's ``R01`` is not one of them. It is a bridge until O-01 convergence folds it in (the designer's ruling on G3-C's PR
-C3; the operator, 2026-11-08: "option 1 makes the most sense").
+A-43's ``R01`` is not one of them.
 
 **Who reads what.** The G3 service and the G3 client's set checks read this module. ``adopted``'s accessors and the
 carrier (``stg02.commands``) stay sealed only, so an O-01 set naming an overlay action fails the carrier's set check

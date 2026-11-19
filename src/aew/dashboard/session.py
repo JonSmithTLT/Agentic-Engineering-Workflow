@@ -1,12 +1,12 @@
-"""The dashboard's operator session (design note §4.1 to §4.3; ADR-0005, amendment of 2026-10-05).
+"""The dashboard's operator session (ADR-0005).
 
 A browser session is a credential of the kind ``operator_session``: the token record's shape, held only in this
-process's :class:`SessionTable`, verified by the engine's own ``authority.lookup`` over that table. It authenticates a
+process's:class:`SessionTable`, verified by the engine's own ``authority.lookup`` over that table. It authenticates a
 browser to the local server and authorizes nothing in the engine. The raw secret exists here between minting and the
 one-time exchange, then only as its verifier; it is never written to a file or logged.
 
 Scope provenance is explicit: ``operator-tty`` for serve/open after the typed-back code, ``operator-start`` for the
-first no-code session opened by ``aew opencode`` (designer ruling, 2026-11-10). Neither grants engine authority.
+first no-code session opened by ``aew opencode``. Neither grants engine authority.
 
 Delivery is a one-time URL ``/session/<code>`` (256 random bits, ten minutes, single use) that the browser exchanges
 for the ``aew_session`` cookie (``HttpOnly``, ``SameSite=Strict``, ``Max-Age`` to the session's expiry). Revocation is
@@ -32,7 +32,7 @@ COOKIE = "aew_session"
 MAX_SESSIONS = 32
 CODE_TTL_S = 600.0
 # An expired record is kept this long so a stale cookie is answered SESSION_EXPIRED (the engine's "credential
-# expired"), not SESSION_REQUIRED as an unknown id would be (lead developer's review of F20.3).
+# expired"), not SESSION_REQUIRED as an unknown id would be.
 EXPIRED_GRACE = timedelta(days=7)
 SUPERSEDED = "superseded: session limit"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -146,7 +146,7 @@ class SessionTable:
         return credential, record
 
     def cookie(self, credential: str, record: dict[str, Any]) -> str:
-        """The ``Set-Cookie`` value that hands the credential to the browser (R10)."""
+        """The ``Set-Cookie`` value that hands the credential to the browser."""
         remaining = int((parse_time(record["expires_at"]) - parse_time(self.clock())).total_seconds())
         return f"{COOKIE}={credential}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max(remaining, 0)}"
 
@@ -179,7 +179,7 @@ class SessionTable:
     # ------------------------------------------------------------------ lifecycle
 
     def clear(self) -> None:
-        """Every session ends with the serving process (R4)."""
+        """Every session ends with the serving process."""
         self.tokens.clear()
         self._pending.clear()
 

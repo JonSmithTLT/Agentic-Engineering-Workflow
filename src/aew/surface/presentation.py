@@ -1,4 +1,4 @@
-"""Description-only compact catalog variant (ADR-0017 D33). Names, schemas and annotations keep their meaning."""
+"""Description-only compact catalog variant. Names, schemas and annotations keep their meaning."""
 
 from __future__ import annotations
 

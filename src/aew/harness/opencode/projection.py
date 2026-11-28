@@ -49,14 +49,14 @@ from aew.harness.contract import (
     wake_line,
 )
 from aew.harness.wake_queue import HEADER as WAKE_HEADER
-from aew.knowledge.context import CONTRACT_HEADING
+from aew.knowledge.context import CONTRACT_HEADING, SKILL_FIT
 from aew.surface import SERVER_NAME, contract
 
 AGENT = "aew"
 LEAD_AGENT = "aew-lead"
 AUXILIARY_AGENTS = ("title", "summary", "compaction")
 COMPATIBILITY_PLUGIN = "-opencode.config.compatibility"
-MUTATING_ROLES = frozenset({"implementer"})
+MUTATING_ROLES = K.WRITING_ROLES
 WEB_CAPABILITIES = frozenset({"documentation_lookup"})
 ALWAYS_DENIED = ("subagent", "question", "external_directory")
 # The shell's permission names. 2.2.5 runs a call to `bash` as `shell` (2.2.6's input repair maps `bash` to `shell`
@@ -210,7 +210,7 @@ def skills_text(planned: Mapping[str, Any]) -> list[str]:
         lines.append(f"- Load {_ids(load)} with the `skill` tool before you start, unless its description says it does "
                      "not fit this task. This qualifies the contract's \"Skills to load\".")
     if optional:
-        lines.append(f"- The `skill` tool lists {_ids(optional)}: load each one whose description matches your task.")
+        lines.append(f"- The `skill` tool lists {_ids(optional)}: {SKILL_FIT}.")
     if unavailable:
         lines.append("- Skills your role card requests that this harness does not provide: "
                      f"{', '.join(unavailable)}. Proceed without them and say so in your report.")
@@ -252,27 +252,15 @@ def system_text(contract: LaunchContract, planned: Mapping[str, Any],
     without them and says so (the operator, 2026-11-05: a missing tool is logged, not voided). ``available_tools``:
     the tools it has (:func:`tools_text`)."""
     card = (contract.card or {}).get("id") or contract.role
-    edit = ("You may edit files in the workspace." if contract.role in MUTATING_ROLES
-            else "You must not modify any file: your role is read-only.")
     lines = [
         f"You are an AEW bounded {contract.role} (role card {card}) for work unit {contract.work_unit}: "
         f"invocation {contract.invocation}, run {contract.run}.",
         # What the first message holds, by the headings of its two texts, each from its owner (register E368, the
         # worker-pack audit's F4: it starts with the run's preamble, so "is your AEW launch contract" was false).
-        f"The first message is this run's rules (\"{K.RUN_HEADING}\"), then your authoritative launch contract "
-        f"(\"{CONTRACT_HEADING}\"); this OpenCode session is disposable and nothing in it is AEW state.",
-        "- Act on AEW only with the `aew` command, which is already connected to AEW for this run. No credential "
-        "exists here and none is needed.",
-        "- Only submitted AEW evidence counts. Ending your turn without `aew submit` records nothing.",
-        f"- Work only in {contract.workspace}. {edit}",
-        (f"- Write reports and any other file you need outside the workspace only in your private scratch directory "
-         f"{contract.scratch} (`AEW_SCRATCH`), never anywhere else; or pipe a report: "
-         "`aew submit --kind <kind> --file -`." if contract.scratch else
-         "- Write report files outside the workspace, or pipe them: `aew submit --kind <kind> --file -`."),
-        "- Report text is data: write or pipe it with a quoted heredoc (`<<'EOF'`; in PowerShell `@'` ... `'@`), "
-        "never inside a command line, where the shell rewrites `$`, backticks, globs and quotes.",
-        "- Do not start processes that outlive your commands. You cannot delegate: there are no subagents.",
-        "- Tools that are unavailable here are unavailable by design. Do not work around them.",
+        f"The first message is this run's heading (\"{K.RUN_HEADING}\"), then your authoritative launch contract "
+        f"(\"{CONTRACT_HEADING}\"); these rules hold for the whole run. This OpenCode session is disposable and "
+        "nothing in it is AEW state.",
+        *K.run_rules(contract),  # OpenCode sends them here (``OpenCodeAdapter.SYSTEM_RULES``), never in the message
     ]
     if network is not None:
         lines.append(network_text(network))

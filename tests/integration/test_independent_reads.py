@@ -61,6 +61,9 @@ def record_file(lab: HarnessLab, wid: str, evidence_id: str) -> str:
 
 def test_a_reviewers_run_cannot_open_the_implementers_report_or_an_earlier_review_and_gets_its_pack_and_the_diff(
         lab, tmp_path):
+    """Its pack, too, when it reads it again: the sandbox shows the run's own stored pack and no other (register
+    E368), and `aew context show` of its own invocation prints that pack, the facts AEW selected from the records it
+    cannot open among them."""
     wid, report = implemented(lab, tmp_path)
     earlier = record_file(lab, wid, review(lab.project, wid, disposition="changes_required", findings=[
         {"id": "F1", "severity": "major", "summary": "an earlier reviewer's finding", "location": "calc/core.py"}]))
@@ -70,9 +73,13 @@ def test_a_reviewers_run_cannot_open_the_implementers_report_or_an_earlier_revie
         {"do": "read", "path": earlier},
         {"do": "shell", "command": f"ls -A {unit}"},
         {"do": "read", "path": "calc/core.py"},  # the workspace, with the change under review
+        {"do": "shell", "command": f"ls -A {lab.aew_root / 'local' / 'packs'}"},
+        {"do": "aew", "args": ["context", "show", "INV-0003"]},
     ])
     # a second reviewer card while the first review is outstanding: the same work, judged again independently
-    run = lab.lead("invoke", "create", wid, "--card", "security_reviewer", "--launch")["launch"]["run"]
+    launched = lab.lead("invoke", "create", wid, "--card", "security_reviewer", "--launch")
+    run = launched["launch"]["run"]
+    assert launched["invocation"] == "INV-0003"  # numbered in order: the implementer, the earlier reviewer, this one
     lab.wait(run)
     assert lab.step(run, 0) == {"readable": False, "error": "FileNotFoundError"}
     assert lab.step(run, 1) == {"readable": False, "error": "FileNotFoundError"}
@@ -82,6 +89,12 @@ def test_a_reviewers_run_cannot_open_the_implementers_report_or_an_earlier_revie
     prompt = (runlog.run_dir(lab.aew_root, run) / "harness" / "prompt.md").read_text(encoding="utf-8")
     assert "## Implementation facts" in prompt and "## Change under review" in prompt and "+def subtract" in prompt
     assert CLAIM not in prompt and REASONING not in prompt
+    assert open(lab.step(run, 4)["stdout_file"], encoding="utf-8").read().split() == ["INV-0003"]
+    shown = lab.step(run, 5)
+    assert shown["exit"] == 0, shown
+    facts = next(line for line in shown["stdout"].splitlines() if line.startswith("- Files changed: "))
+    assert "## Implementation facts" in shown["stdout"] and "calc/core.py" in facts, facts  # the stored pack's facts
+    assert CLAIM not in shown["stdout"] and REASONING not in shown["stdout"]
     assert lab.record(run)["containment"]["self_test"]["rows"]["7"]["ok"] is True
 
 

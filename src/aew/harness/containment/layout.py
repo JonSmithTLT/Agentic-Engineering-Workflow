@@ -1863,7 +1863,8 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
             runs: str | os.PathLike[str] | None = None, env: Mapping[str, str] | None = None,
             network: str = SHARED, net_dir: str | None = None,
             state_dir: str | os.PathLike[str] | None = None, tools: tuple[Any, ...] | None = None,
-            skills_dir: str | os.PathLike[str] | None = None, work_unit: str | None = None,
+            skills_dir: str | os.PathLike[str] | None = None,
+            pack: str | os.PathLike[str] | None = None, work_unit: str | None = None,
             aew_root: str | os.PathLike[str] | None = None) -> Layout:
     """The layout of a run of ``role`` in ``scope``. Creates the run's private directories (and, for a writing
     role, its private git state). Raises ``ContainmentUnavailable`` when the role has no layout, bubblewrap is
@@ -1877,12 +1878,14 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
     made here and bound back writable like the run's own directories. ``tools`` is what the context gets of the
     capability register (``aew.capability.bind.plan``; default: this host's, as every launch's). ``skills_dir`` is the
     run's copy of its skills, made before the layout (``aew.skills.deliver``): bound read-only and protected when it
-    exists, and not bound at all when it does not, so a missing skill never refuses a launch. ``work_unit`` is the unit
-    a dispatched run works on, in the project's AEW root ``aew_root`` (the engine's, its owner's: ``Kernel.aew_root``):
-    for a run of one of the :data:`INDEPENDENT_ROLES`, that unit's evidence and coordination-thread directories are
-    masked, each made first when it is not there yet so what is written later is not seen either, and its check logs
-    are bound back read-only (:func:`_withheld_evidence`). A sandbox with no unit (a check's own, ``aew doctor``'s)
-    withholds nothing: no model runs in it."""
+    exists, and not bound at all when it does not, so a missing skill never refuses a launch. ``pack`` is the run's own
+    pinned pack, its launch contract, under the project's `.aew/local`: bound read-only, alone, over that mask, and
+    protected, so the run reads its own contract again (`aew context show`) and no other invocation's (register
+    E368). ``work_unit`` is the unit a dispatched run works on, in the project's AEW root ``aew_root`` (the engine's,
+    its owner's: ``Kernel.aew_root``): for a run of one of the :data:`INDEPENDENT_ROLES`, that unit's evidence and
+    coordination-thread directories are masked, each made first when it is not there yet so what is written later is
+    not seen either, and its check logs are bound back read-only (:func:`_withheld_evidence`). A sandbox with no unit
+    (a check's own, ``aew doctor``'s) withholds nothing: no model runs in it."""
     access = WORKSPACE_ACCESS.get(role)
     if access is None:
         raise ContainmentUnavailable(f"role {role!r} has no containment layout; its runs are refused", role=role)
@@ -1995,6 +1998,10 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
     hide_runs = [_real(local)] if local.is_dir() else []  # no .aew: not an AEW root, so no lock to hide
     if runs is not None and os.path.isdir(runs) and not any(_within(_real(runs), h) for h in hide_runs):
         hide_runs.append(_real(runs))
+    if pack is not None and os.path.isfile(pack) and not os.path.islink(pack):  # its own path, never a link's target
+        own_pack = _real(pack)
+        readonly += [own_pack] if own_pack not in readonly else []
+        protected += [own_pack] if own_pack not in protected else []
     withheld, logs = _withheld_evidence(role, aew_root, work_unit)
     hide_runs += [p for p in withheld if p not in hide_runs]
     readonly += [p for p in logs if p not in readonly]

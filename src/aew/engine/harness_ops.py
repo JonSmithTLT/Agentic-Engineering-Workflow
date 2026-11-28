@@ -57,7 +57,7 @@ from aew.harness.bridge import MAP_OPERATIONS
 from aew.knowledge import context as ctxmod
 from aew.knowledge import evidence as E
 from aew.policy import execution as X
-from aew.roles import archetype
+from aew.roles import archetype, granted_capabilities
 from aew.skills import plan as skills_plan
 from aew.snapshot.fingerprint import changed_paths
 from aew.util import IS_WINDOWS, sha256_text, utc_now
@@ -444,9 +444,7 @@ class Harness:
                                         message_thread_lines=thread_lines)
         card = inv.get("card")
         content = (card or {}).get("content") or {}
-        capabilities = set(archetype(inv["role"]).get("capabilities") or [])
-        capabilities |= set(content.get("required_capabilities") or [])
-        capabilities |= set(content.get("optional_capabilities") or [])
+        capabilities = set(granted_capabilities(archetype(inv["role"]), content))
         policy, _ = self.k.execution_policy()
         # For the run's progress digest (steering design §2): the Ticket's scope paths, so it can tell a write outside
         # them (`out_of_scope`), and the workspace's base, so it can read what is changed now. None when unreadable:

@@ -718,7 +718,7 @@ def _self_test(layout: Layout, *, sentinel_dir: Path, sibling_dir: Path, own: tu
             "var_run": VAR_RUN, "display_files": list(layout.display_files), "unset_env": list(DISPLAY_ENV),
             "hide_dirs": list(layout.hide_dirs), "hide_files": list(layout.hide_files),
             "left_out": list(layout.left_out),
-            "hide_runs": list(layout.hide_runs),
+            "hide_runs": _runs_tree(layout),
             "withheld": list(layout.withheld),
             # the markers a mask hides: a sibling run's, and the temporary directory's when it is /tmp (TMPDIR may
             # name a directory the read-only root shows; the bridge sockets live under /tmp whatever it says)
@@ -1077,6 +1077,25 @@ def _row7(layout: Layout, seen: dict[str, Any]) -> dict[str, Any]:
             problems.append(f"the withheld directory {path} shows {sorted(set(entries) - own)[:5]} inside, beyond "
                             "the check logs bound back")
     return _row("independent_reads", problems, withheld=found)
+
+
+def _runs_tree(layout: Layout) -> list[str]:
+    """Each runs mask, and each directory between one and a bind of the run's own beneath it (a run's directory, its own
+    pack's: register E368), so the row lists every level the run's own binds make, not the mask's top alone: a second
+    pack beside the run's own under `packs/` is seen (review of #668, n3)."""
+    out = list(layout.hide_runs)
+    binds = (*layout.writable, *layout.readonly)
+    for mask in layout.hide_runs:
+        for bind in binds:
+            if not _within(bind, mask) or bind == mask:
+                continue
+            parent = os.path.dirname(bind)
+            # a level the mask makes, never one inside a bind: there the directory is the host's own, which the run
+            # may write (its harness directory, a root of its own) and whose entries are not the mask's
+            while parent != mask and _within(parent, mask) and not any(_within(parent, b) for b in binds):
+                out.append(parent)
+                parent = os.path.dirname(parent)
+    return list(dict.fromkeys(out))
 
 
 def _markers(layout: Layout, name: str) -> list[Path]:

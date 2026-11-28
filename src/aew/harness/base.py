@@ -70,6 +70,10 @@ class HarnessAdapter(ABC):
     # which join the execution policy's egress allowlist (F28 §3.4).
     PROVIDER_RELAY = False
     EGRESS: tuple[str, ...] = ()
+    # Register E368: whether the harness sends a run's rules (``contract.run_rules``) in a system text of its own,
+    # which a compaction keeps. An adapter that does not gets them in the run's first message (``contract.preamble``),
+    # so every run is told them, whatever its harness.
+    SYSTEM_RULES = False
 
     def __init__(self, tree: ProcessTree, run_dir: Path, emit: Callable[[dict[str, Any]], None]) -> None:
         self.tree = tree

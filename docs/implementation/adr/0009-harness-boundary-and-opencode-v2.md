@@ -2419,3 +2419,38 @@ still apply. See the [coordination amendment](0017-coordination-messages.md#amen
 Launch and relaunch bind the prior run of the named invocation, or `none` when the invocation has no run. The locked launch checks the current run, active invocation and Lead authority before rotating the credential. A changed run requires a new decision. The state revision still identifies durable dispatch and launch commits.
 
 [Adopted control-binding amendment](../../design/scoped-control-bindings-amendment-2026-11-25.md).
+
+## Amendment 2026-11-28 — a contained run reads its own launch contract, and only its own (register E368)
+
+The worker-pack rewrite gives every run a pointer to its contract, `aew context show <invocation> --section
+<heading>`, to read a section again after a compaction (the run's rules carry it). In a contained run, what the pointer
+reads is fixed by the launch, never by a variable the run could change.
+
+**The limit:** "only its own" holds where the run's sandbox masks `.aew/local`, that is, in a run contained by the
+layout (Linux). A run without OS filesystem containment (on Windows, `workdir_separation_only`, or one that
+`allow_weaker` lets start uncontained) sees every stored pack, and `context show` there prints any of them.
+
+- **The layout binds the run's own pinned pack**, `.aew/local/packs/<invocation>/pack.md`, read-only and protected,
+  alone, over the `.aew/local` mask (`layout.for_run`'s `pack`). The supervisor writes the pinned text there first
+  when the file is missing or differs (`supervisor.own_pack`): it is rebuildable local data, and the launch already
+  holds the pinned text (`launch.pack`). The self-test's runs-mask row lists every level the run's own binds make
+  under a mask, and allows only what they bind there, so a second pack beside the run's own under `packs/` fails it.
+- **`aew context show` in a run reads only a stored pack:** the run's own, the one its sandbox shows. Any other id is
+  refused before anything of it is read, `PERMISSION_DENIED` with reason `not_own_invocation`, naming the command for
+  the run's own. A non-writer that sees a stored pack but not the one asked for is refused the same way, whatever its
+  variables say. With `--section`, it prints the sections whose `##` heading starts with the text given; an unknown
+  one is `USAGE` with reason `no_such_section` and the pack's headings.
+- **Where a run's rules are sent:** `contract.run_rules` owns them (the `aew` command and the credential, submitted
+  evidence, the workspace, the private scratch directory, report text as data, coordination, map reads, the pointer).
+  A harness that sends them in a system text of its own says so (`HarnessAdapter.SYSTEM_RULES`, true for OpenCode),
+  and the supervisor records it on the contract (`rules_in_system`): the first message then holds only its heading
+  and a line saying where they are. Any other harness gets every rule in the first message, so every run is told
+  them, its scratch directory among them (the M3 live finding M3-D6), whatever its harness. A pack read with no run
+  (by a person, or a process the operator starts) gets no run's rules, as before: it holds its own commands and
+  write-back, and that process's first `aew` command, with no run and no credential, is refused with what to do
+  (`cli.work_commands.NO_INVOCATION_AUTHORITY`).
+- **Unchanged:** the operator's and the Lead's `context show` on the host, and the contained Lead's, whose sandbox
+  shows no stored pack and renders one without writing (STG-05 CB-09).
+- Tests: `tests/integration/test_containment.py` (`test_a_runs_sandbox_shows_its_own_pack_alone_and_read_only`) and
+  `tests/integration/test_non_writer_reads.py` (`test_a_run_reads_its_own_launch_contract_and_a_section_of_it`,
+  `test_a_run_asking_for_another_invocations_contract_is_refused`).

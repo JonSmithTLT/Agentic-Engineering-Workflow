@@ -245,8 +245,15 @@ def ideal_path_options() -> dict[str, list[str]]:
 
 
 def worker_commands() -> set[str]:
-    """The commands a worker runs through its run's custody bridge (bridge.OPERATIONS: `check.run` is `check run`)."""
-    return {op.replace(".", " ") for op in bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_OPERATIONS}
+    """The commands a worker runs: through its run's custody bridge (bridge.OPERATIONS: `check.run` is `check run`),
+    and the local reads its operations grant it, by the command its texts print (``context.OPERATION_COMMANDS`` for an
+    operation off the bridge: `context.read` is `context show`; register E368, review of #668 n2)."""
+    from aew.knowledge.context import OPERATION_COMMANDS
+
+    local = {" ".join(command.strip("`").split()[1:3]) for op, command in OPERATION_COMMANDS.items()
+             if op not in bridge.OPERATIONS}
+    bridged = bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_OPERATIONS
+    return {op.replace(".", " ") for op in bridged} | local
 
 
 def dests(name: str) -> set[str]:
@@ -2145,7 +2152,7 @@ def test_the_walk_and_the_ideal_path_are_the_live_ones():
     assert rows["configure"] == ["init"]  # its options are `ideal_path_options`'s: they're no words of the command
     assert ideal_path_options() == {"init": ["--check-command", "--model", "--provider"]}
     assert worker_commands() == {"whoami", "check run", "submit", "message reply", "message read", "message wait",
-                                 "map show", "map search"}
+                                 "map show", "map search", "context show"}  # its local read (E368)
 
 
 # Each enforced check fails, naming the item, on the drift it exists to catch.

@@ -353,6 +353,7 @@ def catalog_routes(catalog: list[dict[str, Any]], table: U.SemanticsTable) -> di
 
 
 class OpenCodeAdapter(HarnessAdapter):
+    SYSTEM_RULES = True  # the agent's system text (``projection.system_text``) sends them
     name = "opencode"
     # Use the local HTTP socket-operation timeout as the heartbeat bound. The whole call can take longer.
     STEERING_BOUND_S = REQUEST_TIMEOUT_S

@@ -1041,12 +1041,15 @@ def _runs_tree(layout: Layout) -> list[str]:
     pack's: register E368), so the row lists every level the run's own binds make, not the mask's top alone: a second
     pack beside the run's own under `packs/` is seen (review of #668, n3)."""
     out = list(layout.hide_runs)
+    binds = (*layout.writable, *layout.readonly)
     for mask in layout.hide_runs:
-        for bind in (*layout.writable, *layout.readonly):
+        for bind in binds:
             if not _within(bind, mask) or bind == mask:
                 continue
             parent = os.path.dirname(bind)
-            while parent != mask and _within(parent, mask):
+            # a level the mask makes, never one inside a bind: there the directory is the host's own, which the run
+            # may write (its harness directory, a root of its own) and whose entries are not the mask's
+            while parent != mask and _within(parent, mask) and not any(_within(parent, b) for b in binds):
                 out.append(parent)
                 parent = os.path.dirname(parent)
     return list(dict.fromkeys(out))

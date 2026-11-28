@@ -1860,7 +1860,8 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
             runs: str | os.PathLike[str] | None = None, env: Mapping[str, str] | None = None,
             network: str = SHARED, net_dir: str | None = None,
             state_dir: str | os.PathLike[str] | None = None, tools: tuple[Any, ...] | None = None,
-            skills_dir: str | os.PathLike[str] | None = None, work_unit: str | None = None) -> Layout:
+            skills_dir: str | os.PathLike[str] | None = None, work_unit: str | None = None,
+            aew_root: str | os.PathLike[str] | None = None) -> Layout:
     """The layout of a run of ``role`` in ``scope``. Creates the run's private directories (and, for a writing
     role, its private git state). Raises ``ContainmentUnavailable`` when the role has no layout, bubblewrap is
     missing, or a bind would reach the store's path. ``project`` is the authoritative project root (bound read-only
@@ -1874,7 +1875,8 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
     capability register (``aew.capability.bind.plan``; default: this host's, as every launch's). ``skills_dir`` is the
     run's copy of its skills, made before the layout (``aew.skills.deliver``): bound read-only and protected when it
     exists, and not bound at all when it does not, so a missing skill never refuses a launch. ``work_unit`` is the unit
-    a dispatched run works on: for a run of one of the :data:`INDEPENDENT_ROLES`, that unit's evidence directory is
+    a dispatched run works on, in the project's AEW root ``aew_root`` (the engine's, its owner's: ``Kernel.aew_root``):
+    for a run of one of the :data:`INDEPENDENT_ROLES`, that unit's evidence directory is
     masked, made first when it is not there yet so a record written later is not seen either, and its check logs are
     bound back read-only (:func:`_withheld_evidence`). A sandbox with no unit (a check's own, ``aew doctor``'s)
     withholds nothing: no model runs in it."""
@@ -1990,7 +1992,7 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
     hide_runs = [_real(local)] if local.is_dir() else []  # no .aew: not an AEW root, so no lock to hide
     if runs is not None and os.path.isdir(runs) and not any(_within(_real(runs), h) for h in hide_runs):
         hide_runs.append(_real(runs))
-    withheld, logs = _withheld_evidence(role, project, work_unit)
+    withheld, logs = _withheld_evidence(role, aew_root, work_unit)
     hide_runs += [p for p in withheld if p not in hide_runs]
     readonly += [p for p in logs if p not in readonly]
     protected += [p for p in logs if p not in protected]  # AEW's own output: the self-test finds it unwritable
@@ -2012,20 +2014,18 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
     return layout
 
 
-def _withheld_evidence(role: str, project: str | os.PathLike[str],
+def _withheld_evidence(role: str, aew_root: str | os.PathLike[str] | None,
                        work_unit: str | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """``(withheld, bound back)`` for a run of ``role`` on ``work_unit`` (:data:`INDEPENDENT_ROLES`): the unit's
     evidence directory, masked like a runs directory (an empty tmpfs, then read-only), and its check logs
     (``evidence.logs_dir``), bound back read-only, as a verifier's `aew check run` names its log for the shell. Both
     are made now when missing: a mask needs its directory, and a record or log written during the run then lands
-    behind it or in the bind. ``((), ())`` for any other role, for no unit, and in a directory that is not an AEW
-    root."""
-    aew_root = Path(project) / ".aew"
-    if role not in INDEPENDENT_ROLES or not work_unit or not aew_root.is_dir():
+    behind it or in the bind. ``((), ())`` for any other role, and for no unit or AEW root."""
+    if role not in INDEPENDENT_ROLES or not work_unit or aew_root is None or not os.path.isdir(aew_root):
         return (), ()
     if Path(work_unit).name != work_unit or work_unit in {".", ".."}:  # a unit's id, never a path
         raise ContainmentUnavailable(f"work unit {work_unit!r} is not a unit's id; the launch is refused",
                                      work_unit=work_unit, reason="not_a_work_unit")
-    logs = evidence.logs_dir(aew_root, work_unit)
+    logs = evidence.logs_dir(Path(aew_root), work_unit)
     logs.mkdir(parents=True, exist_ok=True)
-    return (_real(evidence.evidence_dir(aew_root, work_unit)),), (_real(logs),)
+    return (_real(evidence.evidence_dir(Path(aew_root), work_unit)),), (_real(logs),)

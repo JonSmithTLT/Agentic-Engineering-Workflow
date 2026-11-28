@@ -136,7 +136,7 @@ def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapt
         layout, label = containment.establish(
             role=role, scope=scope, workspace=workspace, run_dir=run_dir, scratch=scratch, bridge_dir=bridge_dir,
             policy=policy, project=str(project), bridge=bridge, egress_policy=allow, skills_dir=skills_dir,
-            work_unit=work_unit)
+            work_unit=work_unit, aew_root=str(aew_root))
         # The relay's absence is known only now: under allow_weaker a sandbox that could not be established runs the
         # harness on the host's network with no relay, whatever the policy's network mode (E123 review, M1)
         unrelayed = layout is None or not layout.private_network

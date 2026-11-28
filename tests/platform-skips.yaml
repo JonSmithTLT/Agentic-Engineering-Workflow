@@ -572,7 +572,7 @@ skipped:
       as the reviewer's case: a symlink needs a privilege on Windows, and /dev and /proc are Linux's. Covered on Linux.
     tests/unit/test_containment_layout.py::test_a_secret_that_links_into_the_sandboxs_own_dev_or_proc_masks_nothing_there[lead]: >-
       as the reviewer's case: a symlink needs a privilege on Windows, and /dev and /proc are Linux's. Covered on Linux.
-    tests/integration/test_containment.py::test_the_self_test_records_rows_1_to_6_on_the_label_of_a_passing_run: >-
+    tests/integration/test_containment.py::test_the_self_test_records_every_row_on_the_label_of_a_passing_run: >-
       Linux bubblewrap containment (STG-05 CS-2, CS-3b); Windows has no OS filesystem or network containment. Covered
       on Linux (CI and the Rocky 8 lane); the rows' judgement is tested on every platform in
       tests/unit/test_containment_probe.py.
@@ -631,7 +631,7 @@ skipped:
       Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
       Linux (CI and the Rocky 8 lane); the layout and the rows' judgement are tested on every platform in
       tests/unit/test_containment_layout.py and tests/unit/test_containment_probe.py.
-    tests/integration/test_lead_containment.py::test_the_leads_self_test_passes_rows_1_to_6_with_its_relayed_terminal_and_any_public_egress: >-
+    tests/integration/test_lead_containment.py::test_the_leads_self_test_passes_every_row_with_its_relayed_terminal_and_any_public_egress: >-
       Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
       Linux (CI and the Rocky 8 lane); the layout and the rows' judgement are tested on every platform in
       tests/unit/test_containment_layout.py and tests/unit/test_containment_probe.py.

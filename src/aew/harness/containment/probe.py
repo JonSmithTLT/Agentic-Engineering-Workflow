@@ -805,13 +805,18 @@ def _settled(layout: Layout, seen: dict[str, Any]) -> dict[str, Any]:
         return {}
 
 
+# The self-test's rows, by number: CB-12's rows 1 to 6, and row 7 (register F35). Every layout runs every row (a row
+# that does not apply to a layout records that it claims nothing), so a label lists these; :func:`_rows` owns them.
+ROWS = ("1", "2", "3", "4", "5", "6", "7")
+
+
 def _rows(layout: Layout, seen: dict[str, Any], *, written: tuple[Path, bytes], sibling: Path,
           name: str, net: dict[str, Any] | None = None, tty: Mapping[str, Any] | None = None,
           stores: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
     """CB-12's rows 1 to 6, and row 7, judged on the host from what the probe saw. Each row says what it checked."""
-    return {"1": _row1(layout, seen, net), "2": _row2(layout, seen, net), "3": _row3(seen), "4": _row4(seen, tty),
-            "5": _row5(layout, seen, written=written, sibling=sibling, name=name), "6": _row6(seen, stores or []),
-            "7": _row7(layout, seen)}
+    return dict(zip(ROWS, (_row1(layout, seen, net), _row2(layout, seen, net), _row3(seen), _row4(seen, tty),
+                           _row5(layout, seen, written=written, sibling=sibling, name=name), _row6(seen, stores or []),
+                           _row7(layout, seen)), strict=True))
 
 
 def _row(name: str, problems: list[str], **facts: Any) -> dict[str, Any]:

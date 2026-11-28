@@ -609,7 +609,7 @@ def lead_establish(lab: LeadLab, monkeypatch, *, terminal: bool = True, mode: st
                        relayed_terminal={"forbid": None} if terminal else None)
 
 
-def test_the_leads_self_test_passes_rows_1_to_6_with_its_relayed_terminal_and_any_public_egress(lead_lab, monkeypatch):
+def test_the_leads_self_test_passes_every_row_with_its_relayed_terminal_and_any_public_egress(lead_lab, monkeypatch):
     """CS-4 outcome 6: the launch self-test runs on the Lead's own layout, every row passes and is on the label with
     the network mode: row 1 under any-public (R-6 refuses the host's own port), row 4's Lead form (its controlling
     terminal is the relayed one), row 6 (`.aew` a read-only mount point below the writable tree)."""
@@ -617,7 +617,7 @@ def test_the_leads_self_test_passes_rows_1_to_6_with_its_relayed_terminal_and_an
     try:
         assert layout is not None and label["filesystem"] == C.CONTAINED
         rows = label["self_test"]["rows"]
-        assert sorted(rows) == ["1", "2", "3", "4", "5", "6", "7"]
+        assert sorted(rows) == list(probe.ROWS)
         assert {n: r["reason"] for n, r in rows.items() if not r["ok"]} == {}
         assert label["network"]["mode"] == L.PROXY_ONLY and rows["1"]["mode"] == L.PROXY_ONLY
         assert rows["1"]["egress_refused"]["why"] == "a host address (R-6)"

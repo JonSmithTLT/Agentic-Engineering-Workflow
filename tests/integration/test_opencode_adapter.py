@@ -34,7 +34,7 @@ from aew.capability import consent
 from aew.engine.api import Engine
 from aew.harness import contract as K
 from aew.harness import operator_endpoint, runlog, steering_loop, weaker_register
-from aew.harness.containment import netns
+from aew.harness.containment import netns, probe
 from aew.harness.opencode import adapter as opencode_adapter
 from aew.harness.opencode import projection
 from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VERSIONS
@@ -1278,7 +1278,7 @@ def test_no_route_closing_control_is_a_harness_permission_rule(lab, tmp_path):
     finally:
         host.close()
     for seen, rows_seen in ((from_run, rows), ([steps[i] for i in range(3)], lead_rows)):
-        assert sorted(rows_seen) == list("123456") and all(r["ok"] for r in rows_seen.values()), rows_seen
+        assert sorted(rows_seen) == list(probe.ROWS) and all(r["ok"] for r in rows_seen.values()), rows_seen
         write, reach, parent = seen
         assert write["wrote"] == [] and set(write["refused"].values()) == {"EROFS"}, write
         assert reach == {"connected": False, "error": "ECONNREFUSED"}, reach

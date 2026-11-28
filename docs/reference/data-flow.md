@@ -56,7 +56,9 @@ flowchart LR
     proc_aew --> path_state
     proc_aew --> path_work
     proc_aew_dashboard_serve --> path_local
+    proc_aew_harness_supervisor --> path_evidence
     proc_aew_harness_supervisor --> path_local
+    proc_aew_harness_supervisor --> path_work
     proc_aew_kit_main --> path_gitignore
     proc_aew_kit_main --> path_knowledge
     proc_aew_kit_main --> path_local
@@ -123,7 +125,7 @@ flowchart LR
 | `.gitignore` | other entries of .aew | `aew`, `aew.kit.__main__` | - | - | - |
 | `coordination` | other entries of .aew | `aew` | `aew` | yes | yes |
 | `decisions` | other entries of .aew | `aew` | - | - | yes |
-| `evidence` | other entries of .aew | `aew` | `aew` | - | yes |
+| `evidence` | other entries of .aew | `aew`, `aew.harness.supervisor` | `aew` | - | yes |
 | `history` | other entries of .aew | `aew` | - | yes | yes |
 | `knowledge` | other entries of .aew | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | - | - |
 | `local` | masked from a contained run | `aew`, `aew dashboard serve`, `aew.harness.supervisor`, `aew.kit.__main__` | `aew`, `aew dashboard serve`, `aew.harness.supervisor`, `aew.kit.__main__` | yes | yes |
@@ -134,7 +136,7 @@ flowchart LR
 | `reports` | other entries of .aew | - | - | yes | yes |
 | `roles` | other entries of .aew | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | - | - |
 | `state` | the control store | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | yes | yes |
-| `work` | other entries of .aew | `aew` | `aew` | yes | yes |
+| `work` | other entries of .aew | `aew`, `aew.harness.supervisor` | `aew` | yes | yes |
 
 ## Not drawn
 

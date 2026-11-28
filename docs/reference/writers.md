@@ -29,6 +29,10 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 
 ## `evidence`
 
+- `evidence/doctor/logs`
+  - `aew.harness.containment.layout:_withheld_evidence` (direct: Path.mkdir)
+- `evidence/{}/logs`
+  - `aew.harness.containment.layout:_withheld_evidence` (direct: Path.mkdir)
 - `evidence/{}/logs/{}-check-{}-{}.log`
   - `aew.engine.evidence_ops:EvidenceCommands.check_run` (direct: create_exclusive)
   - `aew.engine.validation_ops:Validation._bind_evidence` (direct: create_exclusive)
@@ -737,6 +741,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.nonmutating_ops:NonMutating.work_accept` (store-transaction: session.write)
 - `work/{}/coordination`
   - `aew.engine.coordination_ops:Coordination._write` (direct: Path.mkdir)
+  - `aew.harness.containment.layout:_withheld_evidence` (direct: Path.mkdir)
   - `aew.history.store:prewrite` (direct: Path.mkdir)
 - `work/{}/coordination/{}.jsonl`
   - `aew.engine.coordination_ops:Coordination._write` (direct: open)

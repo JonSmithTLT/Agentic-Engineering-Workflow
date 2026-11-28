@@ -1136,7 +1136,7 @@ class EvidenceCommands:
                                                     archived=self.archive.archived_credential)
             seq = E.next_seq(self.k.aew_root, work_id)
             eid = f"{inv_id}-check-{check_id}-{seq}"
-            log_rel = f"evidence/{work_id}/logs/{eid}.log"
+            log_rel = E.log_rel(work_id, eid)
             create_exclusive(self.k.aew_root / log_rel, run["log"])
             meta = {
                 "schema": "aew/evidence/v1", "id": eid, "kind": "check_result", "work_unit": work_id,

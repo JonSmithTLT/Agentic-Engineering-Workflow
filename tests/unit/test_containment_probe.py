@@ -149,6 +149,27 @@ def test_row_5_fails_where_a_path_left_out_of_its_directory_is_there_inside(tmp_
     assert unreported["ok"] is False and "did not report the paths left out" in unreported["reason"]
 
 
+def test_row_7_fails_where_an_independent_roles_withheld_evidence_shows_a_record_or_is_not_a_read_only_tmpfs():
+    """Register F35: row 7 checks the sandbox, not the layout's word: the withheld directory must be a read-only tmpfs
+    listing only the logs bound back into it; a record listed, a writable or missing mask, or no report fails it. A
+    layout that withholds nothing claims nothing."""
+    unit, logs = "/p/.aew/evidence/T-1", "/p/.aew/evidence/T-1/logs"
+    layout = L.Layout(role="verifier", access="read", bwrap="/usr/bin/bwrap", writable=(), readonly=(logs,),
+                      hide_runs=(unit,), withheld=(unit,))
+    good = {"listing": ["logs"], "type": "tmpfs", "readonly": True}
+    assert probe._row7(layout, {"withheld": {unit: good}})["ok"] is True
+    for change, says in (({"listing": ["logs", "INV-1-impl-1.md"]}, "shows ['INV-1-impl-1.md'] inside"),
+                         ({"type": "ext4"}, "is not a read-only tmpfs inside"),
+                         ({"readonly": False}, "is not a read-only tmpfs inside"),
+                         ({"listing": None}, "is missing inside")):
+        row = probe._row7(layout, {"withheld": {unit: {**good, **change}}})
+        assert row["ok"] is False and says in row["reason"], (change, row)
+    assert probe._row7(layout, {})["ok"] is False
+    implementer = L.Layout(role="implementer", access="write", bwrap="/usr/bin/bwrap", writable=(), readonly=())
+    assert probe._row7(implementer, {}) == {"name": "independent_reads", "ok": True, "reason": None, "withheld": [],
+                                            "claim": "none: the implementer's run withholds no evidence"}
+
+
 def test_an_unreadable_table_is_an_error_the_row_fails_on(monkeypatch):
     def unreadable(**_kw):
         raise FileNotFoundError(2, "No such file or directory", "/proc/net/unix")

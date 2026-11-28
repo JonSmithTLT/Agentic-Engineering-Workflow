@@ -26,7 +26,7 @@ from lead_session import KEYS, RECENT_MODELS, SECRET, Upstream, at_the_terminal,
 from aew import skills
 from aew.capability import ops as capability
 from aew.harness import procs, wake_queue
-from aew.harness.containment import netns
+from aew.harness.containment import netns, probe
 from aew.harness.opencode import lead, projection
 from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VERSIONS
 
@@ -69,7 +69,7 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
         assert out["exit"] == 0, (done["stdout"].split(procs.TERMINAL_LEAVE)[0][-3000:], transcript)
         assert (out["seat"], out["opencode"]) == ("held by your AEW_LEAD_TOKEN", TESTED_VERSIONS[0])
         label = out["containment"]
-        assert label["filesystem"] == "os_readonly_roots" and sorted(label["self_test"]["rows"]) == list("123456")
+        assert label["filesystem"] == "os_readonly_roots" and sorted(label["self_test"]["rows"]) == list(probe.ROWS)
         assert all(r["ok"] for r in label["self_test"]["rows"].values())
         assert label["network"]["mode"] == "proxy_only" and label["network"]["egress_policy"] == "any_public"
         run_dir = lab.aew_root / "local" / "harness" / "runs" / label["session"]

@@ -1073,7 +1073,7 @@ commands:
     refusals: [PROJECT_NOT_FOUND, USAGE]
   - name: context show
     home: diagnostic
-    users: [operator, lead]
+    users: [operator, lead, worker]
     journeys: []
     mutates: "no"
     mutates_basis: "a read: its handler only reads the committed state or local telemetry"

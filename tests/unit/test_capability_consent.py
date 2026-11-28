@@ -832,7 +832,10 @@ def test_the_pack_splits_a_cards_capabilities_by_whether_a_tool_serves_them(monk
     card = {"display_name": "X", "role": "x", "extends": "implementer", "purpose": "p",
             "required_capabilities": required, "optional_capabilities": optional}
     inputs = ctxmod.PackInputs.__new__(ctxmod.PackInputs)
-    for name, value in {"card": card, "role": "implementer", "role_def": roles.archetype("implementer"),
+    # the card's own capabilities alone: a run's archetype adds its own (roles.granted_capabilities, held by
+    # test_pack_truth.test_a_pack_names_every_capability_its_run_holds)
+    for name, value in {"card": card, "role": "implementer",
+                        "role_def": {**roles.archetype("implementer"), "capabilities": []},
                         "scope": "ticket"}.items():
         object.__setattr__(inputs, name, value)
     lines = ctxmod._card_section(inputs)

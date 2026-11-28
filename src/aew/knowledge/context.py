@@ -8,8 +8,9 @@ created.
 
 A pack says nothing about the credential: neither its value nor how `aew` gets one. The pack is pinned at dispatch and
 a dispatch without ``--launch`` can be launched later, so one text serves both ways a role runs. The fact belongs to
-the text that knows the mode: a harness run's preamble (``aew.harness.contract.preamble``), or for a process with no
-run and no credential, the refusal of its first `aew` command (``aew.cli.work_commands.NO_INVOCATION_AUTHORITY``).
+the text that knows the mode: a harness run's rules (``aew.harness.contract.run_rules``, in its system text or, for a
+harness with none, its first message), or for a process with no run and no credential, the refusal of its first `aew`
+command (``aew.cli.work_commands.NO_INVOCATION_AUTHORITY``).
 
 Independence (WC §10.1): the reviewer pack excludes implementer reasoning. Only
 the structured facts of the implementation report (files changed, checks run,
@@ -27,7 +28,7 @@ from typing import Any
 from aew.capability.records import CARD_CAPABILITIES
 from aew.harness.bridge import OPERATIONS as BRIDGE_OPERATIONS
 from aew.knowledge import evidence as E
-from aew.roles import AUTHORITY_SENSITIVE_CAPABILITIES, SLOT_ARCHETYPES
+from aew.roles import AUTHORITY_SENSITIVE_CAPABILITIES, SLOT_ARCHETYPES, granted_capabilities
 from aew.schemas import schema
 from aew.util import code_fence, dump_yaml
 
@@ -168,7 +169,7 @@ OPERATION_COMMANDS = {"check.run": "`aew check run <check-id>`",
 # first message with every switch on, and its pack with none of its optional inputs, for every built-in card at every
 # scope it is dispatched at (``tests/unit/test_pack_truth.py``). An anti-bloat guard, as the Lead's pool cap is (E231):
 # raised by measured amounts when a line earns its place, never to make room for a restated one.
-ALWAYS_SENT_PROSE_BUDGET = 8_100  # bytes; the largest on 2026-11-28 is 8,025 (a ref reviewer's)
+ALWAYS_SENT_PROSE_BUDGET = 8_200  # bytes; the largest on 2026-11-28 is 8,158 (a ref reviewer's)
 # The contract's own section's heading, which every pack has: the pointer's example section, so it always resolves.
 CONTRACT_SECTION = "Contract"
 READ_SECTION_EXAMPLE = CONTRACT_SECTION
@@ -306,7 +307,8 @@ def _card_section(p: PackInputs) -> list[str]:
     card = p.card
     if not card:
         return []
-    requested = [*card.get("required_capabilities", []), *card.get("optional_capabilities", [])]
+    # Every capability the run holds, its archetype's among them, as the run's contract has them (review of #668, m1)
+    requested = granted_capabilities(p.role_def, card)
     sensitive = [c for c in requested if c in AUTHORITY_SENSITIVE_CAPABILITIES]
     ordinary = [c for c in requested if c not in AUTHORITY_SENSITIVE_CAPABILITIES]
     restrict = card.get("restrict") or {}
@@ -439,7 +441,7 @@ def _launch_contract(p: PackInputs, delivered: set[str]) -> list[str]:
           if p.expected_kind else []),
         "- Required knowledge (included below): " + ", ".join(
             name for name in p.role_def["context"]["knowledge"] if KNOWLEDGE_SECTIONS.get(name) in delivered),
-        # A card's own capability lines say what it asked for and what serves each (register E368)
+        # A carded pack's card section names every capability the run holds and what serves each (register E368)
         *([] if p.card else ["- Capabilities: " + (", ".join(p.role_def.get("capabilities", [])) or "none")]),
         "",
         "### Responsibilities",

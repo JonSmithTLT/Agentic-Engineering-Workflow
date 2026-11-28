@@ -94,7 +94,9 @@ def starting_limit_s(harness: str | None) -> float:
 def own_pack(contract: K.LaunchContract) -> str | None:
     """The run's pinned pack, stored where its sandbox binds it (``layout.for_run``), so the run reads its contract
     again with `aew context show` (register E368). The contract's text is the pinned one (``launch.pack``), so a
-    pack missing or changed under `.aew/local`, rebuildable local data, is written again first. None without one."""
+    pack missing or changed under `.aew/local`, rebuildable local data, is written again first. None without one: the
+    run's sandbox then shows no stored pack, and its `context show` refuses every id by its declared kind, a worker
+    run's (``context_ops.ContextPacks.context_show``), never rendering one."""
     if not contract.pack_path or not contract.pack_text:
         return None
     path = Path(contract.pack_path)

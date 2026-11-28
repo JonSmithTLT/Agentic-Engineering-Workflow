@@ -817,6 +817,28 @@ def test_a_runs_sandbox_shows_its_own_pack_alone_and_read_only(lab):
     assert probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)["ok"] is True
 
 
+def test_the_self_test_fails_a_sandbox_that_shows_another_pack_beside_the_runs_own(lab, monkeypatch):
+    """Review of #668 (n3): the runs-mask row lists each level the run's own binds make under a mask, so a second
+    pack under `packs/` fails it, not only an extra entry at the mask's top."""
+    aew = aew_project(lab)
+    packs = aew / "local" / "packs"
+    for inv in ("INV-0001", "INV-0002"):
+        (packs / inv).mkdir(parents=True)
+        (packs / inv / "pack.md").write_text(f"# AEW launch contract {inv}\n")
+    lab.run = aew / "local" / "harness" / "runs" / "R-1"
+    layout = lab.layout("reviewer", pack=str(packs / "INV-0001" / "pack.md"))
+    real = probe.bwrap_argv
+
+    def leaking(layout, cmd, **kw):
+        out = real(layout, cmd, **kw)
+        own = out.index(str(packs / "INV-0001" / "pack.md")) + 2  # beside the run's own, before the remounts
+        return [*out[:own], "--ro-bind", str(packs / "INV-0002"), str(packs / "INV-0002"), *out[own:]]
+
+    monkeypatch.setattr(probe, "bwrap_argv", leaking)
+    result = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert result["ok"] is False and "['INV-0002']" in result["reason"] and str(packs) in result["reason"], result
+
+
 _NON_WRITER_READS = """
 import json, os, sys
 from aew import process_kind

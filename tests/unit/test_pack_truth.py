@@ -1371,14 +1371,12 @@ def sent_twice(texts: dict[str, str], *, least: int = 40) -> list[str]:
 
 
 def restated_values(pack: str) -> list[str]:
-    """Lines of a pack's role card that restate what its contract says: the outputs its write-back names, a capability
-    list beside the card's own lines, an empty list, and the Lead's selection guidance, which is not the worker's."""
+    """Lines of a pack's role card that restate what its contract says: the outputs its write-back names, an empty
+    list, and the Lead's selection guidance, which is not the worker's."""
     out = []
     kind = re.search(r"^- Write back: `aew submit --kind (\S+) ", pack, re.M)
     if kind and re.search(rf"^Expected outputs: {re.escape(kind.group(1))}$", pack, re.M):
         out.append("expected outputs: the write-back's kind")
-    if "## Your role card" in pack and re.search(r"^- Capabilities: ", pack, re.M):
-        out.append("capabilities: the contract's list beside the card's")
     out += [f"an empty list: {name}" for name in re.findall(r"^(.*): (?:none|none beyond this package)$", pack, re.M)
             if name in {"Required knowledge", "Authority-sensitive capabilities (within the archetype envelope)"}]
     if "Selection guidance" in pack:
@@ -1518,3 +1516,31 @@ def test_every_run_is_told_its_rules_once_whatever_its_harness(role, scope, card
         assert sum(text.count(rule) for text in received) == 1, rule
     assert any(f"private scratch directory {contract.scratch} (`AEW_SCRATCH`)" in text for text in received)
     assert ("This run's rules are in your system text" in contract.prompt) is in_system
+
+
+CAPABILITY_LINE = re.compile(r"^(?:- Capabilities|Capabilities [^:]*|Other capabilities requested|"
+                             r"Authority-sensitive capabilities \(within the archetype envelope\)): (.*)$", re.M)
+
+
+def capabilities_named(pack: str) -> set[str]:
+    """Every capability a pack's capability lines name (a command beside one, in parentheses, is not one)."""
+    return {re.sub(r" \(.*\)$", "", c).strip() for m in CAPABILITY_LINE.findall(pack) for c in m.split(", ")} - {"none"}
+
+
+@pytest.mark.parametrize(("role", "scope", "full", "card"), matrix())
+def test_a_pack_names_every_capability_its_run_holds(role, scope, full, card):
+    """Review of #668 (m1): a run holds its archetype's capabilities and its card's (``roles.granted_capabilities``,
+    which its contract takes), and its pack names each of them, carded or not."""
+    pack = ctx.render(inputs(role, scope, full=full, card=card))
+    granted = set(roles.granted_capabilities(roles.archetype(role), card))
+    assert granted <= capabilities_named(pack), sorted(granted - capabilities_named(pack))
+
+
+def test_the_capability_guard_right_wrong_and_missing():
+    card = roles.builtin_cards()["code_reviewer"].meta
+    pack = ctx.render(inputs("reviewer", "ticket", full=False, card=card))
+    assert "repository_exploration" in capabilities_named(pack)  # right: the archetype's, through the card section
+    dropped = pack.replace("repository_exploration", "x_dropped")
+    assert "repository_exploration" not in capabilities_named(dropped)  # wrong: a granted one the pack lost
+    assert capabilities_named("Capabilities an AEW command serves (it records the evidence you cite): "
+                              "targeted_test_execution (`aew check run <check-id>`)") == {"targeted_test_execution"}

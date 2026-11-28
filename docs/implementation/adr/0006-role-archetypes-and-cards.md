@@ -377,7 +377,9 @@ Nothing of the rulings changes (skills by fit, `skills:` and `optional_skills`, 
 - **The role card section says only what the worker uses and the contract does not.** The card's `use_when`
   ("Selection guidance ... used by the Lead") is the Lead's, read in `aew role show`, and is no longer sent to the
   worker. A "Required knowledge" or "Authority-sensitive capabilities" line with nothing in it, and an "Expected
-  outputs" line equal to the write-back's kind, are left out; the contract's "Capabilities" line is printed only for a
-  pack with no card, whose card lines say what it asked for and what serves each.
+  outputs" line equal to the write-back's kind, are left out. A carded pack's card section names every capability the
+  run holds, its archetype's as well as the card's (`roles.granted_capabilities`, the one owner a run's contract takes
+  too), with what serves each, so the contract's "Capabilities" line is printed only for a pack with no card.
 - Tests: `tests/unit/test_pack_truth.py` (`test_a_runs_three_texts_agree_with_every_switch_on`,
-  `test_a_role_card_restates_no_value_its_contract_says`) and `tests/unit/test_skill_delivery.py`.
+  `test_a_role_card_restates_no_value_its_contract_says`, `test_a_pack_names_every_capability_its_run_holds`) and
+  `tests/unit/test_skill_delivery.py`.

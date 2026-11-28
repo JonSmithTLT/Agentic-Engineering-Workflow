@@ -499,7 +499,8 @@ class ContextPacks:
         layout binds read-only alone over the masked `.aew/local` (``layout.for_run``). So in a run, the run's own
         pack is the one it reads, by what the launch bound and never by a variable the run could change; any other id
         is refused, as it is in any non-writer that sees a stored pack but not that one, before anything of it is
-        read."""
+        read. Its limit: that holds in a contained run (Linux); a run with no OS filesystem containment (Windows, or
+        uncontained under `allow_weaker`) sees every stored pack, and reads any (ADR-0009, amendment 2026-11-28)."""
         if not inv_id or Path(inv_id).name != inv_id or inv_id in {".", ".."}:
             raise NotFound(f"no invocation {inv_id}")
         path = self.k.aew_root / self.pack_rel(inv_id)

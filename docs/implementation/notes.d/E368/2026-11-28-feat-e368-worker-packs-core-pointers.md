@@ -13,8 +13,9 @@ message's own text (`contract.preamble`) and the pack.
   `rules_in_system`); a harness with no system text gets every one in the first message, so every run is still named
   its scratch directory (the M3 live finding M3-D6). The byte table below is OpenCode's.
 - The pack's role card no longer sends the Lead's selection guidance (`use_when`), a list with nothing in it, or an
-  "Expected outputs" line equal to the write-back's kind; the contract's "Capabilities" line is printed only for a
-  pack with no card. A parent reviewer's duties no longer repeat the list of what to look for.
+  "Expected outputs" line equal to the write-back's kind. It names every capability the run holds, its archetype's as
+  well as its card's (`roles.granted_capabilities`, which the run's contract takes too), so the contract's
+  "Capabilities" line is printed only for a pack with no card. A parent reviewer's duties no longer repeat the list of what to look for.
 - The optional skills have one instruction, `context.SKILL_FIT` ("load each one whose description matches your
   task"), in the pack and the system text (ADR-0006, amendment 2026-11-28). The "Skills to load" line and the system
   text's qualifying clause are unchanged.
@@ -29,11 +30,13 @@ reads as a section; E401 decides how those are printed.
 pack, read-only and alone, over the `.aew/local` mask (`layout.for_run`'s `pack`; the supervisor writes the pinned text
 there first, `supervisor.own_pack`). `aew context show` in a run reads only a stored pack, and any other id is refused,
 `PERMISSION_DENIED` with reason `not_own_invocation`, before anything of it is read. Which pack is the run's own is what
-the sandbox shows, not a variable. The operator's, the Lead's and the contained Lead's reads are unchanged.
+the sandbox shows, not a variable. The operator's, the Lead's and the contained Lead's reads are unchanged. Its limit:
+this holds in a contained run (Linux); a run with no OS filesystem containment (Windows, or uncontained under
+`allow_weaker`) sees every stored pack and reads any.
 
 **Bytes**, on `tests/unit/test_pack_truth.py`'s synthetic inputs, every built-in card at every scope it is dispatched
-at, with every switch off and on (system text, first message's own text and pack, summed): 488,780 B to 412,546 B over
-the 50 cases, 14.2% to 17.5% less per run by card. The audit estimated 36 to 42%; the cuts here keep every mandatory
+at, with every switch off and on (system text, first message's own text and pack, summed): 488,780 B to 413,436 B over
+the 50 cases, 13.2% to 17.5% less per run by card. The audit estimated 36 to 42%; the cuts here keep every mandatory
 line (the report format, the responsibilities, the prohibitions, the guardrails, the open findings), so they do not
 reach it. The system text grows (the pointer and the moved rules); the first message shrinks by 1,300 to 2,100 B.
 
@@ -43,7 +46,7 @@ failing with its fix undone:
   and on; no card line restates a value the contract says;
 - every switch on: the three texts agree (the credential said once, in the system text; every printed command on the
   run's bridge or the role's local read; one skills instruction; what the first message holds);
-- a size budget: `context.ALWAYS_SENT_PROSE_BUDGET` (8,100 B), the prose a run is sent whatever its data, raised by
+- a size budget: `context.ALWAYS_SENT_PROSE_BUDGET` (8,200 B), the prose a run is sent whatever its data, raised by
   measured amounts only;
 - references that resolve: the pointer's example section and every section of every pack read back by their heading.
 Scope fit and the wrong mechanism were already held (E366, #613).

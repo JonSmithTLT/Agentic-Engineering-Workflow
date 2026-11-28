@@ -375,6 +375,21 @@ def test_a_run_asking_for_another_invocations_contract_is_refused(tmp_path, env_
     assert worker_surface.changes(before, worker_surface.snapshot(p.root / ".aew")) == []
 
 
+def test_a_run_that_sees_no_stored_contract_is_refused_every_id_and_renders_none(tmp_path):
+    """Review of #668 (m3): a run whose own pack could not be stored (``supervisor.own_pack`` gave None) sees none,
+    and in a worker run `aew context show` then refuses its own id and any other, saying it has none to read, rather
+    than render a pack from the store."""
+    p, packs = own_and_other(tmp_path)
+    shutil.rmtree(packs)
+    before = worker_surface.snapshot(p.root / ".aew")
+    for inv in ("INV-0001", "INV-0002"):
+        res = run_aew("-C", str(p.root), "context", "show", inv, env=worker_env(p.root))
+        assert res.error["code"] == "PERMISSION_DENIED", res.stderr
+        assert res.error["details"] == {"reason": "not_own_invocation", "invocation": inv, "own": []}
+        assert "This run has no stored contract to read" in res.error["message"]
+    assert worker_surface.changes(before, worker_surface.snapshot(p.root / ".aew")) == []
+
+
 def test_the_cli_inside_the_contained_lead_reads_lock_free_and_refuses_a_lock_taking_command_before_the_lock(tmp_path):
     """STG-05 CS-4: the contained Lead's sandbox holds no control lock (`.aew/local` is masked) and a read-only `.aew`,
     so the CLI there is a non-writer: its reads (the Lead's shell `aew status`, `/aew-resume`'s inline `aew resume`)

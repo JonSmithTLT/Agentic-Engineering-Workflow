@@ -1614,6 +1614,7 @@ None.
 - `aew.capability.bind`
 - `aew.capability.status`
 - `aew.capability.store`
+- `aew.coordination.layout`
 - `aew.errors`
 - `aew.g3client`
 - `aew.harness.containment.client_cert`

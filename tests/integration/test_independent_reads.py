@@ -2,20 +2,25 @@
 F35; ADR-0009 amendment of 2026-11-28).
 
 A real supervisor launches a scripted reviewer or verifier in its sandbox, on a unit that holds the implementer's
-report and another evaluator's record. The run reads its pack (its first message) and the workspace with the change,
-runs its checks and reads their logs; it cannot open its unit's records. The layout and the self-test's row 7 alone
+report and another evaluator's record (and, with messaging on, another evaluator's thread). The run reads its pack (its
+first message) and the workspace with the change, runs its checks and reads their logs, and reads and answers its own
+thread through its bridge; it cannot open its unit's records or threads. The layout and the self-test's row 7 alone
 are in tests/integration/test_containment.py.
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 
 import pytest
 from aewflow import SUBTRACT_PATCH, assign, create_planned_ticket, review, sample_project, verify
 from fake_harness import HarnessLab
+from test_harness_send_when import enable_messaging
 
+from aew.coordination import layout as coordination
+from aew.engine.api import Engine
 from aew.harness import runlog
 from aew.knowledge import evidence as E
 from aew.util import dump_yaml
@@ -106,4 +111,45 @@ def test_a_verifiers_run_cannot_open_another_verifications_record_and_reads_its_
     assert open(lab.step(run, 1)["stdout_file"], encoding="utf-8").read().strip() == "own-log-read"
     assert lab.step(run, 2) == {"readable": False, "error": "FileNotFoundError"}
     assert lab.step(run, 3) == {"readable": False, "error": "FileNotFoundError"}
+    assert lab.record(run)["containment"]["self_test"]["rows"]["7"]["ok"] is True
+
+
+def test_a_reviewers_run_cannot_open_its_units_coordination_threads_and_reads_and_answers_its_own_through_its_bridge(
+        lab, tmp_path):
+    """With messaging on, another evaluator's thread with the Lead is another party's account of the same work: the
+    reviewer's sandbox shows its unit's threads' directory empty, and the run still reads and answers its own thread
+    through its bridge, which the supervisor serves on the host."""
+    enable_messaging(lab)
+    wid, _ = implemented(lab, tmp_path)
+    p, engine = lab.project, Engine.discover(lab.root)
+    earlier = lab.lead("invoke", "create", wid, "--role", "reviewer")["invocation"]  # an earlier reviewer, still active
+    engine.message_record_lead(token=p.token, to=earlier, body="Earlier reviewer: is the edge case a blocker?")
+    other_thread = lab.aew_root / coordination.thread_rel(wid, earlier)
+    assert other_thread.is_file()
+    sync = tmp_path / "sync"
+    threads = lab.aew_root / coordination.threads_rel(wid)
+    lab.script("default", [
+        {"do": "touch", "path": str(sync / "ready")},
+        {"do": "wait_file", "path": str(sync / "go"), "timeout": 60},
+        {"do": "read", "path": str(other_thread)},
+        {"do": "shell", "command": f"ls -A {threads}"},
+        {"do": "aew", "args": ["message", "read"]},
+        {"do": "aew", "args": ["message", "reply", "MSG-INV-0003-1", "--kind", "status", "--file", "-"],
+         "stdin": "Reviewing the diff now."},
+    ])
+    launched = lab.lead("invoke", "create", wid, "--card", "security_reviewer", "--launch")
+    own, run = launched["invocation"], launched["launch"]["run"]
+    assert own == "INV-0003"  # invocations are numbered in order: the implementer, the earlier reviewer, this one
+    lab.until(lambda: (sync / "ready").exists(), "wait.condition", what="reviewer ready")
+    engine.message_record_lead(token=p.token, to=own, body="Reviewer: anything blocking?")
+    (sync / "go").touch()
+    lab.wait(run)
+    assert lab.step(run, 2) == {"readable": False, "error": "FileNotFoundError"}
+    assert open(lab.step(run, 3)["stdout_file"], encoding="utf-8").read().split() == []
+    read = lab.step(run, 4)
+    assert read["exit"] == 0, read
+    view = json.loads(read["stdout"])
+    assert view["thread"] == own and [m["id"] for m in view["messages"]] == [f"MSG-{own}-1"]
+    assert lab.step(run, 5)["exit"] == 0, lab.step(run, 5)
+    assert engine.message_thread(own)["messages"][-1]["untrusted_text"] == "Reviewing the diff now."
     assert lab.record(run)["containment"]["self_test"]["rows"]["7"]["ok"] is True

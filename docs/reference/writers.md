@@ -741,6 +741,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.nonmutating_ops:NonMutating.work_accept` (store-transaction: session.write)
 - `work/{}/coordination`
   - `aew.engine.coordination_ops:Coordination._write` (direct: Path.mkdir)
+  - `aew.harness.containment.layout:_withheld_evidence` (direct: Path.mkdir)
   - `aew.history.store:prewrite` (direct: Path.mkdir)
 - `work/{}/coordination/{}.jsonl`
   - `aew.engine.coordination_ops:Coordination._write` (direct: open)

@@ -43,9 +43,10 @@ host and recorded on the run's label, pass or fail:
 * **row 6:** the store's path is shielded, read from the mount table inside: the mount that holds it is read-only,
   and below a writable bind that contains it (the Lead's working tree), the next directory (``.aew``) is a read-only
   mount point. Nothing is ever renamed to find out;
-* **row 7:** an independent role's run (``layout.INDEPENDENT_ROLES``) reads none of its work unit's evidence records:
-  the unit's evidence directory is a read-only tmpfs inside, holding only what the layout binds back (the unit's check
-  logs), so neither a record there nor the host's marker in it is seen (register F35; ADR-0009 amendment of
+* **row 7:** an independent role's run (``layout.INDEPENDENT_ROLES``) reads none of its work unit's evidence records or
+  coordination threads: each directory the layout withholds is a read-only tmpfs inside, holding only what the layout
+  binds back (the unit's check logs, in its evidence directory), so neither a record or thread there nor the host's
+  marker in it is seen (register F35; ADR-0009 amendment of
   2026-11-28). Another role's layout records that it withholds nothing.
 """
 
@@ -1051,8 +1052,9 @@ def _row6(seen: dict[str, Any], stores: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _row7(layout: Layout, seen: dict[str, Any]) -> dict[str, Any]:
     """An independent role's read scope (register F35): each directory the layout withholds (``Layout.withheld``, its
-    work unit's evidence) is a read-only tmpfs inside and lists only what the layout binds back into it, the unit's
-    check logs. A record of the unit, or the host's marker that :func:`_markers` leaves there, listed inside fails it.
+    work unit's evidence and coordination threads) is a read-only tmpfs inside and lists only what the layout binds
+    back into it, the unit's check logs. A record or thread of the unit, or the host's marker that :func:`_markers`
+    leaves there, listed inside fails it.
     A layout that withholds nothing claims nothing."""
     if not layout.withheld:
         return _row("independent_reads", [], withheld=[], claim=f"none: the {layout.role}'s run withholds no evidence")
@@ -1070,9 +1072,9 @@ def _row7(layout: Layout, seen: dict[str, Any]) -> dict[str, Any]:
                             f"{'read-only' if inside.get('readonly') else 'writable'})")
         entries = inside.get("listing")
         if entries is None:
-            problems.append(f"the withheld evidence {path} is missing inside")
+            problems.append(f"the withheld directory {path} is missing inside")
         elif set(entries) - own:
-            problems.append(f"the withheld evidence {path} shows {sorted(set(entries) - own)[:5]} inside, beyond "
+            problems.append(f"the withheld directory {path} shows {sorted(set(entries) - own)[:5]} inside, beyond "
                             "the check logs bound back")
     return _row("independent_reads", problems, withheld=found)
 

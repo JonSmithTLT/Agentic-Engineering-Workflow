@@ -956,6 +956,9 @@ skipped:
     tests/integration/test_independent_reads.py::test_a_verifiers_run_cannot_open_another_verifications_record_and_reads_its_own_check_log: >-
       Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
       filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_independent_reads.py::test_a_reviewers_run_cannot_open_its_units_coordination_threads_and_reads_and_answers_its_own_through_its_bridge: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
     tests/integration/test_store_modes.py::test_every_path_the_engine_writes_in_the_store_is_owner_only_whatever_the_umask[umask077]: >-
       POSIX permission bits (the store is owner-only: 0600 files, 0700 directories); Windows has none. Covered on
       Linux; on Windows the store's writers, recovery and doctor run through test_store.py,

@@ -1351,8 +1351,12 @@ REPORT = "INV-0001-impl-1"
 
 
 def independent_lab(lab: Lab) -> Path:
-    """The lab's project as an AEW root whose unit holds an implementer's report, another evaluator's verdict and a
-    check log AEW wrote, beside another unit's record; returns the unit's evidence directory."""
+    """The lab's project as an AEW root whose unit holds an implementer's report, another evaluator's verdict, a check
+    log AEW wrote and the implementer's coordination thread, beside another unit's record; returns the unit's evidence
+    directory."""
+    thread = threads_dir(lab) / "INV-0001.jsonl"
+    thread.parent.mkdir(parents=True)
+    thread.write_text('{"kind": "status", "body": "the implementer\'s own account"}\n')
     unit = lab.repo / ".aew" / "evidence" / UNIT
     (unit / "logs").mkdir(parents=True)
     (unit / f"{REPORT}.md").write_text("---\nclaim: done as planned\n---\nWhy I chose this design.\n")
@@ -1361,6 +1365,12 @@ def independent_lab(lab: Lab) -> Path:
     (lab.repo / ".aew" / "evidence" / "T-0001").mkdir()
     (lab.repo / ".aew" / "evidence" / "T-0001" / "INV-0009-discovery-1.md").write_text("another unit's record\n")
     return unit
+
+
+def threads_dir(lab: Lab) -> Path:
+    from aew.coordination import layout as coordination
+
+    return lab.repo / ".aew" / coordination.threads_rel(UNIT)
 
 
 def independent_layout(lab: Lab, role: str, *, scope: str = "ticket", work_unit: str | None = UNIT) -> C.Layout:
@@ -1374,12 +1384,15 @@ def independent_layout(lab: Lab, role: str, *, scope: str = "ticket", work_unit:
                                          ("verifier", "ticket"), ("verifier", "integration")])
 def test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs(lab, role, scope):
     """A reviewer's, a plan assessor's and a verifier's sandbox lists none of its unit's records, the implementer's
-    report and another evaluator's verdict among them, and a record written there after the launch is not seen
-    either; the unit's check logs (AEW's own output) are there, read-only, and the workspace with the change is read
-    as before. The self-test's row 7 passes the layout."""
+    report and another evaluator's verdict among them, nor its unit's coordination threads, and a record written there
+    after the launch is not seen either; the unit's check logs (AEW's own output) are there, read-only, and the
+    workspace with the change is read. The self-test's row 7 passes the layout."""
     unit = independent_lab(lab)
     layout = independent_layout(lab, role, scope=scope)
-    assert layout.withheld == (str(unit.resolve()),)
+    threads = threads_dir(lab)
+    assert layout.withheld == (str(unit.resolve()), str(threads.resolve()))
+    assert lab.sh(layout, f"ls -A {threads}; cat {threads / 'INV-0001.jsonl'} 2>/dev/null || echo no-thread").stdout \
+        == "no-thread\n"
     (unit / "INV-0003-verify-4.md").write_text("---\nclaim: a verdict recorded during the run\n---\n")
     log = unit / "logs" / "INV-0001-check-unit-3.log"
     res = lab.sh(layout, f"ls {unit}; cat {unit / (REPORT + '.md')} 2>/dev/null || echo no-report; "
@@ -1396,8 +1409,9 @@ def test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_
     test = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)
     assert test["ok"] is True, test["reason"]
     row = test["rows"]["7"]
-    assert row["ok"] and row["withheld"] == {str(unit.resolve()): {"listing": ["logs"], "type": "tmpfs",
-                                                                   "readonly": True}}
+    assert row["ok"] and row["withheld"] == {
+        str(unit.resolve()): {"listing": ["logs"], "type": "tmpfs", "readonly": True},
+        str(threads.resolve()): {"listing": [], "type": "tmpfs", "readonly": True}}
 
 
 def test_an_independent_roles_mask_is_made_for_a_unit_with_no_evidence_yet(lab):
@@ -1406,7 +1420,8 @@ def test_an_independent_roles_mask_is_made_for_a_unit_with_no_evidence_yet(lab):
     (lab.repo / ".aew").mkdir()
     layout = independent_layout(lab, "verifier")
     unit = lab.repo / ".aew" / "evidence" / UNIT
-    assert (unit / "logs").is_dir() and layout.withheld == (str(unit.resolve()),)
+    assert (unit / "logs").is_dir() and threads_dir(lab).is_dir()
+    assert layout.withheld == (str(unit.resolve()), str(threads_dir(lab).resolve()))
     (unit / f"{REPORT}.md").write_text("written after the launch\n")
     assert lab.sh(layout, f"ls -A {unit}").stdout.split() == ["logs"]
 

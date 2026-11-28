@@ -20,8 +20,9 @@ A :class:`Layout` says what a contained process may write. Everything else is th
   remounted read-only once the run's own directories are bound back into it, so nothing makes a lock of its own
   there. The store itself (``.aew/state``) stays visible, read-only, for lock-free reads;
 * an independent role's run (:data:`INDEPENDENT_ROLES`: a reviewer, a plan assessor, a verifier) reads none of its
-  work unit's evidence records: the unit's evidence directory is masked the same way, and only the logs of the checks
-  AEW ran for it are bound back, read-only. What the role is given, the facts AEW selected, arrives in its pack, so it
+  work unit's evidence records or coordination threads: the unit's evidence directory and its threads' directory are
+  masked the same way, and only the logs of the checks AEW ran for it are bound back, read-only (its own thread it
+  reads and answers through its bridge). What the role is given, the facts AEW selected, arrives in its pack, so it
   judges the work by them, the diff and the checks it runs, never by another party's account of the same work;
 * PID, IPC and UTS namespaces are private, and so is the network namespace unless the layout's ``network`` is
   :data:`SHARED` (F28, STG-05 CS-3b): a private one has only its own loopback, so the host's loopback ports and abstract
@@ -73,6 +74,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from aew import hoststate
+from aew.coordination import layout as coordination
 from aew.errors import AEWError, ContainmentUnavailable
 from aew.harness.containment import client_cert
 from aew.knowledge import evidence
@@ -91,9 +93,10 @@ WORKSPACE_ACCESS: dict[str, str] = {
 # its Ticket's workspace, and the Lead only its project. Anything else fails closed.
 WRITE_SCOPES: dict[str, frozenset[str]] = {"implementer": frozenset({"ticket"}), "lead": frozenset({"project"})}
 # The roles whose judgement of a work unit must be their own (the review and verify slots: a reviewer, a plan assessor,
-# which is a reviewer, and a verifier). A run of one reads none of its unit's evidence records, which hold the
-# implementer's own account and other evaluators' verdicts; its pack carries the facts it is given (register F35;
-# ADR-0009 amendment of 2026-11-28). Only the unit's check logs, AEW's own output, are bound back (``for_run``).
+# which is a reviewer, and a verifier). A run of one reads none of its unit's evidence records or coordination threads,
+# which hold the implementer's own account and other evaluators' verdicts and messages; its pack carries the facts it
+# is given (register F35; ADR-0009 amendment of 2026-11-28). Only the unit's check logs, AEW's own output, are bound
+# back (``for_run``).
 INDEPENDENT_ROLES = frozenset(SLOT_ARCHETYPES["review"] | SLOT_ARCHETYPES["verify"])
 
 # Credentials commonly kept in a home directory. Masked when present; a policy may add more.
@@ -234,8 +237,8 @@ class Layout:
     readonly: tuple[str, ...]                # read-only re-binds; a writable bind under one comes after it
     visible: tuple[str, ...] = ()            # read-only binds at their depth, first there: the project, anywhere
     hide_runs: tuple[str, ...] = ()          # empty tmpfs at its depth, then read-only: .aew/local, the runs dir
-    # An independent role's work unit's evidence directory, among ``hide_runs`` with its check logs bound back: what
-    # the self-test's row 7 finds withheld inside (INDEPENDENT_ROLES)
+    # An independent role's work unit's evidence and coordination-thread directories, among ``hide_runs`` (the check
+    # logs bound back into the first): what the self-test's row 7 finds withheld inside (INDEPENDENT_ROLES)
     withheld: tuple[str, ...] = ()
     hide_dirs: tuple[str, ...] = ()          # replaced by an empty tmpfs
     hide_files: tuple[str, ...] = ()         # replaced by ``mask_file``: a secret file in a tree the run writes
@@ -1876,9 +1879,9 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
     run's copy of its skills, made before the layout (``aew.skills.deliver``): bound read-only and protected when it
     exists, and not bound at all when it does not, so a missing skill never refuses a launch. ``work_unit`` is the unit
     a dispatched run works on, in the project's AEW root ``aew_root`` (the engine's, its owner's: ``Kernel.aew_root``):
-    for a run of one of the :data:`INDEPENDENT_ROLES`, that unit's evidence directory is
-    masked, made first when it is not there yet so a record written later is not seen either, and its check logs are
-    bound back read-only (:func:`_withheld_evidence`). A sandbox with no unit (a check's own, ``aew doctor``'s)
+    for a run of one of the :data:`INDEPENDENT_ROLES`, that unit's evidence and coordination-thread directories are
+    masked, each made first when it is not there yet so what is written later is not seen either, and its check logs
+    are bound back read-only (:func:`_withheld_evidence`). A sandbox with no unit (a check's own, ``aew doctor``'s)
     withholds nothing: no model runs in it."""
     access = WORKSPACE_ACCESS.get(role)
     if access is None:
@@ -2017,15 +2020,19 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
 def _withheld_evidence(role: str, aew_root: str | os.PathLike[str] | None,
                        work_unit: str | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """``(withheld, bound back)`` for a run of ``role`` on ``work_unit`` (:data:`INDEPENDENT_ROLES`): the unit's
-    evidence directory, masked like a runs directory (an empty tmpfs, then read-only), and its check logs
-    (``evidence.logs_dir``), bound back read-only, as a verifier's `aew check run` names its log for the shell. Both
-    are made now when missing: a mask needs its directory, and a record or log written during the run then lands
-    behind it or in the bind. ``((), ())`` for any other role, and for no unit or AEW root."""
+    evidence directory and its coordination threads' (``coordination.threads_rel``), masked like a runs directory (an
+    empty tmpfs, then read-only), and its check logs (``evidence.logs_dir``), bound back read-only, as a verifier's
+    `aew check run` names its log for the shell. Nothing of the threads is bound back: the run reads and answers its
+    own thread through its bridge, which the supervisor serves on the host. All are made now when missing: a mask needs
+    its directory, and a record, message or log written during the run then lands behind it or in the bind.
+    ``((), ())`` for any other role, and for no unit or AEW root."""
     if role not in INDEPENDENT_ROLES or not work_unit or aew_root is None or not os.path.isdir(aew_root):
         return (), ()
     if Path(work_unit).name != work_unit or work_unit in {".", ".."}:  # a unit's id, never a path
         raise ContainmentUnavailable(f"work unit {work_unit!r} is not a unit's id; the launch is refused",
                                      work_unit=work_unit, reason="not_a_work_unit")
     logs = evidence.logs_dir(Path(aew_root), work_unit)
-    logs.mkdir(parents=True, exist_ok=True)
-    return (_real(evidence.evidence_dir(Path(aew_root), work_unit)),), (_real(logs),)
+    threads = Path(aew_root) / coordination.threads_rel(work_unit)
+    for d in (logs, threads):
+        d.mkdir(parents=True, exist_ok=True)
+    return (_real(evidence.evidence_dir(Path(aew_root), work_unit)), _real(threads)), (_real(logs),)

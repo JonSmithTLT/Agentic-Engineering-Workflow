@@ -58,6 +58,7 @@ flowchart LR
     proc_aew_dashboard_serve --> path_local
     proc_aew_harness_supervisor --> path_evidence
     proc_aew_harness_supervisor --> path_local
+    proc_aew_harness_supervisor --> path_work
     proc_aew_kit_main --> path_gitignore
     proc_aew_kit_main --> path_knowledge
     proc_aew_kit_main --> path_local
@@ -135,7 +136,7 @@ flowchart LR
 | `reports` | other entries of .aew | - | - | yes | yes |
 | `roles` | other entries of .aew | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | - | - |
 | `state` | the control store | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | yes | yes |
-| `work` | other entries of .aew | `aew` | `aew` | yes | yes |
+| `work` | other entries of .aew | `aew`, `aew.harness.supervisor` | `aew` | yes | yes |
 
 ## Not drawn
 

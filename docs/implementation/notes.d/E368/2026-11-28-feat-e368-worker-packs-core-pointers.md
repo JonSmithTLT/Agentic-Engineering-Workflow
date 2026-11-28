@@ -60,3 +60,11 @@ Scope fit and the wrong mechanism were already held (E366, #613).
 - **The skills' own texts:** not changed. They are loaded on demand, not always sent, and change only by a re-hashing
   pull request.
 - **R0's D3** (the pointers name what is not delivered and why): not taken; it is the operator's.
+- **The quick check's follow-ons at `c53cf708`** (tracked here for the next E368 pull request):
+  - q1: `aew harness config opencode <inv>` reports the prompt size of a contract built without `rules_in_system`,
+    which only the supervisor sets. `harness_contract` sets it from the adapter class, the supervisor's assignment
+    goes, and the test asserts the reported size equals what the run is sent.
+  - q2: "no subagents" and "unavailable by design" in `run_rules` hold only for OpenCode: move them to OpenCode's
+    system text, or state in `base.py` that an adapter without its own system text makes them true.
+  - q3: `test_uat_2026_09_30::test_a_role_is_told_only_the_aew_commands_it_may_use`'s docstring still names the
+    dropped `aew submit` assertion.

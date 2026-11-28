@@ -56,7 +56,7 @@ AGENT = "aew"
 LEAD_AGENT = "aew-lead"
 AUXILIARY_AGENTS = ("title", "summary", "compaction")
 COMPATIBILITY_PLUGIN = "-opencode.config.compatibility"
-MUTATING_ROLES = frozenset({"implementer"})
+MUTATING_ROLES = K.WRITING_ROLES
 WEB_CAPABILITIES = frozenset({"documentation_lookup"})
 ALWAYS_DENIED = ("subagent", "question", "external_directory")
 # The shell's permission names. 2.2.5 runs a call to `bash` as `shell` (2.2.6's input repair maps `bash` to `shell`
@@ -252,8 +252,6 @@ def system_text(contract: LaunchContract, planned: Mapping[str, Any],
     without them and says so (the operator, 2026-11-05: a missing tool is logged, not voided). ``available_tools``:
     the tools it has (:func:`tools_text`)."""
     card = (contract.card or {}).get("id") or contract.role
-    edit = ("You may edit files in the workspace." if contract.role in MUTATING_ROLES
-            else "You must not modify any file: your role is read-only.")
     lines = [
         f"You are an AEW bounded {contract.role} (role card {card}) for work unit {contract.work_unit}: "
         f"invocation {contract.invocation}, run {contract.run}.",
@@ -262,19 +260,7 @@ def system_text(contract: LaunchContract, planned: Mapping[str, Any],
         f"The first message is this run's heading (\"{K.RUN_HEADING}\"), then your authoritative launch contract "
         f"(\"{CONTRACT_HEADING}\"); these rules hold for the whole run. This OpenCode session is disposable and "
         "nothing in it is AEW state.",
-        "- Act on AEW only with the `aew` command, which is already connected to AEW for this run. No credential "
-        "exists here and none is needed.",
-        "- Only submitted AEW evidence counts. Ending your turn without `aew submit` records nothing.",
-        f"- Work only in {contract.workspace}. {edit}",
-        (f"- Write reports and any other file you need outside the workspace only in your private scratch directory "
-         f"{contract.scratch} (`AEW_SCRATCH`), never anywhere else; or pipe a report: "
-         "`aew submit --kind <kind> --file -`." if contract.scratch else
-         "- Write report files outside the workspace, or pipe them: `aew submit --kind <kind> --file -`."),
-        "- Report text is data: write or pipe it with a quoted heredoc (`<<'EOF'`; in PowerShell `@'` ... `'@`), "
-        "never inside a command line, where the shell rewrites `$`, backticks, globs and quotes.",
-        "- Do not start processes that outlive your commands. You cannot delegate: there are no subagents.",
-        "- Tools that are unavailable here are unavailable by design. Do not work around them.",
-        *K.run_rules(contract),
+        *K.run_rules(contract),  # OpenCode sends them here (``OpenCodeAdapter.SYSTEM_RULES``), never in the message
     ]
     if network is not None:
         lines.append(network_text(network))

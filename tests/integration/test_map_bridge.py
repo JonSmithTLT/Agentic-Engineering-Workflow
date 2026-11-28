@@ -4,6 +4,7 @@ the Lead's read at the same basis."""
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 from pathlib import Path
 from typing import Any
@@ -84,7 +85,8 @@ def test_with_the_switch_off_the_worker_prompt_and_operations_are_byte_identical
             E.submit_operations(ops, role, None))
     assert bridge_tables(sorted(ROLE_OPERATIONS["investigator"]), messaging=False) == (bridge.OPERATIONS, frozenset())
     on = contract([*plain.operations, *bridge.MAP_OPERATIONS])
-    assert K.preamble(on) == K.preamble(plain)
+    on_system = dataclasses.replace(on, rules_in_system=True)  # OpenCode's: the rules are its system text's
+    assert K.preamble(on_system) == K.preamble(dataclasses.replace(plain, rules_in_system=True))
     [added] = [line for line in K.run_rules(on) if line not in K.run_rules(plain)]
     assert added.startswith("- Map reads are on: `aew map show` and `aew map search`")
     assert EVIDENCE_CLASS in added and "\n" not in added

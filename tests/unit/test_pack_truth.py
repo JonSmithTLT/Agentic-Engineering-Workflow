@@ -124,7 +124,7 @@ def launch(pack: str, role: str, scope: str = "ticket", card: dict[str, Any] | N
         operations=sorted(E.submit_operations(roles.archetype(role)["engine_operations"], role, scope)),
         pack_path="/p", pack_sha256="0" * 64,
         pack_text=pack, continuation={"previous_runs": ["R-INV-1-0"], "evidence": [], "changed_paths": []},
-        run_dir="/r", scratch="/s",
+        run_dir="/r", scratch="/s", rules_in_system=True,  # OpenCode's: the rules are its system text's (E368)
         extra={"card_skills": card.get("skills") or [], "card_optional_skills": card.get("optional_skills") or []})
 
 
@@ -1501,3 +1501,20 @@ def test_every_section_a_run_is_pointed_at_resolves(role, scope, full, card):
 def test_the_section_reader_right_wrong_and_missing(pack, heading, found):
     """A `##` line inside a fence is data, never a section, whatever its fence's length."""
     assert ctx.section_text(pack, heading) == found
+
+
+@pytest.mark.parametrize("in_system", [True, False])
+@pytest.mark.parametrize(("role", "scope", "card"), [(c.archetype, s, c.meta) for _, c in CARDS[:3] for s in
+                                                     card_scopes(c)] + [("verifier", "ticket", None)])
+def test_every_run_is_told_its_rules_once_whatever_its_harness(role, scope, card, in_system):
+    """Register E368 (and the M3 live finding M3-D6: every run is named its private scratch directory): a harness with
+    a system text (``HarnessAdapter.SYSTEM_RULES``, OpenCode's) sends the run's rules there and its first message does
+    not repeat them; one without sends every rule in the first message. Either way each is in exactly one text the run
+    receives."""
+    contract = dataclasses.replace(launch(ctx.render(inputs(role, scope, full=True, card=card)), role, scope, card),
+                                   rules_in_system=in_system)
+    received = [contract.prompt, *([system(contract)] if in_system else [])]
+    for rule in K.run_rules(contract):
+        assert sum(text.count(rule) for text in received) == 1, rule
+    assert any(f"private scratch directory {contract.scratch} (`AEW_SCRATCH`)" in text for text in received)
+    assert ("This run's rules are in your system text" in contract.prompt) is in_system

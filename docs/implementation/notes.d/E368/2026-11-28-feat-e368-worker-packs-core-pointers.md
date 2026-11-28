@@ -7,7 +7,11 @@ message's own text (`contract.preamble`) and the pack.
 - The first message's own text is now its heading and one sentence: the run's rules are in the system text, and the
   contract below is authoritative. Every rule it said again (the `aew` command and the credential, submitted
   evidence, the workspace, report text as data, the scratch directory) is said once, in the system text.
-- What only a run has moved to the system text (`contract.run_rules`): coordination, map reads, and the pointer.
+- The run's rules have one owner, `contract.run_rules`: the `aew` command and the credential, submitted evidence,
+  the workspace, the private scratch directory, report text as data, coordination, map reads and the pointer.
+  OpenCode sends them in its system text (`HarnessAdapter.SYSTEM_RULES`, recorded on the contract as
+  `rules_in_system`); a harness with no system text gets every one in the first message, so every run is still named
+  its scratch directory (the M3 live finding M3-D6). The byte table below is OpenCode's.
 - The pack's role card no longer sends the Lead's selection guidance (`use_when`), a list with nothing in it, or an
   "Expected outputs" line equal to the write-back's kind; the contract's "Capabilities" line is printed only for a
   pack with no card. A parent reviewer's duties no longer repeat the list of what to look for.

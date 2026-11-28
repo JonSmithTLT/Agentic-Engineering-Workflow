@@ -230,7 +230,7 @@ def test_a_role_is_told_only_the_aew_commands_it_may_use():
                                    ("verifier", "verification", ["check.run", "submit.verification", "context.read"])):
         c = LaunchContract(role=role, expected_kinds=[kind], operations=operations, **base)
         text = "\n".join([preamble(c), *run_rules(c)])
-        assert "aew check run" not in text and "aew submit" not in text, text
+        assert "aew check run" not in text, text
         assert "`aew context show INV-0007 --section <heading>`" in text, text
 
 

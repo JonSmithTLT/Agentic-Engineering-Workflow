@@ -457,6 +457,8 @@ class Supervisor:
         self._send_ack({"custody": True, "run": self.run, "pid": os.getpid()})
         try:
             contract = self._deliver_skills(self.engine.harness_contract(state, self.inv_id, self.run))
+            adapter_cls = registry.load(profile["harness"])
+            contract.rules_in_system = adapter_cls.SYSTEM_RULES  # where the run's rules are sent (E368)
             self.record["contract"] = contract.to_record()
             (self.run_dir / "prompt.md").write_text(K.redact(contract.prompt), encoding="utf-8")
             self.messaging = (contract.extra.get("coordination") or {}).get("messaging") == "enabled"
@@ -466,7 +468,6 @@ class Supervisor:
             self.bridge.start()
             self.record["bridge"] = {"endpoint": self.bridge.address}
             Path(contract.scratch).mkdir(parents=True, exist_ok=True)
-            adapter_cls = registry.load(profile["harness"])
             self._contain(contract, adapter_cls, key_admission=entry.get("provider_key_admission"))
             contract = self._label_skills(contract)
             self.record["contract"] = contract.to_record()

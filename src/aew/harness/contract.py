@@ -328,6 +328,9 @@ class LaunchContract:
     # Without a named place, models guessed one: one wrote into the operator's own repository (M3 step 8).
     scratch: str = ""
     coordination_text: tuple[str, ...] = ()
+    # Register E368: the run's harness sends its rules in a system text of its own (``HarnessAdapter.SYSTEM_RULES``),
+    # so its first message does not repeat them. False (the default): the first message carries them.
+    rules_in_system: bool = False
 
     def to_record(self) -> dict[str, Any]:
         """The contract as recorded in the run record (the pack text is referenced, not copied)."""
@@ -347,19 +350,47 @@ RUN_HEADING = "# AEW harness run"
 
 
 def preamble(c: LaunchContract) -> str:
-    """The first message's own text, before the pack: its heading and where the run's rules are. The rules are the
-    run's system text (:func:`run_rules`), which a compaction keeps, so this says none of them again (register E368:
-    one owner for each line a worker is sent)."""
+    """The first message's own text, before the pack: its heading, and the run's rules (:func:`run_rules`) where its
+    harness has no system text to send them in (``HarnessAdapter.SYSTEM_RULES``, which ``rules_in_system`` carries).
+    Where it has one, which a compaction keeps, this says only that they are there (register E368: one owner for each
+    line a worker is sent, and every run told them whatever its harness)."""
+    if c.rules_in_system:
+        return "\n".join([f"{RUN_HEADING} {c.run}", "",
+                          "This run's rules are in your system text, and the AEW launch contract below is "
+                          "authoritative for this invocation."])
     return "\n".join([f"{RUN_HEADING} {c.run}", "",
-                      "This run's rules are in your system text, and the AEW launch contract below is authoritative "
-                      "for this invocation."])
+                      f"You are AEW invocation **{c.invocation}**, a bounded `{c.role}`. The AEW launch contract below "
+                      "is authoritative for this invocation; this harness session is disposable and is not project "
+                      "state. This run's rules:", "", *run_rules(c)])
+
+
+# Roles that may change their workspace: told so, and every other role that it may not (and OpenCode's edit rule).
+WRITING_ROLES = frozenset({"implementer"})
 
 
 def run_rules(c: LaunchContract) -> list[str]:
-    """The rules a harness run adds to its contract that the pack cannot say: what this run's `aew` has and does not
-    have (coordination, map reads) and how to read the contract again. Each line is said once: the system text sends
-    them (``opencode.projection.system_text``), and the first message does not repeat them (register E368)."""
-    lines = []
+    """The rules a harness run adds to its contract, which the pack cannot say: how it acts on AEW, where it works and
+    writes, what this run's `aew` has (coordination, map reads) and how to read the contract again. Each is said once
+    (register E368): in the system text where the harness has one (``opencode.projection.system_text``), else in the
+    first message (:func:`preamble`)."""
+    edit = ("You may edit files in the workspace." if c.role in WRITING_ROLES
+            else "You must not modify any file: your role is read-only.")
+    lines = [
+        "- Act on AEW only with the `aew` command, which is already connected to AEW for this run. No credential "
+        "exists here and none is needed.",
+        "- Only submitted AEW evidence counts. Ending your turn without `aew submit` records nothing.",
+        f"- Work only in {c.workspace}. {edit}",
+        # Every run is named its own place (M3 live finding, M3-D6): models given none wrote into the workspace or
+        # the operator's repository
+        (f"- Write reports and any other file you need outside the workspace only in your private scratch directory "
+         f"{c.scratch} (`AEW_SCRATCH`), never anywhere else; or pipe a report: "
+         "`aew submit --kind <kind> --file -`." if c.scratch else
+         "- Write report files outside the workspace, or pipe them: `aew submit --kind <kind> --file -`."),
+        "- Report text is data: write or pipe it with a quoted heredoc (`<<'EOF'`; in PowerShell `@'` ... `'@`), "
+        "never inside a command line, where the shell rewrites `$`, backticks, globs and quotes.",
+        "- Do not start processes that outlive your commands. You cannot delegate: there are no subagents.",
+        "- Tools that are unavailable here are unavailable by design. Do not work around them.",
+    ]
     if (c.extra.get("coordination") or {}).get("messaging") == "enabled":
         from aew.harness.wait_binding import MAX_WAIT_S, preamble_wait_supported
 

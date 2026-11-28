@@ -2436,6 +2436,12 @@ What the pointer reads is fixed by the launch, never by a variable the run could
   the run's own. A non-writer that sees a stored pack but not the one asked for is refused the same way, whatever its
   variables say. With `--section`, it prints the sections whose `##` heading starts with the text given; an unknown
   one is `USAGE` with reason `no_such_section` and the pack's headings.
+- **Where a run's rules are sent:** `contract.run_rules` owns them (the `aew` command and the credential, submitted
+  evidence, the workspace, the private scratch directory, report text as data, coordination, map reads, the pointer).
+  A harness that sends them in a system text of its own says so (`HarnessAdapter.SYSTEM_RULES`, true for OpenCode),
+  and the supervisor records it on the contract (`rules_in_system`): the first message then holds only its heading
+  and a line saying where they are. Any other harness gets every rule in the first message, so every run is told
+  them, its scratch directory among them (the M3 live finding M3-D6), whatever its harness.
 - **Unchanged:** the operator's and the Lead's `context show` on the host, and the contained Lead's, whose sandbox
   shows no stored pack and renders one without writing (STG-05 CB-09).
 - Tests: `tests/integration/test_containment.py` (`test_a_runs_sandbox_shows_its_own_pack_alone_and_read_only`) and

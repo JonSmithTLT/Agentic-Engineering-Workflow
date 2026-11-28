@@ -30,6 +30,9 @@ Both lists are lower bounds. The writes the writers family could not place, and 
 - `evidence` (kept in git); read by `aew.engine.coordination_ops`: `Coordination._ref_evidence`, `Coordination._ref_finding`; `aew.knowledge.evidence`: `_scan`, `locate`, `next_seq`
   - Written by
     - None
+- `evidence/doctor` (kept in git); read by none
+  - Written by
+    - `aew.harness.containment.layout:_withheld_evidence`
 - `evidence/project` (kept in git); read by `aew.knowledge.evidence`: `_scan`, `read`
   - Written by
     - None
@@ -38,10 +41,12 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.evidence_ops:EvidenceCommands.check_run`
     - `aew.engine.evidence_ops:EvidenceCommands.submit`
     - `aew.engine.validation_ops:Validation._bind_evidence`
+    - `aew.harness.containment.layout:_withheld_evidence`
 - `evidence/{}/logs` (kept in git); read by `aew.engine.evidence_ops`: `EvidenceCommands.check_run`; `aew.engine.validation_ops`: `Validation._bind_evidence`
   - Written by
     - `aew.engine.evidence_ops:EvidenceCommands.check_run`
     - `aew.engine.validation_ops:Validation._bind_evidence`
+    - `aew.harness.containment.layout:_withheld_evidence`
 
 ## `history`
 

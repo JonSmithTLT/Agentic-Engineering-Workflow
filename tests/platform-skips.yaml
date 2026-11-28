@@ -926,6 +926,36 @@ skipped:
       Linux bubblewrap containment (STG-05 CS-2, D-CS2-1, the sandbox face); Windows has no OS filesystem containment.
       Covered on Linux (CI and the Rocky 8 lane); on Windows a reader's fingerprint is judged outside a sandbox, by
       value and by the object store's digest, in test_fingerprint_reads.py.
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[reviewer-ticket]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[reviewer-plan_assessment]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[verifier-ticket]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[verifier-integration]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_mask_is_made_for_a_unit_with_no_evidence_yet: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_implementer_and_a_sandbox_with_no_unit_withhold_nothing_and_row_7_says_so: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_row_7_fails_a_reviewers_layout_that_shows_its_units_records: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_a_work_unit_that_is_not_an_id_refuses_the_independent_roles_launch: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_independent_reads.py::test_a_reviewers_run_cannot_open_the_implementers_report_or_an_earlier_review_and_gets_its_pack_and_the_diff: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_independent_reads.py::test_a_verifiers_run_cannot_open_another_verifications_record_and_reads_its_own_check_log: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
     tests/integration/test_store_modes.py::test_every_path_the_engine_writes_in_the_store_is_owner_only_whatever_the_umask[umask077]: >-
       POSIX permission bits (the store is owner-only: 0600 files, 0700 directories); Windows has none. Covered on
       Linux; on Windows the store's writers, recovery and doctor run through test_store.py,

@@ -129,6 +129,18 @@ def evidence_dir(aew_root: Path, work_id: str) -> Path:
     return aew_root / "evidence" / work_id
 
 
+def logs_dir(aew_root: Path, work_id: str) -> Path:
+    """Where AEW keeps the full output of each check it ran for a work unit: AEW's own, never a role's text, so an
+    independent role's sandbox, which withholds the unit's records, binds it back (``layout.for_run``)."""
+    return aew_root / "evidence" / work_id / "logs"
+
+
+def log_rel(work_id: str, evidence_id: str) -> str:
+    """A check result's full log, relative to the AEW root, in its unit's :func:`logs_dir` (spelled out, as the
+    generated reference reads a path)."""
+    return f"evidence/{work_id}/logs/{evidence_id}.log"
+
+
 def seal(meta: dict[str, Any], body: str) -> str:
     meta = {k: v for k, v in meta.items() if k != "integrity"}
     meta["sealed_by"] = "aew-engine"

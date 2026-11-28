@@ -29,6 +29,10 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 
 ## `evidence`
 
+- `evidence/doctor/logs`
+  - `aew.harness.containment.layout:_withheld_evidence` (direct: Path.mkdir)
+- `evidence/{}/logs`
+  - `aew.harness.containment.layout:_withheld_evidence` (direct: Path.mkdir)
 - `evidence/{}/logs/{}-check-{}-{}.log`
   - `aew.engine.evidence_ops:EvidenceCommands.check_run` (direct: create_exclusive)
   - `aew.engine.validation_ops:Validation._bind_evidence` (direct: create_exclusive)

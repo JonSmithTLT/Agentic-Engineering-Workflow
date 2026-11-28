@@ -617,7 +617,7 @@ def test_the_leads_self_test_passes_rows_1_to_6_with_its_relayed_terminal_and_an
     try:
         assert layout is not None and label["filesystem"] == C.CONTAINED
         rows = label["self_test"]["rows"]
-        assert sorted(rows) == ["1", "2", "3", "4", "5", "6"]
+        assert sorted(rows) == ["1", "2", "3", "4", "5", "6", "7"]
         assert {n: r["reason"] for n, r in rows.items() if not r["ok"]} == {}
         assert label["network"]["mode"] == L.PROXY_ONLY and rows["1"]["mode"] == L.PROXY_ONLY
         assert rows["1"]["egress_refused"]["why"] == "a host address (R-6)"

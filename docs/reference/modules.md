@@ -1525,6 +1525,7 @@ Imports from the groups:
 - `aew.knowledge`
 - `aew.maps`
 - `aew.policy`
+- `aew.roles`
 - `aew.schemas`
 - `aew.skills`
 - `aew.snapshot`
@@ -1619,6 +1620,8 @@ None.
 - `aew.harness.opencode.adapter`
 - `aew.harness.opencode.login`
 - `aew.hoststate`
+- `aew.knowledge.evidence`
+- `aew.roles`
 - `aew.workspace.git`
 
 ### `aew.harness.containment.netns`

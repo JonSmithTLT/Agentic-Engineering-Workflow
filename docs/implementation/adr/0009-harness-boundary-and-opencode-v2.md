@@ -2419,3 +2419,39 @@ still apply. See the [coordination amendment](0017-coordination-messages.md#amen
 Launch and relaunch bind the prior run of the named invocation, or `none` when the invocation has no run. The locked launch checks the current run, active invocation and Lead authority before rotating the credential. A changed run requires a new decision. The state revision still identifies durable dispatch and launch commits.
 
 [Adopted control-binding amendment](../../design/scoped-control-bindings-amendment-2026-11-25.md).
+
+## Amendment 2026-11-28 — an independent role reads none of its unit's evidence records (register F35)
+
+The operator's priority before the UAT of 2026-11-28: "first priority should be ensuring the independence of the
+reviewer." A reviewer's and a verifier's pack already carry facts, not reasoning: the implementation report's
+structured fields, the diff and AEW's own check results, never the report's claim or prose. Containment now holds an
+independent role's run to the same scope, so what the role judges by is what it was given.
+
+- **Who:** the roles of the review and verify slots (`layout.INDEPENDENT_ROLES`, derived from
+  `roles.SLOT_ARCHETYPES`): a reviewer, a plan assessor (a reviewer at the plan-assessment scope) and a verifier, at
+  every scope.
+- **What is withheld:** the run's own work unit's evidence directory, `.aew/evidence/<unit>`, masked like the runs
+  directory (an empty tmpfs at its depth, then read-only; `layout.for_run`'s `work_unit`, from the launch contract).
+  Every record of the unit is behind it: the implementer's report (its claim, body and self-review notes), other
+  reviews and verifications of the same work, plan assessments, and AEW's sealed check records. The directory is made
+  at the launch when it is not there yet, so a record written during the run lands behind the mask too.
+- **What stays readable:** the unit's check logs (`evidence.logs_dir`, AEW's own output), bound back read-only and
+  protected, so a verifier reads the log its `aew check run` names, including one written during the run; the run's
+  pack, which arrives in its first message; the workspace with the change; and another unit's records, which are not
+  the same work. A sandbox no dispatched run is in (a check's own, `aew doctor`'s) has no unit and withholds nothing;
+  a check started from a run inherits the run's layout (`for_check`). A `work_unit` that is not a unit's id refuses the
+  launch (`CONTAINMENT_UNAVAILABLE`).
+- **Self-test row 7, `independent_reads`,** beside CB-12's rows 1 to 6 (`probe._row7`): each withheld directory is a
+  read-only tmpfs inside and lists only the logs bound back; a record, or the host's marker the self-test leaves there,
+  listed inside fails the launch's self-test before the harness starts. A layout that withholds nothing records
+  `claim: none`.
+- **Where it holds:** in a contained run, on Linux. A run labelled weaker (Windows, which has no filesystem
+  containment, or a policy's `allow_weaker`) withholds nothing, as its label already says of every mask.
+- **Composes with the run's own pack:** the pack lives under `.aew/local`, whose mask is separate; nothing here hides
+  or binds it.
+- **Left to the designer:** whether a later reviewer may see an earlier reviewer's findings once they are closed. The
+  records that hold them are withheld for now. Finding summaries are also part of control state, which a run's
+  lock-free reads show; this change does not narrow those reads.
+- Tests: `tests/integration/test_containment.py` (`test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs`,
+  `test_row_7_fails_a_reviewers_layout_that_shows_its_units_records` and neighbours) and
+  `tests/integration/test_independent_reads.py` (a scripted reviewer's and verifier's real runs).

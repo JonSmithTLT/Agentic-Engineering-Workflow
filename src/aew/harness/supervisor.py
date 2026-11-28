@@ -94,7 +94,7 @@ def starting_limit_s(harness: str | None) -> float:
 def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapter], *, provider: str | None,
                    provider_env: list[str], role: str, scope: str, workspace: str, run_dir: Path, scratch: str,
                    bridge_dir: str | None, bridge: str | None, project: Path, aew_root: Path, kind: str,
-                   marker: Path | None = None, skills_dir: str | None = None,
+                   marker: Path | None = None, skills_dir: str | None = None, work_unit: str | None = None,
                    key_admission: dict[str, Any] | None = None,
                    execution_profile: dict[str, Any] | None = None,
                    policy_sha256: str | None = None) -> tuple[Any, dict[str, Any], Any, Any]:
@@ -102,8 +102,9 @@ def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapt
     register of weaker contexts when the label is weaker, and the network of its own (the provider relay when the
     harness calls a provider, and the egress proxy when its allowlist names something). Returns ``(layout, label,
     network, weaker entry)``; ``marker`` is the file the register entry names (default: the run's record);
-    ``policy_sha256`` is the sha256 of ``policy``'s file, for each relayed request's record. The caller
-    owns the network (closed with its process tree) and the entry. One owner for a run's supervisor and ``aew
+    ``policy_sha256`` is the sha256 of ``policy``'s file, for each relayed request's record; ``work_unit`` is the
+    unit a dispatched run works on, whose evidence an independent role's sandbox withholds (``layout.for_run``). The
+    caller owns the network (closed with its process tree) and the entry. One owner for a run's supervisor and ``aew
     doctor``'s read of the harness's model list (register E153), so that read meets exactly what a launch meets.
     Raises ``ContainmentUnavailable`` (after removing what it made) where the policy refuses a launch, and
     ``HarnessIncompatible`` for a provider key a launch would not get."""
@@ -134,7 +135,8 @@ def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapt
                                                 reason="bad_egress_allow") from None
         layout, label = containment.establish(
             role=role, scope=scope, workspace=workspace, run_dir=run_dir, scratch=scratch, bridge_dir=bridge_dir,
-            policy=policy, project=str(project), bridge=bridge, egress_policy=allow, skills_dir=skills_dir)
+            policy=policy, project=str(project), bridge=bridge, egress_policy=allow, skills_dir=skills_dir,
+            work_unit=work_unit)
         # The relay's absence is known only now: under allow_weaker a sandbox that could not be established runs the
         # harness on the host's network with no relay, whatever the policy's network mode (E123 review, M1)
         unrelayed = layout is None or not layout.private_network
@@ -561,7 +563,8 @@ class Supervisor:
                 bridge_dir=self.bridge.private_dir, bridge=self.bridge.address, project=self.engine.repo_root,
                  aew_root=self.engine.aew_root, kind="worker_run", key_admission=key_admission,
                 execution_profile=pin, policy_sha256=policy_sha256,
-                skills_dir=str(self._skills_dir()) if (contract.extra.get("skills") or {}).get("exposed") else None)
+                skills_dir=str(self._skills_dir()) if (contract.extra.get("skills") or {}).get("exposed") else None,
+                work_unit=contract.work_unit)
         except errors.ContainmentUnavailable as exc:  # the self-test's rows, when it ran, stay on the refusal's label
             self.layout = None
             self.record["containment"] = containment.label(contained=False, reason=exc.message,

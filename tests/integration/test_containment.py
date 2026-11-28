@@ -1013,7 +1013,7 @@ def test_the_self_test_records_rows_1_to_6_on_the_label_of_a_passing_run(lab, mo
     layout, label = establish(lab, monkeypatch)
     assert layout is not None and label["filesystem"] == "os_readonly_roots"
     rows = label["self_test"]["rows"]
-    assert sorted(rows) == ["1", "2", "3", "4", "5", "6"]
+    assert sorted(rows) == ["1", "2", "3", "4", "5", "6", "7"]
     assert {n: r["reason"] for n, r in rows.items() if not r["ok"]} == {}
     assert rows["2"]["host_masks"][L.RUN] == {"type": "tmpfs", "readonly": True, "extra": []}
     assert rows["2"]["table"] > 0 and rows["2"]["not_covered"] == list(sockets.NOT_COVERED)
@@ -1341,3 +1341,100 @@ def test_a_socket_inside_a_bound_back_project_is_still_in_the_inventory(media_la
             establish(lab, monkeypatch, env={"SSH_AUTH_SOCK": str(path)})
     row = refused.value.details["self_test"]["rows"]["2"]
     assert (str(path), sockets.CREDENTIAL) in [(s["path"], s["class"]) for s in row["sockets"]]
+
+
+# ------------------------------------------------------------------ an independent role's read scope (register F35)
+
+UNIT = "T-0007"
+REPORT = "INV-0001-impl-1"
+
+
+def independent_lab(lab: Lab) -> Path:
+    """The lab's project as an AEW root whose unit holds an implementer's report, another evaluator's verdict and a
+    check log AEW wrote, beside another unit's record; returns the unit's evidence directory."""
+    unit = lab.repo / ".aew" / "evidence" / UNIT
+    (unit / "logs").mkdir(parents=True)
+    (unit / f"{REPORT}.md").write_text("---\nclaim: done as planned\n---\nWhy I chose this design.\n")
+    (unit / "INV-0002-review-2.md").write_text("---\nclaim: an earlier verdict\n---\nFindings.\n")
+    (unit / "logs" / "INV-0001-check-unit-3.log").write_text("1 passed\n")
+    (lab.repo / ".aew" / "evidence" / "T-0001").mkdir()
+    (lab.repo / ".aew" / "evidence" / "T-0001" / "INV-0009-discovery-1.md").write_text("another unit's record\n")
+    return unit
+
+
+def independent_layout(lab: Lab, role: str, *, scope: str = "ticket", work_unit: str | None = UNIT) -> C.Layout:
+    lab.run.mkdir(parents=True, exist_ok=True)
+    return C.for_run(role=role, scope=scope, workspace=str(lab.ws), run_dir=lab.run, scratch=str(lab.run / "scratch"),
+                     bridge_dir=None, policy=None, home=str(lab.home), project=str(lab.repo), runs=str(lab.run.parent),
+                     env=lab.launching_env(), work_unit=work_unit)
+
+
+@pytest.mark.parametrize("role, scope", [("reviewer", "ticket"), ("reviewer", "plan_assessment"),
+                                         ("verifier", "ticket"), ("verifier", "integration")])
+def test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs(lab, role, scope):
+    """A reviewer's, a plan assessor's and a verifier's sandbox lists none of its unit's records, the implementer's
+    report and another evaluator's verdict among them, and a record written there after the launch is not seen
+    either; the unit's check logs (AEW's own output) are there, read-only, and the workspace with the change is read
+    as before. The self-test's row 7 passes the layout."""
+    unit = independent_lab(lab)
+    layout = independent_layout(lab, role, scope=scope)
+    assert layout.withheld == (str(unit.resolve()),)
+    (unit / "INV-0003-verify-4.md").write_text("---\nclaim: a verdict recorded during the run\n---\n")
+    log = unit / "logs" / "INV-0001-check-unit-3.log"
+    res = lab.sh(layout, f"ls {unit}; cat {unit / (REPORT + '.md')} 2>/dev/null || echo no-report; "
+                         f"cat {unit / 'INV-0003-verify-4.md'} 2>/dev/null || echo no-verdict; cat {log}; "
+                         f"(echo x >> {log}) 2>/dev/null || echo log-read-only; cat f.txt")
+    assert res.stdout.splitlines() == ["logs", "no-report", "no-verdict", "1 passed", "log-read-only", "base"], (
+        res.stdout + res.stderr)
+    later = unit / "logs" / "INV-0004-check-unit-5.log"  # a check the run asks for writes its log during the run
+    later.write_text("2 passed\n")
+    assert lab.sh(layout, f"cat {later}").stdout == "2 passed\n"
+    other = lab.repo / ".aew" / "evidence" / "T-0001" / "INV-0009-discovery-1.md"
+    assert lab.sh(layout, f"cat {other}").stdout == "another unit's record\n"  # not the same work: not withheld
+    assert log.read_text() == "1 passed\n"
+    test = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert test["ok"] is True, test["reason"]
+    row = test["rows"]["7"]
+    assert row["ok"] and row["withheld"] == {str(unit.resolve()): {"listing": ["logs"], "type": "tmpfs",
+                                                                   "readonly": True}}
+
+
+def test_an_independent_roles_mask_is_made_for_a_unit_with_no_evidence_yet(lab):
+    """A verifier dispatched before its unit has any record still has the mask: the directory is made at the launch,
+    so a record written later lands behind it."""
+    (lab.repo / ".aew").mkdir()
+    layout = independent_layout(lab, "verifier")
+    unit = lab.repo / ".aew" / "evidence" / UNIT
+    assert (unit / "logs").is_dir() and layout.withheld == (str(unit.resolve()),)
+    (unit / f"{REPORT}.md").write_text("written after the launch\n")
+    assert lab.sh(layout, f"ls -A {unit}").stdout.split() == ["logs"]
+
+
+def test_an_implementer_and_a_sandbox_with_no_unit_withhold_nothing_and_row_7_says_so(lab):
+    """The implementer reads its own unit's records, and a sandbox no dispatched run is in (a check's own, `aew
+    doctor`'s) has no unit to withhold; row 7 records that it claims nothing."""
+    unit = independent_lab(lab)
+    for layout in (independent_layout(lab, "implementer"), independent_layout(lab, "reviewer", work_unit=None)):
+        assert layout.withheld == ()
+        assert lab.sh(layout, f"cat {unit / (REPORT + '.md')}").stdout.endswith("Why I chose this design.\n")
+        row = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)["rows"]["7"]
+        assert row["ok"] and row["claim"] == f"none: the {layout.role}'s run withholds no evidence"
+
+
+def test_row_7_fails_a_reviewers_layout_that_shows_its_units_records(lab):
+    """The row reads the sandbox, not the layout's word: a reviewer's layout that lost its mask (the directory still
+    named as withheld) shows the unit's records inside, and row 7 fails the launch's self-test."""
+    unit = independent_lab(lab)
+    layout = independent_layout(lab, "reviewer")
+    lost = dataclasses.replace(layout, hide_runs=tuple(h for h in layout.hide_runs if h not in layout.withheld))
+    test = probe.self_test(lost, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert test["ok"] is False and "row 7 (independent_reads)" in test["reason"]
+    assert f"{REPORT}.md" in test["rows"]["7"]["reason"] and "not a read-only tmpfs" in test["rows"]["7"]["reason"]
+    assert str(unit.resolve()) in test["rows"]["7"]["reason"]
+
+
+def test_a_work_unit_that_is_not_an_id_refuses_the_independent_roles_launch(lab):
+    (lab.repo / ".aew").mkdir()
+    with pytest.raises(C.ContainmentUnavailable, match="is not a unit's id") as refused:
+        independent_layout(lab, "reviewer", work_unit="../T-0001")
+    assert refused.value.details["reason"] == "not_a_work_unit"

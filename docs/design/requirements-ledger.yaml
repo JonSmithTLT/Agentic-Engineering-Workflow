@@ -1071,6 +1071,17 @@ sources:
       "6. Decisions needed": heading; the operator's and the designer's questions are its subsections
       "7. What I could not verify": the limits of the study
 
+  - prefix: FCP
+    path: docs/research/f19-feature-cell-delivery-plan-2026-11-30.md
+    role: research
+    carried:
+      "Decisions before the arm and paid cells": [FRP-14, FRP-15]
+      "Role-run arm and model-free qualification": [FRP-07, FRP-11, HOC-06, HOC-07, HOC-11]
+      "Pack pilot and E368 deciding cell": [FRP-09, FRP-12]
+    no_requirements:
+      "What the repository already proves": observations of the current implementation and fixture
+      "Implementation briefs": heading for the proposed work packages
+
 requirements:
   RVB-01: {section: "1. Workflow Contract §5, crash-safe control authority", kind: requirement, tracked_by: [E329], statement: "A control transition checks current authority and its own required prior value or approval subject under the lock. An unrelated commit does not invalidate the call."}
   RVB-02: {section: "2. Workflow Contract §6, authority table", kind: invariant, tracked_by: [E329], statement: "The current authority and the declared subject binding govern the mutation."}

@@ -120,10 +120,13 @@ def test_f8_cannot_attach_a_trace_to_a_replacement_plan(tmp_path):
     assert engine.requirements_show(ticket)["trace"] is None
 
 
-@pytest.mark.parametrize(("risk_class", "child_scope"), [(2, None), (2, ".aew/policy/gates.yaml"), (3, None)])
-def test_f8_ordinary_terminal_approval_cannot_authorize_a_protected_tier(tmp_path, risk_class, child_scope):
+@pytest.mark.parametrize(("risk_class", "floor", "child_scope"), [
+    (2, False, None), (2, False, ".aew/policy/gates.yaml"), (2, True, None), (3, False, None),
+])
+def test_f8_ordinary_terminal_approval_cannot_authorize_a_protected_tier(tmp_path, risk_class, floor, child_scope):
     project = sample_project(tmp_path)
-    objective = create_unit(project, "story", "Add a bounded option", cls=risk_class)
+    policy = ("--min-descendant-class", "3", "--rationale", "Potential contract change") if floor else ()
+    objective = create_unit(project, "story", "Add a bounded option", cls=risk_class, extra=policy)
     if child_scope:
         create_unit(project, "ticket", "Change policy", parent=objective, extra=("--scope", child_scope))
     engine = Engine.discover(project.root)
@@ -132,10 +135,28 @@ def test_f8_ordinary_terminal_approval_cannot_authorize_a_protected_tier(tmp_pat
     with pytest.raises(OperatorAuthorizationRequired):
         engine.requirements_approve(**args, authorization=None)
     operator = {"authorized_by": "operator-tty"}
-    if risk_class == 3 or child_scope:
+    if risk_class == 3 or floor or child_scope:
         with pytest.raises(OperatorAuthorizationRequired, match="needs a G3 action binding"):
             engine.requirements_approve(**args, authorization=operator)
         assert engine.requirements_show(objective)["approval"] is None
     else:
         engine.requirements_approve(**args, authorization=operator)
         assert engine.requirements_show(objective)["approval"]["digest"] == draft["digest"]
+
+
+def test_f8_ordinary_approval_also_screens_untracked_paths_named_by_the_plan(tmp_path):
+    project = sample_project(tmp_path, guardrails={"schema": "aew/guardrails/v1",
+        "review_triggers": [{"name": "security", "paths": ["calc/crypto*.py"]}]})
+    objective = create_unit(project, "story", "Add a bounded option", cls=2)
+    ticket = create_unit(project, "ticket", "Add a new module", parent=objective,
+                         extra=("--scope", "calc/**", "--goal", "The module has the expected entry point"))
+    plan = tmp_path / "new-module.md"
+    plan.write_text("Add the new module and verify its entry point.\n", encoding="utf-8")
+    project.lead("plan", "propose", "--assurance", "none", ticket, "--file", str(plan),
+                 "--affected", "calc/crypto_new.py")
+    project.lead("plan", "accept", ticket, "--revision", "1")
+    engine = Engine.discover(project.root)
+    draft = engine.requirements_propose(token=project.token, objective=objective, items=ITEMS, brief=BRIEF)
+    with pytest.raises(OperatorAuthorizationRequired, match="needs a G3 action binding"):
+        engine.requirements_approve(objective=objective, digest=draft["digest"],
+                                    authorization={"authorized_by": "operator-tty"})

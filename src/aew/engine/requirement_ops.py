@@ -19,7 +19,7 @@ from aew.errors import (
 )
 from aew.knowledge import evidence, requirements
 from aew.policy.guardrails import ALWAYS_PROTECTED
-from aew.util import parse_frontmatter, sha256_bytes, sha256_text
+from aew.util import glob_any, parse_frontmatter, sha256_bytes, sha256_text
 from aew.workspace import git
 
 if TYPE_CHECKING:
@@ -243,7 +243,9 @@ class RequirementIntake:
         """Screen the scopes and class floors already on record. The receipt has no dispatch authority."""
         active = [work_id for work_id in [objective, *hierarchy.descendants(state, objective)]
                   if state["work"][work_id]["state"] not in hierarchy.TERMINAL]
-        if any(gates.effective_class(state, work_id) >= 3 for work_id in active):
+        if any(gates.effective_class(state, work_id) >= 3 or
+               ((state["work"][work_id].get("policy") or {}).get("min_descendant_class") or 0) >= 3
+               for work_id in active):
             return True
         mutating = [state["work"][work_id] for work_id in active if state["work"][work_id]["mutating"]]
         if not mutating:
@@ -258,7 +260,14 @@ class RequirementIntake:
             text = self.read_pinned(unit["record"], unit["record_sha256"]).decode()
             meta, _ = parse_frontmatter(text, source=unit["record"])
             scope = (effective_meta(meta, unit).get("scope") or {}).get("paths", [])
-            if not scope or assurance.paths_in(protected, scope, [*files, *scope]):
+            plan = unit.get("plan")
+            affected: list[str] = []
+            if plan:
+                text = self.read_pinned(plan["path"], plan["sha256"]).decode()
+                plan_meta, _ = parse_frontmatter(text, source=plan["path"])
+                affected = list(plan_meta.get("affected_paths") or [])
+            if (not scope or assurance.paths_in(protected, scope, [*files, *scope])
+                    or any(glob_any(path, protected) for path in affected)):
                 return True
         return False
 

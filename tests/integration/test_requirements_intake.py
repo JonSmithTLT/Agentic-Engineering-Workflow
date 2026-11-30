@@ -18,6 +18,16 @@ ITEMS = [
 BRIEF = "Read calc/core.py and the current tests. The default still needs an answer.\n"
 
 
+def test_unadopted_intake_edit_keeps_the_default_lead_surface(tmp_path):
+    project = sample_project(tmp_path)
+    gates = project.root / ".aew/policy/gates.yaml"
+    original = gates.read_text(encoding="utf-8")
+    gates.write_text(original + "\nrequirements_intake: true\n", encoding="utf-8")
+    engine = Engine.discover(project.root)
+    assert contract.REQUIREMENTS not in switches_for(engine)
+    assert project.aew("lead", "tool", "--list").returncode == 0
+
+
 def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
     project = sample_project(tmp_path, gates={**DEFAULT_GATES, "requirements_intake": True})
     objective = create_unit(project, "story", "Add a bounded option", cls=2)

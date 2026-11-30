@@ -1355,6 +1355,9 @@ class Engine:
     def requirements_show(self, work_id: str) -> dict[str, Any]:
         return self._requirement_intake.read(work_id)
 
+    def requirements_intake_enabled(self) -> bool:
+        return self._requirement_intake.offered()
+
     def requirements_propose(
         self, *, token: str, objective: str, items: Sequence[dict[str, str]], brief: str,
     ) -> dict[str, Any]:

@@ -51,8 +51,8 @@ def switches_for(engine: Any) -> frozenset[str]:
     switches = {MESSAGING} if enabled is not None and enabled() else set()
     if _maps_reads(engine):
         switches.add(MAPS)
-    policy = getattr(engine, "policy", None)
-    if policy is not None and policy("gates").get("requirements_intake") is True:
+    intake_enabled = getattr(engine, "requirements_intake_enabled", None)
+    if intake_enabled is not None and intake_enabled():
         switches.add(REQUIREMENTS)
     return frozenset(switches)
 

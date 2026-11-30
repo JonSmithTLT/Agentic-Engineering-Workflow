@@ -1,6 +1,7 @@
 **Built (staged):** An operator-adopted gates policy can set `require_plan_assessment: true`. New dependent
 dispatch then needs a current independently assessed plan at Class 1 and above, on its Ticket and applicable
-ancestors. The assessment names the minimum justified class and the reason. The first assessment still counts.
+ancestors. The assessment names the minimum justified class, the reason, and whether a security or trust
+boundary requires G3. The first assessment still counts. Class 0 keeps its ordinary path.
 The read-only preparation and assessor entrypoints remain available to produce the inputs the gate reads.
 
 The operator can settle a class disagreement or dismiss a material finding on an exact current assessment with

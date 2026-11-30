@@ -262,6 +262,7 @@ CONTROL_OP_SPECS: dict[str, tuple[ControlOpSpec, ...]] = {
     "migrate": (ControlOpSpec("A", "source schema and live-run guards"),),
     "migrate.closure": (ControlOpSpec("A", "legacy closure pins recomputed under lock"),),
     "plan.accept": (ControlOpSpec("C", "proposed plan SHA"),),
+    "plan.assessment_decide": (ControlOpSpec("C", "current assessment and operator disposition"),),
     "plan.adopt": (ControlOpSpec("A", "named accepted evidence and its pinned SHA"),),
     "plan.assess": (ControlOpSpec("A", "dispatch decision and the revision's counting assessment"),),
     "plan.propose": (ControlOpSpec("A", "append a plan revision", request_id=True),),

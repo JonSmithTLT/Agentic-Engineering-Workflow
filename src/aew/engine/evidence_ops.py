@@ -1273,9 +1273,11 @@ class EvidenceCommands:
                         reason="plan_revision_changed", arguments=arguments,
                         dispatched_for=inv.get("plan_revision"), accepted=E.plan_binding(unit.get("plan")))
                 binding = E.plan_assessment_binding(work_id, unit.get("plan"), submitted)
-                if self.k.policy("gates").get("require_plan_assessment") and "risk_class" not in binding["assessment"]:
+                risk = binding["assessment"].get("risk_class") or {}
+                if self.k.policy("gates").get("require_plan_assessment") and "requires_g3" not in risk:
                     raise ValidationFailed(
-                        "record the minimum justified risk class and the reason in assessment.risk_class",
+                        "record the minimum justified risk class, the reason, and whether G3 is required "
+                        "for security or trust boundaries in assessment.risk_class",
                         reason="assessment_class_missing",
                     )
                 meta.update(binding)

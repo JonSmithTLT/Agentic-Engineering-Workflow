@@ -141,7 +141,7 @@ def _static_entries():
 def test_control_op_specs_match_static_entry_sites():
     entries = _static_entries()
     assert entries == P.CONTROL_OP_SPECS.keys()
-    assert len(entries) == 69
+    assert len(entries) == 70
 
 
 def test_the_request_index_accepts_exactly_the_create_ops_that_declare_request_ids():
@@ -224,6 +224,7 @@ TRANSACTION_HANDLERS = {
         "invoke_evidence_unit ingest_evidence_unit_report plan_adopt plan_assess plan_reconfirm"
     ),
     ("reports", "Reports"): "write",
+    ("plan_assurance", "PlanAssurance"): "decide",
     ("resume_ops", "Resume"): "checkpoint",
     ("role_ops", "Roles"): "work_staff",
     ("stage_intents", "StageIntents"): "open stop close abandon continue_",
@@ -234,6 +235,7 @@ TRANSACTION_HANDLERS = {
 }
 
 HANDLER_CASES = {
+    "decide": [{"risk_class": 1}],
     # Each with the Lead's credential, and as the operator's own transaction with none (register E331).
     "authority_accept": [{"klass": "contracts", "decided_by": "lead", "token": "synthetic"},
                          {"klass": "contracts", "decided_by": "operator", "token": None,

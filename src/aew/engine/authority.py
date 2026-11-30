@@ -252,8 +252,8 @@ CUSTODY_OPS = ("custody.register", "integrate.validate", "integrate.validated", 
                "integrate.release", "integrate.publishing")
 CUSTODY_PUBLISH = "integrate.publishing"
 # The closed family the operator commits at their own terminal with no Lead credential (register E331; review of #641,
-# point 4): the settings' adoption and an authority decision recorded as theirs. ``Kernel.operator_txn`` refuses any
-# other op, and a test holds this set to the engine's `operator_txn` call sites.
+# point 4): settings adoption, authority decisions and dispositions of a plan assessment.
+# ``Kernel.operator_txn`` refuses any other op, and a test holds this set to its call sites.
 OPERATOR_OPS = frozenset({"manifest.adopt", "authority.accept", "authority.reject", "plan.assessment_decide"})
 
 

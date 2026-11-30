@@ -606,10 +606,17 @@ def _staffing(a: argparse.Namespace) -> str:
 
 
 def _decide_assessment(a: argparse.Namespace) -> Any:
+    from aew import operator
+    from aew.errors import PermissionDenied
+
     choice = f"class {a.risk_class}" if a.risk_class is not None else f"dismiss finding {a.dismiss}"
-    authorization = operator_attribution("operator", f"Assessment {a.assessment} on {a.work_id}: {choice}")
+    reply = operator.answer(f"Assessment {a.assessment} on {a.work_id}: {choice}",
+                            purpose="record the disposition of this exact assessment")
+    if reply.authorization is None:
+        raise PermissionDenied("the operator declined the disposition")
     return _engine(a).plan_assessment_decide(work_id=a.work_id, assessment_id=a.assessment, reason=a.reason,
-                                             authorization=authorization, risk_class=a.risk_class, dismiss=a.dismiss)
+                                             authorization=reply.authorization, risk_class=a.risk_class,
+                                             dismiss=a.dismiss)
 
 
 def _add_approval(parser: argparse.ArgumentParser) -> None:

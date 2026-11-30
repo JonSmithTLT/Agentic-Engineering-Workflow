@@ -19,14 +19,14 @@ PREPARATORY = frozenset({"investigator", "researcher", "planner"})
 
 class PlanAssurance:
     def __init__(self, kernel: Kernel) -> None:
-        self.kernel = kernel
+        self.k = kernel
 
     def dispatch_guards(self) -> list[GuardRegistration]:
         return [GuardRegistration("plan.assessment", self.dispatch_blockers)]
 
     def dispatch_blockers(self, state: dict[str, Any], work_id: str, facts: dict[str, Any]) -> list[Blocker]:
         """Check the subject and its ancestors at the point that new execution authority is granted."""
-        if not self.kernel.policy("gates").get(POLICY_KEY):
+        if not self.k.policy("gates").get(POLICY_KEY):
             return []
         archetype = facts["archetype"]
         if archetype in PREPARATORY or archetype in {"reviewer", "verifier"}:
@@ -34,9 +34,16 @@ class PlanAssurance:
         blockers = []
         for subject in [*hierarchy.ancestors(state, work_id), work_id]:
             effective_class = gates.effective_class(state, subject)
+            if effective_class == 0:
+                continue
             unit = state["work"][subject]
             plan = unit.get("plan")
-            records, problems = evidence.scan(self.kernel.aew_root, subject)
+            if evidence.plan_binding(plan) is None:
+                blockers.append(Blocker("PLAN_ASSESSMENT_REQUIRED",
+                                        f"{subject} needs an accepted plan before it can be assessed",
+                                        {"work_id": subject, "plan_revision": None}))
+                continue
+            records, problems = evidence.scan(self.k.aew_root, subject)
             if problems:
                 blockers.append(Blocker("PLAN_ASSESSMENT_UNREADABLE",
                                         f"{subject}'s plan assessment evidence has integrity problems",
@@ -44,8 +51,6 @@ class PlanAssurance:
                 continue
             record = evidence.counting_assessment(records, plan)
             if record is None:
-                if effective_class == 0:
-                    continue
                 command, arguments = evidence.assessor_call(subject, "the accepted plan needs independent assessment")
                 blockers.append(Blocker("PLAN_ASSESSMENT_REQUIRED",
                                         f"{subject} needs an independent assessment of its accepted plan; "
@@ -63,7 +68,7 @@ class PlanAssurance:
         assessment = record["assessment"]
         details = {"work_id": work_id, "assessment": record["id"], "plan_revision": record["plan_revision"]}
         risk = assessment.get("risk_class")
-        if risk is None:
+        if risk is None or "requires_g3" not in risk:
             return [Blocker("PLAN_ASSESSMENT_REQUIRED",
                             f"{work_id}'s assessment predates the independent risk classification; "
                             "propose and assess a new plan revision", details)]
@@ -92,11 +97,11 @@ class PlanAssurance:
             raise UsageError("give a reason and choose either the risk class or one material finding to dismiss")
         if risk_class is not None and (type(risk_class) is not int or not 1 <= risk_class <= 4):
             raise UsageError("the adjudicated class must be between 1 and 4")
-        with self.kernel.operator_txn(authorization, "plan.assessment_decide", reason=reason) as ctx:
+        with self.k.operator_txn(authorization, "plan.assessment_decide", reason=reason) as ctx:
             unit = ctx.state["work"].get(work_id)
             if unit is None:
                 raise NotFound(f"no work unit {work_id}")
-            records, problems = evidence.scan(self.kernel.aew_root, work_id)
+            records, problems = evidence.scan(self.k.aew_root, work_id)
             record = evidence.counting_assessment(records, unit.get("plan"))
             if problems or record is None or record["id"] != assessment_id:
                 raise GateUnsatisfied(f"{assessment_id} is not the current assessment of {work_id}",
@@ -108,7 +113,7 @@ class PlanAssurance:
             current = gates.effective_class(ctx.state, work_id)
             # The G3 endpoint's currently adopted action set carries steering mode only. A local terminal
             # decision must never substitute for a protected class on either side of a dispute.
-            if risk.get("requires_g3") or max(current, minimum, risk_class or 0) >= 3:
+            if risk.get("requires_g3") is not False or max(current, minimum, risk_class or 0) >= 3:
                 raise OperatorAuthorizationRequired("this assessment decision requires a G3 action binding",
                                                     reason="plan_assessment_g3_required")
             if dismiss is not None and not any(f["id"] == dismiss and f["required"]
@@ -122,7 +127,7 @@ class PlanAssurance:
             else:
                 context["dismissed_findings"] = sorted(set(context.get("dismissed_findings", [])) | {dismiss})
                 choice = f"dismissed {dismiss}"
-            decision = self.kernel.new_decision(
+            decision = self.k.new_decision(
                 ctx, "plan_assessment_disposition", f"{work_id} {assessment_id}: {choice}", work_unit=work_id,
                 evidence_refs=[assessment_id], reason=reason,
             )

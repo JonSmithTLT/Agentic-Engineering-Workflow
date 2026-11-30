@@ -117,11 +117,17 @@ def test_dependent_dispatch_requires_current_assessments_of_the_ticket_and_its_p
     assert result["code"] == "DISPATCH_REFUSED"
     assert result["details"]["reason_codes"] == ["PLAN_ASSESSMENT_REQUIRED"]
     assert {item["details"]["work_id"] for item in result["details"]["blocking_conditions"]} == {story, ticket}
+    for item in result["details"]["blocking_conditions"]:
+        detail = item["details"]
+        command, arguments = E.assessor_call(detail["work_id"], "the accepted plan needs independent assessment")
+        assert command in item["message"] and arguments == detail["arguments"]
     assert p.rev() == revision
 
     for work_id in (story, ticket):
         role, _ = assess(p, work_id)
-        role.submit(E.PLAN_ASSESSMENT, assessment(risk_class={"minimum": 1, "reason": "bounded change"}))
+        role.submit(E.PLAN_ASSESSMENT, assessment(
+            risk_class={"minimum": 1, "reason": "bounded change", "requires_g3": False},
+        ))
     assert p.ok("dispatch", "explain", ticket, "--entrypoint", "work.assign")["allowed"]
     plan_unit(p, tmp_path, ticket, "A revised plan.\n", reason="change the implementation approach")
     result = refused(p, "work", "assign", ticket)
@@ -133,7 +139,7 @@ def test_independent_class_floor_and_material_findings_block_dispatch(tmp_path):
     ticket = create_planned_ticket(p, tmp_path)
     role, _ = assess(p, ticket)
     record = role.submit(E.PLAN_ASSESSMENT, assessment(
-        risk_class={"minimum": 2, "reason": "public interface changes"},
+        risk_class={"minimum": 2, "reason": "public interface changes", "requires_g3": False},
         findings=[{"id": "A1", "severity": "major", "summary": "No compatibility check"}],
     ))
     result = refused(p, "work", "assign", ticket)
@@ -152,18 +158,29 @@ def test_independent_class_floor_and_material_findings_block_dispatch(tmp_path):
         engine.plan_assessment_decide(**args, dismiss="A1", authorization=operator)
 
 
-def test_an_assessment_requiring_g3_cannot_be_decided_by_the_terminal_fallback(tmp_path):
+@pytest.mark.parametrize(("minimum", "requires_g3"), [(3, False), (2, True)])
+def test_an_assessment_requiring_g3_cannot_be_decided_by_the_terminal_fallback(tmp_path, minimum, requires_g3):
     p = sample_project(tmp_path, gates={**DEFAULT_GATES, "require_plan_assessment": True})
     ticket = create_planned_ticket(p, tmp_path)
     role, _ = assess(p, ticket)
     record = role.submit(E.PLAN_ASSESSMENT, assessment(
-        risk_class={"minimum": 3, "reason": "a trust boundary changes"},
+        risk_class={"minimum": minimum, "reason": "a trust boundary changes", "requires_g3": requires_g3},
     ))
     with pytest.raises(OperatorAuthorizationRequired, match="requires a G3 action binding"):
         Engine.discover(p.root).plan_assessment_decide(
             work_id=ticket, assessment_id=record["evidence"], risk_class=1,
             reason="disputed class", authorization={"authorized_by": "operator-tty"},
         )
+
+
+def test_class_zero_keeps_its_existing_eligibility_even_with_a_voluntary_assessment(tmp_path):
+    p = sample_project(tmp_path, gates={**DEFAULT_GATES, "require_plan_assessment": True})
+    ticket = create_planned_ticket(p, tmp_path, cls=0)
+    role, _ = assess(p, ticket)
+    role.submit(E.PLAN_ASSESSMENT, assessment(
+        risk_class={"minimum": 1, "reason": "optional assessor's opinion", "requires_g3": False},
+    ))
+    assert p.ok("dispatch", "explain", ticket, "--entrypoint", "work.assign")["allowed"]
 
 
 def test_a_code_reviewer_run_may_never_submit_a_plan_assessment(tmp_path):

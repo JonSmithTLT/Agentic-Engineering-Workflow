@@ -741,6 +741,10 @@
     }
   ],
   "$defs": {
+    "requirement_ids": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^R-[1-9][0-9]*$"}
+    },
     "steering_mode": {"enum": ["crawl", "walk", "run", null]},
     "queue_lease": {
       "type": "object",
@@ -907,6 +911,90 @@
         "depends_on"
       ],
       "properties": {
+        "requirements_intake": {
+          "type": "object",
+          "required": ["draft"],
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "type": "object",
+              "required": ["version", "digest", "path", "brief", "brief_sha256", "class"],
+              "additionalProperties": false,
+              "properties": {
+                "version": {"type": "integer", "minimum": 1},
+                "digest": {"$ref": "#/$defs/sha256"},
+                "path": {"type": "string", "pattern": "^work/[EST]-[0-9]+/requirements-v[1-9][0-9]*\\.json$"},
+                "brief": {"type": "string", "pattern": "^work/[EST]-[0-9]+/requirements-v[1-9][0-9]*\\.md$"},
+                "brief_sha256": {"$ref": "#/$defs/sha256"},
+                "class": {"type": "integer", "minimum": 0, "maximum": 4}
+              }
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "baseline", "requirements", "question", "recommendation", "alternatives", "reason", "answer"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {"type": "string", "pattern": "^Q-[1-9][0-9]*$"},
+                  "baseline": {"$ref": "#/$defs/sha256"},
+                  "requirements": {"$ref": "#/$defs/requirement_ids"},
+                  "question": {"type": "string", "minLength": 1},
+                  "recommendation": {"type": "string", "minLength": 1},
+                  "reason": {"type": "string", "minLength": 1},
+                  "alternatives": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+                  "answer": {
+                    "type": ["object", "null"],
+                    "required": ["text", "decision", "baseline"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {"type": "string", "minLength": 1},
+                      "decision": {"type": "string", "pattern": "^D-[0-9]{4,}$"},
+                      "baseline": {"$ref": "#/$defs/sha256"}
+                    }
+                  }
+                }
+              }
+            },
+            "approval": {
+              "type": "object",
+              "required": ["digest", "version", "class", "decision", "channel"],
+              "additionalProperties": false,
+              "properties": {
+                "digest": {"$ref": "#/$defs/sha256"},
+                "version": {"type": "integer", "minimum": 1},
+                "class": {"const": 2},
+                "decision": {"type": "string", "pattern": "^D-[0-9]{4,}$"},
+                "channel": {"const": "operator-tty"}
+              }
+            }
+          }
+        },
+        "requirement_trace": {
+          "type": "object",
+          "required": ["objective", "baseline", "requirements", "plan_revision", "item_digests"],
+          "additionalProperties": false,
+          "properties": {
+            "objective": {"type": "string", "pattern": "^[EST]-[0-9]+$"},
+            "baseline": {"$ref": "#/$defs/sha256"},
+            "requirements": {"$ref": "#/$defs/requirement_ids"},
+            "item_digests": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {"pattern": "^R-[1-9][0-9]*$"},
+              "additionalProperties": {"$ref": "#/$defs/sha256"}
+            },
+            "plan_revision": {
+              "type": "object",
+              "required": ["revision", "sha256"],
+              "additionalProperties": false,
+              "properties": {
+                "revision": {"type": "integer", "minimum": 1},
+                "sha256": {"$ref": "#/$defs/sha256"}
+              }
+            }
+          }
+        },
         "plan_assessment_disposition": {
           "type": "object",
           "required": ["assessment", "assessment_integrity", "decision"],

@@ -755,6 +755,10 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.gate_ops:GateRepair._write` (store-transaction: session.write)
 - `work/{}/plan-v{}.md`
   - `aew.engine.work_ops:WorkUnits.propose` (store-transaction: session.write)
+- `work/{}/requirements-v{}.json`
+  - `aew.engine.requirement_ops:RequirementIntake.propose` (store-transaction: session.write)
+- `work/{}/requirements-v{}.md`
+  - `aew.engine.requirement_ops:RequirementIntake.propose` (store-transaction: session.write)
 - `work/{}/scope-corrections/{}.yaml`
   - `aew.engine.scope_ops:ScopeCorrections._write` (store-transaction: session.write)
 - `work/{}/stage-intents/{}.yaml`

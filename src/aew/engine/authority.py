@@ -252,9 +252,10 @@ CUSTODY_OPS = ("custody.register", "integrate.validate", "integrate.validated", 
                "integrate.release", "integrate.publishing")
 CUSTODY_PUBLISH = "integrate.publishing"
 # The closed family the operator commits at their own terminal with no Lead credential (register E331; review of #641,
-# point 4): settings adoption, authority decisions and dispositions of a plan assessment.
+# point 4): settings adoption, authority decisions and plan dispositions and requirements decisions.
 # ``Kernel.operator_txn`` refuses any other op, and a test holds this set to its call sites.
-OPERATOR_OPS = frozenset({"manifest.adopt", "authority.accept", "authority.reject", "plan.assessment_decide"})
+OPERATOR_OPS = frozenset({"manifest.adopt", "authority.accept", "authority.reject", "plan.assessment_decide",
+                         "requirements.answer", "requirements.approve"})
 
 
 def mint_custody(state: dict[str, Any], *, custodian: str, entry: str, attempt: int, lease_at: str) -> str:

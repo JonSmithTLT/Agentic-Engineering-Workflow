@@ -141,7 +141,7 @@ def _static_entries():
 def test_control_op_specs_match_static_entry_sites():
     entries = _static_entries()
     assert entries == P.CONTROL_OP_SPECS.keys()
-    assert len(entries) == 70
+    assert len(entries) == 75
 
 
 def test_the_request_index_accepts_exactly_the_create_ops_that_declare_request_ids():
@@ -183,12 +183,18 @@ def test_control_op_specs_keep_the_scoped_primitive_declarations():
     # E329 changes idempotency scopes to the binding each primitive uses. Keep all fields pinned in the snapshot.
     declared = {name: P.spec_for(name) for name in P.SPECS}
     # E157 adds one primitive, appended like the checkpoint. The pre-existing primitives must still match the snapshot.
-    previous = {name: spec for name, spec in declared.items() if name != "report.write"}
+    intake = {"requirements.propose": "objective_draft", "requirements.trace": "requirements_digest_and_plan",
+              "requirements.ask": "requirements_digest_and_question_ids"}
+    previous = {name: spec for name, spec in declared.items() if name not in {"report.write", *intake}}
     digest = hashlib.sha256(json.dumps(previous, sort_keys=True).encode()).hexdigest()
     assert digest == "0801cc392ce0606707867dede8debc09f61e4ab20e338523a03985288726cdb7"
     assert declared["report.write"] == P.PrimitiveSpec(
         "report.write", P.MECHANICAL, (), (), (), "control_state", "append", None,
     )
+    for name, binding in intake.items():
+        assert declared[name] == P.PrimitiveSpec(
+            name, P.JUDGMENT_BEARING, ("requirements_intake",), (), (), "control_state", binding, None,
+        )
     assert declared == P.SPECS
     for name in (P.CONTROL_OP_SPECS.keys() - declared.keys()) | {"unknown.write"}:
         assert P.spec_for(name) == P.PrimitiveSpec(
@@ -224,6 +230,7 @@ TRANSACTION_HANDLERS = {
         "invoke_evidence_unit ingest_evidence_unit_report plan_adopt plan_assess plan_reconfirm"
     ),
     ("reports", "Reports"): "write",
+    ("requirement_ops", "RequirementIntake"): "propose trace ask answer approve",
     ("plan_assurance", "PlanAssurance"): "decide",
     ("resume_ops", "Resume"): "checkpoint",
     ("role_ops", "Roles"): "work_staff",

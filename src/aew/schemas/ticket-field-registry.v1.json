@@ -35,6 +35,8 @@
     {"field": "title", "group": "card", "rule": "text"}
   ],
   "control": [
+    {"field": "requirements_intake", "group": "acceptance", "rule": "present_exact", "note": "the objective's recorded requirements and questions (F8)"},
+    {"field": "requirement_trace", "group": "acceptance", "rule": "present_exact", "note": "requirements covered by the accepted Ticket plan (F8)"},
     {"field": "risk_class", "group": "gate_set", "rule": "exact", "note": "raised only by work reclassify"},
     {"field": "plan_assessment_disposition", "group": "gate_set", "rule": "present_exact", "note": "the operator's decision on the exact current assessment (E160)"},
     {"field": "policy", "group": "gate_set", "rule": "exact", "note": "a Story's or Epic's own obligations on its descendants; null on a Ticket"},

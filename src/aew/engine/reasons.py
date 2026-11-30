@@ -25,6 +25,8 @@ REASONS: dict[str, Reason] = {
     "CONCURRENCY_LIMIT": Reason("the concurrency cap is reached"),
     "INPUT_STALE": Reason("a consumed record no longer describes the source the dispatch would use"),
     "GATE_UNSATISFIED": Reason("a binding or gate the dispatch needs is not current"),
+    "REQUIREMENT_TRACE_STALE": Reason("the Ticket's accepted plan needs a current trace to its objective"),
+    "REQUIREMENT_QUESTION_OPEN": Reason("a requirement in the Ticket's trace still has an open operator question"),
     "PLAN_ASSESSMENT_REQUIRED": Reason("the accepted plan needs current independent assessment"),
     "PLAN_ASSESSMENT_UNREADABLE": Reason("plan assessment evidence could not be read reliably"),
     "PLAN_ASSESSMENT_FINDINGS": Reason("material findings on the accepted plan remain open"),

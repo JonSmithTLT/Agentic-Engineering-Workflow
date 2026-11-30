@@ -20,6 +20,11 @@
       "description": "Require independent, risk-classified plans before dependent Class 1–4 dispatch. Absent means the staged gate is off.",
       "type": "boolean"
     },
+    "requirements_intake": {
+      "x-aew-class": "operational",
+      "type": "boolean",
+      "description": "Offer the staged Lead requirements intake for this project."
+    },
     "mutating_concurrency": {
       "x-aew-class": "legality_affecting",
       "type": "integer",

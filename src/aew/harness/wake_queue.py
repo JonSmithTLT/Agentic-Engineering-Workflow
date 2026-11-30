@@ -342,6 +342,7 @@ class WakeQueue:
             self._gather(news)
             self._gather_messages(view)
             self._gather_loop(state)
+            self._gather_operator_answers(state)
         if json.dumps(self.doc, sort_keys=True) != before:
             self._save()
         if settled and self.doc["wake"] is not None and not self.poster.busy():
@@ -369,6 +370,7 @@ class WakeQueue:
         if landed == DELIVERED:
             if wake["phase"] == POSTING:
                 self._posted(wake)
+            self._record_delivered_answers(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                           "session": wake.get("session")}
             self.doc["wake"] = None
@@ -409,7 +411,7 @@ class WakeQueue:
 
     def _settle_messages(self, wake: dict[str, Any]) -> bool:
         landed = self.poster.landed_in(wake["session"], wake["id"])
-        if landed == SESSION_GONE or (wake["phase"] == POSTING and
+        if landed == SESSION_GONE or (landed != DELIVERED and wake["phase"] == POSTING and
                 self.clock() >= float(wake.get("posting_at", wake["at"])) + UNCERTAIN_HOLD_S):
             self.doc["wake"] = None  # bounded recovery; never mark the abandoned selection posted
             self._save()
@@ -447,15 +449,22 @@ class WakeQueue:
         if wake["phase"] == POSTING:
             self._posted(wake)
         if landed == DELIVERED:
+            self._record_delivered_answers(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                            "session": wake["session"]}
             self.doc["wake"] = None
         self._save()
         return landed == DELIVERED
 
+    def _record_delivered_answers(self, wake: Mapping[str, Any]) -> None:
+        if wake.get("operator_answers"):
+            delivered = {answer["decision"] for answer in wake["operator_answers"]}
+            self.doc["posted_operator_answers"] = sorted(set(self.doc.get("posted_operator_answers") or []) | delivered)
+
     @staticmethod
     def _selection(wake: Mapping[str, Any]) -> str:
-        return json.dumps({k: wake.get(k) for k in ("runs", "message_triggers", "loop", "loop_key")}, sort_keys=True)
+        keys = ("runs", "message_triggers", "loop", "loop_key", "operator_answers")
+        return json.dumps({key: wake.get(key) for key in keys}, sort_keys=True)
 
     # ---- gathering
 
@@ -560,6 +569,28 @@ class WakeQueue:
             wake = self._wake()
             wake["loop"] = {k: stop[k] for k in ("code", "subject", "message")}
             wake["loop_key"] = stop["key"]
+            wake["why"] = _ordered(wake)
+
+    def _gather_operator_answers(self, state: Mapping[str, Any]) -> None:
+        """Use committed decisions as stable occurrence identities. Answer text stays on the requirements record."""
+        answered = [
+            {"objective": objective, "question": question["id"], "decision": question["answer"]["decision"]}
+            for objective, unit in (state.get("work") or {}).items()
+            for question in (unit.get("requirements_intake") or {}).get("questions", [])
+            if question.get("answer") is not None
+        ]
+        delivered = set(self.doc.get("posted_operator_answers") or [])
+        if delivered:
+            delivered &= {answer["decision"] for answer in answered}
+            self.doc["posted_operator_answers"] = sorted(delivered)
+        pending = [answer for answer in answered if answer["decision"] not in delivered][:16]
+        if pending:
+            wake = self._wake()
+            wake["operator_answers"] = pending
+            wake["why"] = _ordered(wake)
+        elif self.doc["wake"] is not None:
+            wake = self.doc["wake"]
+            wake.pop("operator_answers", None)
             wake["why"] = _ordered(wake)
 
     def _merge(self, run: str, found: list[dict[str, Any]], newest: int) -> None:
@@ -687,6 +718,8 @@ class WakeQueue:
             runs[run] = None if digest is None else {**digest, "since_last_wake": self._since(run, digest, mark)}
         view = wake.get("message_view")
         shape = P.wake(list(wake["why"]), runs, messages=(view or {}).get("awaiting_lead"), loop=wake.get("loop"))
+        if wake.get("operator_answers"):
+            shape["operator_answers"] = list(wake["operator_answers"])
         if view is not None:
             shape["coordination"] = view
             if self.ended_result is not None:
@@ -762,4 +795,6 @@ def _ordered(wake: Mapping[str, Any]) -> list[str]:
     held.update(t["why"] for t in wake.get("message_triggers", []))
     if wake.get("loop") is not None:
         held.add(K.LOOP_WAITING)
+    if wake.get("operator_answers"):
+        held.add(K.OPERATOR_ANSWER)
     return [w for w in K.WHY if w in held]

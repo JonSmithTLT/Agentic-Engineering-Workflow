@@ -183,6 +183,7 @@ class NonMutatingPort(Protocol):
                           attempt: int | None = None, subject: dict[str, Any] | None = None,
                           inputs: list[dict[str, Any]] | None = None,
                           children_digest: str | None = None,
+                          assessment_inputs: dict[str, Any] | None = None,
                           env: dict[str, str] | None = None) -> tuple[str, str, dict[str, Any]]: ...
     def execute_record_binding(self, state: dict[str, Any], inv_id: str, inv: dict[str, Any], kind: str,
                                submitted: dict[str, Any]) -> dict[str, Any]: ...

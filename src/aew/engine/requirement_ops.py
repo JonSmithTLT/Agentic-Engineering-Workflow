@@ -77,19 +77,20 @@ class RequirementIntake:
     def read(self, work_id: str) -> dict[str, Any]:
         state = self.k.store.current()
         objective = self.objective(state, work_id)
+        unit = state["work"][work_id]
         intake = state["work"][objective].get("requirements_intake") or {}
         pointer = intake.get("draft")
-        trace = state["work"][work_id].get("requirement_trace")
+        trace = unit.get("requirement_trace")
         questions = intake.get("questions") or []
         blockers = []
-        if trace and pointer and self.current_trace(state["work"][work_id], objective, trace, pointer):
+        if trace and pointer and self.current_trace(unit, objective, trace, pointer):
             blockers = [record["id"] for record in requirements.open_questions(trace["requirements"], questions)]
         return {"work_id": work_id, "objective": objective, "draft": pointer,
-                "plan_revision": evidence.plan_binding(state["work"][work_id].get("plan")),
+                "plan_revision": evidence.plan_binding(unit.get("plan")),
                 "requirements": self.items(pointer) if pointer else [],
                 "brief": self.read_pinned(pointer["brief"], pointer["brief_sha256"]).decode() if pointer else None,
                 "questions": questions, "trace": trace, "blocking_questions": blockers,
-                "approval": intake.get("approval")}
+                "approval": intake.get("approval"), "verification": self.verification(state, work_id, unit)}
 
     def current_trace(
         self, unit: dict[str, Any], objective: str, trace: dict[str, Any], draft: dict[str, Any],
@@ -102,14 +103,14 @@ class RequirementIntake:
         raw = self.read_pinned(pointer["path"], pointer["digest"])
         return json.loads(raw)["requirements"]
 
-    def assessment_trace_required(self, state: dict[str, Any], work_id: str) -> bool:
+    def ticket_has_intake(self, state: dict[str, Any], work_id: str) -> bool:
         if state["work"][work_id]["kind"] != "ticket":
             return False
         objective = self.objective(state, work_id)
         return state["work"][objective].get("requirements_intake") is not None
 
-    def assessment_inputs(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
-        """Only the assessed Ticket's own requirements. Parent assessment exposes no child traces."""
+    def scoped_inputs(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """Only this Ticket's current inputs. A parent never acquires its child traces here."""
         unit = state["work"][work_id]
         trace = unit.get("requirement_trace")
         if unit["kind"] != "ticket" or trace is None:
@@ -133,6 +134,36 @@ class RequirementIntake:
                               "answer": question["answer"], "basis": "current" if matches else "historical"})
         scope = {"objective": objective, "requirements": items, "questions": questions}
         return {**scope, "digest": approval.digest(scope)}
+
+    def verifier_inputs(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
+        scope = self.scoped_inputs(state, work_id)
+        if scope is None:
+            raise GateUnsatisfied(f"{work_id} needs a current requirements trace before verification",
+                                  reason="requirement_trace_stale", work_id=work_id)
+        unresolved = [question["id"] for question in scope["questions"] if question["answer"] is None]
+        if unresolved:
+            raise GateUnsatisfied(f"{work_id}'s verification depends on open requirements questions",
+                                  reason="requirement_question_open", work_id=work_id, questions=unresolved)
+        return scope
+
+    def verification(self, state: dict[str, Any], work_id: str, unit: dict[str, Any]) -> dict[str, Any] | None:
+        scope = self.scoped_inputs(state, work_id)
+        if scope is None or not unit["mutating"]:
+            return None
+        rows: dict[str, list[dict[str, Any]]] = {item["id"]: [] for item in scope["requirements"]}
+        refs = {ref["id"]: ref["sha256"] for ref in unit.get("evidence", []) if ref["kind"] == "verification"}
+        records, problems = evidence.scan(self.k.aew_root, work_id) if refs else ([], [])
+        plan = evidence.plan_binding(unit.get("plan"))
+        for record in records:
+            if (refs.get(record["id"]) != record["_sha256"] or record.get("plan_revision") != plan
+                    or record.get("verification_requirements_sha256") != scope["digest"]):
+                continue
+            for claim in record["verification"]["claims"]:
+                for identifier in claim.get("requirements", []):
+                    rows[identifier].append({"evidence": record["id"], "result": claim["result"],
+                                             "snapshot": record["evaluated_snapshot"]["relevant_inputs_fingerprint"],
+                                             "checks": claim.get("checks", [])})
+        return {"digest": scope["digest"], "accepted_claims": rows, "integrity_problems": problems}
 
     def read_pinned(self, relative: str, digest: str) -> bytes:
         try:

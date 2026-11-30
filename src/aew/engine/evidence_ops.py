@@ -274,10 +274,22 @@ class Gates:
                                     self.roles.plan_gates(unit)),
             declared)
         evidence, problems = E.scan(self.k.aew_root, work_id)
+        current_evidence = evidence
+        intake = RequirementIntake(self.k)
+        bound = intake.ticket_has_intake(state, work_id)
+        if bound:
+            scoped_gates = self.verification_gates({"obligations": obligations})
+            obligations["non_waivable"] = sorted(set(obligations["non_waivable"]) | set(scoped_gates))
+        if bound or unit.get("requirement_trace") is not None:
+            requirements = intake.scoped_inputs(state, work_id)
+            digest = (requirements or {}).get("digest")
+            current_evidence = [record for record in evidence if record.get("verification", {}).get("scope") != "ticket"
+                                or ((digest is not None or not bound)
+                                    and record.get("verification_requirements_sha256") == digest)]
         plan = unit.get("plan") or {}
         plan_ok = bool(plan) and sha256_file(self.k.aew_root / plan["path"]) == plan["sha256"]
         fingerprint = snapshot["relevant_inputs_fingerprint"] if snapshot else None
-        results = G.evaluate(state, work_id, evidence, obligations=obligations, gates_policy=gates_policy,
+        results = G.evaluate(state, work_id, current_evidence, obligations=obligations, gates_policy=gates_policy,
                              fingerprint=fingerprint, plan_ok=plan_ok,
                              check_definitions=C.current_definitions(self.k.policy("checks"),
                                                                      self.k.policy("guardrails")),
@@ -734,6 +746,14 @@ class Gates:
         problems: dict[str, Any] = {}
         if ev.get("plan_revision") != accepted:
             problems["plan"] = {"report": ev.get("plan_revision"), "accepted": accepted}
+        if ev.get("verification", {}).get("scope") == "ticket":
+            intake = RequirementIntake(self.k)
+            report_digest = ev.get("verification_requirements_sha256")
+            if report_digest is not None or intake.ticket_has_intake(state, ev["work_unit"]):
+                current = intake.scoped_inputs(state, ev["work_unit"])
+                digest = (current or {}).get("digest")
+                if digest is None or report_digest != digest:
+                    problems["requirements"] = {"report": report_digest, "current": digest}
         if scope == "integration":
             integ = unit.get("integration") or {}
             if inv.get("scope") != "integration" or inv.get("workspace") != integ.get("workspace") \
@@ -915,6 +935,10 @@ class EvidenceCommands:
                                              role=facts.get("role"), gc=gc)
             self.invocations.require_free_assurance_card(state, work_id, chosen.archetype, chosen.id, scope=scope)
             facts.update(card=chosen, archetype=chosen.archetype)
+            if scope == "ticket" and chosen.archetype == "verifier":
+                intake = RequirementIntake(self.k)
+                if intake.ticket_has_intake(state, work_id):
+                    facts["verification_requirements"] = intake.verifier_inputs(state, work_id)
         return checked(check)
 
     @staticmethod
@@ -952,6 +976,8 @@ class EvidenceCommands:
             inv_id, inv_token = self.invocations.new_invocation(ctx, archetype, work_id, scope=scope,
                                                                 workspace=workspace,
                                                      workspace_id=ws_id, snapshot=snapshot, card=chosen)
+            if "verification_requirements" in facts:
+                state["invocations"][inv_id]["verification_requirements"] = facts["verification_requirements"]
             if archetype == "implementer":
                 unit["implementer_invocation"] = inv_id
                 state["invocations"][inv_id]["inputs"] = inputs
@@ -1276,9 +1302,9 @@ class EvidenceCommands:
                 binding = E.plan_assessment_binding(work_id, unit.get("plan"), submitted)
                 pinned = inv.get("assessment_requirements")
                 intake = RequirementIntake(self.k)
-                current = intake.assessment_inputs(state, work_id)
+                current = intake.scoped_inputs(state, work_id)
                 if ((pinned or {}).get("digest") != (current or {}).get("digest")
-                        or (current is None and intake.assessment_trace_required(state, work_id))):
+                        or (current is None and intake.ticket_has_intake(state, work_id))):
                     raise GateUnsatisfied(f"{work_id}'s requirements changed after {inv_id} was dispatched; "
                                           "dispatch an assessor for the current trace",
                                           reason="assessment_requirements_changed", work_id=work_id)
@@ -1345,6 +1371,7 @@ class EvidenceCommands:
         if not claims:
             raise ValidationFailed("verification needs at least one claim")
         work_id = inv["work_unit"]
+        requirement_binding = self._verification_requirements(state, inv, claims)
         scanned, coverage_problems = E.scan(self.k.aew_root, work_id)
         records = {e["id"]: e for e in scanned}
         expected_fp = ((inv.get("observation") or {}).get("fingerprint")
@@ -1389,7 +1416,34 @@ class EvidenceCommands:
             changed_files=self._coverage_files(workspace, base, dispatched),
             capabilities=CV.run_capabilities(self.k.aew_root, runs), result=overall,
             complete=not coverage_problems, limits=["check_evidence_incomplete"] if coverage_problems else [])
-        return {"verification": v, "evaluated_snapshot": inv["snapshot"], "result": overall, "coverage": coverage}
+        return {"verification": v, "evaluated_snapshot": inv["snapshot"], "result": overall, "coverage": coverage,
+                **requirement_binding}
+
+    def _verification_requirements(
+        self, state: dict[str, Any], inv: dict[str, Any], claims: list[dict[str, Any]],
+    ) -> dict[str, str]:
+        pinned = inv.get("verification_requirements")
+        identifiers = [identifier for claim in claims for identifier in claim.get("requirements", [])]
+        work_id = inv["work_unit"]
+        intake = RequirementIntake(self.k)
+        if pinned is None:
+            if ((inv.get("scope") or "ticket") == "ticket" and state["work"][work_id]["mutating"]
+                    and intake.ticket_has_intake(state, work_id)):
+                raise GateUnsatisfied(f"{work_id} now requires a verifier dispatched against its requirements trace",
+                                      reason="verification_requirements_changed", work_id=work_id)
+            if identifiers:
+                raise ValidationFailed("requirement IDs need a verifier dispatched against the Ticket's trace")
+            return {}
+        current = intake.scoped_inputs(state, work_id)
+        if pinned["digest"] != (current or {}).get("digest"):
+            raise GateUnsatisfied(f"{work_id}'s requirements changed after verifier dispatch",
+                                  reason="verification_requirements_changed", work_id=work_id)
+        expected = sorted(item["id"] for item in pinned["requirements"])
+        outside_goals = any(claim.get("requirements") for claim in claims if claim["type"] != "goal_backwards")
+        if sorted(identifiers) != expected or outside_goals:
+            raise ValidationFailed("each pinned requirement ID needs exactly one goal-backwards claim",
+                                   reason="verification_requirements_incomplete", requirements=expected)
+        return {"verification_requirements_sha256": pinned["digest"]}
 
     def review_ingest(self, *, token: str, work_id: str, evidence_id: str) -> dict[str, Any]:
         return self._handler(INGEST, work_id)(token=token, work_id=work_id,
@@ -1784,6 +1838,9 @@ class EvidenceCommands:
                 approval.compare("waive", f"{work_id}/{gate}", binding, approval.gate_digest(gc, gate), work_id=work_id)
                 ref = [f"{work_id}/{gate}@record:{binding}"]
                 if gate in gc["obligations"]["non_waivable"]:
+                    if (gate in self.gates.verification_gates(gc)
+                            and RequirementIntake(self.k).ticket_has_intake(ctx.state, work_id)):
+                        raise GateUnsatisfied(f"{gate} needs scoped requirement verification for {work_id}")
                     raise GateUnsatisfied(f"{gate} is inherited as non-waivable")
                 if gate not in policy.get("waivable_gates", []):
                     raise GateUnsatisfied(f"project policy does not allow waiving {gate}")

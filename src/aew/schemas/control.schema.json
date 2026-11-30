@@ -372,6 +372,9 @@
               }
             }
           },
+          "verification_requirements": {
+            "$ref": "#/properties/invocations/additionalProperties/properties/assessment_requirements"
+          },
           "specialty": {
             "type": [
               "string",

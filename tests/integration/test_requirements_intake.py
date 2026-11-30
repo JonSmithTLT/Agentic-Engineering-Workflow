@@ -203,6 +203,7 @@ def test_f8_question_answer_releases_only_the_question_blocker(tmp_path):
     engine = Engine.discover(project.root)
     draft = engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
     digest = draft["digest"]
+    assert not engine.dispatch_explain(ticket, entrypoint="plan.assess")["allowed"]
     engine.requirements_trace(token=project.token, work_id=ticket, digest=digest, identifiers=["R-1"],
                               plan_revision=engine.requirements_show(ticket)["plan_revision"], reason="Bind the plan")
     question = engine.requirements_ask(token=project.token, objective=ticket, digest=digest, identifiers=["R-1"],
@@ -238,16 +239,29 @@ def test_f8_assessment_requirements_stay_current_only_for_unchanged_traced_items
 
     result = assessment(requirement_trace=[{"requirement": "R-1", "status": "covered", "plan_reference": "step 1"}],
                         risk_class={"minimum": 1, "reason": "bounded change", "requires_g3": False})
+    untraced, _ = assess(project, ticket)
+    engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
+    refusal = untraced.submit("plan_assessment", assessment(), expect_ok=False)
+    assert refusal.error["details"]["reason"] == "assessment_requirements_changed"
     revise(ITEMS)
+    digest = engine.requirements_show(ticket)["draft"]["digest"]
+    question = engine.requirements_ask(token=project.token, objective=ticket, digest=digest, identifiers=["R-1"],
+                                       question="Preserve the older default?", recommendation="Keep it",
+                                       alternatives=["Use the new default"], reason="Affects compatibility")
+    engine.requirements_answer(objective=ticket, digest=digest, question_id=question["id"],
+                               answer="Keep the original default", authorization={"authorized_by": "operator-tty"})
     original, original_run = assess(project, ticket)
     related = {**ITEMS[0], "text": "Preserve default for earlier releases"}
     revise([related, ITEMS[1]])
     old_pack = engine.context_show(original_run["invocation"], "Ticket requirements")
     assert ITEMS[0]["text"] in old_pack and related["text"] not in old_pack
+    assert '"basis": "current"' in old_pack
     refusal = original.submit("plan_assessment", result, expect_ok=False)
     assert refusal.error["details"]["reason"] == "assessment_requirements_changed"
 
-    current, _ = assess(project, ticket)
+    current, out = assess(project, ticket)
+    current_pack = engine.context_show(out["invocation"], "Ticket requirements")
+    assert all(text in current_pack for text in (related["text"], '"basis": "historical"', "Keep the original default"))
     refusal = current.submit("plan_assessment", assessment(), expect_ok=False)
     assert refusal.error["details"]["reason"] == "assessment_requirements_incomplete"
     current.submit("plan_assessment", result)

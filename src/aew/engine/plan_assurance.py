@@ -70,7 +70,10 @@ class PlanAssurance:
         return blockers
 
     def _requirements_match(self, state: dict[str, Any], work_id: str, record: dict[str, Any]) -> bool:
-        current = RequirementIntake(self.k).assessment_inputs(state, work_id)
+        intake = RequirementIntake(self.k)
+        current = intake.assessment_inputs(state, work_id)
+        if current is None and intake.assessment_trace_required(state, work_id):
+            return False
         return (current or {}).get("digest") == record.get("assessment_requirements_sha256")
 
     @staticmethod

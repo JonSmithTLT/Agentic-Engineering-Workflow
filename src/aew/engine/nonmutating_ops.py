@@ -516,8 +516,9 @@ class NonMutating:
                     f"{work_id} --revision <n> --approval-digest <shown digest>`) first",
                     reason="no_accepted_plan", work_id=work_id)
             facts["plan_revision"] = binding
-            requirements = RequirementIntake(self.k).assessment_inputs(state, work_id)
-            if requirements is None and unit.get("requirement_trace") is not None:
+            intake = RequirementIntake(self.k)
+            requirements = intake.assessment_inputs(state, work_id)
+            if requirements is None and intake.assessment_trace_required(state, work_id):
                 raise GateUnsatisfied(f"{work_id} needs a current requirements trace before plan assessment",
                                       reason="requirement_trace_stale", work_id=work_id)
             open_questions = [question["id"] for question in (requirements or {}).get("questions", [])

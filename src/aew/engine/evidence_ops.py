@@ -1275,8 +1275,10 @@ class EvidenceCommands:
                         dispatched_for=inv.get("plan_revision"), accepted=E.plan_binding(unit.get("plan")))
                 binding = E.plan_assessment_binding(work_id, unit.get("plan"), submitted)
                 pinned = inv.get("assessment_requirements")
-                current = RequirementIntake(self.k).assessment_inputs(state, work_id)
-                if (pinned or {}).get("digest") != (current or {}).get("digest"):
+                intake = RequirementIntake(self.k)
+                current = intake.assessment_inputs(state, work_id)
+                if ((pinned or {}).get("digest") != (current or {}).get("digest")
+                        or (current is None and intake.assessment_trace_required(state, work_id))):
                     raise GateUnsatisfied(f"{work_id}'s requirements changed after {inv_id} was dispatched; "
                                           "dispatch an assessor for the current trace",
                                           reason="assessment_requirements_changed", work_id=work_id)

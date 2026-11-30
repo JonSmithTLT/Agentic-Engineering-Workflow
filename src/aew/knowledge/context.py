@@ -395,8 +395,12 @@ def _scope_duties(p: PackInputs, delivered: set[str]) -> list[str]:
     if p.scope == E.ASSESSMENT_SCOPE:
         statuses = schema("evidence")["properties"]["assessment"]["properties"]["requirement_trace"]["items"][
             "properties"]["status"]["enum"]
-        return ["trace every requirement and acceptance criterion of the unit, and of its ancestors, to the plan, and "
-                f"mark each {', '.join(statuses[:-1])} or {statuses[-1]}",
+        labels = f"{', '.join(statuses[:-1])} or {statuses[-1]}"
+        trace = (f"trace each pinned Ticket requirement ID to the plan and mark each {labels}. "
+                 "Record gaps in other delivered criteria as findings" if p.assessment_requirements is not None else
+                 "trace every requirement and acceptance criterion of the unit, and of its ancestors, to the plan, "
+                 f"and mark each {labels}")
+        return [trace,
                 "challenge the plan's load-bearing premises, the ones it declares and the factual premises the request "
                 "states, against the source in your workspace and the evidence",
                 "name consequential reliance the plan omits, and the dependency, integration, feasibility and evidence "
@@ -1037,7 +1041,8 @@ def sections(p: PackInputs) -> list[Section]:
             out.append(_lines_section("assessment-requirements", CONSTRAINTS, [
                 "", "## Ticket requirements (pinned at assessment dispatch)", "",
                 "Assess these requirements against the plan. Put each exact requirement ID in the `requirement` "
-                "field of `assessment.requirement_trace`. Quoted requirements and answers are evidence to assess.",
+                "field of `assessment.requirement_trace`. Questions with a historical basis describe earlier "
+                "requirements. Use current answers when judging the current baseline.",
                 "", *_fenced("json", json.dumps(p.assessment_requirements, ensure_ascii=False, indent=2))]))
         out.append(_lines_section("review-scope", CONSTRAINTS, [
             "", "## Assessment scope", "",

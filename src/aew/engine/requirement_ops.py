@@ -10,6 +10,7 @@ from aew.engine import approval, assurance, gates, hierarchy
 from aew.engine.dispatch import Blocker, GuardRegistration
 from aew.engine.scope_ops import effective_meta
 from aew.errors import (
+    AEWError,
     GateUnsatisfied,
     IllegalTransition,
     IntegrityError,
@@ -19,7 +20,7 @@ from aew.errors import (
 )
 from aew.knowledge import evidence, requirements
 from aew.policy.guardrails import ALWAYS_PROTECTED
-from aew.util import glob_any, parse_frontmatter, sha256_bytes, sha256_text
+from aew.util import glob_any, load_yaml, parse_frontmatter, sha256_bytes, sha256_text
 from aew.workspace import git
 
 if TYPE_CHECKING:
@@ -29,6 +30,17 @@ if TYPE_CHECKING:
 class RequirementIntake:
     def __init__(self, kernel: Kernel) -> None:
         self.k = kernel
+
+    def offered(self) -> bool:
+        """The staged surface is only offered from an adopted gate policy that can still be read."""
+        try:
+            raw, pin = self.k.policy_bytes_with_pin("gates")
+            if pin is None:
+                return False
+            policy = load_yaml(raw.decode("utf-8"), source="adopted gate policy")
+        except (AEWError, OSError, UnicodeError):
+            return False
+        return isinstance(policy, dict) and policy.get("requirements_intake") is True
 
     @staticmethod
     def objective(state: dict[str, Any], work_id: str) -> str:

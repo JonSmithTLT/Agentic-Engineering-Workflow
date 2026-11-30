@@ -8,8 +8,8 @@ from aewflow import create_investigation, create_planned_ticket, create_unit, pl
 from aew.engine.api import Engine
 from aew.errors import ChangedSinceRead, GateUnsatisfied, IntegrityError, OperatorAuthorizationRequired
 from aew.knowledge.manifest import DEFAULT_GATES
-from aew.surface import run
-from aew.surface.context import SurfaceContext
+from aew.surface import contract, run
+from aew.surface.context import SurfaceContext, switches_for
 
 ITEMS = [
     {"id": "R-1", "text": "Preserve the existing default", "source": "operator's opening request"},
@@ -18,8 +18,18 @@ ITEMS = [
 BRIEF = "Read calc/core.py and the current tests. The default still needs an answer.\n"
 
 
-def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
+def test_unadopted_intake_edit_keeps_the_default_lead_surface(tmp_path):
     project = sample_project(tmp_path)
+    gates = project.root / ".aew/policy/gates.yaml"
+    original = gates.read_text(encoding="utf-8")
+    gates.write_text(original + "\nrequirements_intake: true\n", encoding="utf-8")
+    engine = Engine.discover(project.root)
+    assert contract.REQUIREMENTS not in switches_for(engine)
+    assert project.aew("lead", "tool", "--list").returncode == 0
+
+
+def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
+    project = sample_project(tmp_path, gates={**DEFAULT_GATES, "requirements_intake": True})
     objective = create_unit(project, "story", "Add a bounded option", cls=2)
     mislabeled = create_planned_ticket(project, tmp_path, title="Independent: implement the default",
                                       extra=("--parent", objective))
@@ -28,9 +38,11 @@ def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
     dependent_read = create_investigation(project, tmp_path, title="Independent: report default", parent=objective)
     reconnaissance = create_investigation(project, tmp_path, parent=objective)
     engine = Engine.discover(project.root)
+    switches = switches_for(engine)
+    assert contract.REQUIREMENTS in switches
 
     def resolve(work_id, choice, rationale, intake, **args):
-        out = run.run_tool(engine, SurfaceContext.outside_session(), "resolve", {
+        out = run.run_tool(engine, SurfaceContext.outside_session(switches=switches), "resolve", {
             "subject": f"{work_id}#requirements", "choice": choice, "rationale": rationale, "intake": intake, **args,
         }, token=project.token)
         assert out["ok"], out
@@ -113,7 +125,8 @@ def test_f8_cannot_attach_a_trace_to_a_replacement_plan(tmp_path):
     draft = engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
     stale_plan = engine.requirements_show(ticket)["plan_revision"]
     plan_unit(project, tmp_path, ticket, "Update calc/core.py to explain the flag.", reason="Revised the approach")
-    out = run.run_tool(engine, SurfaceContext.outside_session(), "resolve", {
+    context = SurfaceContext.outside_session(switches=frozenset({contract.REQUIREMENTS}))
+    out = run.run_tool(engine, context, "resolve", {
         "subject": f"{ticket}#requirements", "choice": "trace_requirements", "rationale": "Preserve the default",
         "approval_digest": draft["digest"], "intake": {"ids": ["R-1"], "plan_revision": stale_plan},
     }, token=project.token)

@@ -535,7 +535,7 @@ WAKE_GUIDE: dict[str, Wake] = {
         tell="why the loop stopped and what you did about it"),
     OPERATOR_ANSWER: Wake(
         means="the operator answered a requirements question",
-        act="read `aew requirements show <objective>` and reconsider the affected work",
+        act="read `aew requirements show <unit>` for the objective and reconsider the affected work",
         tell="which question was answered and what it changes"),
 }
 WHY: tuple[str, ...] = tuple(WAKE_GUIDE)

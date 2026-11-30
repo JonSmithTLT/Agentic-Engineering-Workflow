@@ -193,6 +193,17 @@ GATE_CHOICES = choices_running("work.gate_replace")
 SCOPE_CHOICES = choices_running("work.scope_add")
 PLAN_CHOICES = choices_running("plan.assess")
 RESOLVE_CHOICES = choices_running()
+BASE_RESOLVE_CHOICES = tuple(choice for choice in RESOLVE_CHOICES if choice not in REQUIREMENTS_CHOICES)
+
+REQUIREMENTS_INPUT = _obj({
+    "items": {"type": "array", "minItems": 1, "items": _obj(
+        {name: TEXT for name in ("id", "text", "source")}, ("id", "text", "source"))},
+    "ids": {"type": "array", "minItems": 1, "items": TEXT},
+    "plan_revision": _obj({"revision": {"type": "integer", "minimum": 1},
+                           "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}, ("revision", "sha256")),
+    "question": TEXT, "recommendation": TEXT,
+    "alternatives": {"type": "array", "minItems": 1, "items": TEXT},
+})
 
 # Handoff text stays a bounded mechanism, not a free-form memory store (operator, 2026-10-05).
 NOTE_MAX, NEXT_MAX = 8000, 500
@@ -240,7 +251,8 @@ MESSAGE_BODY_BYTES = L.UNSEEN_BODY_BYTES
 # execution policy has ``maps.reads: structural``, the switch that offers a worker's run the same reads
 # (``context.switches_for``).
 MAPS = "maps.reads"
-ALL_SWITCHES = frozenset({MESSAGING, MAPS})
+REQUIREMENTS = "requirements.intake"
+ALL_SWITCHES = frozenset({MESSAGING, MAPS, REQUIREMENTS})
 ENV_SWITCHES = "AEW_LEAD_SURFACE_SWITCHES"
 _SWITCH_TOOLS: dict[str, Tool] = {}
 
@@ -322,23 +334,13 @@ TOOLS: dict[str, Tool] = _catalog(
     # unfinished stage's remaining steps, abandon ends it. E5b adds the dispositions of a finding or claim that policy
     # marks `requires_disposition`, and of an anomaly (plan v3 §2.4; one tool, as §2.6 measured it).
     Tool("resolve", STAGE, JUDGMENT_BEARING,
-         "Resolve a stage, finding, gate, test scope, plan (W#plan), or intake (W#requirements).",
+         "Continue or abandon a stage, dispose, replace a gate, add a test path to scope, or assess a plan (W#plan).",
          _obj({"subject": {"type": "string", "minLength": 1},
-               "choice": {"enum": list(RESOLVE_CHOICES)},
+               "choice": {"enum": list(BASE_RESOLVE_CHOICES)},
                "follow_up": WORK_ID_PATTERN,
                "approval_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$",
                                    "description": "Shown SHA."},
                "replacement": {"type": "string"},  # not blank: checked by the adapter, as the rationale is
-               "intake": _obj({
-                   "items": {"type": "array", "minItems": 1, "items": _obj(
-                       {name: TEXT for name in ("id", "text", "source")}, ("id", "text", "source"))},
-                   "ids": {"type": "array", "minItems": 1, "items": TEXT},
-                   "plan_revision": _obj({"revision": {"type": "integer", "minimum": 1},
-                                          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
-                                         ("revision", "sha256")),
-                   "question": TEXT, "recommendation": TEXT,
-                   "alternatives": {"type": "array", "minItems": 1, "items": TEXT},
-               }),
                "rationale": TEXT},  # required, and not blank: checked by the adapter (aew.surface.validate)
               ("subject", "choice", "rationale")),
          # One primitive per call, chosen by `choice` (not a sequence): a stage's resolution, or a disposition's (PR 182
@@ -467,6 +469,13 @@ def catalog(switches: frozenset[str] = frozenset(), *, presentation: str = "stan
     """
     rows = dict(TOOLS)
     rows.update({name: t for name, t in _SWITCH_TOOLS.items() if t.switch in switches})
+    if REQUIREMENTS in switches:
+        resolve = rows["resolve"]
+        rows["resolve"] = resolve._replace(
+            description="Resolve a stage, finding, gate, test scope, plan (W#plan), or intake (W#requirements).",
+            input_schema=_obj({**resolve.input_schema["properties"], "choice": {"enum": list(RESOLVE_CHOICES)},
+                               "intake": REQUIREMENTS_INPUT}, tuple(resolve.input_schema["required"])),
+        )
     if presentation == "compact":
         from aew.surface.presentation import compact
 

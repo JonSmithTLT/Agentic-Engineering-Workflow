@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 
+import pytest
 from aewflow import sample_project
 from test_map_query import ctx, g, make_repo
 
@@ -71,12 +72,12 @@ def test_opt_in_is_pinned_at_worker_launch_and_leaves_the_existing_map_schema_in
     assert project.aew("map", "symbol", "main", "--json").json["terminal"] == "NOT_SUPPORTED"
 
 
-def test_outline_preserves_literal_path_and_reports_file_budget_separately(tmp_path, monkeypatch):
-    path = r"src/file\name.c"
+@pytest.mark.parametrize("path", [r"src/file\name.c", r"\leading.c"])
+def test_outline_preserves_literal_path_and_reports_file_budget_separately(tmp_path, monkeypatch, path):
     repo = make_repo(tmp_path / "repo", {"src/other.c": b"int other;\n"})
 
-    def definitions(_repo, _commit, *, path, scope):
-        assert path == r"src/file\name.c" and not scope
+    def definitions(_repo, _commit, *, scope, **selector):
+        assert selector == {"path": path} and not scope
         return semantic.Symbols([], skipped={"blob_size_cap": 1})
 
     monkeypatch.setattr(semantic, "definitions", definitions)

@@ -339,13 +339,13 @@ def _parse_limit(ctx: Context, limit: str | int | None) -> int:
     return n
 
 
-def _check_text(ctx: Context, text: str, kind: str) -> str:
+def _check_text(ctx: Context, text: str, kind: str, *, git_path: bool = False) -> str:
     if kind not in KINDS:
         raise UsageError(f"{argument(ctx, 'kind')} is one of {', '.join(KINDS)}", kind=render_text(kind, 40))
     if not text or "\0" in text or len(text) > TEXT_MAX or not text.strip():
         raise UsageError(f"the search text is 1 to {TEXT_MAX} characters, with no NUL")
     if kind == "path":
-        rel = text.replace("\\", "/")
+        rel = text if git_path else text.replace("\\", "/")
         if rel.startswith("/") or (len(rel) > 1 and rel[1] == ":") or ".." in rel.split("/"):
             raise UsageError("a path search is relative to the basis: no absolute path, drive letter or `..`",
                              reason="path_outside")
@@ -584,7 +584,7 @@ def _run_lexical(argv: list[str], workspace: Path, limit: int) -> LexicalRun:
 def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dict[str, Any]:
     from aew.maps import semantic
 
-    text = _check_text(ctx, text, "path" if op == "map.outline" else "any")
+    text = _check_text(ctx, text, "path" if op == "map.outline" else "any", git_path=True)
     if op == "map.outline":
         text = posixpath.normpath(text)
     limit = _parse_limit(ctx, raw_limit)

@@ -323,12 +323,23 @@ class WakeQueue:
         self.current, self.serial, self.ended_result = current, serial, ended_result
         self.verify = verify
         self.checkpoint_start = checkpoint_start
-        if checkpoint_start is not None and "checkpoint_revision" not in self.doc:
-            with self.serial():
-                self.doc = read(self.aew_root) or _empty()
-                if "checkpoint_revision" not in self.doc:
-                    self.doc["checkpoint_revision"] = checkpoint_start
+        try:
+            self._initialize_checkpoint_cursor()
+        except OSError:
+            pass  # the guarded wake thread retries without interrupting the Lead's session
+
+    def _initialize_checkpoint_cursor(self) -> None:
+        if self.checkpoint_start is None or "checkpoint_revision" in self.doc:
+            return
+        with self.serial():
+            self.doc = read(self.aew_root) or _empty()
+            if "checkpoint_revision" not in self.doc:
+                self.doc["checkpoint_revision"] = self.checkpoint_start
+                try:
                     self._save()
+                except OSError:
+                    self.doc.pop("checkpoint_revision")
+                    raise
 
     # ---- one pass
 
@@ -336,6 +347,7 @@ class WakeQueue:
         """Settle what was posted, gather what is new, and post when the Lead is idle."""
         if self.current is not None and not self.current():
             return
+        self._initialize_checkpoint_cursor()
         before = json.dumps(self.doc, sort_keys=True)  # ahead of the clear: a failure's going is a change to save
         self.doc["last_failure"] = None
         view = self._message_view()

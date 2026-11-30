@@ -125,7 +125,8 @@ def test_operator_answer_is_redelivered_when_the_admitting_session_is_lost(tmp_p
     assert len(poster.attempts) == 2
 
 
-def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path):
+@pytest.mark.parametrize("write_failure", [False, True], ids=["restart-before-first-scan", "initial-write-failure"])
+def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path, monkeypatch, write_failure):
     project = sample_project(tmp_path, gates={**DEFAULT_GATES, "requirements_intake": True})
     engine = Engine.discover(project.root)
     poster = Poster()
@@ -136,11 +137,17 @@ def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path)
                            messages=lambda: {"awaiting_lead": [], "omitted": 0}, checkpoint_start=project.rev())
 
     start = project.rev()
-    restart(1)
-    assert W.read(engine.aew_root)["checkpoint_revision"] == start
+    with monkeypatch.context() as failures:
+        if write_failure:
+            def fail_write(*_args):
+                raise OSError("temporary failure saving the wake cursor")
+
+            failures.setattr(W, "atomic_write", fail_write)
+        first = restart(1)
+    assert (W.read(engine.aew_root) or {}).get("checkpoint_revision") == (None if write_failure else start)
     ticket = create_investigation(project, tmp_path)
     complete_investigation(project, ticket)
-    restart(2).tick()
+    (first if write_failure else restart(2)).tick()
     assert shape(poster)["why"] == [K.OPERATOR_CHECKPOINT]
     checkpoints = shape(poster)["checkpoints"]
     assert [(c["work_id"], c["change"]) for c in checkpoints] == [(ticket, "Plan accepted"),

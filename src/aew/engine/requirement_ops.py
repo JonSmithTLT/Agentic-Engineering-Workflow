@@ -253,13 +253,24 @@ class RequirementIntake:
                 "revision": ctx.session.committed_revision}
 
     def _needs_protected_approval(self, state: dict[str, Any], objective: str) -> bool:
-        """Screen the scopes and class floors already on record. The receipt has no dispatch authority."""
+        """Screen the scopes, class floors and current independent assessments before recording a receipt."""
         active = [work_id for work_id in [objective, *hierarchy.descendants(state, objective)]
                   if state["work"][work_id]["state"] not in hierarchy.TERMINAL]
         if any(gates.effective_class(state, work_id) >= 3 or
                ((state["work"][work_id].get("policy") or {}).get("min_descendant_class") or 0) >= 3
                for work_id in active):
             return True
+        for work_id in active:
+            plan = state["work"][work_id].get("plan")
+            if evidence.plan_binding(plan) is None:
+                continue
+            records, problems = evidence.scan(self.k.aew_root, work_id)
+            if problems:
+                raise GateUnsatisfied(f"{work_id}'s assessment evidence has integrity problems", problems=problems)
+            current = evidence.counting_assessment(records, plan)
+            risk = (current or {}).get("assessment", {}).get("risk_class") or {}
+            if risk.get("minimum", 0) >= 3 or risk.get("requires_g3") is True:
+                return True
         mutating = [state["work"][work_id] for work_id in active if state["work"][work_id]["mutating"]]
         if not mutating:
             return False

@@ -158,6 +158,25 @@ def test_f8_ordinary_terminal_approval_cannot_authorize_a_protected_tier(tmp_pat
         assert engine.requirements_show(objective)["approval"]["digest"] == draft["digest"]
 
 
+@pytest.mark.parametrize(("minimum", "requires_g3"), [(3, False), (2, True)])
+def test_f8_ordinary_approval_obeys_current_independent_classification(tmp_path, minimum, requires_g3):
+    from test_plan_assessment_dispatch import assess, assessment
+
+    project = sample_project(tmp_path)
+    objective = create_unit(project, "story", "Add a bounded option", cls=2)
+    child = create_planned_ticket(project, tmp_path, extra=("--parent", objective))
+    engine = Engine.discover(project.root)
+    draft = engine.requirements_propose(token=project.token, objective=objective, items=ITEMS, brief=BRIEF)
+    worker, _ = assess(project, child)
+    worker.submit("plan_assessment", assessment(
+        risk_class={"minimum": minimum, "reason": "The plan crosses a trust boundary", "requires_g3": requires_g3},
+    ))
+    with pytest.raises(OperatorAuthorizationRequired, match="needs a G3 action binding"):
+        engine.requirements_approve(objective=objective, digest=draft["digest"],
+                                    authorization={"authorized_by": "operator-tty"})
+    assert engine.requirements_show(objective)["approval"] is None
+
+
 def test_f8_ordinary_approval_also_screens_untracked_paths_named_by_the_plan(tmp_path):
     project = sample_project(tmp_path, guardrails={"schema": "aew/guardrails/v1",
         "review_triggers": [{"name": "security", "paths": ["calc/crypto*.py"]}]})

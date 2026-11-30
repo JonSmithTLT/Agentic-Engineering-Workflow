@@ -120,12 +120,16 @@ class PlanAssurance:
                                                for f in record["assessment"]["findings"]):
                 raise NotFound(f"{assessment_id} has no material finding {dismiss}")
             previous = unit.get("plan_assessment_disposition") or {}
-            context = previous if previous.get("assessment") == assessment_id else {"assessment": assessment_id}
+            context: dict[str, Any] = (
+                previous if previous.get("assessment") == assessment_id else {"assessment": assessment_id}
+            )
             if risk_class is not None:
                 context["risk_class"] = risk_class
                 choice = f"class {risk_class}"
             else:
-                context["dismissed_findings"] = sorted(set(context.get("dismissed_findings", [])) | {dismiss})
+                assert dismiss is not None
+                dismissed: set[str] = set(context.get("dismissed_findings", []))
+                context["dismissed_findings"] = sorted(dismissed | {dismiss})
                 choice = f"dismissed {dismiss}"
             decision = self.k.new_decision(
                 ctx, "plan_assessment_disposition", f"{work_id} {assessment_id}: {choice}", work_unit=work_id,

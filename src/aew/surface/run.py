@@ -226,8 +226,8 @@ def _map(c: Call) -> Any:
 
     row = contract.MAP_PREFIX + c.a["read"]
     ctx = service.read_context(c.engine, work=c.a.get("work_id"), recipient=query.TOOL_RECIPIENT,
-                               arguments=query.NAMES)  # a refusal names `limit`, never a flag it cannot pass
-    return query.serve(ctx, row, {name: c.a.get(name, "") for name in contract.MAP_OPERATIONS[row]})
+                               arguments=query.NAMES, symbols=contract.MAP_SYMBOLS in c.ctx.switches)
+    return query.serve(ctx, row, {name: c.a.get(name, "") for name in contract.MAP_ALL_OPERATIONS[row]})
 
 
 RUNNERS: dict[str, Runner] = {

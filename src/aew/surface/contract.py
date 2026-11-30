@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 
 from aew import priority_levels
 from aew.coordination import layout as L
-from aew.harness.bridge import MAP_OPERATIONS
+from aew.harness.bridge import MAP_ALL_OPERATIONS, MAP_OPERATIONS
 from aew.knowledge import evidence as E
 from aew.maps import reads as map_reads
 from aew.maps import structural as map_structural
@@ -217,11 +217,12 @@ MAP_ARGUMENTS: dict[str, dict[str, Any]] = {
 }
 
 
-def _map_schema() -> dict[str, Any]:
+def _map_schema(*, symbols: bool = False) -> dict[str, Any]:
     names = dict.fromkeys(a for args in MAP_OPERATIONS.values() for a in args)
     if set(names) != set(MAP_ARGUMENTS):
         raise ValueError("the map tool's arguments must be exactly the bridge's map rows' arguments")
-    return _obj({"read": {"enum": list(MAP_READS)}, **{a: MAP_ARGUMENTS[a] for a in names},
+    reads = [op.removeprefix(MAP_PREFIX) for op in MAP_ALL_OPERATIONS] if symbols else list(MAP_READS)
+    return _obj({"read": {"enum": reads}, **{a: MAP_ARGUMENTS[a] for a in names},
                  "work_id": {**WORK_ID_PATTERN, "maxLength": 32}}, ("read",))
 
 
@@ -234,7 +235,8 @@ MESSAGE_BODY_BYTES = L.UNSEEN_BODY_BYTES
 # execution policy has ``maps.reads: structural``, the switch that offers a worker's run the same reads
 # (``context.switches_for``).
 MAPS = "maps.reads"
-ALL_SWITCHES = frozenset({MESSAGING, MAPS})
+MAP_SYMBOLS = "maps.symbols"
+ALL_SWITCHES = frozenset({MESSAGING, MAPS, MAP_SYMBOLS})
 ENV_SWITCHES = "AEW_LEAD_SURFACE_SWITCHES"
 _SWITCH_TOOLS: dict[str, Tool] = {}
 
@@ -451,6 +453,10 @@ def catalog(switches: frozenset[str] = frozenset(), *, presentation: str = "stan
     """
     rows = dict(TOOLS)
     rows.update({name: t for name, t in _SWITCH_TOOLS.items() if t.switch in switches})
+    if MAPS in switches and MAP_SYMBOLS in switches:
+        row = rows["map"]
+        rows["map"] = row._replace(description=row.description + " Symbol and outline read approximate C/C++ syntax.",
+                                   input_schema=_map_schema(symbols=True))
     if presentation == "compact":
         from aew.surface.presentation import compact
 

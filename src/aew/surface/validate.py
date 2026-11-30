@@ -58,7 +58,7 @@ def check_call(name: Any, arguments: Any, profile: str, switches: frozenset[str]
 def map_arguments(read: str) -> tuple[str, ...]:
     """The arguments the `map` tool's ``read`` takes: its bridge row's, and for `show` the Ticket whose scope it reads
     (register F15.8, PR A2; ``contract.MAP_OPERATIONS`` owns the rows)."""
-    row = tuple(contract.MAP_OPERATIONS[contract.MAP_PREFIX + read])
+    row = tuple(contract.MAP_ALL_OPERATIONS[contract.MAP_PREFIX + read])
     return (*row, *contract.MAP_SHOW_EXTRA) if read == "show" else row
 
 
@@ -68,8 +68,8 @@ def _check_map(arguments: dict[str, Any]) -> None:
     read = arguments["read"]
     stray = sorted(arguments.keys() - {"read", *map_arguments(read)})
     violations = [f"{key}: not taken by read {read}" for key in stray]
-    if read == "search" and "text" not in arguments:
-        violations.append("text: required for read search")
+    if read in {"search", "symbol", "outline"} and "text" not in arguments:
+        violations.append(f"text: required for read {read}")
     if read == "show" and ("work_id" in arguments) != (arguments.get("scope") == "ticket"):
         violations.append("work_id: required with scope ticket, and taken only with it")
     if violations:

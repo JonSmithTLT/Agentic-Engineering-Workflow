@@ -199,9 +199,11 @@ Each command is linked to its entry in the `commands` section of `docs/implement
 - `manifest adopt`
 - `map diff`
 - `map generate`
+- `map outline`
 - `map search`
 - `map select-architecture`
 - `map show`
+- `map symbol`
 - `message list`
 - `message lost`
 - `message read`

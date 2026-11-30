@@ -53,7 +53,7 @@ from aew.harness import contract as K
 from aew.harness import delivery as L
 from aew.harness import progress as P
 from aew.harness.base import LAUNCH_REFUSALS, RELAY_FAMILY_SHOWN
-from aew.harness.bridge import MAP_OPERATIONS
+from aew.harness.bridge import MAP_OPERATIONS, MAP_SEMANTIC_OPERATIONS
 from aew.knowledge import context as ctxmod
 from aew.knowledge import evidence as E
 from aew.policy import execution as X
@@ -373,6 +373,8 @@ class Harness:
         # The map reads ride context.read (register F15.8): a role that reads context, in a run launched with them on
         if runs and "context.read" in ops and K.run_maps_reads(runs[-1]) == X.MAPS_READS_STRUCTURAL:
             ops |= set(MAP_OPERATIONS)
+            if X.maps_symbols(runs[-1]):
+                ops |= set(MAP_SEMANTIC_OPERATIONS)
         return sorted(E.submit_operations(ops, inv["role"], inv.get("scope"), expected))  # what it may submit (#581 F1)
 
     def map_read_basis(self, *, invocation_token: str) -> dict[str, Any]:
@@ -392,6 +394,7 @@ class Harness:
         except Exception:  # noqa: BLE001 - a record that cannot be read: the answer says its scope is unknown (m9)
             scope = None
         return {"workspace": str(workspace), "base": base, "scope_paths": scope,
+                "symbols": bool(inv.get("runs") and X.maps_symbols(inv["runs"][-1])),
                 "recipient": {"kind": "worker", "invocation": inv_id, "role": inv["role"],
                               "work_unit": inv["work_unit"]}}
 

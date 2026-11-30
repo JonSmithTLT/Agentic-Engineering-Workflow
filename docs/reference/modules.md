@@ -373,6 +373,8 @@ None.
 - `aew.maps.query`
 - `aew.maps.reads`
 - `aew.maps.service`
+- `aew.surface.context`
+- `aew.surface.contract`
 - `aew.util`
 
 ### `aew.cli.message_commands`
@@ -2322,6 +2324,7 @@ None.
 - `aew.maps.gitobjects`
 - `aew.maps.reads`
 - `aew.maps.rules`
+- `aew.maps.semantic`
 - `aew.maps.slices`
 - `aew.maps.store`
 - `aew.maps.structural`
@@ -2333,6 +2336,18 @@ None.
 ### `aew.maps.rules`
 
 - `aew.maps.canonical`
+
+### `aew.maps.semantic`
+
+- `aew.capability.ops`
+- `aew.capability.records`
+- `aew.capability.status`
+- `aew.errors`
+- `aew.harness.containment.layout`
+- `aew.harness.procs`
+- `aew.maps.canonical`
+- `aew.maps.gitobjects`
+- `aew.util`
 
 ### `aew.maps.service`
 

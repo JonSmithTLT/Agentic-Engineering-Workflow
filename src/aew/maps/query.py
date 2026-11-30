@@ -46,7 +46,7 @@ SCHEMA = "aew/map-answer/v1"
 # A-14 §4's categories, as historical v0.5 §7.2's four states name them; the series' PR C adds PARTIAL (ruling Q3).
 SATISFIED, NOT_FOUND, NOT_SUPPORTED, EXHAUSTED_BUDGET = "SATISFIED", "NOT_FOUND", "NOT_SUPPORTED", "EXHAUSTED_BUDGET"
 TERMINALS = (SATISFIED, NOT_FOUND, NOT_SUPPORTED, EXHAUSTED_BUDGET)
-STRUCTURAL, LEXICAL = "structural", "lexical"
+STRUCTURAL, LEXICAL, STATIC_INFERENCE = "structural", "lexical", "static_inference"
 INVOCATION_BASE, EXPLICIT, AUTHORITATIVE_HEAD = "invocation_base", "explicit", "authoritative_head"
 # What an answer carries beside its items, in order: the schema check over every op holds each answer to it.
 FIELDS = ("schema", "op", "subject", "terminal", "basis", "evidence_class", "observation", "coverage", "freshness",
@@ -98,6 +98,7 @@ class Context:
     # None: the Ticket's scope could not be read, which an answer says, never as "not restricted" (#576's review, m9)
     scope_paths: tuple[str, ...] | None = field(default=())
     arguments: str = FLAGS  # how a refusal names an argument: FLAGS or NAMES
+    symbols: bool = False
 
 
 def argument(ctx: Context, name: str) -> str:
@@ -165,16 +166,19 @@ def _locator(item: dict[str, Any]) -> dict[str, Any] | None:
 def _answer(ctx: Context, op: str, subject: dict[str, Any], terminal: str, *, basis: dict[str, Any],
             record: dict[str, Any] | None, why: str | None, fresh: dict[str, Any], observation: str,
             coverage: dict[str, Any], items: list[dict[str, Any]], omitted: dict[str, Any] | None = None,
-            limits: dict[str, Any] | None = None) -> dict[str, Any]:
+            limits: dict[str, Any] | None = None, semantic_freshness: dict[str, Any] | None = None) -> dict[str, Any]:
     """One answer, cut to MAX_ANSWER_BYTES from the end of its items (counted in ``omitted.by_budget``). ``omitted``
     may add ``lower_bound`` and ``unknown``, each a list of the count names it qualifies (the module docstring)."""
     omitted = {"by_cap": 0, "by_budget": 0, "by_scope": 0, **(omitted or {})}
     items = list(items)
 
     def assemble() -> dict[str, Any]:
+        freshness = {"structural": fresh}
+        if semantic_freshness is not None:
+            freshness["semantic"] = semantic_freshness
         return {"schema": SCHEMA, "op": op, "subject": subject, "terminal": terminal, "basis": basis,
                 "evidence_class": EVIDENCE_CLASS, "observation": observation, "coverage": coverage,
-                "freshness": {"structural": fresh}, "map": _map_field(record, why), "items": items,
+                "freshness": freshness, "map": _map_field(record, why), "items": items,
                 "locators": [loc for loc in map(_locator, items) if loc is not None], "omitted": omitted,
                 "limits": {"answer_bytes": MAX_ANSWER_BYTES, **(limits or {})}, "next": _next(record, fresh),
                 "data_notice": DATA_NOTICE}
@@ -207,17 +211,21 @@ def _no_map(ctx: Context, op: str, subject: dict[str, Any], basis: dict[str, Any
 # ------------------------------------------------------------------------------------------- the reads
 
 
-def capabilities() -> dict[str, Any]:
+def capabilities(*, symbols: bool = False) -> dict[str, Any]:
     """What this module answers, and at what level (P01-13): the operations a worker is offered, the sections, the
     observation classes, and what is not built yet, said as NOT_SUPPORTED rather than answered empty."""
-    from aew.harness.bridge import MAP_OPERATIONS
+    from aew.harness.bridge import MAP_OPERATIONS, MAP_SEMANTIC_OPERATIONS
 
     lexical, cause = _provider()
-    return {"operations": {op: "SUPPORTED" for op in MAP_OPERATIONS}, "sections": list(structural.SECTIONS),
-            "observations": {STRUCTURAL: "SUPPORTED",
-                             LEXICAL: "SUPPORTED" if lexical else f"NOT_SUPPORTED ({cause})"},
-            "relations": "NOT_SUPPORTED (not built)", "codefacts": "NOT_SUPPORTED (not built)",
-            "evaluation": "unevaluated"}
+    out = {"operations": {op: "SUPPORTED" for op in MAP_OPERATIONS}, "sections": list(structural.SECTIONS),
+           "observations": {STRUCTURAL: "SUPPORTED",
+                            LEXICAL: "SUPPORTED" if lexical else f"NOT_SUPPORTED ({cause})"},
+           "relations": "NOT_SUPPORTED (not built)", "codefacts": "NOT_SUPPORTED (not built)",
+           "evaluation": "unevaluated"}
+    if symbols:
+        out["operations"].update(dict.fromkeys(MAP_SEMANTIC_OPERATIONS, "EXPERIMENTAL"))
+        out["observations"][STATIC_INFERENCE] = "C/C++ definitions and outlines, approximate"
+    return out
 
 
 def status(ctx: Context) -> dict[str, Any]:
@@ -226,7 +234,7 @@ def status(ctx: Context) -> dict[str, Any]:
     subject: dict[str, Any] = {"read": "status"}
     basis, record, why, fresh = _read(ctx)
     return _answer(ctx, "map.show", subject, SATISFIED, basis=basis, record=record, why=why, fresh=fresh,
-                   observation=STRUCTURAL, items=[{"capabilities": capabilities(),
+                   observation=STRUCTURAL, items=[{"capabilities": capabilities(symbols=ctx.symbols),
                                                    "scope_paths": _scope_view(ctx.scope_paths)}],
                    coverage={"domain": "the selected structural map's identity and freshness", "complete": True})
 
@@ -572,6 +580,36 @@ def _run_lexical(argv: list[str], workspace: Path, limit: int) -> LexicalRun:
 # ------------------------------------------------------------------------------------------- the bridge rows
 
 
+def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dict[str, Any]:
+    from aew.maps import semantic
+
+    text = _check_text(ctx, text, "path" if op == "map.outline" else "any")
+    limit = _parse_limit(ctx, raw_limit)
+    basis, record, why, fresh = _read(ctx)
+    subject = {"read": op.removeprefix("map."), "text": render_text(text)}
+    if not ctx.symbols:
+        result = semantic.Symbols([], cause="the project has not enabled the C/C++ syntax profile")
+    elif ctx.scope_paths is None:
+        result = semantic.Symbols([], cause="the Ticket scope could not be read")
+    else:
+        selection = {"path": text} if op == "map.outline" else {"name": text}
+        result = semantic.definitions(ctx.repo_root, basis["commit"], scope=ctx.scope_paths, **selection)
+    omitted = {"by_cap": result.skipped + result.omitted + max(0, len(result.items) - limit),
+               "by_scope": result.out_of_scope}
+    complete = not (result.cause or result.exhausted or omitted["by_cap"])
+    terminal = (SATISFIED if result.items else NOT_FOUND if complete else
+                EXHAUSTED_BUDGET if result.exhausted else NOT_SUPPORTED)
+    provenance = {"status": F.CURRENT if result.provider and not result.cause else F.UNKNOWN,
+                  "tree": basis["tree"], "extractor": result.provider, "configuration": "unconfigured C/C++ syntax"}
+    return _answer(ctx, op, subject, terminal, basis=basis, record=record, why=why, fresh=fresh,
+                   observation=STATIC_INFERENCE, items=result.items[:limit], omitted=omitted,
+                   limits={"limit": limit, "files": semantic.MAX_FILES, "seconds": semantic.SECONDS},
+                   coverage={"domain": "regular tracked C/C++ source in the selected scope", "complete": complete,
+                             "files": result.files, "languages": list(semantic.LANGUAGES), "quality": "approximate",
+                             "unsupported": ["types", "call resolution", "macro expansion"], "cause": result.cause},
+                   semantic_freshness=provenance)
+
+
 def serve(ctx: Context, op: str, args: dict[str, Any]) -> dict[str, Any]:
     """A worker's ``bridge.MAP_OPERATIONS`` request, at its invocation's basis (``ctx``)."""
     if op == "map.show":
@@ -586,4 +624,6 @@ def serve(ctx: Context, op: str, args: dict[str, Any]) -> dict[str, Any]:
         return section(ctx, name) if name else status(ctx)
     if op == "map.search":
         return search(ctx, args.get("text") or "", args.get("kind") or "any", args.get("limit") or None)
+    if op in {"map.symbol", "map.outline"}:
+        return syntax(ctx, op, args.get("text") or "", args.get("limit") or None)
     raise UsageError(f"unknown map operation {op}")

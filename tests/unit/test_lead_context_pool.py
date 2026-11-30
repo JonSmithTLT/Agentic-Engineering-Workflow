@@ -161,6 +161,13 @@ def test_the_contained_normal_lead_fits_its_context_pool(record, switches, host_
 
 
 @pytest.mark.parametrize("switches", [MESSAGING_ON, MESSAGING_OFF], ids=["messaging-on", "messaging-off"])
+def test_requirements_intake_keeps_the_operator_reserve(record, switches, host_independent_placement):
+    pool = render_pool(record["baseline"]["containment"], switches | {contract.REQUIREMENTS})
+    reserve = record["allocations"]["operator_reserve"]["bytes"]
+    assert pool.total + reserve <= approved_ceiling(record)
+
+
+@pytest.mark.parametrize("switches", [MESSAGING_ON, MESSAGING_OFF], ids=["messaging-on", "messaging-off"])
 def test_the_guides_core_is_the_size_the_pool_records(record, switches, host_independent_placement):
     """E231: the guide's core is what the Lead's system text carries, and its bytes, messaging on and off, are the
     measured `after` figures the record gives, with the saving it lowered the baseline and cap by. A change to the

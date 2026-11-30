@@ -402,6 +402,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     _add_launch(q)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _dispatch(a, "plan_assess", work_id=a.work_id, card=a.card))
+    q = psub.add_parser("decide-assessment", help="settle a class dispute or dismiss a material finding (operator)")
+    q.add_argument("work_id")
+    q.add_argument("assessment")
+    q.add_argument("--reason", required=True)
+    choice = q.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--class", dest="risk_class", type=int, choices=range(1, 5))
+    choice.add_argument("--dismiss", metavar="FINDING")
+    q.set_defaults(handler=_decide_assessment)
     q = psub.add_parser("reconfirm", help="rebind an accepted plan after an ancestor's plan changed (Lead)")
     q.add_argument("work_id")
     q.add_argument("--reason", required=True)
@@ -410,6 +418,46 @@ def register(sub: argparse._SubParsersAction) -> None:
                                                reason=a.reason))
 
     _register_later_steps(sub)
+    _register_requirement_decisions(sub)
+
+
+def _register_requirement_decisions(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("requirements", help="review and decide the objective's recorded requirements")
+    rsub = p.add_subparsers(dest="requirements_cmd", required=True)
+    q = rsub.add_parser("show", help="show requirements, questions, and the Ticket's trace")
+    q.add_argument("work_id")
+    _add_json(q)
+    q.set_defaults(handler=lambda a: _engine(a).requirements_show(a.work_id))
+    q = rsub.add_parser("approve", help="approve this exact Class 2 requirements digest (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    _add_json(q)
+    q.set_defaults(handler=_requirements_approve)
+    q = rsub.add_parser("answer", help="answer a recorded requirements question (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    q.add_argument("question")
+    q.add_argument("--answer-file", required=True, action=fields.FileInput)
+    _add_json(q)
+    q.set_defaults(handler=_requirements_answer)
+
+
+def _requirements_approve(a: argparse.Namespace) -> Any:
+    engine = _engine(a)
+    current = engine.requirements_show(a.objective)
+    draft = current["draft"]
+    if draft is None or draft["digest"] != a.digest:
+        raise UsageError(f"{a.objective} has no current requirements baseline with that digest")
+    text = "\n".join(f"{item['id']} {item['text']}" for item in current["requirements"])
+    authorization = operator_attribution("operator", f"Approve {a.objective} requirements {a.digest}\n{text}")
+    return engine.requirements_approve(objective=a.objective, digest=a.digest, authorization=authorization)
+
+
+def _requirements_answer(a: argparse.Namespace) -> Any:
+    answer = _read_text_arg(a.answer_file)
+    authorization = operator_attribution("operator", f"Answer {a.objective} {a.question} for {a.digest}\n{answer}")
+    return _engine(a).requirements_answer(objective=a.objective, digest=a.digest, question_id=a.question,
+                                          answer=answer, authorization=authorization)
 
 
 def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
@@ -595,6 +643,27 @@ def _staffing(a: argparse.Namespace) -> str:
     parts = [f"{slot}={card}" for slot in ("execute", "review", "verify", "forbid") for card in getattr(a, slot)]
     parts += [f"remove {spec}" for spec in a.remove]
     return f"{a.work_id} " + (", ".join(parts) or "(no change)") + (" (pinned)" if a.pin else "")
+
+
+def _decide_assessment(a: argparse.Namespace) -> Any:
+    from aew import operator
+    from aew.errors import PermissionDenied
+    from aew.harness.event_spool import clean
+
+    engine = _engine(a)
+    shown = engine.plan_assessment_approval(a.work_id, a.assessment)
+    risk = shown["assessment"].get("risk_class") or {}
+    finding = clean(next((f["summary"] for f in shown["assessment"]["findings"] if f["id"] == a.dismiss), None))
+    choice = f"class {a.risk_class}" if a.risk_class is not None else f"dismiss finding {a.dismiss}: {finding}"
+    reply = operator.answer(f"Assessment {a.assessment} on {a.work_id} plan v{shown['plan_revision']['revision']}\n"
+                            f"Current Class {shown['class']}, assessor minimum {risk.get('minimum')}\n"
+                            f"{choice}\nApproval digest {shown['binding']}",
+                            purpose="record the disposition of this exact assessment")
+    if reply.authorization is None:
+        raise PermissionDenied("the operator declined the disposition")
+    return engine.plan_assessment_decide(work_id=a.work_id, assessment_id=a.assessment, reason=a.reason,
+                                         authorization=reply.authorization, risk_class=a.risk_class,
+                                         dismiss=a.dismiss, binding=shown["binding"])
 
 
 def _add_approval(parser: argparse.ArgumentParser) -> None:

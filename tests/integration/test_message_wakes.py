@@ -98,6 +98,30 @@ def shape(poster, n=-1):
     return json.loads(poster.attempts[n][2].splitlines()[1])
 
 
+def test_operator_answer_is_redelivered_when_the_admitting_session_is_lost(tmp_path):
+    poster = Poster()
+    answer = {"decision": "D-0001", "text": "Read the question's durable answer"}
+    state = {"work": {"S-0001": {"requirements_intake": {"questions": [{"id": "Q-1", "answer": answer}]}}}}
+
+    def restart(generation):
+        return W.WakeQueue(tmp_path, poster=poster, state=lambda: state, quiet_s=lambda: 10000,
+                           clock=lambda: 100.0, new_id=poster.new_id, generation=generation,
+                           messages=lambda: {"awaiting_lead": [], "omitted": 0})
+
+    restart(1).tick()
+    assert poster.attempts[0][0] == "session-a"
+    assert shape(poster)["why"] == [K.OPERATOR_ANSWER]
+    poster.target = "session-b"
+    second = restart(2)
+    second.tick()
+    assert poster.attempts[1][0] == "session-b"
+    assert shape(poster)["operator_answers"] == [{"objective": "S-0001", "question": "Q-1", "decision": "D-0001"}]
+    poster.delivered = True
+    second.tick()
+    restart(3).tick()
+    assert len(poster.attempts) == 2
+
+
 @pytest.mark.parametrize("with_message", [False, True], ids=["loop-only", "mixed"])
 @pytest.mark.parametrize("recovery", ["expiry", "404"])
 def test_loop_and_message_wakes_share_bounded_pinned_recovery_across_restart(w, with_message, recovery, monkeypatch):

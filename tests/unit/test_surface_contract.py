@@ -448,7 +448,8 @@ def test_every_staged_primitive_is_declared(catalog):
 # The engine methods the `resolve` runner calls first, by the primitive it runs (aew.surface.stage.resolve_stage).
 _FIRST_CALL = {"work_dispose": "work.dispose", "stage_intent": "stage.resolve",
                "work_gate_replace": "work.gate_replace", "work_scope_add": "work.scope_add",
-               "plan_assess": "plan.assess"}
+               "plan_assess": "plan.assess", "requirements_propose": "requirements.propose",
+               "requirements_trace": "requirements.trace", "requirements_ask": "requirements.ask"}
 # The subject a choice takes where the runner reads its form before any engine call (E160: `<W>#plan`).
 _SUBJECT = {c: f"X-0001{E.PLAN_ITEM}" for c in contract.PLAN_CHOICES}
 
@@ -467,6 +468,9 @@ def _runner_primitive(choice: str) -> str:
             return record
 
     args = {"subject": _SUBJECT.get(choice, "X-0001"), "choice": choice, "rationale": "r"}
+    if choice in contract.REQUIREMENTS_CHOICES:
+        _, fields = contract.REQUIREMENTS_CHOICES[choice]
+        args.update(subject="X-0001#requirements", intake=dict.fromkeys(fields), approval_digest="a" * 64)
     with pytest.raises(_Called) as called:
         run.RUNNERS["resolve"](run.Call(Engine(), SurfaceContext(lead_session=None, generation=None), args, "t"))
     return _FIRST_CALL[str(called.value)]
@@ -510,7 +514,8 @@ def test_resolve_choice_primitive_pairs():
     assert {p: sorted({c for (c, _), q in mapping.items() if q == p}) for p in set(mapping.values())} == {
         "stage.resolve": ["abandon", "continue"], "work.dispose": ["accept_risk", "follow_up", "not_applicable"],
         "work.gate_replace": ["replace_gate"], "work.scope_add": ["add_scope", "add_scope_signed"],
-        "plan.assess": ["assess_plan"]}
+        "plan.assess": ["assess_plan"], "requirements.propose": ["propose_requirements"],
+        "requirements.trace": ["trace_requirements"], "requirements.ask": ["ask_requirement"]}
     # Differential: a pair that disagrees with the runner, or a choice the mapping loses, is named.
     swapped = {**mapping, ("accept_risk", "finding"): "stage.resolve"}
     assert any("(accept_risk, finding) maps to 'stage.resolve', but the resolve runner runs 'work.dispose'" in p

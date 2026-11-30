@@ -490,6 +490,31 @@ commands:
       (no_terminal); lead_broker.OPERATOR_DECIDED keeps it from a Lead session. Adopts the operational coverage
       declaration in policy/checks.yaml and validates covered_by against the configured check IDs and built-in
       guardrails."
+  - name: requirements show
+    home: product
+    users: [lead, operator]
+    journeys: []
+    mutates: "no"
+    mutates_basis: "reads the committed objective, its requirements revisions, and question dependencies"
+    probe: [requirements, show, T-0001]
+    refusals: [INTEGRITY_ERROR, NOT_FOUND, PROJECT_NOT_FOUND, USAGE]
+  - name: requirements approve
+    home: operator-admin
+    users: [operator]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: "records the operator's approval of the exact current Class 2 baseline under the control lock"
+    refusals: [CHANGED_SINCE_READ, GATE_UNSATISFIED, ILLEGAL_TRANSITION, INTEGRITY_ERROR, NOT_FOUND,
+               OPERATOR_AUTHORIZATION_REQUIRED, PERMISSION_DENIED, PROJECT_NOT_FOUND, USAGE]
+    note: "Use the operator's own terminal. Protected Class 2 and Class 3 and 4 approvals need the G3 action."
+  - name: requirements answer
+    home: operator-admin
+    users: [operator]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: "records an attributed answer bound to the question's opening requirements revision under the control lock"
+    refusals: [CHANGED_SINCE_READ, ILLEGAL_TRANSITION, INTEGRITY_ERROR, NOT_FOUND, OPERATOR_AUTHORIZATION_REQUIRED,
+               PERMISSION_DENIED, PROJECT_NOT_FOUND, USAGE, VALIDATION_FAILED]
   - name: work create
     home: product
     users: [lead]
@@ -987,6 +1012,17 @@ commands:
     note: "E160 slice 2b: a Lead reaches it only through `resolve`, choice `assess_plan`, subject `<W>#plan`, which
           launches the assessor's run; lead_broker.TYPED_ONLY keeps the command out of a Lead session's shell and its
           `cli` escape. The operator may still run it at their own terminal with the Lead credential"
+  - name: plan decide-assessment
+    home: operator-admin
+    users: [operator]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: "records the operator's disposition of the current assessment under the control lock"
+    refusals: [CHANGED_SINCE_READ, GATE_UNSATISFIED, NOT_FOUND, OPERATOR_AUTHORIZATION_REQUIRED, PERMISSION_DENIED,
+               PROJECT_NOT_FOUND, USAGE]
+    note: "The operator settles a risk-class dispute or dismisses a material finding on the named current
+      assessment. Review the current subject again if its binding changes during the terminal challenge.
+      Protected decisions remain held until the endpoint has the G3 binding."
   - name: plan reconfirm
     home: product
     users: [lead]

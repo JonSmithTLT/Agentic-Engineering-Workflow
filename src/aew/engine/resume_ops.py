@@ -621,6 +621,12 @@ class Resume:
             entry: dict[str, Any] = {"id": wid, "kind": u["kind"], "title": u["title"], "state": u["state"],
                                      "risk_class": u["risk_class"], "parent": u.get("parent"),
                                      "depends_on": u.get("depends_on", []), "blocked_by": u.get("blocked_by", [])}
+            if intake := u.get("requirements_intake"):
+                entry["requirements"] = {"version": intake["draft"]["version"], "digest": intake["draft"]["digest"],
+                                         "questions": [{"id": q["id"], "baseline": q["baseline"],
+                                                        "requirements": q["requirements"],
+                                                        "answer_decision": (q["answer"] or {}).get("decision")}
+                                                       for q in intake.get("questions", [])]}
             if u["kind"] == "ticket":
                 gc = None
                 if u["state"] not in {"DONE", "CANCELLED"}:
@@ -757,6 +763,11 @@ class Resume:
                 lines.append(f"    roles: {staffed}")
             if w.get("unmet_gates"):
                 lines.append(f"    unmet gates: {w['unmet_gates']}")
+            if intake := w.get("requirements"):
+                opened = [q["id"] for q in intake["questions"] if q["answer_decision"] is None]
+                answered = [f"{q['id']} ({q['answer_decision']})" for q in intake["questions"] if q["answer_decision"]]
+                lines.append(f"    requirements v{intake['version']}: {', '.join(opened) or 'no open questions'}; "
+                             f"answers: {', '.join(answered) or 'none'}; read `aew requirements show {w['id']}`")
         if r["open_review_findings"]:
             lines += ["", "## Open review findings", *(f"- {f['id']} [{f['severity']}] {f['summary']}"
                                                        for f in r["open_review_findings"])]

@@ -82,3 +82,22 @@ required `ticket_revision` field, which stays null on dormant projects.
 The F4 plan's §3.3 table governs each key's classification when its slice
 introduces a writer. That slice adds the registry entry in the same pull
 request, as checked by invariant 50 and the schema classification test.
+
+## Amendment 2026-11-30 — requirements inputs (F8)
+
+F8's `requirements_intake` and `requirement_trace` feed the acceptance group.
+The `present_exact` rule hashes the stored value when the key exists and
+omits the key when absent. Tickets created with no intake and no trace keep
+their current group digests. This updates the v1 registry before S3 binds
+evidence to its identity, following §1.5.
+
+The absent-field rule in §1.2 and its consequence above describe the default.
+`present_exact` leaves the payload unchanged when its field is absent.
+
+## Amendment 2026-11-30 — independent plan disposition (E160)
+
+An operator's `plan_assessment_disposition` feeds the `gate_set` group. The
+`present_exact` rule hashes the stored value if the field exists and omits an
+absent field, an exception to the default `null` rule in §1.2. Tickets without
+a disposition keep their existing group digests. This changes v1 before S3
+binds evidence to its identity, following §1.5.

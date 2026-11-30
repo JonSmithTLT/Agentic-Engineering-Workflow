@@ -584,6 +584,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.hierarchy_ops:Hierarchy.work_close`
     - `aew.engine.integration_ops:Integration._finish_publish`
     - `aew.engine.nonmutating_ops:NonMutating.work_accept`
+    - `aew.engine.requirement_ops:RequirementIntake.propose`
     - `aew.engine.work_ops:WorkUnits.propose`
     - `aew.harness.containment.layout:_withheld_evidence`
     - `aew.history.store:History.write_record`
@@ -658,6 +659,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.engine.outbox`: `read_optional` (Path.read_bytes)
 - `aew.engine.pinned_copies`: `keep_files` (Path.read_bytes)
 - `aew.engine.recall`: `_evidence` (Path.read_bytes), `search_enabled` (Path.read_bytes)
+- `aew.engine.requirement_ops`: `RequirementIntake.read_pinned` (Path.read_bytes)
 - `aew.engine.resume_ops`: `Resume._freshness` (Path.exists), `Resume._freshness` (Path.read_text), `Resume._plan_brief` (Path.read_text), `Resume.resume` (Path.exists), `Resume.resume` (Path.read_text)
 - `aew.engine.role_ops`: `Roles.role_validate` (Path.read_bytes)
 - `aew.engine.scope_ops`: `ScopeCorrections._check` (Path.is_file), `ScopeCorrections._record` (Path.read_text), `_file_text` (Path.read_text), `pack_entries` (Path.read_text)

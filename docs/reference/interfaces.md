@@ -54,7 +54,7 @@ A named switch must be enabled in adopted policy when the row is registered; ses
 | `map` | query | MECHANICAL | built | `maps.reads` | no | no | - |
 | `message_send` | stage | MECHANICAL | built | `coordination.messaging` | yes | no | `message.send` |
 | `report_write` | stage | MECHANICAL | built | - | yes | no | `report.write` |
-| `resolve` | stage | JUDGMENT_BEARING | built | - | yes | yes | `stage.resolve`, `work.dispose`, `work.gate_replace`, `work.scope_add`, `plan.assess`, `dispatch.launch` |
+| `resolve` | stage | JUDGMENT_BEARING | built | - | yes | yes | `stage.resolve`, `work.dispose`, `work.gate_replace`, `work.scope_add`, `plan.assess`, `requirements.propose`, `requirements.trace`, `requirements.ask`, `dispatch.launch` |
 | `resume` | query | MECHANICAL | built | - | no | no | - |
 | `status` | query | MECHANICAL | built | - | no | no | - |
 | `steering` | stage | MECHANICAL | built | - | yes | no | `steering` |
@@ -221,12 +221,16 @@ Each command is linked to its entry in the `commands` section of `docs/implement
 - `plan accept`
 - `plan adopt`
 - `plan assess`
+- `plan decide-assessment`
 - `plan lint`
 - `plan propose`
 - `plan reconfirm`
 - `read`
 - `record body`
 - `report show`
+- `requirements answer`
+- `requirements approve`
+- `requirements show`
 - `resume`
 - `review ingest`
 - `role list`

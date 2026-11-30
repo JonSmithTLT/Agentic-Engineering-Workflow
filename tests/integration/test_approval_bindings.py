@@ -9,6 +9,7 @@ from aewflow import (
     Role,
     complete_investigation,
     create_investigation,
+    create_planned_ticket,
     create_unit,
     dispatch,
     parent_verify,
@@ -62,6 +63,9 @@ def test_bound_unchanged_approval_commits(project, tmp_path, monkeypatch, op):
 def _approval_case(project, tmp_path, monkeypatch, op, *, changed):
     if op in PENDING:
         pytest.fail(f"{op}: approval race case pending")
+    if op.startswith("requirements."):
+        _requirements_approval_case(tmp_path, op)
+        return
 
     if op in {"input.acknowledge", "integrate.publishing", "verify.classify", "work.accept", "work.close",
               "work.gate_replace"}:
@@ -93,6 +97,36 @@ def _approval_case(project, tmp_path, monkeypatch, op, *, changed):
         path = engine.aew_root / proposal["path"]
         if changed:
             path.write_bytes(path.read_bytes() + b"\nchanged after review\n")
+    elif op == "plan.assessment_decide":
+        from test_plan_assessment_dispatch import assess, assessment
+
+        project = sample_project(tmp_path / "assessment")
+        engine = Engine.discover(project.root)
+        wid = create_planned_ticket(project, tmp_path)
+        role, _ = assess(project, wid)
+        record = role.submit("plan_assessment", assessment(
+            risk_class={"minimum": 2, "reason": "potential compatibility change", "requires_g3": False},
+        ))
+        assessment_id = record["evidence"]
+        shown = engine.plan_assessment_approval(wid, assessment_id)
+        args = {"work_id": wid, "assessment_id": assessment_id, "risk_class": 1,
+                "reason": "the public interface is unchanged", "authorization": {"authorized_by": "operator-tty"}}
+        project.lead("work", "reclassify", wid, "--class", "2", "--reason", "Review whether compatibility changes")
+        before = (project.rev(), control_bytes(project))
+        with pytest.raises(ChangedSinceRead) as missing:
+            engine.plan_assessment_decide(**args)
+        assert missing.value.details["reason"] == "missing_binding"
+        with pytest.raises(ChangedSinceRead) as stale:
+            engine.plan_assessment_decide(**args, binding=shown["binding"])
+        assert stale.value.details["reason"] == "changed_since_read"
+        assert (project.rev(), control_bytes(project)) == before
+        updated = engine.plan_assessment_approval(wid, assessment_id)
+        plan_unit(project, tmp_path, wid, "Use another approach.\n", reason="New project evidence")
+        before = (project.rev(), control_bytes(project))
+        with pytest.raises(ChangedSinceRead, match="changed since read"):
+            engine.plan_assessment_decide(**args, binding=updated["binding"])
+        assert (project.rev(), control_bytes(project)) == before
+        return
     elif op in {"work.cancel", "work.close"}:
         wid = create_unit(project, "story", "Parent whose children change", cls=0)
         plan_unit(project, tmp_path, wid)
@@ -289,6 +323,39 @@ def _approval_case(project, tmp_path, monkeypatch, op, *, changed):
     assert project.rev() == rev and control_bytes(project) == before
     assert manifest.read_bytes() == manifest_before
     assert sorted((engine.aew_root / "decisions").glob("*.md")) == decisions
+
+
+def _requirements_approval_case(tmp_path, op):
+    project = sample_project(tmp_path / "requirements")
+    ticket = create_planned_ticket(project, tmp_path, cls=2)
+    engine = Engine.discover(project.root)
+    items = [{"id": "R-1", "text": "Keep the public result", "source": "Operator request"}]
+    args = {"token": project.token, "objective": ticket, "items": items, "brief": "Describe the public result"}
+    old = engine.requirements_propose(**args)["digest"]
+    question = {"token": project.token, "objective": ticket, "identifiers": ["R-1"],
+                "question": "Keep the current result for existing users?", "recommendation": "Keep it",
+                "alternatives": ["Change it"], "reason": "Changes external behavior"}
+    current = engine.requirements_propose(**args)["digest"]
+    operator = {"authorized_by": "operator-tty"}
+    if op == "requirements.answer":
+        opened = engine.requirements_ask(**question, digest=current)
+        supplied = {"objective": ticket, "question_id": opened["id"], "answer": "Keep it", "authorization": operator}
+    elif op == "requirements.approve":
+        supplied = {"objective": ticket, "authorization": operator}
+    elif op == "requirements.ask":
+        supplied = question
+    else:
+        supplied = {"token": project.token, "work_id": ticket, "identifiers": ["R-1"],
+                    "plan_revision": engine.requirements_show(ticket)["plan_revision"], "reason": "Trace the result"}
+    before = (project.rev(), control_bytes(project))
+    action = getattr(engine, op.replace(".", "_"))
+    with pytest.raises(ChangedSinceRead) as missing:
+        action(**supplied, digest=None)
+    assert missing.value.details["op"] == op and missing.value.details["reason"] == "missing_binding"
+    with pytest.raises(ChangedSinceRead) as stale:
+        action(**supplied, digest=old)
+    assert stale.value.details["op"] == op and stale.value.details["reason"] == "changed_since_read"
+    assert (project.rev(), control_bytes(project)) == before
 
 
 @pytest.mark.parametrize("action", ["accept", "reject"])

@@ -45,11 +45,16 @@ class SurfaceContext:
 
 def switches_for(engine: Any) -> frozenset[str]:
     """Read the adopted policy through its engine owner, never the presentation environment."""
-    from aew.surface.contract import MESSAGING
+    from aew.surface.contract import MESSAGING, REQUIREMENTS
 
     enabled = getattr(engine, "messaging_enabled", None)
-    messaging = {MESSAGING} if enabled is not None and enabled() else set()
-    return frozenset(messaging | _maps_switches(engine))
+    switches = _maps_switches(engine)
+    if enabled is not None and enabled():
+        switches.add(MESSAGING)
+    intake_enabled = getattr(engine, "requirements_intake_enabled", None)
+    if intake_enabled is not None and intake_enabled():
+        switches.add(REQUIREMENTS)
+    return frozenset(switches)
 
 
 def _maps_switches(engine: Any) -> set[str]:

@@ -40,10 +40,12 @@ from aew.engine.integration_ops import Integration
 from aew.engine.lead_ops import Lead, seat_doctor
 from aew.engine.migrate_ops import Migration
 from aew.engine.nonmutating_ops import Inputs, NonMutating
+from aew.engine.plan_assurance import PlanAssurance
 from aew.engine.ports import ArchivePort, CoordinationPort, RolesPort, SteeringPort
 from aew.engine.queue_ops import Queue, entry_of
 from aew.engine.readiness import readiness_checks
 from aew.engine.reports import Reports
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.resume_ops import Resume, WorkerNeeded
 from aew.engine.role_ops import Roles
 from aew.engine.scope_ops import ScopeCorrections
@@ -602,6 +604,7 @@ class Engine:
         # Coordination messages (F9-A): recording commits nothing; sealing joins the finalizers and the direct paths.
         self._coordination = coordination = Coordination(k, archive=archive)
         self._units = units = WorkUnits(k, hooks=hooks, guards=guards, archive=archive)
+        self._requirement_intake = RequirementIntake(k)
         self._history = history = HistoryCommands(k, units=units, archive=archive, coordination=coordination)
         self._roles = roles = Roles(k, units=units)
         self._invocations = invocations = Invocations(k, roles=roles, coordination=coordination)
@@ -671,7 +674,9 @@ class Engine:
             kinds.register_all(owner.kind_registrations())
         kinds.require_complete()
         # M4-A: every dispatch entrypoint's guards, by the collaborator that owns each check.
-        for owner in (assignment, nm, evidence, hierarchy, harness, assurance, gate_repair, integration, queue):
+        self._plan_assurance = plan_assurance = PlanAssurance(k)
+        for owner in (assignment, nm, evidence, hierarchy, harness, assurance, gate_repair, integration, queue,
+                      self._requirement_intake, plan_assurance):
             dispatch.register_all(owner.dispatch_guards())
         dispatch.require_complete()
         # M4-E E4: the migrated transition and ingest guards, each the query its own execute path calls first.
@@ -1346,8 +1351,57 @@ class Engine:
         return self._nm.plan_assess(token=token, work_id=work_id, card=card,
                                     execution_profile=execution_profile, launch=launch, reason=reason)
 
+    def plan_assessment_approval(self, work_id: str, assessment_id: str) -> dict[str, Any]:
+        return self._plan_assurance.approval_subject(work_id, assessment_id)
+
+    def plan_assessment_decide(
+        self, *, work_id: str, assessment_id: str, reason: str, authorization: dict[str, str] | None,
+        risk_class: int | None = None, dismiss: str | None = None, binding: str | None = None,
+    ) -> dict[str, Any]:
+        return self._plan_assurance.decide(work_id=work_id, assessment_id=assessment_id, reason=reason,
+                                           authorization=authorization, risk_class=risk_class, dismiss=dismiss,
+                                           binding=binding)
+
     def plan_binding_problem(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         return self._units.plan_binding_problem(state, work_id)
+
+    def requirements_show(self, work_id: str) -> dict[str, Any]:
+        return self._requirement_intake.read(work_id)
+
+    def requirements_intake_enabled(self) -> bool:
+        return self._requirement_intake.offered()
+
+    def requirements_propose(
+        self, *, token: str, objective: str, items: Sequence[dict[str, str]], brief: str,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.propose(token=token, objective=objective, items=items, brief=brief)
+
+    def requirements_trace(
+        self, *, token: str, work_id: str, digest: str | None, identifiers: Sequence[str],
+        plan_revision: dict[str, Any], reason: str,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.trace(token=token, work_id=work_id, digest=digest, identifiers=identifiers,
+                                              plan_revision=plan_revision, reason=reason)
+
+    def requirements_ask(
+        self, *, token: str, objective: str, digest: str | None, identifiers: Sequence[str], question: str,
+        recommendation: str, alternatives: Sequence[str], reason: str,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.ask(token=token, objective=objective, digest=digest, identifiers=identifiers,
+                                            question=question, recommendation=recommendation,
+                                            alternatives=alternatives, reason=reason)
+
+    def requirements_answer(
+        self, *, objective: str, digest: str | None, question_id: str, answer: str,
+        authorization: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.answer(objective=objective, digest=digest, question_id=question_id,
+                                               answer=answer, authorization=authorization)
+
+    def requirements_approve(
+        self, *, objective: str, digest: str | None, authorization: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.approve(objective=objective, digest=digest, authorization=authorization)
 
     def plan_propose(self, *, token: str, work_id: str, body: str, reason: str | None = None,
                      affected_paths: list[str] | None = None, review: list[str] | None = None,

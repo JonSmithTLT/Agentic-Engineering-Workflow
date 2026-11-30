@@ -389,7 +389,7 @@ def _a1_rows() -> dict[str, dict[str, Any]]:
     resolve_props = {
         **props,
         "subject": {**props["subject"], "description": "SI-n, <evidence>#<id>, ANM-n, PLAN:<T>@<n> or UNIT:<T>"},
-        "choice": {"enum": [*contract.RESOLVE_CHOICES, *(c["name"] for c in choices)]},
+        "choice": {"enum": [*props["choice"]["enum"], *(c["name"] for c in choices)]},
         "operator_answer": {**contract.TEXT, "description": "accept_plan: the operator's answer, quoted"},
         "to": {"type": "string", "minLength": 1, "description": "reconcile: one of the offered phases"}}
     return {

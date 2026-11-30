@@ -95,6 +95,16 @@ def _check_resolve(arguments: dict[str, Any]) -> None:
         raise AdapterInputError("INVALID_ARGUMENTS", "resolve: the replace_gate choice names the gate that replaces "
                                                      "the stuck one, and only it", violations=[why])
     choice = arguments["choice"]
+    if choice in contract.REQUIREMENTS_CHOICES:
+        _, fields = contract.REQUIREMENTS_CHOICES[choice]
+        if set(arguments.get("intake") or {}) != fields:
+            raise AdapterInputError("INVALID_ARGUMENTS",
+                                    f"resolve: {choice} needs intake fields {', '.join(sorted(fields))}")
+        if choice != "propose_requirements" and "approval_digest" not in arguments:
+            raise AdapterInputError("INVALID_ARGUMENTS", f"resolve: {choice} needs the current requirements digest",
+                                    violations=["approval_digest: required for this intake choice"])
+    elif "intake" in arguments:
+        raise AdapterInputError("INVALID_ARGUMENTS", "resolve: intake is only accepted for requirements choices")
     if (choice == "continue" or choice in contract.DISPOSITION_CHOICES + contract.GATE_CHOICES) and (
             "approval_digest" not in arguments):
         raise AdapterInputError("INVALID_ARGUMENTS", "resolve: bind the subject shown before deciding",

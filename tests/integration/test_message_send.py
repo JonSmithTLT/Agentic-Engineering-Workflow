@@ -30,7 +30,8 @@ OFF_CLI_SHA = "50bf3eabeb703eb5c9e9fff2cd5ec1a8cb2ea52f2f2cd7255c01b96addff4c94"
 # The off surface these pins hold is every switch off: `maps.reads` offers the Lead's typed `map` tool (register F15.8,
 # PR A2), so a world that compares against them has it off too.
 MAPS_OFF = "off"
-MAPS_ON = "structural"  # where a test compares a snapshot with every switch on (ALL_SWITCHES), it sets this itself
+MAPS_ON = "structural"
+MESSAGING_AND_MAP_READS = frozenset({contract.MESSAGING, contract.MAPS})
 
 
 def digest(value):
@@ -238,7 +239,7 @@ def test_on_guide_keeps_the_standard_ticket_path_descriptions(tmp_path):
         "message_send": "Record a coordination message for an active worker, not a scope change. "
                         "Deliver at next step (default), turn end or relaunch.",
     }
-    assert {s.tool: s.description for s in lead_text.stages(switches=contract.ALL_SWITCHES)} == expected
+    assert {s.tool: s.description for s in lead_text.stages(switches=MESSAGING_AND_MAP_READS)} == expected
     assert expected["ticket_start"] in lead_text.document_for(w.e).sections["steps"].text()
 
 
@@ -259,7 +260,7 @@ def test_broker_snapshot_does_not_follow_an_adoption_mid_session(tmp_path):
         set_messaging(w.root, "enabled")
         w.e.manifest_adopt(token=w.token, reason="enable messaging", authorization=OPERATOR,
                              binding=w.e.manifest_approval())
-        assert switches_for(w.e) == contract.ALL_SWITCHES
+        assert switches_for(w.e) == MESSAGING_AND_MAP_READS
         assert forwarded(b, w)["adapter_input_error"]["code"] == "UNKNOWN_TOOL"
     with broker(w) as fresh:
         assert forwarded(fresh, w)["stage_result"]["ok"]
@@ -278,7 +279,7 @@ def test_an_on_broker_cannot_record_after_the_operator_disables_messaging(tmp_pa
         set_messaging(w.root, "disabled")
         w.e.manifest_adopt(token=w.token, reason="disable messaging", authorization=OPERATOR,
                              binding=w.e.manifest_approval())
-        assert b.surface_switches == contract.ALL_SWITCHES
+        assert b.surface_switches == MESSAGING_AND_MAP_READS
         answer = forwarded(b, w)["stage_result"]
         assert not answer["ok"] and answer["stopped"]["error"]["code"] == "MESSAGING_DISABLED"
     assert not w.coordination_files()

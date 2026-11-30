@@ -116,6 +116,8 @@ SCOPE_TEMPLATES = {
         "claim": "<one line: what the assessment found>",
         "producer": {"model": "<model>"},
         "assessment": {
+            "risk_class": {"minimum": 1, "reason": "<minimum justified class and the concrete reasons for it>",
+                           "requires_g3": False},
             "requirement_trace": [
                 {"requirement": "<a requirement or acceptance criterion, by its id where it has one>",
                  "status": "covered", "plan_reference": "<where in the plan it is met>"},

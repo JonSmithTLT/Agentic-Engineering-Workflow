@@ -21,7 +21,9 @@ from invariants import assert_control_invariants
 
 from aew.engine import gate_ops
 from aew.engine.api import Engine
+from aew.errors import GateUnsatisfied, OperatorAuthorizationRequired
 from aew.knowledge import evidence as E
+from aew.knowledge.manifest import DEFAULT_GATES
 
 
 def assessment(**overrides):
@@ -103,6 +105,65 @@ def test_a_parents_accepted_plan_is_assessed_too(tmp_path):
                                                                 "summary": "no Ticket owns the integration proof"}]))
     assert rec["result"] == "fail"  # a major finding is required, and fails the assessment
     assert_control_invariants(p)
+
+
+def test_dependent_dispatch_requires_current_assessments_of_the_ticket_and_its_parent(tmp_path):
+    p = sample_project(tmp_path, gates={**DEFAULT_GATES, "require_plan_assessment": True})
+    story = create_unit(p, "story", "Add subtraction", cls=1)
+    plan_unit(p, tmp_path, story, "Split into a Ticket per operation.\n")
+    ticket = create_planned_ticket(p, tmp_path, extra=("--parent", story))
+    revision = p.rev()
+    result = refused(p, "work", "assign", ticket)
+    assert result["code"] == "DISPATCH_REFUSED"
+    assert result["details"]["reason_codes"] == ["PLAN_ASSESSMENT_REQUIRED"]
+    assert {item["details"]["work_id"] for item in result["details"]["blocking_conditions"]} == {story, ticket}
+    assert p.rev() == revision
+
+    for work_id in (story, ticket):
+        role, _ = assess(p, work_id)
+        role.submit(E.PLAN_ASSESSMENT, assessment(risk_class={"minimum": 1, "reason": "bounded change"}))
+    assert p.ok("dispatch", "explain", ticket, "--entrypoint", "work.assign")["allowed"]
+    plan_unit(p, tmp_path, ticket, "A revised plan.\n", reason="change the implementation approach")
+    result = refused(p, "work", "assign", ticket)
+    assert [item["details"]["work_id"] for item in result["details"]["blocking_conditions"]] == [ticket]
+
+
+def test_independent_class_floor_and_material_findings_block_dispatch(tmp_path):
+    p = sample_project(tmp_path, gates={**DEFAULT_GATES, "require_plan_assessment": True})
+    ticket = create_planned_ticket(p, tmp_path)
+    role, _ = assess(p, ticket)
+    record = role.submit(E.PLAN_ASSESSMENT, assessment(
+        risk_class={"minimum": 2, "reason": "public interface changes"},
+        findings=[{"id": "A1", "severity": "major", "summary": "No compatibility check"}],
+    ))
+    result = refused(p, "work", "assign", ticket)
+    assert result["details"]["reason_codes"] == ["PLAN_ASSESSMENT_FINDINGS", "PLAN_CLASS_TOO_LOW"]
+    engine = Engine.discover(p.root)
+    args = {"work_id": ticket, "assessment_id": record["evidence"], "reason": "the public interface is unchanged"}
+    with pytest.raises(OperatorAuthorizationRequired):
+        engine.plan_assessment_decide(**args, risk_class=1, authorization=None)
+    operator = {"authorized_by": "operator-tty"}
+    engine.plan_assessment_decide(**args, risk_class=1, authorization=operator)
+    assert refused(p, "work", "assign", ticket)["details"]["reason_codes"] == ["PLAN_ASSESSMENT_FINDINGS"]
+    engine.plan_assessment_decide(**args, dismiss="A1", authorization=operator)
+    assert p.ok("dispatch", "explain", ticket, "--entrypoint", "work.assign")["allowed"]
+    plan_unit(p, tmp_path, ticket, "A revised plan.\n", reason="changed approach")
+    with pytest.raises(GateUnsatisfied, match="not the current assessment"):
+        engine.plan_assessment_decide(**args, dismiss="A1", authorization=operator)
+
+
+def test_an_assessment_requiring_g3_cannot_be_decided_by_the_terminal_fallback(tmp_path):
+    p = sample_project(tmp_path, gates={**DEFAULT_GATES, "require_plan_assessment": True})
+    ticket = create_planned_ticket(p, tmp_path)
+    role, _ = assess(p, ticket)
+    record = role.submit(E.PLAN_ASSESSMENT, assessment(
+        risk_class={"minimum": 3, "reason": "a trust boundary changes"},
+    ))
+    with pytest.raises(OperatorAuthorizationRequired, match="requires a G3 action binding"):
+        Engine.discover(p.root).plan_assessment_decide(
+            work_id=ticket, assessment_id=record["evidence"], risk_class=1,
+            reason="disputed class", authorization={"authorized_by": "operator-tty"},
+        )
 
 
 def test_a_code_reviewer_run_may_never_submit_a_plan_assessment(tmp_path):

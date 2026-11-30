@@ -92,7 +92,7 @@ OPERATOR_CONFIRMED = (frozenset({"integrate", "breaker", "reset"}),)
 # also hold; `migrate` restructures the control state and is not easily reverted. Waivers, history loads and audits
 # stay the Lead's: policy bounds a waiver, and the others only add reference context or verify.
 OPERATOR_DECIDED = (frozenset({"authority", "accept"}), frozenset({"authority", "reject"}),
-                    frozenset({"manifest", "adopt"}), frozenset({"migrate"}))
+                    frozenset({"manifest", "adopt"}), frozenset({"migrate"}), frozenset({"plan", "decide-assessment"}))
 # Arguments that record a decision as the operator's (operator, 2026-10-06: "if my name is attached to it I should have
 # actually approved"): the command asks the operator at their own terminal (`operator.require_operator_attribution`),
 # so a Lead session may run the command but never with this argument.

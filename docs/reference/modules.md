@@ -644,6 +644,7 @@ None.
 - `aew.engine.operator_decisions`
 - `aew.engine.outbox`
 - `aew.engine.pinned_copies`
+- `aew.engine.plan_assurance`
 - `aew.engine.ports`
 - `aew.engine.queue_ops`
 - `aew.engine.readiness`
@@ -1179,6 +1180,15 @@ None.
 - `aew.errors`
 - `aew.util`
 - `aew.workspace.git`
+
+### `aew.engine.plan_assurance`
+
+- `aew.engine.base`
+- `aew.engine.dispatch`
+- `aew.engine.gates`
+- `aew.engine.hierarchy`
+- `aew.errors`
+- `aew.knowledge.evidence`
 
 ### `aew.engine.ports`
 

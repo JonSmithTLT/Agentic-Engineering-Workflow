@@ -41,6 +41,7 @@ from aew.maps import EVIDENCE_CLASS, gitobjects, rules, slices, store, structura
 from aew.maps import freshness as F
 from aew.maps.canonical import render_text
 from aew.maps.reads import KINDS, SCOPES, SEARCH_LIMIT, SEARCH_LIMIT_MAX, TEXT_MAX
+from aew.policy.execution import MAPS_SYMBOLS_PYTHON
 
 SCHEMA = "aew/map-answer/v1"
 # A-14 §4's categories, as historical v0.5 §7.2's four states name them; the series' PR C adds PARTIAL (ruling Q3).
@@ -98,7 +99,7 @@ class Context:
     # None: the Ticket's scope could not be read, which an answer says, never as "not restricted" (#576's review, m9)
     scope_paths: tuple[str, ...] | None = field(default=())
     arguments: str = FLAGS  # how a refusal names an argument: FLAGS or NAMES
-    symbols: bool = False
+    symbols: bool | str = False
 
 
 def argument(ctx: Context, name: str) -> str:
@@ -212,7 +213,7 @@ def _no_map(ctx: Context, op: str, subject: dict[str, Any], basis: dict[str, Any
 # ------------------------------------------------------------------------------------------- the reads
 
 
-def capabilities(*, symbols: bool = False) -> dict[str, Any]:
+def capabilities(*, symbols: bool | str = False) -> dict[str, Any]:
     """What this module answers, and at what level (P01-13): the operations a worker is offered, the sections, the
     observation classes, and what is not built yet, said as NOT_SUPPORTED rather than answered empty."""
     from aew.harness.bridge import MAP_OPERATIONS, MAP_SEMANTIC_OPERATIONS
@@ -225,7 +226,9 @@ def capabilities(*, symbols: bool = False) -> dict[str, Any]:
            "evaluation": "unevaluated"}
     if symbols:
         out["operations"].update(dict.fromkeys(MAP_SEMANTIC_OPERATIONS, "EXPERIMENTAL"))
-        out["observations"][STATIC_INFERENCE] = "C/C++ and Python definitions and outlines, approximate"
+        out["observations"][STATIC_INFERENCE] = ("stored Python AST definitions and outlines"
+                                                if symbols == MAPS_SYMBOLS_PYTHON
+                                                else "C/C++ and Python definitions and outlines, approximate")
     return out
 
 
@@ -590,12 +593,21 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
     limit = _parse_limit(ctx, raw_limit)
     basis, record, why, fresh = _read(ctx)
     subject = {"read": op.removeprefix("map."), "text": render_text(text)}
+    selection = {"path": text} if op == "map.outline" else {"name": text}
+    limits = {"limit": limit, "files": semantic.MAX_FILES, "seconds": semantic.SECONDS}
+    languages = list(semantic.LANGUAGES)
     if not ctx.symbols:
         result = semantic.Symbols([], cause="the project has not enabled the syntax profile")
     elif ctx.scope_paths is None:
         result = semantic.Symbols([], cause="the Ticket scope could not be read")
+    elif ctx.symbols == MAPS_SYMBOLS_PYTHON:
+        from aew.maps import python_index
+
+        result = python_index.definitions(ctx.aew_root, basis["commit"], basis["tree"],
+                                          scope=ctx.scope_paths, **selection)
+        limits = {"limit": limit, "seconds": python_index.QUERY_SECONDS}
+        languages = ["Python"]
     else:
-        selection = {"path": text} if op == "map.outline" else {"name": text}
         result = semantic.definitions(ctx.repo_root, basis["commit"], scope=ctx.scope_paths, **selection)
     omitted: dict[str, Any] = {"by_cap": result.omitted + max(0, len(result.items) - limit),
                                "by_scope": result.out_of_scope}
@@ -607,13 +619,15 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
                 EXHAUSTED_BUDGET if result.exhausted or budget_only else NOT_SUPPORTED)
     provenance = {"status": F.CURRENT if result.provider and not result.cause else F.UNKNOWN,
                   "tree": basis["tree"], "extractor": result.provider, "configuration": "unconfigured syntax"}
+    if result.index_root is not None:
+        provenance["index_root"] = result.index_root
     return _answer(ctx, op, subject, terminal, basis=basis, record=record, why=why, fresh=fresh,
                    observation=STATIC_INFERENCE, items=result.items[:limit], omitted=omitted,
-                   limits={"limit": limit, "files": semantic.MAX_FILES, "seconds": semantic.SECONDS},
+                   limits=limits,
                    coverage={"domain": "regular tracked source in the selected syntax profile and scope",
                              "complete": complete,
                              "files": result.files, "skipped": result.skipped,
-                             "languages": list(semantic.LANGUAGES), "quality": "approximate",
+                             "languages": languages, "quality": "approximate",
                              "unsupported": ["types", "call resolution", "macro expansion"], "cause": result.cause},
                    semantic_freshness=provenance)
 

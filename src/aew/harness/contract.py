@@ -296,8 +296,9 @@ def maps_reads_snapshot(policy: dict[str, Any] | None) -> dict[str, Any]:
     if X.maps_reads(policy) != X.MAPS_READS_STRUCTURAL:
         return {}
     snapshot = {"reads": X.MAPS_READS_STRUCTURAL}
-    if X.maps_symbols(policy):
-        snapshot["symbols"] = X.MAPS_SYMBOLS_CTAGS
+    profile = X.symbol_profile(policy)
+    if profile != X.MAPS_SYMBOLS_OFF:
+        snapshot["symbols"] = profile
     return {MAPS_SNAPSHOT: snapshot}
 
 

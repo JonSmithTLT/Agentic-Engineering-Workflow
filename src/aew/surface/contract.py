@@ -254,7 +254,14 @@ MESSAGE_BODY_BYTES = L.UNSEEN_BODY_BYTES
 MAPS = "maps.reads"
 REQUIREMENTS = "requirements.intake"
 MAP_SYMBOLS = "maps.symbols"
-ALL_SWITCHES = frozenset({MESSAGING, MAPS, MAP_SYMBOLS, REQUIREMENTS})
+MAP_PYTHON_AST = "maps.python_ast"
+ALL_SWITCHES = frozenset({MESSAGING, MAPS, MAP_SYMBOLS, MAP_PYTHON_AST, REQUIREMENTS})
+
+
+def map_symbol_profile(switches: frozenset[str]) -> bool | str:
+    from aew.policy import execution as X
+
+    return X.MAPS_SYMBOLS_PYTHON if MAP_PYTHON_AST in switches else MAP_SYMBOLS in switches
 ENV_SWITCHES = "AEW_LEAD_SURFACE_SWITCHES"
 _SWITCH_TOOLS: dict[str, Tool] = {}
 

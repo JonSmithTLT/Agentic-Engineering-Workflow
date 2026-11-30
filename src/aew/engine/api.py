@@ -727,6 +727,7 @@ class Engine:
         branch: str | None = None,
         workspaces_root: str | None = None,
         first_configuration: FirstConfiguration | None = None,
+        map_symbols: str | None = None,
     ) -> Engine:
         repo_root = repo_root.resolve()
         top = git.toplevel(repo_root)
@@ -772,6 +773,11 @@ class Engine:
             del files["policy/pricing.yaml"]
         if first_configuration is not None:  # written before the pin, so checked before the pin (register E119)
             files.update(first_configuration.files())
+        if map_symbols is not None:
+            if map_symbols != X.MAPS_SYMBOLS_PYTHON:
+                raise UsageError(f"unsupported init symbol profile {map_symbols!r}")
+            files[X.REL_PATH] += f"  symbols: {map_symbols}\n"
+        if first_configuration is not None or map_symbols is not None:
             names = {rel: name for name, rel in manifest["policy"].items()}
             for rel in policy_files(manifest):
                 if rel in files:  # the bytes that are pinned below, checked as an adoption would check them

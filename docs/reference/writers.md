@@ -521,6 +521,10 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.lock:FileLock._open` (direct: open)
 - `local/maps/registry.lock.queue`
   - `aew.engine.lock:FileLock._join_queue` (direct: open)
+- `local/maps/semantic`
+  - `aew.maps.python_index:build` (direct: Path.mkdir)
+- `local/maps/semantic/python-ast.sqlite3`, named by `aew.maps.python_index:REL`
+  - `aew.maps.python_index:build` (direct: sqlite3.connect)
 - `local/maps/structural`, named by `aew.maps.store:STRUCTURAL_REL`
   - `aew.maps.store:write_artifact` (direct: Path.mkdir)
 - `local/maps/structural/{}.json`
@@ -890,6 +894,7 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.kit.receipt:write_receipt` (direct: atomic_write): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit:prepare` (direct: Path.mkdir): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit:prepare` (direct: Path.write_text): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
+- `aew.maps.python_index:definitions` (direct: sqlite3.connect): the result of `(aew_root / REL).absolute().as_uri(...)`, a callee this reading cannot name
 - `aew.operator_adopt:adopt` (direct: atomic_write): under `.aew`, but its first directory or file name is computed
 - `aew.profile:cli_finish` (direct: open): the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.stg02.ledger:Ledger.__init__` (direct: Path.mkdir): `--state-dir` of `aew.stg02.server`, which no AEW start of it passes: its starter names it

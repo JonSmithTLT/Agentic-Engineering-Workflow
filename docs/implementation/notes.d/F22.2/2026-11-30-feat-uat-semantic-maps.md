@@ -8,8 +8,10 @@ Queries use the requested Git commit or the worker's invocation base. The shippe
 before a Linux bubblewrap process reads the selected regular blobs under generated names. The answer reports the
 source commit and tree, the extractor pin, the syntax profile, scope, omissions, and approximate
 `AGENT_REACHABLE_DERIVED` observations. The existing structural answer shape carries the results. A repository with
-an unavailable extractor still offers its structural reads. Calls, resolved types, and macro expansion are
-unsupported in this profile. Qualification and broader deployment stay subject to the measured-value gate.
+an unavailable extractor still offers its structural reads.
+
+**What remains.** This slice returns syntax definitions and outlines. Calls, resolved types, and macro expansion
+need a resolved-semantic profile. Qualification and broader deployment stay subject to the measured-value gate.
 
 **UAT comparison.** Use the same commit, task, role, budgets, and structural access in each arm. Toggle only
 `maps.symbols`. Score source-backed symbol location and task correctness against a withheld answer. Record cost,

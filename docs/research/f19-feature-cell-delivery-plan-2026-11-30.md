@@ -12,7 +12,7 @@ decisions below. [Operator ruling](../implementation/notes.d/F19/2026-11-26-docs
 |---|---|
 | REPORT-1 has three scripted pack variants and a calibrated evaluator. Its fixed worker and zero budget establish delivery and scoring only. | [Rehearsal](../../eval/experiments/context-pack-rehearsal/README.md) |
 | The common walker handles schedule order, retries and the attempt ledger. The existing runner checks preregistered inputs and arm configuration before registration. | [Walker](../../eval/aew_eval/walk.py) · [Runner](../../eval/aew_eval/runner.py) · [Ledger](../../eval/aew_eval/ledger.py) |
-| Held-out release keeps private material and the scoring oracle off the model-controlled arm host. The local runner already refuses held-out cases on a host that also scores them. | [Held-out ruling](../design/decisions-2026-10-06-f19-held-out-corpus-isolation.md) · [Arm host](../../eval/aew_eval/armhost.py) · [Runner](../../eval/aew_eval/runner.py) |
+| The held-out ruling keeps private material and the scoring oracle off the model-controlled arm host. The current split releases scripted arms only, and the local runner refuses held-out model cells even with deferred scoring. | [Held-out ruling](../design/decisions-2026-10-06-f19-held-out-corpus-isolation.md) · [Release policy](../../eval/aew_eval/campaign.py) · [Arm host](../../eval/aew_eval/armhost.py) · [Runner](../../eval/aew_eval/runner.py) |
 | E368's core plus pointers shipped through the production launch path. Its published byte measurements describe the new delivery. Worker outcomes still need a comparison. | [E368 delivery and measurements](../implementation/notes.d/E368/2026-11-28-feat-e368-worker-packs-core-pointers.md) |
 
 ## Decisions before the arm and paid cells
@@ -53,8 +53,11 @@ Leave setup and cleanup outside the model's permissions. Reuse the existing atte
 Prove delivery with a fake OpenCode worker using the actual typed evidence submission. Plant a bad pin, a missing
 credential, a failed launch, a timeout and an interrupted attempt. Check that preflight refusals create no attempt,
 that registered failures close or reconcile exactly once, and that a following case uses a fresh workspace. Use the
-arm-host release path for held-out trials. No private oracle, another case, score records or evaluator credentials
-belong in the arm payload. [Arm interface](../../eval/aew_eval/arms.py) · [Raw arm precedent](../../eval/aew_eval/raw.py)
+arm-host boundary for held-out trials. That route is blocked today. Before any such trial, obtain designer and
+operator clearance for a feature-cell release path, show accepted isolation preflight and prove model-arm delivery
+through it. Keep the frozen Q7 slices outside that change. No private oracle, another case, score records or
+evaluator credentials belong in the arm payload. [Arm interface](../../eval/aew_eval/arms.py) ·
+[Raw arm precedent](../../eval/aew_eval/raw.py)
 
 ### Pack pilot and E368 deciding cell
 
@@ -63,19 +66,25 @@ role, skills, tooling and model across conditions. Use the calibrated public cas
 exported and scored and that evidence submission works in every proposed arm. Keep delivery qualification distinct
 from any claim about worker performance.
 
-The E368 brief compares the two pinned builds on REPORT-1 and the three lower-bound cases for three repetitions.
-Pair attempts by case and repetition, schedule the arms with the existing frozen seed, retain all registered outcomes,
-and state any unmatched pairs. Record verified completion, constraint preservation and additional source discovery.
-Report trust failures and refusals separately. Compare bytes and usage as secondary outcomes. The evaluator freezes
-private source checks and their expected outputs before release. The public case gets its own results row so it cannot
-hide a regression on the held-out cases. [Cell design and quantities](f19-refinement-proposal-2026-11-26.md#44-fixtures-and-spend)
+The research proposed REPORT-1 and three lower-bound cases. All four are public, and the lower-bound lane was used
+previously to qualify models. Treat them as pilot material unless D-7 explicitly accepts a case on evidence. For the
+E368 deciding cell, qualify fresh eligible fixtures and private oracles, plus the held-out release route above,
+before freezing the schedule. Compare the two pinned builds and pair attempts by case and repetition. Use the
+preregistered seed, retain all registered outcomes, and state any unmatched pairs. Record verified completion,
+constraint preservation and additional sources cited in the submitted artifact and verified independently. Actual
+tool reads remain unmeasured without a separately qualified session reader. Report trust failures and refusals
+separately. Compare bytes and usage as secondary outcomes. Before release, freeze the fixture digests and calibrate
+the private source checks and expected outputs against known-good and known-bad controls.
+Report scores on any public pilot cases separately. [Cell design and quantities](f19-refinement-proposal-2026-11-26.md#44-fixtures-and-spend) ·
+[Lower-bound history](../../eval/experiments/lower-bound-qualification/README.md)
 
 | Cell | Attempts | Reserved at $0.50 per attempt | Sequential time budget at 20 minutes each |
 |---|---:|---:|---:|
 | Pack pilot | 15 | $7.50 | 5 hours |
 | E368 | 24 | $12.00 | 8 hours |
 
-Check available allowance before each batch. The shared feature-cell envelope remains 132 attempts, $75 hard total
-with review at half, and an additional $10 allocation for the skill cell. Stop at the first isolation failure, broken
-pin, unmeasurable spending bound or exhausted allowance. The designer and operator decisions above precede paid
-execution. The subsequent order is skills, recovery, maps, then verifier.
+Check the reconciled cumulative ledger before each batch. Count retries toward the shared feature-cell envelope of
+132 attempts and a $75 hard total, with review at $37.50 and an additional $10 allocation for the skill cell. Stop
+at the first isolation failure, broken pin, unmeasurable spending bound or exhausted allowance. Paid profile
+requalification and the pinned campaign wait for the operator's approval and availability, in addition to the
+designer decisions above. The subsequent order is skills, recovery, maps, then verifier.

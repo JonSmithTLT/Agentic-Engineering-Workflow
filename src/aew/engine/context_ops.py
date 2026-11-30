@@ -423,7 +423,8 @@ class ContextPacks:
             authority=self.k.manifest["authority"]["accepted"],
             open_findings=[f for f in unit.get("findings", []) if f["status"] == "open"],
             card=(card or {}).get("content"), history=history,
-            codebase_map=map_lines, recovery=inv.get("recovery"), **extras)
+            codebase_map=map_lines, recovery=inv.get("recovery"),
+            assessment_requirements=inv.get("assessment_requirements"), **extras)
         sources = [
             *self._base_sources(pb, role, unit, "current_work"),
             {"name": "observation", "path": None, "sha256": None,
@@ -435,6 +436,8 @@ class ContextPacks:
               for i in extras["inputs"]],
             *([{"name": f"subject:{inv['subject']['id']}", "path": None, "sha256": inv["subject"]["sha256"]}]
               if inv.get("subject") else []),
+            *([{"name": "assessment_requirements", "path": None,
+                "sha256": inv["assessment_requirements"]["digest"]}] if inv.get("assessment_requirements") else []),
             *[{"name": f"child:{c['id']}", "path": c.get("completion_record"), "sha256": c.get("completion_sha256")}
               for c in extras.get("children", [])],
             *self._history_sources(history),

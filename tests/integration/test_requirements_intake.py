@@ -209,11 +209,56 @@ def test_f8_question_answer_releases_only_the_question_blocker(tmp_path):
                                        question="Keep the current default?", recommendation="Keep it",
                                        alternatives=["Change it"], reason="Affects compatibility")
     assert engine.dispatch_explain(ticket, entrypoint="work.assign")["reason_codes"] == ["REQUIREMENT_QUESTION_OPEN"]
+    assert not engine.dispatch_explain(ticket, entrypoint="plan.assess")["allowed"]
     engine.requirements_answer(objective=ticket, digest=digest, question_id=question["id"], answer="Keep it",
                                authorization={"authorized_by": "operator-tty"})
     assert engine.dispatch_explain(ticket, entrypoint="work.assign")["reason_codes"] == ["PLAN_ASSESSMENT_REQUIRED"]
-    worker, _ = assess(project, ticket)
+    worker, out = assess(project, ticket)
+    pack = engine.context_show(out["invocation"], "Ticket requirements")
+    assert all(text in pack for text in ("R-1", ITEMS[0]["text"], ITEMS[0]["source"], "Keep it"))
+    assert "R-2" not in pack and ITEMS[1]["text"] not in pack
     worker.submit("plan_assessment", assessment(
+        requirement_trace=[{"requirement": "R-1", "status": "covered", "plan_reference": "step 1"}],
         risk_class={"minimum": 1, "reason": "bounded change", "requires_g3": False},
     ))
+    assert engine.dispatch_explain(ticket, entrypoint="work.assign")["allowed"]
+
+
+def test_f8_assessment_requirements_stay_current_only_for_unchanged_traced_items(tmp_path):
+    from test_plan_assessment_dispatch import assess, assessment
+
+    project = sample_project(tmp_path, gates={**DEFAULT_GATES, "require_plan_assessment": True})
+    ticket = create_planned_ticket(project, tmp_path)
+    engine = Engine.discover(project.root)
+
+    def revise(items):
+        draft = engine.requirements_propose(token=project.token, objective=ticket, items=items, brief=BRIEF)
+        engine.requirements_trace(token=project.token, work_id=ticket, digest=draft["digest"], identifiers=["R-1"],
+                                  plan_revision=engine.requirements_show(ticket)["plan_revision"], reason="Bind plan")
+
+    result = assessment(requirement_trace=[{"requirement": "R-1", "status": "covered", "plan_reference": "step 1"}],
+                        risk_class={"minimum": 1, "reason": "bounded change", "requires_g3": False})
+    revise(ITEMS)
+    original, original_run = assess(project, ticket)
+    related = {**ITEMS[0], "text": "Preserve default for earlier releases"}
+    revise([related, ITEMS[1]])
+    old_pack = engine.context_show(original_run["invocation"], "Ticket requirements")
+    assert ITEMS[0]["text"] in old_pack and related["text"] not in old_pack
+    refusal = original.submit("plan_assessment", result, expect_ok=False)
+    assert refusal.error["details"]["reason"] == "assessment_requirements_changed"
+
+    current, _ = assess(project, ticket)
+    refusal = current.submit("plan_assessment", assessment(), expect_ok=False)
+    assert refusal.error["details"]["reason"] == "assessment_requirements_incomplete"
+    current.submit("plan_assessment", result)
+    revise([related, {**ITEMS[1], "text": "Document how to disable it"}])
+    assert engine.dispatch_explain(ticket, entrypoint="work.assign")["allowed"]
+
+    revise(ITEMS)
+    assert engine.dispatch_explain(ticket, entrypoint="work.assign")["reason_codes"] == ["PLAN_ASSESSMENT_REQUIRED"]
+    assert not engine.dispatch_explain(ticket, entrypoint="plan.assess")["allowed"]
+    plan_unit(project, tmp_path, ticket, "Implement and verify the current requirement.\n", reason="Changed input")
+    revise(ITEMS)
+    replacement, _ = assess(project, ticket)
+    replacement.submit("plan_assessment", result)
     assert engine.dispatch_explain(ticket, entrypoint="work.assign")["allowed"]

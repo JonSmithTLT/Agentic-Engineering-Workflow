@@ -102,6 +102,25 @@ class RequirementIntake:
         raw = self.read_pinned(pointer["path"], pointer["digest"])
         return json.loads(raw)["requirements"]
 
+    def assessment_inputs(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """Only the assessed Ticket's own requirements. Parent assessment exposes no child traces."""
+        unit = state["work"][work_id]
+        trace = unit.get("requirement_trace")
+        if unit["kind"] != "ticket" or trace is None:
+            return None
+        objective = self.objective(state, work_id)
+        intake = state["work"][objective].get("requirements_intake") or {}
+        draft = intake.get("draft")
+        if draft is None or not self.current_trace(unit, objective, trace, draft):
+            return None
+        ids = set(trace["requirements"])
+        items = sorted((item for item in self.items(draft) if item["id"] in ids), key=lambda item: item["id"])
+        questions = [{"id": question["id"], "requirements": sorted(ids.intersection(question["requirements"])),
+                      "question": question["question"], "answer": question["answer"]}
+                     for question in intake.get("questions", []) if ids.intersection(question["requirements"])]
+        scope = {"objective": objective, "requirements": items, "questions": questions}
+        return {**scope, "digest": approval.digest(scope)}
+
     def read_pinned(self, relative: str, digest: str) -> bytes:
         try:
             raw = (self.k.aew_root / relative).read_bytes()

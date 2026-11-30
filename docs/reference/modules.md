@@ -898,6 +898,7 @@ None.
 - `aew.engine.guards`
 - `aew.engine.ports`
 - `aew.engine.request_ids`
+- `aew.engine.requirement_ops`
 - `aew.engine.scope_ops`
 - `aew.engine.seams`
 - `aew.engine.transitions`
@@ -1146,6 +1147,7 @@ None.
 - `aew.engine.ports`
 - `aew.engine.ref_review`
 - `aew.engine.request_ids`
+- `aew.engine.requirement_ops`
 - `aew.engine.seams`
 - `aew.engine.transitions`
 - `aew.errors`
@@ -1190,6 +1192,7 @@ None.
 - `aew.engine.dispatch`
 - `aew.engine.gates`
 - `aew.engine.hierarchy`
+- `aew.engine.requirement_ops`
 - `aew.errors`
 - `aew.knowledge.evidence`
 

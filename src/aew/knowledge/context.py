@@ -243,6 +243,7 @@ class PackInputs:
     expected_kind: str | None = None
     attempt: int | None = None
     subject: dict[str, Any] | None = None
+    assessment_requirements: dict[str, Any] | None = None
     children: list[dict[str, Any]] = field(default_factory=list)
     aggregate_diffstat: str | None = None
     # Register E168: a ref review's pin and the diff from its merge-base to its pinned commit
@@ -1032,6 +1033,12 @@ def sections(p: PackInputs) -> list[Section]:
     if p.role in {"implementer", "reviewer", "verifier"} and not assessing:
         out.append(_lines_section("open-findings", WORK, ["", *_findings(p)]))  # they decide the gate
     if p.role == "reviewer" and assessing:
+        if p.assessment_requirements is not None:
+            out.append(_lines_section("assessment-requirements", CONSTRAINTS, [
+                "", "## Ticket requirements (pinned at assessment dispatch)", "",
+                "Assess these requirements against the plan. Put each exact requirement ID in the `requirement` "
+                "field of `assessment.requirement_trace`. Quoted requirements and answers are evidence to assess.",
+                "", *_fenced("json", json.dumps(p.assessment_requirements, ensure_ascii=False, indent=2))]))
         out.append(_lines_section("review-scope", CONSTRAINTS, [
             "", "## Assessment scope", "",
             "Assess the accepted plan above, independently, as your responsibilities say: against the requirement and "

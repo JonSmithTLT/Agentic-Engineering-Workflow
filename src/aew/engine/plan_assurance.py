@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from aew.engine import approval, gates, hierarchy
 from aew.engine.dispatch import Blocker, GuardRegistration
+from aew.engine.requirement_ops import RequirementIntake
 from aew.errors import GateUnsatisfied, NotFound, OperatorAuthorizationRequired, UsageError
 from aew.knowledge import evidence
 
@@ -58,8 +59,19 @@ class PlanAssurance:
                                         {"work_id": subject, "plan_revision": evidence.plan_binding(plan),
                                          "arguments": arguments}))
                 continue
+            if not self._requirements_match(state, subject, record):
+                blockers.append(Blocker("PLAN_ASSESSMENT_REQUIRED",
+                                        f"{subject}'s requirements have changed since assessment; "
+                                        "revise the plan and assess the new revision against the current trace",
+                                        {"work_id": subject, "assessment": record["id"],
+                                         "plan_revision": record["plan_revision"]}))
+                continue
             blockers.extend(self.assessment_blockers(unit, subject, effective_class, record))
         return blockers
+
+    def _requirements_match(self, state: dict[str, Any], work_id: str, record: dict[str, Any]) -> bool:
+        current = RequirementIntake(self.k).assessment_inputs(state, work_id)
+        return (current or {}).get("digest") == record.get("assessment_requirements_sha256")
 
     @staticmethod
     def assessment_blockers(
@@ -101,7 +113,7 @@ class PlanAssurance:
             raise NotFound(f"no work unit {work_id}")
         records, problems = evidence.scan(self.k.aew_root, work_id)
         record = evidence.counting_assessment(records, unit.get("plan"))
-        if problems or record is None:
+        if problems or record is None or not self._requirements_match(state, work_id, record):
             return None
         subject = {"assessment_id": record["id"], "assessment_integrity": record["integrity"],
                    "plan_revision": record["plan_revision"], "class": gates.effective_class(state, work_id),

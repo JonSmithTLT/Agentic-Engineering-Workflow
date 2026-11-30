@@ -93,3 +93,11 @@ evidence to its identity, following §1.5.
 
 The absent-field rule in §1.2 and its consequence above describe the default.
 `present_exact` leaves the payload unchanged when its field is absent.
+
+## Amendment 2026-11-30 — independent plan disposition (E160)
+
+An operator's `plan_assessment_disposition` feeds the `gate_set` group. The
+`present_exact` rule hashes the stored value if the field exists and omits an
+absent field, an exception to the default `null` rule in §1.2. Tickets without
+a disposition keep their existing group digests. This changes v1 before S3
+binds evidence to its identity, following §1.5.

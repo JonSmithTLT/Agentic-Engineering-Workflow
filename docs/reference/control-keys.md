@@ -36,7 +36,7 @@ The top-level properties of the control schema, which is closed and which the st
 - `tokens` (required, initial): `aew.engine.api:Engine.initialize`
 - `work` (required, initial): `aew.engine.api:Engine.initialize`
 
-## Unit keys (62)
+## Unit keys (63)
 
 The keys a unit in `work` carries: the properties of the schema's unit definition (open) joined with the Ticket field registry's inputs and engine bookkeeping. A lower bound: the control schema's unit definition is open and the registry's inventory is checked by the oracle's `ticket_field_violations` over every step of every walk, so a unit key written on a path no walk exercises is classified only once a walk reaches it.
 
@@ -83,6 +83,7 @@ The keys a unit in `work` carries: the properties of the schema's unit definitio
 - `parent_history` (bookkeeping): `aew.engine.ticket_fields:load_registry`
 - `parent_verification` (bookkeeping): `aew.engine.ticket_fields:load_registry`
 - `plan` (bookkeeping): `aew.engine.ticket_fields:load_registry`
+- `plan_assessment_disposition` (input:gate_set, in the schema): `aew.engine.ticket_fields:load_registry`
 - `plans` (bookkeeping): `aew.engine.ticket_fields:load_registry`
 - `policy` (input:gate_set): `aew.engine.ticket_fields:load_registry`
 - `priority` (input:scheduling, in the schema): `aew.engine.ticket_fields:load_registry`
@@ -106,6 +107,7 @@ The keys a unit in `work` carries: the properties of the schema's unit definitio
 ## Constants named `*_KEY` that are not state keys
 
 - `aew.engine.disposition_ops:POLICY_KEY` = `requires_disposition`
+- `aew.engine.plan_assurance:POLICY_KEY` = `require_plan_assessment`
 - `aew.g3client:_NEW_KEY` = `with a new client_request_key in the set file`
 - `aew.harness.bridge:ENV_KEY` = `AEW_AGENT_KEY`
 - `aew.harness.lead_broker:ENV_KEY` = `AEW_LEAD_BROKER_KEY`

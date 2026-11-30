@@ -273,6 +273,7 @@ CONTROL_OP_SPECS: dict[str, tuple[ControlOpSpec, ...]] = {
     "requirements.ask": (ControlOpSpec("C", "current root requirements digest and affected requirement IDs"),),
     "requirements.answer": (ControlOpSpec("C", "current requirements digest and open question ID"),),
     "requirements.approve": (ControlOpSpec("C", "current requirements digest and class"),),
+    "plan.assessment_decide": (ControlOpSpec("C", "current assessment and operator disposition"),),
     "plan.adopt": (ControlOpSpec("A", "named accepted evidence and its pinned SHA"),),
     "plan.assess": (ControlOpSpec("A", "dispatch decision and the revision's counting assessment"),),
     "plan.propose": (ControlOpSpec("A", "append a plan revision", request_id=True),),

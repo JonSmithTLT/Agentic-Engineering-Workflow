@@ -1272,7 +1272,15 @@ class EvidenceCommands:
                         "and its arguments, in these details, on stdin",
                         reason="plan_revision_changed", arguments=arguments,
                         dispatched_for=inv.get("plan_revision"), accepted=E.plan_binding(unit.get("plan")))
-                meta.update(E.plan_assessment_binding(work_id, unit.get("plan"), submitted))
+                binding = E.plan_assessment_binding(work_id, unit.get("plan"), submitted)
+                risk = binding["assessment"].get("risk_class") or {}
+                if self.k.policy("gates").get("require_plan_assessment") and "requires_g3" not in risk:
+                    raise ValidationFailed(
+                        "record the minimum justified risk class, the reason, and whether G3 is required "
+                        "for security or trust boundaries in assessment.risk_class",
+                        reason="assessment_class_missing",
+                    )
+                meta.update(binding)
                 meta["evaluated_snapshot"] = inv["snapshot"]  # the dispatch snapshot: the source it observed
             elif kind in E.EXECUTE_KINDS:
                 meta.update(self.nm.execute_record_binding(state, inv_id, inv, kind, submitted))

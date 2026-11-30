@@ -7,6 +7,7 @@ from aewflow import create_investigation, create_planned_ticket, create_unit, pl
 
 from aew.engine.api import Engine
 from aew.errors import ChangedSinceRead, GateUnsatisfied, IntegrityError, OperatorAuthorizationRequired
+from aew.knowledge.manifest import DEFAULT_GATES
 from aew.surface import run
 from aew.surface.context import SurfaceContext
 
@@ -160,3 +161,27 @@ def test_f8_ordinary_approval_also_screens_untracked_paths_named_by_the_plan(tmp
     with pytest.raises(OperatorAuthorizationRequired, match="needs a G3 action binding"):
         engine.requirements_approve(objective=objective, digest=draft["digest"],
                                     authorization={"authorized_by": "operator-tty"})
+
+
+def test_f8_question_answer_releases_only_the_question_blocker(tmp_path):
+    from test_plan_assessment_dispatch import assess, assessment
+
+    project = sample_project(tmp_path, gates={**DEFAULT_GATES, "require_plan_assessment": True})
+    ticket = create_planned_ticket(project, tmp_path)
+    engine = Engine.discover(project.root)
+    draft = engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
+    digest = draft["digest"]
+    engine.requirements_trace(token=project.token, work_id=ticket, digest=digest, identifiers=["R-1"],
+                              plan_revision=engine.requirements_show(ticket)["plan_revision"], reason="Bind the plan")
+    question = engine.requirements_ask(token=project.token, objective=ticket, digest=digest, identifiers=["R-1"],
+                                       question="Keep the current default?", recommendation="Keep it",
+                                       alternatives=["Change it"], reason="Affects compatibility")
+    assert engine.dispatch_explain(ticket, entrypoint="work.assign")["reason_codes"] == ["REQUIREMENT_QUESTION_OPEN"]
+    engine.requirements_answer(objective=ticket, digest=digest, question_id=question["id"], answer="Keep it",
+                               authorization={"authorized_by": "operator-tty"})
+    assert engine.dispatch_explain(ticket, entrypoint="work.assign")["reason_codes"] == ["PLAN_ASSESSMENT_REQUIRED"]
+    worker, _ = assess(project, ticket)
+    worker.submit("plan_assessment", assessment(
+        risk_class={"minimum": 1, "reason": "bounded change", "requires_g3": False},
+    ))
+    assert engine.dispatch_explain(ticket, entrypoint="work.assign")["allowed"]

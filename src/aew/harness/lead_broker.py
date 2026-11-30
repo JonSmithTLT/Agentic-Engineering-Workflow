@@ -93,6 +93,7 @@ OPERATOR_CONFIRMED = (frozenset({"integrate", "breaker", "reset"}),)
 # stay the Lead's: policy bounds a waiver, and the others only add reference context or verify.
 OPERATOR_DECIDED = (frozenset({"authority", "accept"}), frozenset({"authority", "reject"}),
                     frozenset({"manifest", "adopt"}), frozenset({"migrate"}),
+                    frozenset({"plan", "decide-assessment"}),
                     frozenset({"requirements", "approve"}), frozenset({"requirements", "answer"}))
 # Arguments that record a decision as the operator's (operator, 2026-10-06: "if my name is attached to it I should have
 # actually approved"): the command asks the operator at their own terminal (`operator.require_operator_attribution`),

@@ -350,7 +350,7 @@ def test_the_operators_transaction_admits_only_the_operators_confirmation_and_it
     assert refused.value.details["reason"] == "not_operator_op" and refused.value.code == "PERMISSION_DENIED"
     assert control_bytes(p) == before
     assert OPERATOR_OPS == {"manifest.adopt", "authority.accept", "authority.reject",
-                            "requirements.answer", "requirements.approve"}
+                            "plan.assessment_decide", "requirements.answer", "requirements.approve"}
 
 
 @pytest.mark.parametrize(("weaker", "answer", "says"), [

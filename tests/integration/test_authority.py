@@ -304,7 +304,7 @@ def test_the_cli_asks_the_operator_exactly_when_the_record_names_them(project, m
 
 
 OPERATOR_DECISIONS = ("authority accept", "authority reject", "manifest adopt", "migrate",
-                      "requirements answer", "requirements approve")
+                      "plan decide-assessment", "requirements answer", "requirements approve")
 
 
 def _names_the_operator(text: str) -> None:

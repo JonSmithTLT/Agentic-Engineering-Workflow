@@ -144,8 +144,11 @@ def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path,
 
             failures.setattr(W, "atomic_write", fail_write)
         first = restart(1)
+        ticket = create_investigation(project, tmp_path)
+        if write_failure:
+            first.tick()
+            assert not poster.attempts
     assert (W.read(engine.aew_root) or {}).get("checkpoint_revision") == (None if write_failure else start)
-    ticket = create_investigation(project, tmp_path)
     complete_investigation(project, ticket)
     (first if write_failure else restart(2)).tick()
     assert shape(poster)["why"] == [K.OPERATOR_CHECKPOINT]

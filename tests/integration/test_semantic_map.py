@@ -72,8 +72,9 @@ def test_opt_in_is_pinned_at_worker_launch_and_leaves_the_existing_map_schema_in
     assert project.aew("map", "symbol", "main", "--json").json["terminal"] == "NOT_SUPPORTED"
 
 
-@pytest.mark.parametrize("path", [r"src/file\name.c", r"\leading.c"])
-def test_outline_preserves_literal_path_and_reports_file_budget_separately(tmp_path, monkeypatch, path):
+@pytest.mark.parametrize(("spelling", "path"), [(r"./src/file\name.c", r"src/file\name.c"),
+                                               (r"\leading.c", r"\leading.c")])
+def test_outline_preserves_literal_path_and_reports_file_budget_separately(tmp_path, monkeypatch, spelling, path):
     repo = make_repo(tmp_path / "repo", {"src/other.c": b"int other;\n"})
 
     def definitions(_repo, _commit, *, scope, **selector):
@@ -81,7 +82,7 @@ def test_outline_preserves_literal_path_and_reports_file_budget_separately(tmp_p
         return semantic.Symbols([], skipped={"blob_size_cap": 1})
 
     monkeypatch.setattr(semantic, "definitions", definitions)
-    answer = query.serve(replace(ctx(repo, repo / ".aew"), symbols=True), "map.outline", {"text": "./" + path})
+    answer = query.serve(replace(ctx(repo, repo / ".aew"), symbols=True), "map.outline", {"text": spelling})
     assert answer["terminal"] == "EXHAUSTED_BUDGET"
     assert answer["coverage"]["skipped"] == {"blob_size_cap": 1}
     assert answer["omitted"]["by_cap"] == 0 and answer["omitted"]["unknown"] == ["by_cap"]

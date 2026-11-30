@@ -24,7 +24,7 @@ def without_descriptions(value):
 
 def test_the_catalog_with_every_switch_is_the_v1_catalog_plus_message_send_and_map():
     assert list(contract.catalog(contract.ALL_SWITCHES)) == [*contract.catalog(), "message_send", "map"]
-    assert set(contract.ALL_SWITCHES) == {"coordination.messaging", "maps.reads"}
+    assert set(contract.ALL_SWITCHES) == {"coordination.messaging", "maps.reads", "requirements.intake"}
     assert "message_send" not in contract.catalog() and "map" not in contract.catalog()
     assert list(contract.catalog(frozenset({contract.MESSAGING}))) == [*contract.catalog(), "message_send"]
     assert list(contract.catalog(frozenset({contract.MAPS}))) == [*contract.catalog(), "map"]

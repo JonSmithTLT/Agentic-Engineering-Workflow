@@ -101,3 +101,11 @@ An operator's `plan_assessment_disposition` feeds the `gate_set` group. The
 absent field, an exception to the default `null` rule in §1.2. Tickets without
 a disposition keep their existing group digests. This changes v1 before S3
 binds evidence to its identity, following §1.5.
+
+## Amendment 2026-11-30 — scoped Ticket verification (F8)
+
+A verifier of a mutating Ticket with an F8 trace receives the scoped inputs and their digest at dispatch. A sealed
+verification associates every scoped requirement with one goal-backwards claim. The existing plan and evaluated
+snapshot bindings still apply. Ingest and later gate evaluation check the scoped digest against the current traced
+items and related operator decisions. A report on superseded inputs stays in history and stops counting toward the
+current verification gates. A report stays current after a change to an unrelated requirement.

@@ -1526,6 +1526,7 @@ None.
 - `aew.engine.harness_ops`
 - `aew.engine.ports`
 - `aew.engine.queue_ops`
+- `aew.engine.requirement_ops`
 - `aew.engine.transitions`
 - `aew.errors`
 - `aew.harness.agentenv`

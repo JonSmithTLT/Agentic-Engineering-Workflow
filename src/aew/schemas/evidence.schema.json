@@ -49,6 +49,10 @@
       "description": "Engine-sealed digest of the assessed Ticket's pinned F8 inputs",
       "type": "string", "pattern": "^[0-9a-f]{64}$"
     },
+    "verification_requirements_sha256": {
+      "description": "Engine-sealed digest of the Ticket's requirements at verifier dispatch",
+      "type": "string", "pattern": "^[0-9a-f]{64}$"
+    },
     "evaluated_snapshot": {"$ref": "#/$defs/snapshot"},
     "method": {"type": "object"},
     "claim": {"type": "string"},
@@ -97,7 +101,9 @@
               "type": {"enum": ["goal_backwards", "contract"]},
               "claim": {"type": "string"},
               "result": {"enum": ["pass", "fail", "inconclusive", "blocked"]},
-              "checks": {"type": "array", "items": {"type": "string"}}
+              "checks": {"type": "array", "items": {"type": "string"}},
+              "requirements": {"type": "array", "uniqueItems": true,
+                               "items": {"type": "string", "pattern": "^R-[1-9][0-9]*$"}}
             }
           }
         },

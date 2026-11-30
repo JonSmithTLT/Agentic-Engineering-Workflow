@@ -244,6 +244,7 @@ class PackInputs:
     attempt: int | None = None
     subject: dict[str, Any] | None = None
     assessment_requirements: dict[str, Any] | None = None
+    verification_requirements: dict[str, Any] | None = None
     children: list[dict[str, Any]] = field(default_factory=list)
     aggregate_diffstat: str | None = None
     # Register E168: a ref review's pin and the diff from its merge-base to its pinned commit
@@ -1036,6 +1037,13 @@ def sections(p: PackInputs) -> list[Section]:
     assessing = p.scope == E.ASSESSMENT_SCOPE  # the open findings are a change's: they are not the plan's (E160)
     if p.role in {"implementer", "reviewer", "verifier"} and not assessing:
         out.append(_lines_section("open-findings", WORK, ["", *_findings(p)]))  # they decide the gate
+    if p.verification_requirements is not None:
+        out.append(_lines_section("verification-requirements", CONSTRAINTS, [
+            "", "## Ticket requirements (pinned at verification dispatch)", "",
+            "Verify these requirements against the current evaluated snapshot. List each pinned ID once in a "
+            "`goal_backwards` claim's `requirements` array. Cite the checks that support the result and report "
+            "any incomplete or blocked verification. Answers marked historical describe earlier requirements.",
+            "", *_fenced("json", json.dumps(p.verification_requirements, ensure_ascii=False, indent=2))]))
     if p.role == "reviewer" and assessing:
         if p.assessment_requirements is not None:
             out.append(_lines_section("assessment-requirements", CONSTRAINTS, [

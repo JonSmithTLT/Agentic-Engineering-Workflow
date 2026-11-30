@@ -386,6 +386,7 @@ class ContextPacks:
             history=history, codebase_map=map_lines, scope_added=SC.pack_entries(self.k.aew_root, unit),
             scope_lines_changed=lines_changed,
             recovery=inv.get("recovery"),
+            verification_requirements=inv.get("verification_requirements"),
             **{k: v for k, v in self._m2_pack_extras(state, inv, unit).items() if k in {"hierarchy", "inherited",
                                                                                         "inputs"}},
         )
@@ -393,6 +394,8 @@ class ContextPacks:
             *self._base_sources(pb, role, unit, "current_ticket"),
             {"name": "snapshot", "path": None, "sha256": None, "base": base, "tree": fp},
             *[{"name": f"evidence:{e['id']}", "path": e["_path"], "sha256": e["_sha256"]} for e in on_snapshot],
+            *([{"name": "verification_requirements", "path": None,
+                "sha256": inv["verification_requirements"]["digest"]}] if inv.get("verification_requirements") else []),
             *self._history_sources(history),
             *([dict(map_source)] if map_source is not None else []),
             *SC.pack_sources(unit),  # register E126: each correction the pack lists

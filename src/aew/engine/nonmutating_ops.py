@@ -517,8 +517,8 @@ class NonMutating:
                     reason="no_accepted_plan", work_id=work_id)
             facts["plan_revision"] = binding
             intake = RequirementIntake(self.k)
-            requirements = intake.assessment_inputs(state, work_id)
-            if requirements is None and intake.assessment_trace_required(state, work_id):
+            requirements = intake.scoped_inputs(state, work_id)
+            if requirements is None and intake.ticket_has_intake(state, work_id):
                 raise GateUnsatisfied(f"{work_id} needs a current requirements trace before plan assessment",
                                       reason="requirement_trace_stale", work_id=work_id)
             open_questions = [question["id"] for question in (requirements or {}).get("questions", [])

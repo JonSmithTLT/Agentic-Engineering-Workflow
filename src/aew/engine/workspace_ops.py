@@ -16,12 +16,10 @@ from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import blocker_from, checked
 from aew.engine.harness_ops import maps_launch_snapshot
 from aew.engine.queue_ops import is_custodian
-from aew.engine.requirement_ops import RequirementIntake
 from aew.errors import (
     ConcurrencyLimit,
     ContainmentUnavailable,
     DependencyUnsatisfied,
-    GateUnsatisfied,
     HarnessIncompatible,
     IllegalTransition,
     NotFound,
@@ -124,18 +122,6 @@ class Invocations:
             "pack": None,
         }
         state["invocations"][inv_id]["execution_profile"] = self._resolve_execution(ctx, role, work_id, card)
-        if role == "verifier" and scope == "ticket":
-            intake = RequirementIntake(self.k)
-            trace = intake.scoped_inputs(state, work_id)
-            if trace is None and intake.ticket_has_intake(state, work_id):
-                raise GateUnsatisfied(f"{work_id} needs a current requirements trace before verification",
-                                      reason="requirement_trace_stale", work_id=work_id)
-            if trace is not None:
-                unresolved = [question["id"] for question in trace["questions"] if question["answer"] is None]
-                if unresolved:
-                    raise GateUnsatisfied(f"{work_id}'s verification depends on open requirements questions",
-                                          reason="requirement_question_open", work_id=work_id, questions=unresolved)
-                state["invocations"][inv_id]["verification_requirements"] = trace
         state["work"][work_id]["invocations"].append(inv_id)
         if card is not None:
             self.roles.pin_on(ctx, inv_id, card)

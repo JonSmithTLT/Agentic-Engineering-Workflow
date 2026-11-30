@@ -275,11 +275,17 @@ class Gates:
             declared)
         evidence, problems = E.scan(self.k.aew_root, work_id)
         current_evidence = evidence
-        if unit.get("requirement_trace") is not None:
-            requirements = RequirementIntake(self.k).scoped_inputs(state, work_id)
+        intake = RequirementIntake(self.k)
+        bound = intake.ticket_has_intake(state, work_id)
+        if bound:
+            scoped_gates = self.verification_gates({"obligations": obligations})
+            obligations["non_waivable"] = sorted(set(obligations["non_waivable"]) | set(scoped_gates))
+        if bound or unit.get("requirement_trace") is not None:
+            requirements = intake.scoped_inputs(state, work_id)
             digest = (requirements or {}).get("digest")
             current_evidence = [record for record in evidence if record.get("verification", {}).get("scope") != "ticket"
-                                or (digest is not None and record.get("verification_requirements_sha256") == digest)]
+                                or ((digest is not None or not bound)
+                                    and record.get("verification_requirements_sha256") == digest)]
         plan = unit.get("plan") or {}
         plan_ok = bool(plan) and sha256_file(self.k.aew_root / plan["path"]) == plan["sha256"]
         fingerprint = snapshot["relevant_inputs_fingerprint"] if snapshot else None
@@ -740,11 +746,14 @@ class Gates:
         problems: dict[str, Any] = {}
         if ev.get("plan_revision") != accepted:
             problems["plan"] = {"report": ev.get("plan_revision"), "accepted": accepted}
-        if ev.get("verification_requirements_sha256") is not None:
-            current = RequirementIntake(self.k).scoped_inputs(state, ev["work_unit"])
-            digest = (current or {}).get("digest")
-            if ev["verification_requirements_sha256"] != digest:
-                problems["requirements"] = {"report": ev["verification_requirements_sha256"], "current": digest}
+        if ev.get("verification", {}).get("scope") == "ticket":
+            intake = RequirementIntake(self.k)
+            report_digest = ev.get("verification_requirements_sha256")
+            if report_digest is not None or intake.ticket_has_intake(state, ev["work_unit"]):
+                current = intake.scoped_inputs(state, ev["work_unit"])
+                digest = (current or {}).get("digest")
+                if digest is None or report_digest != digest:
+                    problems["requirements"] = {"report": report_digest, "current": digest}
         if scope == "integration":
             integ = unit.get("integration") or {}
             if inv.get("scope") != "integration" or inv.get("workspace") != integ.get("workspace") \
@@ -926,6 +935,10 @@ class EvidenceCommands:
                                              role=facts.get("role"), gc=gc)
             self.invocations.require_free_assurance_card(state, work_id, chosen.archetype, chosen.id, scope=scope)
             facts.update(card=chosen, archetype=chosen.archetype)
+            if scope == "ticket" and chosen.archetype == "verifier":
+                intake = RequirementIntake(self.k)
+                if intake.ticket_has_intake(state, work_id):
+                    facts["verification_requirements"] = intake.verifier_inputs(state, work_id)
         return checked(check)
 
     @staticmethod
@@ -963,6 +976,8 @@ class EvidenceCommands:
             inv_id, inv_token = self.invocations.new_invocation(ctx, archetype, work_id, scope=scope,
                                                                 workspace=workspace,
                                                      workspace_id=ws_id, snapshot=snapshot, card=chosen)
+            if "verification_requirements" in facts:
+                state["invocations"][inv_id]["verification_requirements"] = facts["verification_requirements"]
             if archetype == "implementer":
                 unit["implementer_invocation"] = inv_id
                 state["invocations"][inv_id]["inputs"] = inputs
@@ -1409,12 +1424,17 @@ class EvidenceCommands:
     ) -> dict[str, str]:
         pinned = inv.get("verification_requirements")
         identifiers = [identifier for claim in claims for identifier in claim.get("requirements", [])]
+        work_id = inv["work_unit"]
+        intake = RequirementIntake(self.k)
         if pinned is None:
+            if ((inv.get("scope") or "ticket") == "ticket" and state["work"][work_id]["mutating"]
+                    and intake.ticket_has_intake(state, work_id)):
+                raise GateUnsatisfied(f"{work_id} now requires a verifier dispatched against its requirements trace",
+                                      reason="verification_requirements_changed", work_id=work_id)
             if identifiers:
                 raise ValidationFailed("requirement IDs need a verifier dispatched against the Ticket's trace")
             return {}
-        work_id = inv["work_unit"]
-        current = RequirementIntake(self.k).scoped_inputs(state, work_id)
+        current = intake.scoped_inputs(state, work_id)
         if pinned["digest"] != (current or {}).get("digest"):
             raise GateUnsatisfied(f"{work_id}'s requirements changed after verifier dispatch",
                                   reason="verification_requirements_changed", work_id=work_id)

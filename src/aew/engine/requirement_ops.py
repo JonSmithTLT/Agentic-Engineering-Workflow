@@ -135,6 +135,17 @@ class RequirementIntake:
         scope = {"objective": objective, "requirements": items, "questions": questions}
         return {**scope, "digest": approval.digest(scope)}
 
+    def verifier_inputs(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
+        scope = self.scoped_inputs(state, work_id)
+        if scope is None:
+            raise GateUnsatisfied(f"{work_id} needs a current requirements trace before verification",
+                                  reason="requirement_trace_stale", work_id=work_id)
+        unresolved = [question["id"] for question in scope["questions"] if question["answer"] is None]
+        if unresolved:
+            raise GateUnsatisfied(f"{work_id}'s verification depends on open requirements questions",
+                                  reason="requirement_question_open", work_id=work_id, questions=unresolved)
+        return scope
+
     def verification(self, state: dict[str, Any], work_id: str, unit: dict[str, Any]) -> dict[str, Any] | None:
         scope = self.scoped_inputs(state, work_id)
         if scope is None or not unit["mutating"]:
@@ -152,7 +163,7 @@ class RequirementIntake:
                     rows[identifier].append({"evidence": record["id"], "result": claim["result"],
                                              "snapshot": record["evaluated_snapshot"]["relevant_inputs_fingerprint"],
                                              "checks": claim.get("checks", [])})
-        return {"digest": scope["digest"], "claims": rows, "integrity_problems": problems}
+        return {"digest": scope["digest"], "accepted_claims": rows, "integrity_problems": problems}
 
     def read_pinned(self, relative: str, digest: str) -> bytes:
         try:

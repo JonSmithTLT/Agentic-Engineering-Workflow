@@ -109,3 +109,5 @@ verification associates every scoped requirement with one goal-backwards claim. 
 snapshot bindings still apply. Ingest and later gate evaluation check the scoped digest against the current traced
 items and related operator decisions. A report on superseded inputs stays in history and stops counting toward the
 current verification gates. A report stays current after a change to an unrelated requirement.
+For a Ticket with F8 intake, the scoped verification gates hold independently of the Lead's general gate waiver.
+An operator's requirement waiver needs its own scoped action and authority rule.

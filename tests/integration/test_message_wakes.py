@@ -7,14 +7,17 @@ import json
 import threading
 
 import pytest
+from aewflow import complete_investigation, create_investigation, sample_project
 from test_coordination_store import world
 from test_message_send import broker, cli
 
+from aew.engine.api import Engine
 from aew.harness import bridge
 from aew.harness import contract as K
 from aew.harness import progress as P
 from aew.harness import told_messages as T
 from aew.harness import wake_queue as W
+from aew.knowledge.manifest import DEFAULT_GATES
 
 
 class Poster:
@@ -119,6 +122,48 @@ def test_operator_answer_is_redelivered_when_the_admitting_session_is_lost(tmp_p
     poster.delivered = True
     second.tick()
     restart(3).tick()
+    assert len(poster.attempts) == 2
+
+
+@pytest.mark.parametrize("write_failure", [False, True], ids=["restart-before-first-scan", "initial-write-failure"])
+def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path, monkeypatch, write_failure):
+    project = sample_project(tmp_path, gates={**DEFAULT_GATES, "requirements_intake": True})
+    engine = Engine.discover(project.root)
+    poster = Poster()
+
+    def restart(generation):
+        return W.WakeQueue(engine.aew_root, poster=poster, state=engine.store.current, quiet_s=lambda: 10000,
+                           clock=lambda: 100.0, new_id=poster.new_id, generation=generation,
+                           messages=lambda: {"awaiting_lead": [], "omitted": 0}, checkpoint_start=project.rev())
+
+    start = project.rev()
+    with monkeypatch.context() as failures:
+        if write_failure:
+            def fail_write(*_args):
+                raise OSError("temporary failure saving the wake cursor")
+
+            failures.setattr(W, "atomic_write", fail_write)
+        first = restart(1)
+        ticket = create_investigation(project, tmp_path)
+        if write_failure:
+            first.tick()
+            assert not poster.attempts
+    assert (W.read(engine.aew_root) or {}).get("checkpoint_revision") == (None if write_failure else start)
+    complete_investigation(project, ticket)
+    (first if write_failure else restart(2)).tick()
+    assert shape(poster)["why"] == [K.OPERATOR_CHECKPOINT]
+    checkpoints = shape(poster)["checkpoints"]
+    assert [(c["work_id"], c["change"]) for c in checkpoints] == [(ticket, "Plan accepted"),
+                                                                        (ticket, "Ticket completed")]
+    assert checkpoints[0]["revision"] < checkpoints[1]["revision"]
+    poster.target = "session-b"
+    resumed = restart(3)
+    resumed.tick()
+    assert shape(poster)["checkpoints"] == checkpoints
+    assert f"{ticket} — Plan accepted." in poster.attempts[-1][2]
+    poster.delivered = True
+    resumed.tick()
+    restart(4).tick()
     assert len(poster.attempts) == 2
 
 

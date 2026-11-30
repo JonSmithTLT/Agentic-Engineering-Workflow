@@ -32,7 +32,7 @@ import hashlib
 import os
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -477,6 +477,28 @@ def read_transitions(aew_root: Path, since: int, through: int, *, outbox: dict[s
         out = dict(record)
         out["events"] = view.events(record)
         yield out
+
+
+def operator_checkpoints(aew_root: Path, state: Mapping[str, Any], after: int) -> tuple[int, list[dict[str, Any]]]:
+    """A bounded page of operator-visible workflow milestones from the committed transition chain."""
+    if state.get("outbox") is None:
+        return state["revision"], []
+    through = min(state["revision"], after + 64)
+    records = read_transitions(aew_root, after, through, outbox=state.get("outbox"))
+    found = []
+    for record in records:
+        for event in record.get("events") or []:
+            if event["kind"] == "work.binding" and event.get("field") == "accepted_plan":
+                change, next_step = "Plan accepted", "Check admission and start ready work."
+            elif event["kind"] == "work.state" and event.get("unit") == "ticket" and event.get("to") == "DONE":
+                change, next_step = "Ticket completed", "Continue with ready work or close the parent."
+            else:
+                continue
+            found.append({"work_id": event["id"], "change": change, "next": next_step,
+                          "revision": record["revision"]})
+        if len(found) >= 16:
+            return record["revision"], found
+    return through, found
 
 
 def newest_transitions(aew_root: Path, state: dict[str, Any], *, events: bool = True) -> Iterator[dict[str, Any]]:

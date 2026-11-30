@@ -1501,6 +1501,7 @@ None.
 - `aew.engine.priority`
 - `aew.engine.ref_review`
 - `aew.engine.request_ids`
+- `aew.engine.requirement_ops`
 - `aew.engine.scope_ops`
 - `aew.engine.seams`
 - `aew.engine.transitions`
@@ -2138,8 +2139,10 @@ None.
 
 ### `aew.harness.wake_queue`
 
+- `aew.engine.outbox`
 - `aew.engine.steering`
 - `aew.engine.store`
+- `aew.errors`
 - `aew.harness.broker_liveness`
 - `aew.harness.contract`
 - `aew.harness.lead_broker`

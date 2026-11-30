@@ -885,7 +885,7 @@ def test_a_wake_held_while_the_loop_changes_its_stop_tells_the_stop_it_has_now(l
 def test_the_lead_is_told_of_loop_waiting_where_it_is_told_of_its_other_push_only_reason():
     from aew.harness.opencode.projection import lead_wake_text
 
-    text = lead_wake_text()
+    text = lead_wake_text(checkpoints=True)
     for why in K.PUSHED_ONLY:
         assert f"    - `{why}`: {K.WAKE_GUIDE[why].means}." in text
     assert "`loop`" in text

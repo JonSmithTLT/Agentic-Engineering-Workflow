@@ -294,6 +294,8 @@ def wake_text(wake_id: str, shape: Mapping[str, Any]) -> str:
     loop = clean.get("loop")
     if loop:  # its code and subject are the loop's own values; its message stays in the JSON
         lines.append(f"- steering loop: stopped, {loop.get('code')} on {loop.get('subject')}")
+    for item in clean.get("checkpoints") or []:
+        lines.append(f"- {item['work_id']} — {item['change']}. {item['next']}")
     return "\n".join(lines)
 
 
@@ -309,7 +311,8 @@ class WakeQueue:
                   serial: Callable[[], AbstractContextManager[Any]] = nullcontext,
                   ended_result: Callable[[str], dict[str, Any]] | None = None,
                   verify: Callable[[dict[str, Any]], list[str]] | None = None,
-                  loop_ingests: Callable[[Mapping[str, Any], str | None], bool] = lambda state, work_id: False) -> None:
+                  loop_ingests: Callable[[Mapping[str, Any], str | None], bool] = lambda state, work_id: False,
+                  checkpoint_start: int | None = None) -> None:
         """``loop_ingests``: whether the steering loop will take in a Ticket's ended run itself
         (``SteeringLoop.will_ingest``): such a ``run_ended`` isn't the Lead's (A-58 ``CL-R07``)."""
         self.aew_root = Path(aew_root)
@@ -319,12 +322,31 @@ class WakeQueue:
         self.generation, self.message_source, self.available = generation, messages, available
         self.current, self.serial, self.ended_result = current, serial, ended_result
         self.verify = verify
+        self.checkpoint_start = checkpoint_start
+        self._initialize_checkpoint_cursor()
+
+    def _initialize_checkpoint_cursor(self) -> bool:
+        """A failed write leaves the initial revision pending for the next tick."""
+        if self.checkpoint_start is None or "checkpoint_revision" in self.doc:
+            return True
+        with self.serial():
+            self.doc = read(self.aew_root) or _empty()
+            if "checkpoint_revision" not in self.doc:
+                self.doc["checkpoint_revision"] = self.checkpoint_start
+                try:
+                    self._save()
+                except OSError:
+                    self.doc.pop("checkpoint_revision")
+                    return False
+        return True
 
     # ---- one pass
 
     def tick(self) -> None:
         """Settle what was posted, gather what is new, and post when the Lead is idle."""
         if self.current is not None and not self.current():
+            return
+        if not self._initialize_checkpoint_cursor():
             return
         before = json.dumps(self.doc, sort_keys=True)  # ahead of the clear: a failure's going is a change to save
         self.doc["last_failure"] = None
@@ -343,6 +365,7 @@ class WakeQueue:
             self._gather_messages(view)
             self._gather_loop(state)
             self._gather_operator_answers(state)
+            self._gather_checkpoints(state)
         if json.dumps(self.doc, sort_keys=True) != before:
             self._save()
         if settled and self.doc["wake"] is not None and not self.poster.busy():
@@ -370,7 +393,7 @@ class WakeQueue:
         if landed == DELIVERED:
             if wake["phase"] == POSTING:
                 self._posted(wake)
-            self._record_delivered_answers(wake)
+            self._record_delivered_intake(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                           "session": wake.get("session")}
             self.doc["wake"] = None
@@ -449,21 +472,23 @@ class WakeQueue:
         if wake["phase"] == POSTING:
             self._posted(wake)
         if landed == DELIVERED:
-            self._record_delivered_answers(wake)
+            self._record_delivered_intake(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                            "session": wake["session"]}
             self.doc["wake"] = None
         self._save()
         return landed == DELIVERED
 
-    def _record_delivered_answers(self, wake: Mapping[str, Any]) -> None:
+    def _record_delivered_intake(self, wake: Mapping[str, Any]) -> None:
         if wake.get("operator_answers"):
             delivered = {answer["decision"] for answer in wake["operator_answers"]}
             self.doc["posted_operator_answers"] = sorted(set(self.doc.get("posted_operator_answers") or []) | delivered)
+        if "checkpoint_through" in wake:
+            self.doc["checkpoint_revision"] = wake["checkpoint_through"]
 
     @staticmethod
     def _selection(wake: Mapping[str, Any]) -> str:
-        keys = ("runs", "message_triggers", "loop", "loop_key", "operator_answers")
+        keys = ("runs", "message_triggers", "loop", "loop_key", "operator_answers", "checkpoints", "checkpoint_through")
         return json.dumps({key: wake.get(key) for key in keys}, sort_keys=True)
 
     # ---- gathering
@@ -593,6 +618,34 @@ class WakeQueue:
             wake.pop("operator_answers", None)
             wake["why"] = _ordered(wake)
 
+    def _gather_checkpoints(self, state: Mapping[str, Any]) -> None:
+        from aew.engine import outbox
+        from aew.errors import IntegrityError
+
+        if self.checkpoint_start is None:
+            if self.doc["wake"] and "checkpoints" in self.doc["wake"]:
+                wake = self.doc["wake"]
+                wake.pop("checkpoints", None)
+                wake.pop("checkpoint_through", None)
+                wake["why"] = _ordered(wake)
+            return
+        after = min(state["revision"], self.doc.get("checkpoint_revision", self.checkpoint_start))
+        self.doc["checkpoint_revision"] = after
+        if after == state["revision"]:
+            return
+        try:
+            through, checkpoints = outbox.operator_checkpoints(self.aew_root, state, after)
+        except IntegrityError:
+            self.doc["last_failure"] = {"at": self.clock(), "why": "committed checkpoints could not be read"}
+            return
+        if not checkpoints:
+            self.doc["checkpoint_revision"] = through
+            return
+        wake = self._wake()
+        wake["checkpoints"] = checkpoints
+        wake["checkpoint_through"] = through
+        wake["why"] = _ordered(wake)
+
     def _merge(self, run: str, found: list[dict[str, Any]], newest: int) -> None:
         wake = self._wake()
         entry = wake["runs"].setdefault(run, {"triggers": [], "newest": 0})
@@ -720,6 +773,8 @@ class WakeQueue:
         shape = P.wake(list(wake["why"]), runs, messages=(view or {}).get("awaiting_lead"), loop=wake.get("loop"))
         if wake.get("operator_answers"):
             shape["operator_answers"] = list(wake["operator_answers"])
+        if wake.get("checkpoints"):
+            shape["checkpoints"] = list(wake["checkpoints"])
         if view is not None:
             shape["coordination"] = view
             if self.ended_result is not None:
@@ -797,4 +852,6 @@ def _ordered(wake: Mapping[str, Any]) -> list[str]:
         held.add(K.LOOP_WAITING)
     if wake.get("operator_answers"):
         held.add(K.OPERATOR_ANSWER)
+    if wake.get("checkpoints"):
+        held.add(K.OPERATOR_CHECKPOINT)
     return [w for w in K.WHY if w in held]

@@ -367,8 +367,10 @@ class LeadBroker:
         held, never lost, and the Lead's fallback is `harness_wait`."""
         from aew.harness.wake_queue import WakeQueue, clear_serving, mark_serving, serving
         from aew.policy.execution import PUSH_WAKE_ON, push_wake, quiet_wake_s
+        from aew.surface.contract import REQUIREMENTS
 
         own = _own_engine(self.engine)
+        start = own.store.read_committed()["revision"] if REQUIREMENTS in self.surface_switches else None
 
         def quiet() -> int:
             policy, _ = own.execution_policy()
@@ -379,6 +381,7 @@ class LeadBroker:
                           messages=own.message_delivery_view, available=own.message_available_ids,
                           current=self._receipt_current, serial=self.server.serialized,
                           verify=own.message_result_ids,
+                          checkpoint_start=start,
                           ended_result=lambda run: own.harness_wait(run, timeout=0, triggers=True,
                                                                    message_after={}, record_return=False),
                           loop_ingests=lambda state, work_id: self.loop is not None and self.loop.will_ingest(

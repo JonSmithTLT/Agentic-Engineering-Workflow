@@ -263,6 +263,11 @@ starts:
     CLI; the capability register's pinned, checked provider with a fixed argv (no configuration, fixed strings, no
     symlink followed), bounded and killed at its limit. It reads the workspace's files as data; nothing an agent wrote
     runs. The plan's residual is that it runs host-side
+- site: src/aew/maps/semantic.py::_run
+  call: ProcessTree
+  classes: [not_agent_context]
+  reason: AEW's map query launches its verified syntax extractor with a fixed argv in bubblewrap.
+    It receives selected tracked blobs as data and has no workspace mount or network.
 - site: src/aew/policy/checks.py::_run
   call: ProcessTree
   classes: [contained]

@@ -161,6 +161,16 @@
       "required": ["requirement_trace", "premises_challenged", "findings"],
       "additionalProperties": false,
       "properties": {
+        "risk_class": {
+          "type": "object",
+          "required": ["minimum", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "minimum": {"type": "integer", "minimum": 0, "maximum": 4},
+            "reason": {"type": "string", "minLength": 1, "pattern": "\\S"},
+            "requires_g3": {"type": "boolean", "description": "The work involves a security or trust boundary"}
+          }
+        },
         "requirement_trace": {
           "type": "array", "minItems": 1,
           "items": {

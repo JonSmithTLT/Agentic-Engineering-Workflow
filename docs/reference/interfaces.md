@@ -219,6 +219,7 @@ Each command is linked to its entry in the `commands` section of `docs/implement
 - `plan accept`
 - `plan adopt`
 - `plan assess`
+- `plan decide-assessment`
 - `plan lint`
 - `plan propose`
 - `plan reconfirm`

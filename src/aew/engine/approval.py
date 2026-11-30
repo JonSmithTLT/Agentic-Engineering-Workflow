@@ -108,6 +108,9 @@ def require_binding(op: str, subject: str, field: str, binding: _Binding | None,
 
 
 def _binding_step(op: str, subject: str, field: str, work_id: str | None) -> str:
+    if op == "plan.assessment_decide":
+        return ("Review the current assessment at the operator terminal. API callers read "
+                "`plan_assessment_approval()` and pass its digest as binding.")
     if op == "manifest.adopt":
         return ("Review the changed files shown by `aew manifest adopt --reason <reason>` at the operator terminal. "
                 "API callers read `manifest_approval()` and pass its result as binding.")

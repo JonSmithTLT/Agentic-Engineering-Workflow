@@ -89,7 +89,7 @@
           "description": "Further groups the value feeds, for a key hashed through derived values",
           "type": "array", "uniqueItems": true, "items": {"type": "string"}
         },
-        "rule": {"enum": ["text", "text_list", "exact", "sorted_set", "edge_set", "via"]},
+        "rule": {"enum": ["text", "text_list", "exact", "present_exact", "sorted_set", "edge_set", "via"]},
         "via": {
           "description": "For rule `via`: the derived values that carry this key into its groups",
           "type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}

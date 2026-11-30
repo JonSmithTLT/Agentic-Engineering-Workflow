@@ -40,6 +40,7 @@ from aew.engine.integration_ops import Integration
 from aew.engine.lead_ops import Lead, seat_doctor
 from aew.engine.migrate_ops import Migration
 from aew.engine.nonmutating_ops import Inputs, NonMutating
+from aew.engine.plan_assurance import PlanAssurance
 from aew.engine.ports import ArchivePort, CoordinationPort, RolesPort, SteeringPort
 from aew.engine.queue_ops import Queue, entry_of
 from aew.engine.readiness import readiness_checks
@@ -671,7 +672,9 @@ class Engine:
             kinds.register_all(owner.kind_registrations())
         kinds.require_complete()
         # M4-A: every dispatch entrypoint's guards, by the collaborator that owns each check.
-        for owner in (assignment, nm, evidence, hierarchy, harness, assurance, gate_repair, integration, queue):
+        self._plan_assurance = plan_assurance = PlanAssurance(k)
+        for owner in (assignment, nm, evidence, hierarchy, harness, assurance, gate_repair, integration, queue,
+                      plan_assurance):
             dispatch.register_all(owner.dispatch_guards())
         dispatch.require_complete()
         # M4-E E4: the migrated transition and ingest guards, each the query its own execute path calls first.
@@ -1345,6 +1348,17 @@ class Engine:
                     reason: str | None = None) -> dict[str, Any]:
         return self._nm.plan_assess(token=token, work_id=work_id, card=card,
                                     execution_profile=execution_profile, launch=launch, reason=reason)
+
+    def plan_assessment_approval(self, work_id: str, assessment_id: str) -> dict[str, Any]:
+        return self._plan_assurance.approval_subject(work_id, assessment_id)
+
+    def plan_assessment_decide(
+        self, *, work_id: str, assessment_id: str, reason: str, authorization: dict[str, str] | None,
+        risk_class: int | None = None, dismiss: str | None = None, binding: str | None = None,
+    ) -> dict[str, Any]:
+        return self._plan_assurance.decide(work_id=work_id, assessment_id=assessment_id, reason=reason,
+                                           authorization=authorization, risk_class=risk_class, dismiss=dismiss,
+                                           binding=binding)
 
     def plan_binding_problem(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         return self._units.plan_binding_problem(state, work_id)

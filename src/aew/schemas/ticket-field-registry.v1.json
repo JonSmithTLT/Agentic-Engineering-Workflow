@@ -36,6 +36,7 @@
   ],
   "control": [
     {"field": "risk_class", "group": "gate_set", "rule": "exact", "note": "raised only by work reclassify"},
+    {"field": "plan_assessment_disposition", "group": "gate_set", "rule": "present_exact", "note": "the operator's decision on the exact current assessment (E160)"},
     {"field": "policy", "group": "gate_set", "rule": "exact", "note": "a Story's or Epic's own obligations on its descendants; null on a Ticket"},
     {"field": "depends_on", "group": "dependencies", "rule": "via", "via": ["effective_edges"], "note": "the own edges, hashed with the inherited ones as one edge set"},
     {"field": "carried_obligations", "group": "gate_set", "also": ["dependencies"], "rule": "via", "via": ["effective_class", "class_floor", "inherited_mandatory_gates", "effective_edges"], "note": "plan §3.3 (V5): revision-governed, read only through the inherited-obligations accessor; written from S2b.2"},

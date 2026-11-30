@@ -15,6 +15,11 @@
       "x-aew-class": "operational",
       "const": "aew/gates/v1"
     },
+    "require_plan_assessment": {
+      "x-aew-class": "legality_affecting",
+      "description": "Require independent, risk-classified plans before dependent Class 1–4 dispatch. Absent means the staged gate is off.",
+      "type": "boolean"
+    },
     "mutating_concurrency": {
       "x-aew-class": "legality_affecting",
       "type": "integer",

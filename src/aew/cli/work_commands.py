@@ -402,6 +402,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     _add_launch(q)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _dispatch(a, "plan_assess", work_id=a.work_id, card=a.card))
+    q = psub.add_parser("decide-assessment", help="settle a class dispute or dismiss a material finding (operator)")
+    q.add_argument("work_id")
+    q.add_argument("assessment")
+    q.add_argument("--reason", required=True)
+    choice = q.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--class", dest="risk_class", type=int, choices=range(1, 5))
+    choice.add_argument("--dismiss", metavar="FINDING")
+    q.set_defaults(handler=_decide_assessment)
     q = psub.add_parser("reconfirm", help="rebind an accepted plan after an ancestor's plan changed (Lead)")
     q.add_argument("work_id")
     q.add_argument("--reason", required=True)
@@ -595,6 +603,27 @@ def _staffing(a: argparse.Namespace) -> str:
     parts = [f"{slot}={card}" for slot in ("execute", "review", "verify", "forbid") for card in getattr(a, slot)]
     parts += [f"remove {spec}" for spec in a.remove]
     return f"{a.work_id} " + (", ".join(parts) or "(no change)") + (" (pinned)" if a.pin else "")
+
+
+def _decide_assessment(a: argparse.Namespace) -> Any:
+    from aew import operator
+    from aew.errors import PermissionDenied
+    from aew.harness.event_spool import clean
+
+    engine = _engine(a)
+    shown = engine.plan_assessment_approval(a.work_id, a.assessment)
+    risk = shown["assessment"].get("risk_class") or {}
+    finding = clean(next((f["summary"] for f in shown["assessment"]["findings"] if f["id"] == a.dismiss), None))
+    choice = f"class {a.risk_class}" if a.risk_class is not None else f"dismiss finding {a.dismiss}: {finding}"
+    reply = operator.answer(f"Assessment {a.assessment} on {a.work_id} plan v{shown['plan_revision']['revision']}\n"
+                            f"Current Class {shown['class']}, assessor minimum {risk.get('minimum')}\n"
+                            f"{choice}\nApproval digest {shown['binding']}",
+                            purpose="record the disposition of this exact assessment")
+    if reply.authorization is None:
+        raise PermissionDenied("the operator declined the disposition")
+    return engine.plan_assessment_decide(work_id=a.work_id, assessment_id=a.assessment, reason=a.reason,
+                                         authorization=reply.authorization, risk_class=a.risk_class,
+                                         dismiss=a.dismiss, binding=shown["binding"])
 
 
 def _add_approval(parser: argparse.ArgumentParser) -> None:

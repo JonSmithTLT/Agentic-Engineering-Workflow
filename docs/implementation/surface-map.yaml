@@ -987,6 +987,17 @@ commands:
     note: "E160 slice 2b: a Lead reaches it only through `resolve`, choice `assess_plan`, subject `<W>#plan`, which
           launches the assessor's run; lead_broker.TYPED_ONLY keeps the command out of a Lead session's shell and its
           `cli` escape. The operator may still run it at their own terminal with the Lead credential"
+  - name: plan decide-assessment
+    home: operator-admin
+    users: [operator]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: "records the operator's disposition of the current assessment under the control lock"
+    refusals: [CHANGED_SINCE_READ, GATE_UNSATISFIED, NOT_FOUND, OPERATOR_AUTHORIZATION_REQUIRED, PERMISSION_DENIED,
+               PROJECT_NOT_FOUND, USAGE]
+    note: "The operator settles a risk-class dispute or dismisses a material finding on the named current
+      assessment. Review the current subject again if its binding changes during the terminal challenge.
+      Protected decisions remain held until the endpoint has the G3 binding."
   - name: plan reconfirm
     home: product
     users: [lead]

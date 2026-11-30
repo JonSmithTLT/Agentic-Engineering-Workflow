@@ -1270,14 +1270,18 @@ None.
 
 ### `aew.engine.requirement_ops`
 
+- `aew.engine.assurance`
 - `aew.engine.base`
 - `aew.engine.dispatch`
 - `aew.engine.gates`
 - `aew.engine.hierarchy`
+- `aew.engine.scope_ops`
 - `aew.errors`
 - `aew.knowledge.evidence`
 - `aew.knowledge.requirements`
+- `aew.policy.guardrails`
 - `aew.util`
+- `aew.workspace.git`
 
 ### `aew.engine.resume_ops`
 

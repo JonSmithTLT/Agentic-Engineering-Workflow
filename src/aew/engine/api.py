@@ -1362,8 +1362,10 @@ class Engine:
 
     def requirements_trace(
         self, *, token: str, work_id: str, digest: str, identifiers: Sequence[str],
+        plan_revision: dict[str, Any], reason: str,
     ) -> dict[str, Any]:
-        return self._requirement_intake.trace(token=token, work_id=work_id, digest=digest, identifiers=identifiers)
+        return self._requirement_intake.trace(token=token, work_id=work_id, digest=digest, identifiers=identifiers,
+                                              plan_revision=plan_revision, reason=reason)
 
     def requirements_ask(
         self, *, token: str, objective: str, digest: str, identifiers: Sequence[str], question: str,

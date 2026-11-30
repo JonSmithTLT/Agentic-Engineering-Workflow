@@ -370,6 +370,7 @@ class WakeQueue:
         if landed == DELIVERED:
             if wake["phase"] == POSTING:
                 self._posted(wake)
+            self._record_delivered_answers(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                           "session": wake.get("session")}
             self.doc["wake"] = None
@@ -410,7 +411,7 @@ class WakeQueue:
 
     def _settle_messages(self, wake: dict[str, Any]) -> bool:
         landed = self.poster.landed_in(wake["session"], wake["id"])
-        if landed == SESSION_GONE or (wake["phase"] == POSTING and
+        if landed == SESSION_GONE or (landed != DELIVERED and wake["phase"] == POSTING and
                 self.clock() >= float(wake.get("posting_at", wake["at"])) + UNCERTAIN_HOLD_S):
             self.doc["wake"] = None  # bounded recovery; never mark the abandoned selection posted
             self._save()
@@ -448,15 +449,22 @@ class WakeQueue:
         if wake["phase"] == POSTING:
             self._posted(wake)
         if landed == DELIVERED:
+            self._record_delivered_answers(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                            "session": wake["session"]}
             self.doc["wake"] = None
         self._save()
         return landed == DELIVERED
 
+    def _record_delivered_answers(self, wake: Mapping[str, Any]) -> None:
+        if wake.get("operator_answers"):
+            delivered = {answer["decision"] for answer in wake["operator_answers"]}
+            self.doc["posted_operator_answers"] = sorted(set(self.doc.get("posted_operator_answers") or []) | delivered)
+
     @staticmethod
     def _selection(wake: Mapping[str, Any]) -> str:
-        return json.dumps({k: wake.get(k) for k in ("runs", "message_triggers", "loop", "loop_key")}, sort_keys=True)
+        keys = ("runs", "message_triggers", "loop", "loop_key", "operator_answers")
+        return json.dumps({key: wake.get(key) for key in keys}, sort_keys=True)
 
     # ---- gathering
 
@@ -750,9 +758,6 @@ class WakeQueue:
             self.doc["posted_messages"] = sorted(self.available(ids) if self.available is not None else ids)
         now = self.clock()
         wake["phase"] = POSTED
-        if wake.get("operator_answers"):
-            answered = {answer["decision"] for answer in wake["operator_answers"]}
-            self.doc["posted_operator_answers"] = sorted(set(self.doc.get("posted_operator_answers") or []) | answered)
         if wake.get("loop") is not None and self.doc["loop"] is not None:
             # once per occurrence: a Lead that reads and stops isn't woken again. The wake's id, not a flag, so the
             # same wake re-posted to a new session that never saw it keeps its loop part (review, m1).

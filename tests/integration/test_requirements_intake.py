@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from aewflow import create_planned_ticket, create_unit, sample_project
+from aewflow import create_investigation, create_planned_ticket, create_unit, plan_unit, sample_project
 
 from aew.engine.api import Engine
 from aew.errors import GateUnsatisfied, IntegrityError, OperatorAuthorizationRequired
@@ -24,7 +24,10 @@ def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
                                       extra=("--parent", objective))
     independent = create_planned_ticket(project, tmp_path, title="Document the flag",
                                          extra=("--parent", objective))
+    dependent_read = create_investigation(project, tmp_path, title="Independent: report default", parent=objective)
+    reconnaissance = create_investigation(project, tmp_path, parent=objective)
     engine = Engine.discover(project.root)
+
     def resolve(work_id, choice, rationale, intake, **args):
         out = run.run_tool(engine, SurfaceContext.outside_session(), "resolve", {
             "subject": f"{work_id}#requirements", "choice": choice, "rationale": rationale, "intake": intake, **args,
@@ -34,9 +37,10 @@ def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
 
     draft = resolve(objective, "propose_requirements", BRIEF, {"items": ITEMS})
     digest = draft["digest"]
-    for work_id, requirement in ((mislabeled, "R-1"), (independent, "R-2")):
-        resolve(work_id, "trace_requirements", "Give the Ticket a coverage trace", {"ids": [requirement]},
-                approval_digest=digest)
+    for work_id, requirement in ((mislabeled, "R-1"), (independent, "R-2"), (dependent_read, "R-1")):
+        plan = engine.requirements_show(work_id)["plan_revision"]
+        resolve(work_id, "trace_requirements", "Give the Ticket a coverage trace",
+                {"ids": [requirement], "plan_revision": plan}, approval_digest=digest)
     question = resolve(objective, "ask_requirement", "It changes backwards compatibility", {
         "ids": ["R-1"], "question": "Should older projects keep the current default?",
         "recommendation": "Keep it for old projects", "alternatives": ["Change the default for every project"],
@@ -49,13 +53,29 @@ def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
     assert restarted.requirements_show(independent)["blocking_questions"] == []
     refused = project.aew("work", "assign", mislabeled, env={"AEW_LEAD_TOKEN": project.token})
     assert refused.error["details"]["reason_codes"] == ["REQUIREMENT_QUESTION_OPEN"]
+    refused = project.aew("work", "dispatch", dependent_read, env={"AEW_LEAD_TOKEN": project.token})
+    assert refused.error["details"]["reason_codes"] == ["REQUIREMENT_QUESTION_OPEN"]
+    assert project.ok("dispatch", "explain", reconnaissance, "--entrypoint", "work.dispatch")["allowed"]
     assert project.ok("dispatch", "explain", independent, "--entrypoint", "work.assign")["allowed"]
-    with pytest.raises(GateUnsatisfied, match="answer questions before removing"):
+    with pytest.raises(GateUnsatisfied, match="answer questions before changing or removing"):
         restarted.requirements_propose(token=project.token, objective=objective, items=ITEMS[1:], brief=BRIEF)
+    with pytest.raises(GateUnsatisfied, match="answer questions before changing or removing"):
+        changed = [{**ITEMS[0], "text": "Choose another format"}, ITEMS[1]]
+        restarted.requirements_propose(token=project.token, objective=objective, items=changed, brief=BRIEF)
+    changed = [ITEMS[0], {**ITEMS[1], "text": "Document how to enable and disable the flag"}]
+    next_draft = restarted.requirements_propose(token=project.token, objective=objective, items=changed, brief=BRIEF)
+    resumed = next(unit for unit in restarted.resume()["work"] if unit["id"] == objective)["requirements"]
+    assert resumed["questions"] == [{"id": question["id"], "baseline": digest, "requirements": ["R-1"],
+                                     "answer_decision": None}]
     args = {"objective": objective, "digest": digest, "question_id": question["id"], "answer": "Keep the default"}
     with pytest.raises(OperatorAuthorizationRequired):
         restarted.requirements_answer(**args, authorization=None)
-    restarted.requirements_answer(**args, authorization={"authorized_by": "operator-tty"})
+    operator = {"authorized_by": "operator-tty"}
+    with pytest.raises(GateUnsatisfied, match="revision the question was opened on"):
+        restarted.requirements_answer(**(args | {"digest": next_draft["digest"]}), authorization=operator)
+    answered = restarted.requirements_answer(**args, authorization=operator)
+    resumed = next(unit for unit in restarted.resume()["work"] if unit["id"] == objective)["requirements"]
+    assert resumed["questions"][0]["answer_decision"] == answered["decision"]
     assert restarted.requirements_show(mislabeled)["blocking_questions"] == []
     assert project.ok("dispatch", "explain", mislabeled, "--entrypoint", "work.assign")["allowed"]
     assert restarted.requirements_show(objective)["approval"] is None
@@ -66,11 +86,13 @@ def test_f8_identical_text_gets_a_new_binding_and_corrupted_bytes_are_refused(tm
     ticket = create_planned_ticket(project, tmp_path)
     engine = Engine.discover(project.root)
     first = engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
-    engine.requirements_trace(token=project.token, work_id=ticket, digest=first["digest"], identifiers=["R-1"])
+    trace = {"token": project.token, "work_id": ticket, "digest": first["digest"], "identifiers": ["R-1"],
+             "plan_revision": engine.requirements_show(ticket)["plan_revision"], "reason": "Preserve the default"}
+    engine.requirements_trace(**trace)
     second = engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
     assert second["digest"] != first["digest"]
     with pytest.raises(GateUnsatisfied, match="no current requirements baseline"):
-        engine.requirements_trace(token=project.token, work_id=ticket, digest=first["digest"], identifiers=["R-1"])
+        engine.requirements_trace(**trace)
     assert project.ok("dispatch", "explain", ticket, "--entrypoint", "work.assign")["allowed"]
     changed = [{**ITEMS[0], "text": "Change the default"}, ITEMS[1]]
     third = engine.requirements_propose(token=project.token, objective=ticket, items=changed, brief=BRIEF)
@@ -83,17 +105,34 @@ def test_f8_identical_text_gets_a_new_binding_and_corrupted_bytes_are_refused(tm
         engine.requirements_show(ticket)
 
 
-@pytest.mark.parametrize("risk_class", [2, 3])
-def test_f8_ordinary_terminal_approval_cannot_authorize_a_protected_tier(tmp_path, risk_class):
+def test_f8_cannot_attach_a_trace_to_a_replacement_plan(tmp_path):
+    project = sample_project(tmp_path)
+    ticket = create_planned_ticket(project, tmp_path)
+    engine = Engine.discover(project.root)
+    draft = engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
+    stale_plan = engine.requirements_show(ticket)["plan_revision"]
+    plan_unit(project, tmp_path, ticket, "Update calc/core.py to explain the flag.", reason="Revised the approach")
+    out = run.run_tool(engine, SurfaceContext.outside_session(), "resolve", {
+        "subject": f"{ticket}#requirements", "choice": "trace_requirements", "rationale": "Preserve the default",
+        "approval_digest": draft["digest"], "intake": {"ids": ["R-1"], "plan_revision": stale_plan},
+    }, token=project.token)
+    assert not out["ok"] and out["stopped"]["error"]["details"]["reason"] == "plan_revision_changed"
+    assert engine.requirements_show(ticket)["trace"] is None
+
+
+@pytest.mark.parametrize(("risk_class", "child_scope"), [(2, None), (2, ".aew/policy/gates.yaml"), (3, None)])
+def test_f8_ordinary_terminal_approval_cannot_authorize_a_protected_tier(tmp_path, risk_class, child_scope):
     project = sample_project(tmp_path)
     objective = create_unit(project, "story", "Add a bounded option", cls=risk_class)
+    if child_scope:
+        create_unit(project, "ticket", "Change policy", parent=objective, extra=("--scope", child_scope))
     engine = Engine.discover(project.root)
     draft = engine.requirements_propose(token=project.token, objective=objective, items=ITEMS, brief=BRIEF)
     args = {"objective": objective, "digest": draft["digest"]}
     with pytest.raises(OperatorAuthorizationRequired):
         engine.requirements_approve(**args, authorization=None)
     operator = {"authorized_by": "operator-tty"}
-    if risk_class == 3:
+    if risk_class == 3 or child_scope:
         with pytest.raises(OperatorAuthorizationRequired, match="needs a G3 action binding"):
             engine.requirements_approve(**args, authorization=operator)
         assert engine.requirements_show(objective)["approval"] is None

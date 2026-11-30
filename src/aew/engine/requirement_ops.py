@@ -6,8 +6,9 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from aew.engine import gates, hierarchy
+from aew.engine import assurance, gates, hierarchy
 from aew.engine.dispatch import Blocker, GuardRegistration
+from aew.engine.scope_ops import effective_meta
 from aew.errors import (
     GateUnsatisfied,
     IllegalTransition,
@@ -17,7 +18,9 @@ from aew.errors import (
     ValidationFailed,
 )
 from aew.knowledge import evidence, requirements
-from aew.util import sha256_bytes, sha256_text
+from aew.policy.guardrails import ALWAYS_PROTECTED
+from aew.util import parse_frontmatter, sha256_bytes, sha256_text
+from aew.workspace import git
 
 if TYPE_CHECKING:
     from aew.engine.base import Kernel
@@ -39,13 +42,16 @@ class RequirementIntake:
 
     def dispatch_blockers(self, state: dict[str, Any], work_id: str, facts: dict[str, Any]) -> list[Blocker]:
         """Hold only dependent execution under an objective with an intake record."""
-        if facts["archetype"] in {"investigator", "researcher", "planner", "reviewer", "verifier"}:
+        archetype = facts["archetype"]
+        if archetype in {"reviewer", "verifier"}:
             return []
         objective = self.objective(state, work_id)
         intake = state["work"][objective].get("requirements_intake")
         if intake is None:
             return []
         trace = state["work"][work_id].get("requirement_trace")
+        if trace is None and archetype in {"investigator", "researcher", "planner"}:
+            return []
         draft = intake["draft"]
         if trace is None or not self.current_trace(state["work"][work_id], objective, trace, draft):
             return [Blocker("REQUIREMENT_TRACE_STALE", f"{work_id} needs a current trace to {objective}'s requirements",
@@ -67,6 +73,7 @@ class RequirementIntake:
         if trace and pointer and self.current_trace(state["work"][work_id], objective, trace, pointer):
             blockers = [record["id"] for record in requirements.open_questions(trace["requirements"], questions)]
         return {"work_id": work_id, "objective": objective, "draft": pointer,
+                "plan_revision": evidence.plan_binding(state["work"][work_id].get("plan")),
                 "requirements": self.items(pointer) if pointer else [],
                 "brief": self.read_pinned(pointer["brief"], pointer["brief_sha256"]).decode() if pointer else None,
                 "questions": questions, "trace": trace, "blocking_questions": blockers,
@@ -105,14 +112,17 @@ class RequirementIntake:
                 raise IllegalTransition(f"{objective} is {unit['state']}")
             intake = unit.setdefault("requirements_intake", {})
             previous = intake.get("draft") or {}
-            open_ids = {identifier for question in intake.get("questions", []) if question["answer"] is None
-                        for identifier in question["requirements"]}
-            removed = open_ids - {item["id"] for item in items}
-            if removed:
-                raise GateUnsatisfied("answer questions before removing their requirements",
-                                      requirements=sorted(removed))
             version = previous.get("version", 0) + 1
             body, digest = requirements.baseline(objective, version, items)
+            open_ids = {identifier for question in intake.get("questions", []) if question["answer"] is None
+                        for identifier in question["requirements"]}
+            if open_ids:
+                before = requirements.item_digests(sorted(open_ids), self.items(previous))
+                after = requirements.item_digests(sorted(open_ids), items)
+                if before != after:
+                    raise GateUnsatisfied("answer questions before changing or removing their requirements",
+                                          requirements=sorted(identifier for identifier in open_ids
+                                                              if before.get(identifier) != after.get(identifier)))
             base_path = f"work/{objective}/requirements-v{version}"
             pointer = {"version": version, "digest": digest, "path": f"{base_path}.json",
                        "brief": f"{base_path}.md", "brief_sha256": sha256_text(brief),
@@ -124,8 +134,11 @@ class RequirementIntake:
             ctx.summary = f"{objective} requirements v{version} proposed"
         return {**pointer, "objective": objective, "revision": ctx.session.committed_revision}
 
-    def trace(self, *, token: str, work_id: str, digest: str, identifiers: Sequence[str]) -> dict[str, Any]:
-        with self.k.lead_txn(token, "requirements.trace") as ctx:
+    def trace(
+        self, *, token: str, work_id: str, digest: str, identifiers: Sequence[str], plan_revision: dict[str, Any],
+        reason: str,
+    ) -> dict[str, Any]:
+        with self.k.lead_txn(token, "requirements.trace", reason=reason) as ctx:
             objective = self.objective(ctx.state, work_id)
             unit = ctx.state["work"][work_id]
             if unit["kind"] != "ticket" or unit["state"] in hierarchy.TERMINAL:
@@ -134,6 +147,9 @@ class RequirementIntake:
             plan = evidence.plan_binding(unit.get("plan"))
             if plan is None:
                 raise GateUnsatisfied("accept the Ticket plan before binding its requirements trace")
+            if plan != plan_revision:
+                raise GateUnsatisfied("the Ticket's accepted plan changed before the trace was recorded",
+                                      reason="plan_revision_changed", plan_revision=plan)
             items = self.items(pointer)
             linked = requirements.trace_ids(identifiers, items)
             trace = {"objective": objective, "baseline": digest, "requirements": linked, "plan_revision": plan,
@@ -159,7 +175,7 @@ class RequirementIntake:
                 if record["answer"] is None and set(record["requirements"]) == set(linked):
                     raise GateUnsatisfied("there is already an open question for these requirements",
                                           question=record["id"])
-            record = {"id": f"Q-{len(questions) + 1}", "requirements": linked, "question": question,
+            record = {"id": f"Q-{len(questions) + 1}", "baseline": digest, "requirements": linked, "question": question,
                       "recommendation": recommendation, "alternatives": list(alternatives), "reason": reason,
                       "answer": None}
             questions.append(record)
@@ -172,13 +188,17 @@ class RequirementIntake:
         if not answer.strip():
             raise ValidationFailed("the answer must not be empty")
         with self.k.operator_txn(authorization, "requirements.answer") as ctx:
-            self._draft(ctx.state, objective, digest)
-            intake = ctx.state["work"][objective]["requirements_intake"]
+            unit = ctx.state["work"].get(objective) or {}
+            intake = unit.get("requirements_intake") or {}
             record = next((item for item in intake.get("questions", []) if item["id"] == question_id), None)
             if record is None:
                 raise NotFound(f"{objective} has no question {question_id}")
             if record["answer"] is not None:
                 raise IllegalTransition(f"{objective} {question_id} was already answered")
+            if record["baseline"] != digest:
+                raise GateUnsatisfied("answer the exact requirements revision the question was opened on",
+                                      reason="requirements_revision_changed", baseline=record["baseline"])
+            self.items(intake["draft"])
             decision = self.k.new_decision(
                 ctx, "requirements_answer", f"{objective} {question_id} answered", work_unit=objective,
                 evidence_refs=[f"{objective}/{question_id}@record:{digest}"], body=answer,
@@ -201,6 +221,12 @@ class RequirementIntake:
                 raise GateUnsatisfied("record requirements at the current Class 2 tier before approving")
             self.items(pointer)  # verify the bytes the operator is authorizing
             intake = ctx.state["work"][objective]["requirements_intake"]
+            if self._needs_protected_approval(ctx.state, objective):
+                raise OperatorAuthorizationRequired("this requirements approval needs a G3 action binding",
+                                                    reason="requirements_g3_required")
+            unanswered = [question["id"] for question in intake.get("questions", []) if question["answer"] is None]
+            if unanswered:
+                raise GateUnsatisfied("answer the open requirements questions before approving", questions=unanswered)
             if (intake.get("approval") or {}).get("digest") == digest:
                 raise IllegalTransition(f"{objective}'s current requirements are already approved")
             decision = self.k.new_decision(
@@ -212,6 +238,29 @@ class RequirementIntake:
             ctx.summary = f"{objective} requirements approval recorded"
         return {"decision": decision, "objective": objective, "digest": digest,
                 "revision": ctx.session.committed_revision}
+
+    def _needs_protected_approval(self, state: dict[str, Any], objective: str) -> bool:
+        """Screen the scopes and class floors already on record. The receipt has no dispatch authority."""
+        active = [work_id for work_id in [objective, *hierarchy.descendants(state, objective)]
+                  if state["work"][work_id]["state"] not in hierarchy.TERMINAL]
+        if any(gates.effective_class(state, work_id) >= 3 for work_id in active):
+            return True
+        mutating = [state["work"][work_id] for work_id in active if state["work"][work_id]["mutating"]]
+        if not mutating:
+            return False
+        policy = self.k.policy("guardrails")
+        protected = [*ALWAYS_PROTECTED, *policy.get("protected_paths", []),
+                     *(path for trigger in policy.get("review_triggers", []) for path in trigger["paths"])]
+        commit = self.k.authoritative_commit()
+        files = (git.out("ls-tree", "-r", "--name-only", "-z", commit, cwd=self.k.repo_root).split("\0")
+                 if commit else [])
+        for unit in mutating:
+            text = self.read_pinned(unit["record"], unit["record_sha256"]).decode()
+            meta, _ = parse_frontmatter(text, source=unit["record"])
+            scope = (effective_meta(meta, unit).get("scope") or {}).get("paths", [])
+            if not scope or assurance.paths_in(protected, scope, [*files, *scope]):
+                return True
+        return False
 
     @staticmethod
     def _draft(state: dict[str, Any], objective: str, digest: str) -> dict[str, Any]:

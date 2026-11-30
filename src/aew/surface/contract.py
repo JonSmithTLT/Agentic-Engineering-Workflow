@@ -164,7 +164,7 @@ SCOPE_SUBJECTS = ("scope",)
 PLAN_SUBJECTS = ("plan",)
 REQUIREMENTS_CHOICES = {
     "propose_requirements": ("requirements.propose", {"items"}),
-    "trace_requirements": ("requirements.trace", {"ids"}),
+    "trace_requirements": ("requirements.trace", {"ids", "plan_revision"}),
     "ask_requirement": ("requirements.ask", {"ids", "question", "recommendation", "alternatives"}),
 }
 RESOLVE_CHOICE_PRIMITIVE: dict[tuple[str, str], str] = {
@@ -333,6 +333,9 @@ TOOLS: dict[str, Tool] = _catalog(
                    "items": {"type": "array", "minItems": 1, "items": _obj(
                        {name: TEXT for name in ("id", "text", "source")}, ("id", "text", "source"))},
                    "ids": {"type": "array", "minItems": 1, "items": TEXT},
+                   "plan_revision": _obj({"revision": {"type": "integer", "minimum": 1},
+                                          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+                                         ("revision", "sha256")),
                    "question": TEXT, "recommendation": TEXT,
                    "alternatives": {"type": "array", "minItems": 1, "items": TEXT},
                }),

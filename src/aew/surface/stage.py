@@ -717,7 +717,8 @@ def resolve_requirements(c: Call) -> dict[str, Any]:
                                              items=data["items"], brief=args["rationale"])
     elif choice == "trace_requirements":
         out = c.engine.requirements_trace(token=c.token(), work_id=work_id,
-                                           digest=args["approval_digest"], identifiers=data["ids"])
+                                           digest=args["approval_digest"], identifiers=data["ids"],
+                                           plan_revision=data["plan_revision"], reason=args["rationale"])
     else:
         out = c.engine.requirements_ask(token=c.token(), objective=work_id, digest=args["approval_digest"],
                                          identifiers=data["ids"], question=data["question"],

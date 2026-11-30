@@ -71,6 +71,11 @@ MAP_OPERATIONS: Operations = {
     "map.show": {"section": str, "scope": str},
     "map.search": {"text": str, "kind": str, "limit": str},
 }
+MAP_SEMANTIC_OPERATIONS: Operations = {
+    "map.symbol": {"text": str, "limit": str},
+    "map.outline": {"text": str, "limit": str},
+}
+MAP_ALL_OPERATIONS = MAP_OPERATIONS | MAP_SEMANTIC_OPERATIONS
 MAX_REQUEST = 16 * 1024 * 1024
 REQUEST_TOO_LARGE = "request_too_large"  # the reason code of ``call``'s refusal of a request over MAX_REQUEST
 IS_WINDOWS = sys.platform == "win32"

@@ -240,7 +240,7 @@ def bridge_tables(operations: list[str], *, messaging: bool) -> tuple[bridge.Ope
     snapshot; the map reads (register F15.8) exactly when the contract's operations name them, that is when the launch
     snapshot had them on and the role reads context (``harness_ops.operations_of``). Both are cooperative, so a long
     wait or a slow map read never holds `check run` or `submit`. With neither, the bridge is as it always was."""
-    maps = {op: spec for op, spec in bridge.MAP_OPERATIONS.items() if op in operations}
+    maps = {op: spec for op, spec in bridge.MAP_ALL_OPERATIONS.items() if op in operations}
     offered = bridge.OPERATIONS | (bridge.MESSAGE_OPERATIONS if messaging else {}) | maps
     return offered, frozenset({"message.wait"} if messaging else ()) | frozenset(maps)
 
@@ -379,7 +379,7 @@ class Supervisor:
             self.stop_reason = (K.TERMINATED, f"authority ended: {problem}")
             raise errors.StaleAuthority(f"run {self.run} no longer holds {self.inv_id}'s authority: {problem}",
                                         run=self.run)
-        if op in bridge.MAP_OPERATIONS:
+        if op in bridge.MAP_ALL_OPERATIONS:
             return self._map_read(op, args)
         # The window a rotation or revocation can race: the engine re-checks the credential under its lock.
         faults.pause("harness.bridge.before_engine")
@@ -426,7 +426,8 @@ class Supervisor:
         ctx = query.Context(repo_root=self.engine.repo_root, aew_root=self.engine.aew_root, commit=basis["base"],
                             chosen_by=query.INVOCATION_BASE, recipient=basis["recipient"],
                             workspace=Path(basis["workspace"]),
-                            scope_paths=None if basis["scope_paths"] is None else tuple(basis["scope_paths"]))
+                            scope_paths=None if basis["scope_paths"] is None else tuple(basis["scope_paths"]),
+                            symbols=basis.get("symbols", False))
         return query.serve(ctx, op, args)
 
     # ------------------------------------------------------------------ lifecycle

@@ -252,7 +252,7 @@ def worker_commands() -> set[str]:
 
     local = {" ".join(command.strip("`").split()[1:3]) for op, command in OPERATION_COMMANDS.items()
              if op not in bridge.OPERATIONS}
-    bridged = bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_OPERATIONS
+    bridged = bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_ALL_OPERATIONS
     return {op.replace(".", " ") for op in bridged} | local
 
 
@@ -2152,7 +2152,7 @@ def test_the_walk_and_the_ideal_path_are_the_live_ones():
     assert rows["configure"] == ["init"]  # its options are `ideal_path_options`'s: they're no words of the command
     assert ideal_path_options() == {"init": ["--check-command", "--model", "--provider"]}
     assert worker_commands() == {"whoami", "check run", "submit", "message reply", "message read", "message wait",
-                                 "map show", "map search", "context show"}  # its local read (E368)
+                                 "map show", "map search", "map symbol", "map outline", "context show"}
 
 
 # Each enforced check fails, naming the item, on the drift it exists to catch.

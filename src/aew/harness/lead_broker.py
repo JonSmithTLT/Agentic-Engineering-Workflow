@@ -168,6 +168,8 @@ RELAYED_READS: dict[frozenset[str], frozenset[str]] = {frozenset(path.split()): 
     ("harness wait", ("run", "any_", "timeout")),
     ("map show", ("commit", "root", "section", "scope", "work", "json")),
     ("map search", ("text", "kind", "limit", "commit", "json")),  # register F15.8: a read of the map and listing
+    ("map symbol", ("text", "limit", "commit", "work", "json")),
+    ("map outline", ("text", "limit", "commit", "work", "json")),
     ("map diff", ("operands", "json")),
     # F25 R6: a provisional run's usage is read from its run directory under `.aew/local`, which the sandbox masks
     ("usage show", ("target", "all", "since", "until", "json")),

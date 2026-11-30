@@ -41,6 +41,7 @@ NEW_PROJECT_PACK_SLICES = PACK_SLICES_STRUCTURAL
 # 2026-11-25, O1); a project initialized before keeps its setting, as maps' pack slices did (E62). The mapping series'
 # PR B adds ``facts`` above ``structural``.
 MAPS_READS_OFF, MAPS_READS_STRUCTURAL = "off", "structural"
+MAPS_SYMBOLS_OFF, MAPS_SYMBOLS_CTAGS = "off", "ctags"
 NEW_PROJECT_MAPS_READS = MAPS_READS_STRUCTURAL
 MESSAGING_DISABLED, MESSAGING_ENABLED = "disabled", "enabled"
 NEW_PROJECT_MESSAGING = MESSAGING_ENABLED
@@ -239,6 +240,7 @@ PUSH_WAKE_OFF, PUSH_WAKE_ON = "off", "on"
 STRING_SWITCHES: dict[tuple[str, str], tuple[str, ...]] = {
     ("maps", "pack_slices"): (PACK_SLICES_OFF, PACK_SLICES_STRUCTURAL),  # register F22.1 (plan §5.1)
     ("maps", "reads"): (MAPS_READS_OFF, MAPS_READS_STRUCTURAL),  # register F15.8 (the mapping series' PR A)
+    ("maps", "symbols"): (MAPS_SYMBOLS_OFF, MAPS_SYMBOLS_CTAGS),
     ("recall", "raw_history_search"): (RAW_HISTORY_SEARCH_OFF, RAW_HISTORY_SEARCH_EXPLICIT),  # F21, Arm B; E185
     ("coordination", "messaging"): (MESSAGING_DISABLED, MESSAGING_ENABLED),  # register F9, F9-A (plan v4 D-15)
     ("surface", "presentation"): (PRESENTATION_STANDARD, PRESENTATION_COMPACT),  # register F9, F9-A (plan v4 D-33)
@@ -332,6 +334,12 @@ def maps_reads(policy: dict[str, Any] | None) -> str:
     once, at launch, into its own snapshot (``contract.run_maps_reads``), never from today's policy."""
     value = ((policy or {}).get("maps") or {}).get("reads")
     return MAPS_READS_STRUCTURAL if value == MAPS_READS_STRUCTURAL else MAPS_READS_OFF
+
+
+def maps_symbols(policy: dict[str, Any] | None) -> bool:
+    """Select the experimental syntax profile for a project that enables map reads."""
+    return (maps_reads(policy) == MAPS_READS_STRUCTURAL and
+            ((policy or {}).get("maps") or {}).get("symbols") == MAPS_SYMBOLS_CTAGS)
 
 
 def raw_history_search(policy: dict[str, Any] | None) -> str:

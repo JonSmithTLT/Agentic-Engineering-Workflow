@@ -164,6 +164,7 @@ def cases(run: str, invocation: str) -> list[list[str]]:
            ["map", "diff", "--commit", "HEAD", "--commit", "HEAD"], ["map", "diff"],
            ["map", "search", "core.py"], ["map", "search", "calc", "--kind", "path", "--limit", "3", "--json"],
            ["map", "search", "no such text", "--json"],
+           ["map", "symbol", "add", "--json"], ["map", "outline", "calc/core.py", "--json"],
            ["usage", "show"], ["usage", "show", run, "--json"], ["usage", "show", invocation],
            ["guide"], ["guide", "--json"], ["guide", "steps"], ["guide", "core", "--json"], ["guide", "nope"],
            ["history", "search", "calc"], ["history", "search", "add", "subtract", "--kind", "evidence", "--limit",

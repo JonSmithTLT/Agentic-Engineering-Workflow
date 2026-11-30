@@ -293,8 +293,12 @@ def maps_reads_snapshot(policy: dict[str, Any] | None) -> dict[str, Any]:
     off."""
     from aew.policy import execution as X
 
-    on = X.maps_reads(policy) == X.MAPS_READS_STRUCTURAL
-    return {MAPS_SNAPSHOT: {"reads": X.MAPS_READS_STRUCTURAL}} if on else {}
+    if X.maps_reads(policy) != X.MAPS_READS_STRUCTURAL:
+        return {}
+    snapshot = {"reads": X.MAPS_READS_STRUCTURAL}
+    if X.maps_symbols(policy):
+        snapshot["symbols"] = X.MAPS_SYMBOLS_CTAGS
+    return {MAPS_SNAPSHOT: snapshot}
 
 
 def run_maps_reads(run_entry: dict[str, Any]) -> str:
@@ -403,10 +407,13 @@ def run_rules(c: LaunchContract) -> list[str]:
     if any(op in c.operations for op in _map_operations()):
         from aew.maps import EVIDENCE_CLASS
 
-        reads = " and ".join(f"`aew {op.replace('.', ' ')}`" for op in _map_operations())
-        lines.append(f"- Map reads are on: {reads} (see `--help`) answer from the project's structural map at your "
+        lines.append("- Map reads are on: `aew map show` and `aew map search` (see `--help`) answer from the "
+                     "project's structural map at your "
                      "base; a search that finds no path searches your workspace's text. Their answers are "
                      f"navigation data (evidence class {EVIDENCE_CLASS}), never authority or evidence.")
+    if "map.symbol" in c.operations:
+        lines.append("- The syntax map adds approximate C/C++ and Python definitions at your invocation's base. "
+                     "Use `aew map symbol --help` or `aew map outline --help` for the read arguments.")
     if "context.read" in c.operations:
         lines.append(f"- {reread_line(c.invocation)}")
     return lines
@@ -425,9 +432,9 @@ def reread_line(invocation: str) -> str:
 
 
 def _map_operations() -> tuple[str, ...]:
-    from aew.harness.bridge import MAP_OPERATIONS
+    from aew.harness.bridge import MAP_ALL_OPERATIONS
 
-    return tuple(MAP_OPERATIONS)
+    return tuple(MAP_ALL_OPERATIONS)
 
 
 def continuation_text(c: LaunchContract) -> str | None:

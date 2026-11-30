@@ -79,6 +79,9 @@ def _bridge_read(op: str, args: dict[str, Any]) -> Any:
         offered = (exc.details or {}).get("offered")
         if not isinstance(offered, list) or op in offered:
             raise
+        if op in bridge.MAP_SEMANTIC_OPERATIONS and "map.show" in offered:
+            raise PermissionDenied("this run was launched without the syntax map profile",
+                                   reason="map_symbols_off", operation=op) from None
         who = bridge.call("whoami", {})
         if "context.read" in (who.get("operations") or []):
             raise PermissionDenied(MAPS_READS_OFF, reason="maps_reads_off", operation=op) from None
@@ -110,6 +113,20 @@ def _search(a: argparse.Namespace) -> Any:
     if _in_worker_run(a, "commit"):
         return _text(_bridge_read("map.search", args), a.json)
     return _text(query.serve(service.read_context(_engine(a), commit=a.commit), "map.search", args), a.json)
+
+
+def _syntax(a: argparse.Namespace) -> Any:
+    from aew.maps import query, service
+    from aew.surface.context import switches_for
+    from aew.surface.contract import MAP_SYMBOLS
+
+    op = f"map.{a.map_cmd}"
+    args = {"text": a.text, "limit": str(a.limit) if a.limit is not None else ""}
+    if _in_worker_run(a, "commit", "work"):
+        return _text(_bridge_read(op, args), a.json)
+    engine = _engine(a)
+    ctx = service.read_context(engine, commit=a.commit, work=a.work, symbols=MAP_SYMBOLS in switches_for(engine))
+    return _text(query.serve(ctx, op, args), a.json)
 
 
 def _diff(a: argparse.Namespace) -> Any:
@@ -179,6 +196,16 @@ def register(sub: argparse._SubParsersAction) -> None:
                                                   "branch's head; a worker's is its invocation's base)")
     _add_json(q)
     q.set_defaults(handler=_search)
+
+    for name, subject, help_text in (("symbol", "NAME", "find approximate definitions by name"),
+                                    ("outline", "PATH", "show the approximate outline of one tracked file")):
+        q = msub.add_parser(name, help=help_text)
+        q.add_argument("text", metavar=subject)
+        q.add_argument("--limit", type=int, metavar="N")
+        q.add_argument("--commit", metavar="H")
+        q.add_argument("--work", metavar="T-n")
+        _add_json(q)
+        q.set_defaults(handler=_syntax)
 
     q = msub.add_parser("diff", help="section-by-section differences between two maps, each a stored root or a commit "
                                      "generated in memory (read-only)")

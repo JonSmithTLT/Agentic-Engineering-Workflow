@@ -71,6 +71,21 @@ def test_opt_in_is_pinned_at_worker_launch_and_leaves_the_existing_map_schema_in
     assert project.aew("map", "symbol", "main", "--json").json["terminal"] == "NOT_SUPPORTED"
 
 
+def test_outline_preserves_literal_path_and_reports_file_budget_separately(tmp_path, monkeypatch):
+    path = r"src/file\name.c"
+    repo = make_repo(tmp_path / "repo", {"src/other.c": b"int other;\n"})
+
+    def definitions(_repo, _commit, *, path, scope):
+        assert path == r"src/file\name.c" and not scope
+        return semantic.Symbols([], skipped={"blob_size_cap": 1})
+
+    monkeypatch.setattr(semantic, "definitions", definitions)
+    answer = query.serve(replace(ctx(repo, repo / ".aew"), symbols=True), "map.outline", {"text": "./" + path})
+    assert answer["terminal"] == "EXHAUSTED_BUDGET"
+    assert answer["coverage"]["skipped"] == {"blob_size_cap": 1}
+    assert answer["omitted"]["by_cap"] == 0 and answer["omitted"]["unknown"] == ["by_cap"]
+
+
 def test_selected_cpp_suffix_and_answer_byte_cap(tmp_path, monkeypatch):
     sources = {f"src/{number:02d}{'x' * 170}.C": b"namespace store { int version() { return 1; } }\n"
                for number in range(8)}

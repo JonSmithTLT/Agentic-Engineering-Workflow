@@ -586,7 +586,7 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
 
     text = _check_text(ctx, text, "path" if op == "map.outline" else "any")
     if op == "map.outline":
-        text = posixpath.normpath(text.replace("\\", "/"))
+        text = posixpath.normpath(text)
     limit = _parse_limit(ctx, raw_limit)
     basis, record, why, fresh = _read(ctx)
     subject = {"read": op.removeprefix("map."), "text": render_text(text)}
@@ -597,14 +597,14 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
     else:
         selection = {"path": text} if op == "map.outline" else {"name": text}
         result = semantic.definitions(ctx.repo_root, basis["commit"], scope=ctx.scope_paths, **selection)
-    omitted: dict[str, Any] = {"by_cap": result.omitted + max(0, len(result.items) - limit)
-                               + sum(result.skipped.get(key, 0) for key in ("input_cap", "blob_size_cap")),
+    omitted: dict[str, Any] = {"by_cap": result.omitted + max(0, len(result.items) - limit),
                                "by_scope": result.out_of_scope}
-    if result.exhausted:
+    if result.exhausted or result.skipped:
         omitted["unknown"] = ["by_cap"]
+    budget_only = bool(result.skipped) and set(result.skipped) <= {"input_cap", "blob_size_cap"}
     complete = not (result.cause or result.exhausted or result.skipped or omitted["by_cap"])
     terminal = (SATISFIED if result.items else NOT_FOUND if complete else
-                EXHAUSTED_BUDGET if result.exhausted else NOT_SUPPORTED)
+                EXHAUSTED_BUDGET if result.exhausted or budget_only else NOT_SUPPORTED)
     provenance = {"status": F.CURRENT if result.provider and not result.cause else F.UNKNOWN,
                   "tree": basis["tree"], "extractor": result.provider, "configuration": "unconfigured syntax"}
     return _answer(ctx, op, subject, terminal, basis=basis, record=record, why=why, fresh=fresh,

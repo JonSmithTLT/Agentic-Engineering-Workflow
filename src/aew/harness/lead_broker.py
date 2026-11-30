@@ -92,7 +92,8 @@ OPERATOR_CONFIRMED = (frozenset({"integrate", "breaker", "reset"}),)
 # also hold; `migrate` restructures the control state and is not easily reverted. Waivers, history loads and audits
 # stay the Lead's: policy bounds a waiver, and the others only add reference context or verify.
 OPERATOR_DECIDED = (frozenset({"authority", "accept"}), frozenset({"authority", "reject"}),
-                    frozenset({"manifest", "adopt"}), frozenset({"migrate"}))
+                    frozenset({"manifest", "adopt"}), frozenset({"migrate"}),
+                    frozenset({"requirements", "approve"}), frozenset({"requirements", "answer"}))
 # Arguments that record a decision as the operator's (operator, 2026-10-06: "if my name is attached to it I should have
 # actually approved"): the command asks the operator at their own terminal (`operator.require_operator_attribution`),
 # so a Lead session may run the command but never with this argument.
@@ -205,7 +206,7 @@ CONTAINED_LOCAL: dict[frozenset[str], str] = {frozenset(path.split()): why for p
     ("history links", _LOCAL), ("history list", _LOCAL), ("history log", _LOCAL), ("history show", _LOCAL),
     ("integrate breaker status", _LOCAL), ("lead show", _LOCAL), ("message list", _LOCAL), ("message lost", _LOCAL),
     ("message thread", _LOCAL),
-    ("plan lint", _LOCAL), ("record body", _LOCAL), ("report show", _LOCAL),
+    ("plan lint", _LOCAL), ("record body", _LOCAL), ("report show", _LOCAL), ("requirements show", _LOCAL),
     ("role list", _LOCAL), ("role show", _LOCAL), ("role validate", _LOCAL),
     ("settings show", _LOCAL), ("work list", _LOCAL), ("work ready", _LOCAL), ("work roles", _LOCAL),
     ("work show", _LOCAL), ("work tree", _LOCAL),

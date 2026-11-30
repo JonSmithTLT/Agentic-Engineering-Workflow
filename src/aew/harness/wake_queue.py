@@ -342,6 +342,7 @@ class WakeQueue:
             self._gather(news)
             self._gather_messages(view)
             self._gather_loop(state)
+            self._gather_operator_answers(state)
         if json.dumps(self.doc, sort_keys=True) != before:
             self._save()
         if settled and self.doc["wake"] is not None and not self.poster.busy():
@@ -562,6 +563,28 @@ class WakeQueue:
             wake["loop_key"] = stop["key"]
             wake["why"] = _ordered(wake)
 
+    def _gather_operator_answers(self, state: Mapping[str, Any]) -> None:
+        """Use committed decisions as stable occurrence identities. Answer text stays on the requirements record."""
+        answered = [
+            {"objective": objective, "question": question["id"], "decision": question["answer"]["decision"]}
+            for objective, unit in (state.get("work") or {}).items()
+            for question in (unit.get("requirements_intake") or {}).get("questions", [])
+            if question.get("answer") is not None
+        ]
+        delivered = set(self.doc.get("posted_operator_answers") or [])
+        if delivered:
+            delivered &= {answer["decision"] for answer in answered}
+            self.doc["posted_operator_answers"] = sorted(delivered)
+        pending = [answer for answer in answered if answer["decision"] not in delivered][:16]
+        if pending:
+            wake = self._wake()
+            wake["operator_answers"] = pending
+            wake["why"] = _ordered(wake)
+        elif self.doc["wake"] is not None:
+            wake = self.doc["wake"]
+            wake.pop("operator_answers", None)
+            wake["why"] = _ordered(wake)
+
     def _merge(self, run: str, found: list[dict[str, Any]], newest: int) -> None:
         wake = self._wake()
         entry = wake["runs"].setdefault(run, {"triggers": [], "newest": 0})
@@ -687,6 +710,8 @@ class WakeQueue:
             runs[run] = None if digest is None else {**digest, "since_last_wake": self._since(run, digest, mark)}
         view = wake.get("message_view")
         shape = P.wake(list(wake["why"]), runs, messages=(view or {}).get("awaiting_lead"), loop=wake.get("loop"))
+        if wake.get("operator_answers"):
+            shape["operator_answers"] = list(wake["operator_answers"])
         if view is not None:
             shape["coordination"] = view
             if self.ended_result is not None:
@@ -725,6 +750,9 @@ class WakeQueue:
             self.doc["posted_messages"] = sorted(self.available(ids) if self.available is not None else ids)
         now = self.clock()
         wake["phase"] = POSTED
+        if wake.get("operator_answers"):
+            answered = {answer["decision"] for answer in wake["operator_answers"]}
+            self.doc["posted_operator_answers"] = sorted(set(self.doc.get("posted_operator_answers") or []) | answered)
         if wake.get("loop") is not None and self.doc["loop"] is not None:
             # once per occurrence: a Lead that reads and stops isn't woken again. The wake's id, not a flag, so the
             # same wake re-posted to a new session that never saw it keeps its loop part (review, m1).
@@ -762,4 +790,6 @@ def _ordered(wake: Mapping[str, Any]) -> list[str]:
     held.update(t["why"] for t in wake.get("message_triggers", []))
     if wake.get("loop") is not None:
         held.add(K.LOOP_WAITING)
+    if wake.get("operator_answers"):
+        held.add(K.OPERATOR_ANSWER)
     return [w for w in K.WHY if w in held]

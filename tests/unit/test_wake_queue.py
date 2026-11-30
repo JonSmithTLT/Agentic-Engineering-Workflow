@@ -46,6 +46,25 @@ class FakePoster:
         self.where = dict.fromkeys(self.where, Q.DELIVERED)
 
 
+def test_committed_operator_answer_wakes_the_idle_lead_once_across_restart(tmp_path):
+    lab = Lab(tmp_path)
+    question = {"id": "Q-1", "answer": None}
+    lab.state["work"] = {"S-0001": {"requirements_intake": {"questions": [question]}}}
+    lab.queue().tick()
+    assert not lab.poster.posts
+
+    question["answer"] = {"decision": "D-0001", "text": "Read the answer on its recorded objective"}
+    lab.queue().tick()
+    [(_, rendered)] = lab.poster.posts
+    body = json.loads(rendered.splitlines()[1])
+    assert body["why"] == ["operator_answer"]
+    assert body["operator_answers"] == [{"objective": "S-0001", "question": "Q-1", "decision": "D-0001"}]
+    assert question["answer"]["text"] not in rendered
+    lab.poster.deliver()
+    lab.queue().tick()
+    assert len(lab.poster.posts) == 1
+
+
 class Lab:
     def __init__(self, root: Path) -> None:
         self.root = root

@@ -33,6 +33,8 @@
         "cancellation",
         "reconciliation",
         "plan_acceptance",
+        "requirements_answer",
+        "requirements_approval",
         "promotion",
         "role_plan_change",
         "closeout",

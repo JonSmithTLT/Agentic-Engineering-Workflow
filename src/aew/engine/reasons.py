@@ -25,6 +25,8 @@ REASONS: dict[str, Reason] = {
     "CONCURRENCY_LIMIT": Reason("the concurrency cap is reached"),
     "INPUT_STALE": Reason("a consumed record no longer describes the source the dispatch would use"),
     "GATE_UNSATISFIED": Reason("a binding or gate the dispatch needs is not current"),
+    "REQUIREMENT_TRACE_STALE": Reason("the Ticket's accepted plan needs a current trace to its objective"),
+    "REQUIREMENT_QUESTION_OPEN": Reason("a requirement in the Ticket's trace still has an open operator question"),
     "PERMISSION_DENIED": Reason("the dispatch is not permitted for this unit or invocation"),
     "RUN_LIVE": Reason("the invocation's latest run may still be running"),
     # The integration queue (M4-D): scheduling only. None of them grants anything; each only refuses.

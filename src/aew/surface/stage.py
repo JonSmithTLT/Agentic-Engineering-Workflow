@@ -704,6 +704,31 @@ def assess_plan(c: Call) -> dict[str, Any]:
     return c.engine.launch_dispatched(out)
 
 
+def resolve_requirements(c: Call) -> dict[str, Any]:
+    """The Lead records bounded intake without creating a second approval or dispatch path."""
+    args = c.a
+    choice = args["choice"]
+    work_id, marker, suffix = args["subject"].partition("#requirements")
+    if not work_id or not marker or suffix:
+        raise errors.UsageError("requirements choices need the subject <W>#requirements")
+    data = args["intake"]
+    if choice == "propose_requirements":
+        out = c.engine.requirements_propose(token=c.token(), objective=work_id,
+                                             items=data["items"], brief=args["rationale"])
+    elif choice == "trace_requirements":
+        out = c.engine.requirements_trace(token=c.token(), work_id=work_id,
+                                           digest=args["approval_digest"], identifiers=data["ids"])
+    else:
+        out = c.engine.requirements_ask(token=c.token(), objective=work_id, digest=args["approval_digest"],
+                                         identifiers=data["ids"], question=data["question"],
+                                         recommendation=data["recommendation"], alternatives=data["alternatives"],
+                                         reason=args["rationale"])
+    c.subject = work_id
+    primitive, _ = contract.REQUIREMENTS_CHOICES[choice]
+    c.committed(primitive, out, f"{work_id} requirements: {choice.replace('_', ' ')}", [])
+    return out
+
+
 def resolve_stage(c: Call) -> dict[str, Any]:
     """The ``resolve`` tool for a stage: the current Lead's explicit continue or abandon (rule 8).
 
@@ -729,6 +754,8 @@ def resolve_stage(c: Call) -> dict[str, Any]:
         return add_scope(c)
     if a["choice"] in contract.PLAN_CHOICES:
         return assess_plan(c)
+    if a["choice"] in contract.REQUIREMENTS_CHOICES:
+        return resolve_requirements(c)
     sid = a["subject"]
     si = c.engine.stage_intent(sid)
     c.intent, c.subject, c.binding = sid, si["subject"]["id"], dict(si["binding"])

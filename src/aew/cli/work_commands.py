@@ -410,6 +410,46 @@ def register(sub: argparse._SubParsersAction) -> None:
                                                reason=a.reason))
 
     _register_later_steps(sub)
+    _register_requirement_decisions(sub)
+
+
+def _register_requirement_decisions(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("requirements", help="review and decide the objective's recorded requirements")
+    rsub = p.add_subparsers(dest="requirements_cmd", required=True)
+    q = rsub.add_parser("show", help="show requirements, questions, and the Ticket's trace")
+    q.add_argument("work_id")
+    _add_json(q)
+    q.set_defaults(handler=lambda a: _engine(a).requirements_show(a.work_id))
+    q = rsub.add_parser("approve", help="approve this exact Class 2 requirements digest (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    _add_json(q)
+    q.set_defaults(handler=_requirements_approve)
+    q = rsub.add_parser("answer", help="answer a recorded requirements question (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    q.add_argument("question")
+    q.add_argument("--answer-file", required=True, action=fields.FileInput)
+    _add_json(q)
+    q.set_defaults(handler=_requirements_answer)
+
+
+def _requirements_approve(a: argparse.Namespace) -> Any:
+    engine = _engine(a)
+    current = engine.requirements_show(a.objective)
+    draft = current["draft"]
+    if draft is None or draft["digest"] != a.digest:
+        raise UsageError(f"{a.objective} has no current requirements baseline with that digest")
+    text = "\n".join(f"{item['id']} {item['text']}" for item in current["requirements"])
+    authorization = operator_attribution("operator", f"Approve {a.objective} requirements {a.digest}\n{text}")
+    return engine.requirements_approve(objective=a.objective, digest=a.digest, authorization=authorization)
+
+
+def _requirements_answer(a: argparse.Namespace) -> Any:
+    answer = _read_text_arg(a.answer_file)
+    authorization = operator_attribution("operator", f"Answer {a.objective} {a.question} for {a.digest}\n{answer}")
+    return _engine(a).requirements_answer(objective=a.objective, digest=a.digest, question_id=a.question,
+                                          answer=answer, authorization=authorization)
 
 
 def _register_later_steps(sub: argparse._SubParsersAction) -> Any:

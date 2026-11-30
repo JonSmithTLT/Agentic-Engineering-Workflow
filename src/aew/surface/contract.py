@@ -162,6 +162,11 @@ SCOPE_SUBJECTS = ("scope",)
 # A unit's accepted plan, `<W>#plan` (register E160 slice 2b): `assess_plan` dispatches an independent assessor of it
 # and launches its run, so `resolve` dispatches (it expands to the launch too, ``RESOLVE_LAUNCH``).
 PLAN_SUBJECTS = ("plan",)
+REQUIREMENTS_CHOICES = {
+    "propose_requirements": ("requirements.propose", {"items"}),
+    "trace_requirements": ("requirements.trace", {"ids"}),
+    "ask_requirement": ("requirements.ask", {"ids", "question", "recommendation", "alternatives"}),
+}
 RESOLVE_CHOICE_PRIMITIVE: dict[tuple[str, str], str] = {
     **{(choice, kind): "stage.resolve" for choice in ("continue", "abandon") for kind in STAGE_SUBJECTS},
     **{(choice, kind): "work.dispose" for choice in ("accept_risk", "follow_up", "not_applicable")
@@ -169,6 +174,7 @@ RESOLVE_CHOICE_PRIMITIVE: dict[tuple[str, str], str] = {
     **{("replace_gate", kind): "work.gate_replace" for kind in GATE_SUBJECTS},
     **{(choice, kind): "work.scope_add" for choice in ("add_scope", "add_scope_signed") for kind in SCOPE_SUBJECTS},
     **{(E.ASSESS_CHOICE, kind): "plan.assess" for kind in PLAN_SUBJECTS},
+    **{(choice, "requirements"): primitive for choice, (primitive, _) in REQUIREMENTS_CHOICES.items()},
 }
 # The launch a dispatching choice's call starts in its own commit (``dispatch.launch``, covered by its decision): the
 # run's supervisor takes custody of the new credential, as every typed dispatch's does.
@@ -316,20 +322,27 @@ TOOLS: dict[str, Tool] = _catalog(
     # unfinished stage's remaining steps, abandon ends it. E5b adds the dispositions of a finding or claim that policy
     # marks `requires_disposition`, and of an anomaly (plan v3 §2.4; one tool, as §2.6 measured it).
     Tool("resolve", STAGE, JUDGMENT_BEARING,
-         "Continue or abandon a stage, dispose, replace a gate, add a test path to scope, or assess a plan (W#plan).",
+         "Resolve a stage, finding, gate, test scope, plan (W#plan), or intake (W#requirements).",
          _obj({"subject": {"type": "string", "minLength": 1},
                "choice": {"enum": list(RESOLVE_CHOICES)},
                "follow_up": WORK_ID_PATTERN,
                "approval_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$",
                                    "description": "Shown SHA."},
                "replacement": {"type": "string"},  # not blank: checked by the adapter, as the rationale is
+               "intake": _obj({
+                   "items": {"type": "array", "minItems": 1, "items": _obj(
+                       {name: TEXT for name in ("id", "text", "source")}, ("id", "text", "source"))},
+                   "ids": {"type": "array", "minItems": 1, "items": TEXT},
+                   "question": TEXT, "recommendation": TEXT,
+                   "alternatives": {"type": "array", "minItems": 1, "items": TEXT},
+               }),
                "rationale": TEXT},  # required, and not blank: checked by the adapter (aew.surface.validate)
               ("subject", "choice", "rationale")),
          # One primitive per call, chosen by `choice` (not a sequence): a stage's resolution, or a disposition's (PR 182
          # review, n2), each with its own judgment. Neither field is advertised.
          expands_to=(*dict.fromkeys(RESOLVE_CHOICE_PRIMITIVE.values()), *RESOLVE_LAUNCH),
          required_judgments=("stage_resolution", "disposition", "gate_replacement", "scope_correction",
-                             "plan_assessment_dispatch"),
+                             "plan_assessment_dispatch", "requirements_intake"),
          dispatches=True, mutates=True, progression=True),
     # ---- the recovery escape: catalogued, never on the normal profile (§12.2)
     Tool("cli", PRIMITIVE, JUDGMENT_BEARING,

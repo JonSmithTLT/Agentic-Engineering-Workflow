@@ -1361,14 +1361,14 @@ class Engine:
         return self._requirement_intake.propose(token=token, objective=objective, items=items, brief=brief)
 
     def requirements_trace(
-        self, *, token: str, work_id: str, digest: str, identifiers: Sequence[str],
+        self, *, token: str, work_id: str, digest: str | None, identifiers: Sequence[str],
         plan_revision: dict[str, Any], reason: str,
     ) -> dict[str, Any]:
         return self._requirement_intake.trace(token=token, work_id=work_id, digest=digest, identifiers=identifiers,
                                               plan_revision=plan_revision, reason=reason)
 
     def requirements_ask(
-        self, *, token: str, objective: str, digest: str, identifiers: Sequence[str], question: str,
+        self, *, token: str, objective: str, digest: str | None, identifiers: Sequence[str], question: str,
         recommendation: str, alternatives: Sequence[str], reason: str,
     ) -> dict[str, Any]:
         return self._requirement_intake.ask(token=token, objective=objective, digest=digest, identifiers=identifiers,
@@ -1376,13 +1376,14 @@ class Engine:
                                             alternatives=alternatives, reason=reason)
 
     def requirements_answer(
-        self, *, objective: str, digest: str, question_id: str, answer: str, authorization: dict[str, str] | None,
+        self, *, objective: str, digest: str | None, question_id: str, answer: str,
+        authorization: dict[str, str] | None,
     ) -> dict[str, Any]:
         return self._requirement_intake.answer(objective=objective, digest=digest, question_id=question_id,
                                                answer=answer, authorization=authorization)
 
     def requirements_approve(
-        self, *, objective: str, digest: str, authorization: dict[str, str] | None,
+        self, *, objective: str, digest: str | None, authorization: dict[str, str] | None,
     ) -> dict[str, Any]:
         return self._requirement_intake.approve(objective=objective, digest=digest, authorization=authorization)
 

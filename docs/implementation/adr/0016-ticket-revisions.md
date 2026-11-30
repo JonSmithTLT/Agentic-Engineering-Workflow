@@ -90,3 +90,6 @@ The `present_exact` rule hashes the stored value when the key exists and
 omits the key when absent. Tickets created with no intake and no trace keep
 their current group digests. This updates the v1 registry before S3 binds
 evidence to its identity, following §1.5.
+
+The absent-field rule in §1.2 and its consequence above describe the default.
+`present_exact` leaves the payload unchanged when its field is absent.

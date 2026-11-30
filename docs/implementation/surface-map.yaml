@@ -504,7 +504,7 @@ commands:
     journeys: []
     mutates: "yes"
     mutates_basis: "records the operator's approval of the exact current Class 2 baseline under the control lock"
-    refusals: [GATE_UNSATISFIED, ILLEGAL_TRANSITION, INTEGRITY_ERROR, NOT_FOUND,
+    refusals: [CHANGED_SINCE_READ, GATE_UNSATISFIED, ILLEGAL_TRANSITION, INTEGRITY_ERROR, NOT_FOUND,
                OPERATOR_AUTHORIZATION_REQUIRED, PERMISSION_DENIED, PROJECT_NOT_FOUND, USAGE]
     note: "Use the operator's own terminal. Protected Class 2 and Class 3 and 4 approvals need the G3 action."
   - name: requirements answer
@@ -513,7 +513,7 @@ commands:
     journeys: []
     mutates: "yes"
     mutates_basis: "records an attributed answer bound to the question's opening requirements revision under the control lock"
-    refusals: [GATE_UNSATISFIED, ILLEGAL_TRANSITION, INTEGRITY_ERROR, NOT_FOUND, OPERATOR_AUTHORIZATION_REQUIRED,
+    refusals: [CHANGED_SINCE_READ, ILLEGAL_TRANSITION, INTEGRITY_ERROR, NOT_FOUND, OPERATOR_AUTHORIZATION_REQUIRED,
                PERMISSION_DENIED, PROJECT_NOT_FOUND, USAGE, VALIDATION_FAILED]
   - name: work create
     home: product

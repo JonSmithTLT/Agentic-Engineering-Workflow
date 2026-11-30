@@ -6,7 +6,7 @@ import pytest
 from aewflow import create_investigation, create_planned_ticket, create_unit, plan_unit, sample_project
 
 from aew.engine.api import Engine
-from aew.errors import GateUnsatisfied, IntegrityError, OperatorAuthorizationRequired
+from aew.errors import ChangedSinceRead, GateUnsatisfied, IntegrityError, OperatorAuthorizationRequired
 from aew.surface import run
 from aew.surface.context import SurfaceContext
 
@@ -71,7 +71,7 @@ def test_f8_question_dependency_comes_from_the_trace_after_reopening(tmp_path):
     with pytest.raises(OperatorAuthorizationRequired):
         restarted.requirements_answer(**args, authorization=None)
     operator = {"authorized_by": "operator-tty"}
-    with pytest.raises(GateUnsatisfied, match="revision the question was opened on"):
+    with pytest.raises(ChangedSinceRead, match="opening digest"):
         restarted.requirements_answer(**(args | {"digest": next_draft["digest"]}), authorization=operator)
     answered = restarted.requirements_answer(**args, authorization=operator)
     resumed = next(unit for unit in restarted.resume()["work"] if unit["id"] == objective)["requirements"]
@@ -91,7 +91,7 @@ def test_f8_identical_text_gets_a_new_binding_and_corrupted_bytes_are_refused(tm
     engine.requirements_trace(**trace)
     second = engine.requirements_propose(token=project.token, objective=ticket, items=ITEMS, brief=BRIEF)
     assert second["digest"] != first["digest"]
-    with pytest.raises(GateUnsatisfied, match="no current requirements baseline"):
+    with pytest.raises(ChangedSinceRead, match="current digest"):
         engine.requirements_trace(**trace)
     assert project.ok("dispatch", "explain", ticket, "--entrypoint", "work.assign")["allowed"]
     changed = [{**ITEMS[0], "text": "Change the default"}, ITEMS[1]]

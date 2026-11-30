@@ -1270,6 +1270,7 @@ None.
 
 ### `aew.engine.requirement_ops`
 
+- `aew.engine.approval`
 - `aew.engine.assurance`
 - `aew.engine.base`
 - `aew.engine.dispatch`

@@ -6,7 +6,7 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from aew.engine import assurance, gates, hierarchy
+from aew.engine import approval, assurance, gates, hierarchy
 from aew.engine.dispatch import Blocker, GuardRegistration
 from aew.engine.scope_ops import effective_meta
 from aew.errors import (
@@ -135,15 +135,15 @@ class RequirementIntake:
         return {**pointer, "objective": objective, "revision": ctx.session.committed_revision}
 
     def trace(
-        self, *, token: str, work_id: str, digest: str, identifiers: Sequence[str], plan_revision: dict[str, Any],
-        reason: str,
+        self, *, token: str, work_id: str, digest: str | None, identifiers: Sequence[str],
+        plan_revision: dict[str, Any], reason: str,
     ) -> dict[str, Any]:
         with self.k.lead_txn(token, "requirements.trace", reason=reason) as ctx:
             objective = self.objective(ctx.state, work_id)
             unit = ctx.state["work"][work_id]
             if unit["kind"] != "ticket" or unit["state"] in hierarchy.TERMINAL:
                 raise IllegalTransition("a trace belongs to an active Ticket")
-            pointer = self._draft(ctx.state, objective, digest)
+            pointer = self._draft(ctx.state, objective, digest, "requirements.trace")
             plan = evidence.plan_binding(unit.get("plan"))
             if plan is None:
                 raise GateUnsatisfied("accept the Ticket plan before binding its requirements trace")
@@ -152,14 +152,14 @@ class RequirementIntake:
                                       reason="plan_revision_changed", plan_revision=plan)
             items = self.items(pointer)
             linked = requirements.trace_ids(identifiers, items)
-            trace = {"objective": objective, "baseline": digest, "requirements": linked, "plan_revision": plan,
-                     "item_digests": requirements.item_digests(linked, items)}
+            trace = {"objective": objective, "baseline": pointer["digest"], "requirements": linked,
+                     "plan_revision": plan, "item_digests": requirements.item_digests(linked, items)}
             unit["requirement_trace"] = trace
             ctx.summary = f"{work_id} traced to requirements v{pointer['version']}"
         return {**trace, "revision": ctx.session.committed_revision}
 
     def ask(
-        self, *, token: str, objective: str, digest: str, identifiers: Sequence[str], question: str,
+        self, *, token: str, objective: str, digest: str | None, identifiers: Sequence[str], question: str,
         recommendation: str, alternatives: Sequence[str], reason: str,
     ) -> dict[str, Any]:
         if not question.strip() or not recommendation.strip() or not reason.strip() or not alternatives or not all(
@@ -167,7 +167,7 @@ class RequirementIntake:
         ):
             raise ValidationFailed("include the question, why it matters, a recommendation, and alternatives")
         with self.k.lead_txn(token, "requirements.ask", reason=reason) as ctx:
-            pointer = self._draft(ctx.state, objective, digest)
+            pointer = self._draft(ctx.state, objective, digest, "requirements.ask")
             intake = ctx.state["work"][objective]["requirements_intake"]
             questions = intake.setdefault("questions", [])
             linked = requirements.trace_ids(identifiers, self.items(pointer))
@@ -175,7 +175,8 @@ class RequirementIntake:
                 if record["answer"] is None and set(record["requirements"]) == set(linked):
                     raise GateUnsatisfied("there is already an open question for these requirements",
                                           question=record["id"])
-            record = {"id": f"Q-{len(questions) + 1}", "baseline": digest, "requirements": linked, "question": question,
+            record = {"id": f"Q-{len(questions) + 1}", "baseline": pointer["digest"],
+                      "requirements": linked, "question": question,
                       "recommendation": recommendation, "alternatives": list(alternatives), "reason": reason,
                       "answer": None}
             questions.append(record)
@@ -183,7 +184,8 @@ class RequirementIntake:
         return {**record, "objective": objective, "revision": ctx.session.committed_revision}
 
     def answer(
-        self, *, objective: str, digest: str, question_id: str, answer: str, authorization: dict[str, str] | None,
+        self, *, objective: str, digest: str | None, question_id: str, answer: str,
+        authorization: dict[str, str] | None,
     ) -> dict[str, Any]:
         if not answer.strip():
             raise ValidationFailed("the answer must not be empty")
@@ -195,24 +197,23 @@ class RequirementIntake:
                 raise NotFound(f"{objective} has no question {question_id}")
             if record["answer"] is not None:
                 raise IllegalTransition(f"{objective} {question_id} was already answered")
-            if record["baseline"] != digest:
-                raise GateUnsatisfied("answer the exact requirements revision the question was opened on",
-                                      reason="requirements_revision_changed", baseline=record["baseline"])
+            approval.compare("requirements.answer", f"{objective}/{question_id}", digest, record["baseline"],
+                             next_step="Read the question and pass its opening digest.")
             self.items(intake["draft"])
             decision = self.k.new_decision(
                 ctx, "requirements_answer", f"{objective} {question_id} answered", work_unit=objective,
-                evidence_refs=[f"{objective}/{question_id}@record:{digest}"], body=answer,
+                evidence_refs=[f"{objective}/{question_id}@record:{record['baseline']}"], body=answer,
             )
-            record["answer"] = {"text": answer, "decision": decision, "baseline": digest}
+            record["answer"] = {"text": answer, "decision": decision, "baseline": record["baseline"]}
             ctx.summary = f"{objective} {question_id} answered"
         return {"decision": decision, "objective": objective, "question": question_id,
                 "revision": ctx.session.committed_revision}
 
     def approve(
-        self, *, objective: str, digest: str, authorization: dict[str, str] | None,
+        self, *, objective: str, digest: str | None, authorization: dict[str, str] | None,
     ) -> dict[str, Any]:
         with self.k.operator_txn(authorization, "requirements.approve") as ctx:
-            pointer = self._draft(ctx.state, objective, digest)
+            pointer = self._draft(ctx.state, objective, digest, "requirements.approve")
             effective = gates.effective_class(ctx.state, objective)
             if effective >= 3:
                 raise OperatorAuthorizationRequired("this requirements approval needs a G3 action binding",
@@ -227,16 +228,16 @@ class RequirementIntake:
             unanswered = [question["id"] for question in intake.get("questions", []) if question["answer"] is None]
             if unanswered:
                 raise GateUnsatisfied("answer the open requirements questions before approving", questions=unanswered)
-            if (intake.get("approval") or {}).get("digest") == digest:
+            if (intake.get("approval") or {}).get("digest") == pointer["digest"]:
                 raise IllegalTransition(f"{objective}'s current requirements are already approved")
             decision = self.k.new_decision(
                 ctx, "requirements_approval", f"{objective} requirements v{pointer['version']} approved",
-                work_unit=objective, evidence_refs=[f"{pointer['path']}@{digest}"],
+                work_unit=objective, evidence_refs=[f"{pointer['path']}@{pointer['digest']}"],
             )
-            intake["approval"] = {"digest": digest, "version": pointer["version"], "class": effective,
+            intake["approval"] = {"digest": pointer["digest"], "version": pointer["version"], "class": effective,
                                   "decision": decision, "channel": "operator-tty"}
             ctx.summary = f"{objective} requirements approval recorded"
-        return {"decision": decision, "objective": objective, "digest": digest,
+        return {"decision": decision, "objective": objective, "digest": pointer["digest"],
                 "revision": ctx.session.committed_revision}
 
     def _needs_protected_approval(self, state: dict[str, Any], objective: str) -> bool:
@@ -272,12 +273,12 @@ class RequirementIntake:
         return False
 
     @staticmethod
-    def _draft(state: dict[str, Any], objective: str, digest: str) -> dict[str, Any]:
+    def _draft(state: dict[str, Any], objective: str, digest: str | None, op: str) -> dict[str, Any]:
         unit = state["work"].get(objective)
         if unit is None:
             raise NotFound(f"no work unit {objective}")
         pointer = (unit.get("requirements_intake") or {}).get("draft")
-        if pointer is None or pointer["digest"] != digest:
-            raise GateUnsatisfied(f"{objective} has no current requirements baseline matching that digest",
-                                  reason="requirements_revision_changed")
+        approval.compare(op, objective, digest, pointer["digest"] if pointer else None,
+                         next_step=f"Read `aew requirements show {objective}` and use the current digest.")
+        assert pointer is not None
         return pointer

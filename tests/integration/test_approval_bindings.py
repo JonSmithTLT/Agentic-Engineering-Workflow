@@ -296,7 +296,7 @@ def _approval_case(project, tmp_path, monkeypatch, op, *, changed):
 
 
 def _requirements_approval_case(tmp_path, op):
-    project = sample_project(tmp_path)
+    project = sample_project(tmp_path / "requirements")
     ticket = create_planned_ticket(project, tmp_path, cls=2)
     engine = Engine.discover(project.root)
     items = [{"id": "R-1", "text": "Keep the public result", "source": "Operator request"}]

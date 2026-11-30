@@ -32,6 +32,7 @@ from aew.engine.dependencies import dependency_blockers, effective_edge_set
 from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import blocker_from, checked
 from aew.engine.request_ids import ControlRequest
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.seams import (
     GATE,
     GATE_CONTEXT,
@@ -265,6 +266,7 @@ class NonMutating:
                           attempt: int | None = None, subject: dict[str, Any] | None = None,
                           inputs: list[dict[str, Any]] | None = None,
                           children_digest: str | None = None,
+                          assessment_inputs: dict[str, Any] | None = None,
                           env: dict[str, str] | None = None) -> tuple[str, str, dict[str, Any]]:
         """A read-only invocation with its own detached observation worktree at ``commit``; ``env``: the git environment
         its checkout runs in (a ref review's reads objects only and downloads no LFS content:
@@ -292,6 +294,8 @@ class NonMutating:
                                     "fingerprint": snap["relevant_inputs_fingerprint"], "status": "active",
                                     "allocated_at": utc_now()},
                        attempt=attempt, subject=subject, inputs=list(inputs or []))
+            if assessment_inputs is not None:
+                inv["assessment_requirements"] = assessment_inputs
             self.packs.build_pack(ctx, inv_id)
         except BaseException:
             worktrees.remove(self.k.repo_root, ws["path"])
@@ -512,6 +516,17 @@ class NonMutating:
                     f"{work_id} --revision <n> --approval-digest <shown digest>`) first",
                     reason="no_accepted_plan", work_id=work_id)
             facts["plan_revision"] = binding
+            intake = RequirementIntake(self.k)
+            requirements = intake.assessment_inputs(state, work_id)
+            if requirements is None and intake.assessment_trace_required(state, work_id):
+                raise GateUnsatisfied(f"{work_id} needs a current requirements trace before plan assessment",
+                                      reason="requirement_trace_stale", work_id=work_id)
+            open_questions = [question["id"] for question in (requirements or {}).get("questions", [])
+                              if question["answer"] is None]
+            if open_questions:
+                raise GateUnsatisfied(f"{work_id}'s plan assessment depends on open requirements questions",
+                                      reason="requirement_question_open", work_id=work_id, questions=open_questions)
+            facts["assessment_requirements"] = requirements
             facts["base"] = self.k.authoritative_commit()
         return checked(check)
 
@@ -569,7 +584,8 @@ class NonMutating:
             facts = decision.facts
             chosen = facts["card"]
             inv_id, inv_token, snapshot = self.dispatch_observer(ctx, work_id, card=chosen, scope=E.ASSESSMENT_SCOPE,
-                                                                 commit=facts["base"])
+                                                                 commit=facts["base"],
+                                                                 assessment_inputs=facts["assessment_requirements"])
             state["invocations"][inv_id]["plan_revision"] = facts["plan_revision"]
             ctx.summary = (f"{inv_id} ({chosen.id}) dispatched to assess {work_id}'s plan "
                            f"v{facts['plan_revision']['revision']}")

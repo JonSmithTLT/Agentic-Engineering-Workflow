@@ -30,6 +30,7 @@ from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.guards import NotQueryable, refusal, require
 from aew.engine.guards import checked as guard_checked
 from aew.engine.request_ids import ControlRequest
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.seams import (
     CLASSIFY_VERIFICATION,
     GATE,
@@ -1273,6 +1274,21 @@ class EvidenceCommands:
                         reason="plan_revision_changed", arguments=arguments,
                         dispatched_for=inv.get("plan_revision"), accepted=E.plan_binding(unit.get("plan")))
                 binding = E.plan_assessment_binding(work_id, unit.get("plan"), submitted)
+                pinned = inv.get("assessment_requirements")
+                intake = RequirementIntake(self.k)
+                current = intake.assessment_inputs(state, work_id)
+                if ((pinned or {}).get("digest") != (current or {}).get("digest")
+                        or (current is None and intake.assessment_trace_required(state, work_id))):
+                    raise GateUnsatisfied(f"{work_id}'s requirements changed after {inv_id} was dispatched; "
+                                          "dispatch an assessor for the current trace",
+                                          reason="assessment_requirements_changed", work_id=work_id)
+                if pinned is not None:
+                    ids = sorted(row["id"] for row in pinned["requirements"])
+                    addressed = sorted(row["requirement"] for row in binding["assessment"]["requirement_trace"])
+                    if addressed != ids:
+                        raise ValidationFailed("report exactly one assessment entry for each pinned requirement ID",
+                                               reason="assessment_requirements_incomplete", requirements=ids)
+                    meta["assessment_requirements_sha256"] = pinned["digest"]
                 risk = binding["assessment"].get("risk_class") or {}
                 if self.k.policy("gates").get("require_plan_assessment") and "requires_g3" not in risk:
                     raise ValidationFailed(

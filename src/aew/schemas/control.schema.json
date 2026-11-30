@@ -343,6 +343,35 @@
             "required": ["revision", "sha256"],
             "properties": {"revision": {"type": "integer"}, "sha256": {"type": "string"}}
           },
+          "assessment_requirements": {
+            "description": "F8: the requirements in this Ticket's own trace, pinned for its plan assessor",
+            "type": "object", "required": ["objective", "requirements", "questions", "digest"],
+            "additionalProperties": false,
+            "properties": {
+              "objective": {"type": "string"},
+              "digest": {"$ref": "#/$defs/sha256"},
+              "requirements": {
+                "type": "array", "minItems": 1,
+                "items": {"type": "object", "required": ["id", "text", "source"], "additionalProperties": false,
+                          "properties": {"id": {"type": "string"}, "text": {"type": "string"},
+                                         "source": {"type": "string"}}}
+              },
+              "questions": {
+                "type": "array",
+                "items": {"type": "object", "required": ["id", "requirements", "question", "answer", "basis"],
+                          "additionalProperties": false,
+                          "properties": {"id": {"type": "string"}, "question": {"type": "string"},
+                                         "basis": {"enum": ["current", "historical"]},
+                                         "requirements": {"type": "array", "items": {"type": "string"}},
+                                         "answer": {"type": ["null", "object"],
+                                                    "required": ["text", "decision", "baseline"],
+                                                    "additionalProperties": false,
+                                                    "properties": {"text": {"type": "string"},
+                                                                   "decision": {"type": "string"},
+                                                                   "baseline": {"$ref": "#/$defs/sha256"}}}}}
+              }
+            }
+          },
           "specialty": {
             "type": [
               "string",
@@ -939,6 +968,7 @@
                   "id": {"type": "string", "pattern": "^Q-[1-9][0-9]*$"},
                   "baseline": {"$ref": "#/$defs/sha256"},
                   "requirements": {"$ref": "#/$defs/requirement_ids"},
+                  "item_digests": {"type": "object", "additionalProperties": {"$ref": "#/$defs/sha256"}},
                   "question": {"type": "string", "minLength": 1},
                   "recommendation": {"type": "string", "minLength": 1},
                   "reason": {"type": "string", "minLength": 1},

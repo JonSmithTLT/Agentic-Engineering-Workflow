@@ -45,6 +45,10 @@
       "type": ["object", "null"],
       "properties": {"revision": {"type": "integer"}, "sha256": {"type": "string"}}
     },
+    "assessment_requirements_sha256": {
+      "description": "Engine-sealed digest of the assessed Ticket's pinned F8 inputs",
+      "type": "string", "pattern": "^[0-9a-f]{64}$"
+    },
     "evaluated_snapshot": {"$ref": "#/$defs/snapshot"},
     "method": {"type": "object"},
     "claim": {"type": "string"},

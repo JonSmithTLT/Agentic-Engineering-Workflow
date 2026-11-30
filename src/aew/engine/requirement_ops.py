@@ -102,6 +102,38 @@ class RequirementIntake:
         raw = self.read_pinned(pointer["path"], pointer["digest"])
         return json.loads(raw)["requirements"]
 
+    def assessment_trace_required(self, state: dict[str, Any], work_id: str) -> bool:
+        if state["work"][work_id]["kind"] != "ticket":
+            return False
+        objective = self.objective(state, work_id)
+        return state["work"][objective].get("requirements_intake") is not None
+
+    def assessment_inputs(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """Only the assessed Ticket's own requirements. Parent assessment exposes no child traces."""
+        unit = state["work"][work_id]
+        trace = unit.get("requirement_trace")
+        if unit["kind"] != "ticket" or trace is None:
+            return None
+        objective = self.objective(state, work_id)
+        intake = state["work"][objective].get("requirements_intake") or {}
+        draft = intake.get("draft")
+        if draft is None or not self.current_trace(unit, objective, trace, draft):
+            return None
+        ids = set(trace["requirements"])
+        available = self.items(draft)
+        items = sorted((item for item in available if item["id"] in ids), key=lambda item: item["id"])
+        questions = []
+        for question in intake.get("questions", []):
+            linked = sorted(ids.intersection(question["requirements"]))
+            if not linked:
+                continue
+            matches = (question["baseline"] == draft["digest"] or
+                       question.get("item_digests") == requirements.item_digests(question["requirements"], available))
+            questions.append({"id": question["id"], "requirements": linked, "question": question["question"],
+                              "answer": question["answer"], "basis": "current" if matches else "historical"})
+        scope = {"objective": objective, "requirements": items, "questions": questions}
+        return {**scope, "digest": approval.digest(scope)}
+
     def read_pinned(self, relative: str, digest: str) -> bytes:
         try:
             raw = (self.k.aew_root / relative).read_bytes()
@@ -128,13 +160,18 @@ class RequirementIntake:
             body, digest = requirements.baseline(objective, version, items)
             open_ids = {identifier for question in intake.get("questions", []) if question["answer"] is None
                         for identifier in question["requirements"]}
+            unbound = [question for question in intake.get("questions", []) if "item_digests" not in question
+                       and question["baseline"] == previous["digest"]]
+            previous_items = self.items(previous) if open_ids or unbound else []
             if open_ids:
-                before = requirements.item_digests(sorted(open_ids), self.items(previous))
+                before = requirements.item_digests(sorted(open_ids), previous_items)
                 after = requirements.item_digests(sorted(open_ids), items)
                 if before != after:
                     raise GateUnsatisfied("answer questions before changing or removing their requirements",
                                           requirements=sorted(identifier for identifier in open_ids
                                                               if before.get(identifier) != after.get(identifier)))
+            for question in unbound:
+                question["item_digests"] = requirements.item_digests(question["requirements"], previous_items)
             base_path = f"work/{objective}/requirements-v{version}"
             pointer = {"version": version, "digest": digest, "path": f"{base_path}.json",
                        "brief": f"{base_path}.md", "brief_sha256": sha256_text(brief),
@@ -182,13 +219,15 @@ class RequirementIntake:
             pointer = self._draft(ctx.state, objective, digest, "requirements.ask")
             intake = ctx.state["work"][objective]["requirements_intake"]
             questions = intake.setdefault("questions", [])
-            linked = requirements.trace_ids(identifiers, self.items(pointer))
+            available = self.items(pointer)
+            linked = requirements.trace_ids(identifiers, available)
             for record in questions:
                 if record["answer"] is None and set(record["requirements"]) == set(linked):
                     raise GateUnsatisfied("there is already an open question for these requirements",
                                           question=record["id"])
             record = {"id": f"Q-{len(questions) + 1}", "baseline": pointer["digest"],
-                      "requirements": linked, "question": question,
+                      "requirements": linked, "item_digests": requirements.item_digests(linked, available),
+                      "question": question,
                       "recommendation": recommendation, "alternatives": list(alternatives), "reason": reason,
                       "answer": None}
             questions.append(record)

@@ -101,6 +101,9 @@ def test_opening_intake_invalidates_earlier_unscoped_verification(tmp_path, befo
     environment = {"AEW_LEAD_TOKEN": project.token}
     view = project.ok("gate", "show", ticket)
     assert gate in view["obligations"]["non_waivable"]
+    refused = project.aew("gate", "waive", ticket, "--gate", gate, "--reason", "Ordinary gate waiver",
+                          "--approval-digest", view["gate_approval_digests"][gate], env=environment)
+    assert "needs scoped requirement verification" in refused.error["message"]
     if before_publish:
         denied = project.aew("integrate", "publish", ticket, "--candidate", candidate["candidate"], env=environment)
         assert gate in denied.error["details"]["unmet"]

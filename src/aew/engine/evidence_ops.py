@@ -1838,6 +1838,9 @@ class EvidenceCommands:
                 approval.compare("waive", f"{work_id}/{gate}", binding, approval.gate_digest(gc, gate), work_id=work_id)
                 ref = [f"{work_id}/{gate}@record:{binding}"]
                 if gate in gc["obligations"]["non_waivable"]:
+                    if (gate in self.gates.verification_gates(gc)
+                            and RequirementIntake(self.k).ticket_has_intake(ctx.state, work_id)):
+                        raise GateUnsatisfied(f"{gate} needs scoped requirement verification for {work_id}")
                     raise GateUnsatisfied(f"{gate} is inherited as non-waivable")
                 if gate not in policy.get("waivable_gates", []):
                     raise GateUnsatisfied(f"project policy does not allow waiving {gate}")

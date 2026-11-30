@@ -167,8 +167,11 @@ def test_f8_ordinary_approval_obeys_current_independent_classification(tmp_path,
     child = create_planned_ticket(project, tmp_path, extra=("--parent", objective))
     engine = Engine.discover(project.root)
     draft = engine.requirements_propose(token=project.token, objective=objective, items=ITEMS, brief=BRIEF)
+    engine.requirements_trace(token=project.token, work_id=child, digest=draft["digest"], identifiers=["R-1"],
+                              plan_revision=engine.requirements_show(child)["plan_revision"], reason="Bind the plan")
     worker, _ = assess(project, child)
     worker.submit("plan_assessment", assessment(
+        requirement_trace=[{"requirement": "R-1", "status": "covered", "plan_reference": "step 1"}],
         risk_class={"minimum": minimum, "reason": "The plan crosses a trust boundary", "requires_g3": requires_g3},
     ))
     with pytest.raises(OperatorAuthorizationRequired, match="needs a G3 action binding"):

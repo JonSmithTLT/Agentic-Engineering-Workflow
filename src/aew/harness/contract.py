@@ -485,6 +485,7 @@ WORKER_IDLE = "worker_idle"
 QUIET = "quiet"
 LOOP_WAITING = "loop_waiting"  # A-58 CL-R07: a steering loop stop only the Lead can judge; no run (the wake's `loop`)
 OPERATOR_ANSWER = "operator_answer"
+OPERATOR_CHECKPOINT = "operator_checkpoint"
 TIMED_OUT = "timed_out"  # the wait result's own field, not a ``why``
 
 
@@ -537,12 +538,16 @@ WAKE_GUIDE: dict[str, Wake] = {
         means="the operator answered a requirements question",
         act="read `aew requirements show <unit>` for the objective and reconsider the affected work",
         tell="which question was answered and what it changes"),
+    OPERATOR_CHECKPOINT: Wake(
+        means="AEW recorded a plan acceptance or a completed Ticket",
+        act="read the committed `checkpoints` in this wake",
+        tell="each work item, what changed, and what happens next in one short chat line"),
 }
 WHY: tuple[str, ...] = tuple(WAKE_GUIDE)
 WAITED_ON: tuple[str, ...] = (RUN_ENDED, TEST_FAILED, OUT_OF_SCOPE, WORKER_IDLE)
 # The reasons only a push wake gives: a wait is about runs, and these are not a run's news. `worker_message` is in
 # neither list until messaging is on.
-PUSHED_ONLY: tuple[str, ...] = (QUIET, LOOP_WAITING, OPERATOR_ANSWER)
+PUSHED_ONLY: tuple[str, ...] = (QUIET, LOOP_WAITING, OPERATOR_ANSWER, OPERATOR_CHECKPOINT)
 # The timed-out action in two parts, so the wait command sits right after the default one (E122 review, m2).
 WAIT_AGAIN = "wait again with `harness_wait`"
 WAIT_OR_ELSE = ("steer a run (`aew harness send`) or interrupt it (`aew harness interrupt`), or ask the operator, "

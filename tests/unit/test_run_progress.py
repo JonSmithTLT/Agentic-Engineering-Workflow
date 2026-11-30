@@ -376,7 +376,7 @@ def test_the_why_enum_is_closed_and_the_poll_detects_four():
                      "loop_waiting", "operator_answer")
     # a wait is about runs: the reasons only a push wake gives, and `worker_message` until messaging is on, aren't in it
     assert set(P.DETECTED_IN_POLL) == set(P.WHY) - {P.WORKER_MESSAGE, *K.PUSHED_ONLY}
-    assert set(K.PUSHED_ONLY) == {P.QUIET, K.LOOP_WAITING, K.OPERATOR_ANSWER}
+    assert set(K.PUSHED_ONLY) == {P.QUIET, K.LOOP_WAITING, K.OPERATOR_ANSWER, K.OPERATOR_CHECKPOINT}
 
 
 def test_the_digests_state_at_its_bounds_stays_far_below_the_meters_cap():

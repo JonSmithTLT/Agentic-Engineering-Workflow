@@ -140,7 +140,7 @@
           "properties": {
             "kind": {"const": "work.binding"},
             "id": {"type": "string"},
-            "field": {"enum": ["parent", "role_plan"]}
+            "field": {"enum": ["parent", "role_plan", "accepted_plan"]}
           }
         },
         {

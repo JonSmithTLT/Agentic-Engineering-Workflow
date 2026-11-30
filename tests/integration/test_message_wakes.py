@@ -7,9 +7,11 @@ import json
 import threading
 
 import pytest
+from aewflow import complete_investigation, create_investigation, sample_project
 from test_coordination_store import world
 from test_message_send import broker, cli
 
+from aew.engine.api import Engine
 from aew.harness import bridge
 from aew.harness import contract as K
 from aew.harness import progress as P
@@ -118,6 +120,36 @@ def test_operator_answer_is_redelivered_when_the_admitting_session_is_lost(tmp_p
     assert shape(poster)["operator_answers"] == [{"objective": "S-0001", "question": "Q-1", "decision": "D-0001"}]
     poster.delivered = True
     second.tick()
+    restart(3).tick()
+    assert len(poster.attempts) == 2
+
+
+def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path):
+    project = sample_project(tmp_path)
+    engine = Engine.discover(project.root)
+    poster = Poster()
+    checkpoint_start = project.rev()
+    ticket = create_investigation(project, tmp_path)
+    complete_investigation(project, ticket)
+
+    def restart(generation):
+        return W.WakeQueue(engine.aew_root, poster=poster, state=engine.store.current, quiet_s=lambda: 10000,
+                           clock=lambda: 100.0, new_id=poster.new_id, generation=generation,
+                           messages=lambda: {"awaiting_lead": [], "omitted": 0}, checkpoint_start=checkpoint_start)
+
+    restart(1).tick()
+    assert shape(poster)["why"] == [K.OPERATOR_CHECKPOINT]
+    checkpoints = shape(poster)["checkpoints"]
+    assert [(c["work_id"], c["change"]) for c in checkpoints] == [(ticket, "Plan accepted"),
+                                                                        (ticket, "Ticket completed")]
+    assert checkpoints[0]["revision"] < checkpoints[1]["revision"]
+    poster.target = "session-b"
+    resumed = restart(2)
+    resumed.tick()
+    assert shape(poster)["checkpoints"] == checkpoints
+    assert f"{ticket} — Plan accepted." in poster.attempts[-1][2]
+    poster.delivered = True
+    resumed.tick()
     restart(3).tick()
     assert len(poster.attempts) == 2
 

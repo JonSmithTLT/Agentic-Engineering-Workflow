@@ -909,10 +909,11 @@
       "properties": {
         "plan_assessment_disposition": {
           "type": "object",
-          "required": ["assessment", "decision"],
+          "required": ["assessment", "assessment_integrity", "decision"],
           "additionalProperties": false,
           "properties": {
             "assessment": {"type": "string", "minLength": 1},
+            "assessment_integrity": {"$ref": "#/$defs/sha256"},
             "decision": {"type": "string", "pattern": "^D-[0-9]{4,}$"},
             "risk_class": {"type": "integer", "minimum": 1, "maximum": 4},
             "dismissed_findings": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}

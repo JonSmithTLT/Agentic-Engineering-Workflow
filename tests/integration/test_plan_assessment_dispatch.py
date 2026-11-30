@@ -21,7 +21,7 @@ from invariants import assert_control_invariants
 
 from aew.engine import gate_ops
 from aew.engine.api import Engine
-from aew.errors import GateUnsatisfied, OperatorAuthorizationRequired
+from aew.errors import ChangedSinceRead, OperatorAuthorizationRequired
 from aew.knowledge import evidence as E
 from aew.knowledge.manifest import DEFAULT_GATES
 
@@ -146,16 +146,18 @@ def test_independent_class_floor_and_material_findings_block_dispatch(tmp_path):
     assert result["details"]["reason_codes"] == ["PLAN_ASSESSMENT_FINDINGS", "PLAN_CLASS_TOO_LOW"]
     engine = Engine.discover(p.root)
     args = {"work_id": ticket, "assessment_id": record["evidence"], "reason": "the public interface is unchanged"}
+    binding = engine.plan_assessment_approval(ticket, record["evidence"])["binding"]
     with pytest.raises(OperatorAuthorizationRequired):
         engine.plan_assessment_decide(**args, risk_class=1, authorization=None)
     operator = {"authorized_by": "operator-tty"}
-    engine.plan_assessment_decide(**args, risk_class=1, authorization=operator)
+    engine.plan_assessment_decide(**args, risk_class=1, authorization=operator, binding=binding)
     assert refused(p, "work", "assign", ticket)["details"]["reason_codes"] == ["PLAN_ASSESSMENT_FINDINGS"]
-    engine.plan_assessment_decide(**args, dismiss="A1", authorization=operator)
+    binding = engine.plan_assessment_approval(ticket, record["evidence"])["binding"]
+    engine.plan_assessment_decide(**args, dismiss="A1", authorization=operator, binding=binding)
     assert p.ok("dispatch", "explain", ticket, "--entrypoint", "work.assign")["allowed"]
     plan_unit(p, tmp_path, ticket, "A revised plan.\n", reason="changed approach")
-    with pytest.raises(GateUnsatisfied, match="not the current assessment"):
-        engine.plan_assessment_decide(**args, dismiss="A1", authorization=operator)
+    with pytest.raises(ChangedSinceRead, match="changed since read"):
+        engine.plan_assessment_decide(**args, dismiss="A1", authorization=operator, binding=binding)
 
 
 @pytest.mark.parametrize(("minimum", "requires_g3"), [(3, False), (2, True)])
@@ -166,10 +168,12 @@ def test_an_assessment_requiring_g3_cannot_be_decided_by_the_terminal_fallback(t
     record = role.submit(E.PLAN_ASSESSMENT, assessment(
         risk_class={"minimum": minimum, "reason": "a trust boundary changes", "requires_g3": requires_g3},
     ))
+    engine = Engine.discover(p.root)
+    binding = engine.plan_assessment_approval(ticket, record["evidence"])["binding"]
     with pytest.raises(OperatorAuthorizationRequired, match="requires a G3 action binding"):
-        Engine.discover(p.root).plan_assessment_decide(
+        engine.plan_assessment_decide(
             work_id=ticket, assessment_id=record["evidence"], risk_class=1,
-            reason="disputed class", authorization={"authorized_by": "operator-tty"},
+            reason="disputed class", authorization={"authorized_by": "operator-tty"}, binding=binding,
         )
 
 

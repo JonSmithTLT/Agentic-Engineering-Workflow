@@ -608,15 +608,22 @@ def _staffing(a: argparse.Namespace) -> str:
 def _decide_assessment(a: argparse.Namespace) -> Any:
     from aew import operator
     from aew.errors import PermissionDenied
+    from aew.harness.event_spool import clean
 
-    choice = f"class {a.risk_class}" if a.risk_class is not None else f"dismiss finding {a.dismiss}"
-    reply = operator.answer(f"Assessment {a.assessment} on {a.work_id}: {choice}",
+    engine = _engine(a)
+    shown = engine.plan_assessment_approval(a.work_id, a.assessment)
+    risk = shown["assessment"].get("risk_class") or {}
+    finding = clean(next((f["summary"] for f in shown["assessment"]["findings"] if f["id"] == a.dismiss), None))
+    choice = f"class {a.risk_class}" if a.risk_class is not None else f"dismiss finding {a.dismiss}: {finding}"
+    reply = operator.answer(f"Assessment {a.assessment} on {a.work_id} plan v{shown['plan_revision']['revision']}\n"
+                            f"Current Class {shown['class']}, assessor minimum {risk.get('minimum')}\n"
+                            f"{choice}\nApproval digest {shown['binding']}",
                             purpose="record the disposition of this exact assessment")
     if reply.authorization is None:
         raise PermissionDenied("the operator declined the disposition")
-    return _engine(a).plan_assessment_decide(work_id=a.work_id, assessment_id=a.assessment, reason=a.reason,
-                                             authorization=reply.authorization, risk_class=a.risk_class,
-                                             dismiss=a.dismiss)
+    return engine.plan_assessment_decide(work_id=a.work_id, assessment_id=a.assessment, reason=a.reason,
+                                         authorization=reply.authorization, risk_class=a.risk_class,
+                                         dismiss=a.dismiss, binding=shown["binding"])
 
 
 def _add_approval(parser: argparse.ArgumentParser) -> None:

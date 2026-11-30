@@ -9,6 +9,7 @@ from aewflow import (
     Role,
     complete_investigation,
     create_investigation,
+    create_planned_ticket,
     create_unit,
     dispatch,
     parent_verify,
@@ -93,6 +94,30 @@ def _approval_case(project, tmp_path, monkeypatch, op, *, changed):
         path = engine.aew_root / proposal["path"]
         if changed:
             path.write_bytes(path.read_bytes() + b"\nchanged after review\n")
+    elif op == "plan.assessment_decide":
+        from test_plan_assessment_dispatch import assess, assessment
+
+        project = sample_project(tmp_path / "assessment")
+        engine = Engine.discover(project.root)
+        wid = create_planned_ticket(project, tmp_path)
+        role, _ = assess(project, wid)
+        record = role.submit("plan_assessment", assessment(
+            risk_class={"minimum": 2, "reason": "potential compatibility change", "requires_g3": False},
+        ))
+        assessment_id = record["evidence"]
+        shown = engine.plan_assessment_approval(wid, assessment_id)
+        plan_unit(project, tmp_path, wid, "Use another approach.\n", reason="New project evidence")
+        args = {"work_id": wid, "assessment_id": assessment_id, "risk_class": 1,
+                "reason": "the public interface is unchanged", "authorization": {"authorized_by": "operator-tty"}}
+        before = (project.rev(), control_bytes(project))
+        with pytest.raises(ChangedSinceRead) as missing:
+            engine.plan_assessment_decide(**args)
+        assert missing.value.details["reason"] == "missing_binding"
+        with pytest.raises(ChangedSinceRead) as stale:
+            engine.plan_assessment_decide(**args, binding=shown["binding"])
+        assert stale.value.details["reason"] == "changed_since_read"
+        assert (project.rev(), control_bytes(project)) == before
+        return
     elif op in {"work.cancel", "work.close"}:
         wid = create_unit(project, "story", "Parent whose children change", cls=0)
         plan_unit(project, tmp_path, wid)

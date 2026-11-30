@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from aew.engine import gates, hierarchy
+from aew.engine import approval, gates, hierarchy
 from aew.engine.dispatch import Blocker, GuardRegistration
 from aew.errors import GateUnsatisfied, NotFound, OperatorAuthorizationRequired, UsageError
 from aew.knowledge import evidence
@@ -73,7 +73,8 @@ class PlanAssurance:
                             f"{work_id}'s assessment predates the independent risk classification; "
                             "propose and assess a new plan revision", details)]
         disposition = unit.get("plan_assessment_disposition") or {}
-        if disposition.get("assessment") != record["id"]:
+        if (disposition.get("assessment") != record["id"]
+                or disposition.get("assessment_integrity") != record["integrity"]):
             disposition = {}
         minimum_class = disposition.get("risk_class", risk["minimum"])
         blockers = []
@@ -88,9 +89,28 @@ class PlanAssurance:
                                     {**details, "findings": findings}))
         return blockers
 
+    def approval_subject(self, work_id: str, assessment_id: str) -> dict[str, Any]:
+        subject = self._approval_subject(self.k.store.current(), work_id)
+        if subject is None or subject["assessment_id"] != assessment_id:
+            raise GateUnsatisfied(f"{assessment_id} is not the current assessment of {work_id}")
+        return subject
+
+    def _approval_subject(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        unit = state["work"].get(work_id)
+        if unit is None:
+            raise NotFound(f"no work unit {work_id}")
+        records, problems = evidence.scan(self.k.aew_root, work_id)
+        record = evidence.counting_assessment(records, unit.get("plan"))
+        if problems or record is None:
+            return None
+        subject = {"assessment_id": record["id"], "assessment_integrity": record["integrity"],
+                   "plan_revision": record["plan_revision"], "class": gates.effective_class(state, work_id),
+                   "assessment": record["assessment"], "disposition": unit.get("plan_assessment_disposition")}
+        return {**subject, "binding": approval.digest(subject)}
+
     def decide(
         self, *, work_id: str, assessment_id: str, reason: str, authorization: dict[str, str] | None,
-        risk_class: int | None = None, dismiss: str | None = None,
+        risk_class: int | None = None, dismiss: str | None = None, binding: str | None = None,
     ) -> dict[str, Any]:
         """Record the operator's disposition of a current assessment, without editing the assessor's evidence."""
         if (risk_class is None) == (dismiss is None) or not reason.strip():
@@ -98,31 +118,30 @@ class PlanAssurance:
         if risk_class is not None and (type(risk_class) is not int or not 1 <= risk_class <= 4):
             raise UsageError("the adjudicated class must be between 1 and 4")
         with self.k.operator_txn(authorization, "plan.assessment_decide", reason=reason) as ctx:
-            unit = ctx.state["work"].get(work_id)
-            if unit is None:
-                raise NotFound(f"no work unit {work_id}")
-            records, problems = evidence.scan(self.k.aew_root, work_id)
-            record = evidence.counting_assessment(records, unit.get("plan"))
-            if problems or record is None or record["id"] != assessment_id:
-                raise GateUnsatisfied(f"{assessment_id} is not the current assessment of {work_id}",
-                                      reason="plan_assessment_moved", problems=problems)
-            risk = record["assessment"].get("risk_class") or {}
+            subject = self._approval_subject(ctx.state, work_id)
+            current_binding = subject["binding"] if subject and subject["assessment_id"] == assessment_id else None
+            approval.compare("plan.assessment_decide", assessment_id, binding, current_binding, work_id=work_id)
+            assert subject is not None
+            unit = ctx.state["work"][work_id]
+            assessment = subject["assessment"]
+            risk = assessment.get("risk_class") or {}
             minimum = risk.get("minimum")
             if minimum is None:
                 raise GateUnsatisfied(f"{assessment_id} has no independent risk classification")
-            current = gates.effective_class(ctx.state, work_id)
+            current = subject["class"]
             # The G3 endpoint's currently adopted action set carries steering mode only. A local terminal
             # decision must never substitute for a protected class on either side of a dispute.
             if risk.get("requires_g3") is not False or max(current, minimum, risk_class or 0) >= 3:
                 raise OperatorAuthorizationRequired("this assessment decision requires a G3 action binding",
                                                     reason="plan_assessment_g3_required")
             if dismiss is not None and not any(f["id"] == dismiss and f["required"]
-                                               for f in record["assessment"]["findings"]):
+                                               for f in assessment["findings"]):
                 raise NotFound(f"{assessment_id} has no material finding {dismiss}")
             previous = unit.get("plan_assessment_disposition") or {}
-            context: dict[str, Any] = (
-                previous if previous.get("assessment") == assessment_id else {"assessment": assessment_id}
-            )
+            integrity = subject["assessment_integrity"]
+            context: dict[str, Any] = {"assessment": assessment_id, "assessment_integrity": integrity}
+            if previous.get("assessment") == assessment_id and previous.get("assessment_integrity") == integrity:
+                context.update(previous)
             if risk_class is not None:
                 context["risk_class"] = risk_class
                 choice = f"class {risk_class}"
@@ -133,7 +152,7 @@ class PlanAssurance:
                 choice = f"dismissed {dismiss}"
             decision = self.k.new_decision(
                 ctx, "plan_assessment_disposition", f"{work_id} {assessment_id}: {choice}", work_unit=work_id,
-                evidence_refs=[assessment_id], reason=reason,
+                evidence_refs=[f"{assessment_id}@record:{integrity}"], reason=reason,
             )
             context["decision"] = decision
             unit["plan_assessment_disposition"] = context

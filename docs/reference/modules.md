@@ -426,6 +426,7 @@ None.
 - `aew.harness.bridge`
 - `aew.harness.contract`
 - `aew.harness.delivery`
+- `aew.harness.event_spool`
 - `aew.operator`
 - `aew.priority_levels`
 - `aew.surface.context`
@@ -1183,6 +1184,7 @@ None.
 
 ### `aew.engine.plan_assurance`
 
+- `aew.engine.approval`
 - `aew.engine.base`
 - `aew.engine.dispatch`
 - `aew.engine.gates`

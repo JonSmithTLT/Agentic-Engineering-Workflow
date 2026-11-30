@@ -59,7 +59,7 @@ def map_arguments(read: str) -> tuple[str, ...]:
     """The arguments the `map` tool's ``read`` takes: its bridge row's, and for `show` the Ticket whose scope it reads
     (register F15.8, PR A2; ``contract.MAP_OPERATIONS`` owns the rows)."""
     row = tuple(contract.MAP_ALL_OPERATIONS[contract.MAP_PREFIX + read])
-    return (*row, *contract.MAP_SHOW_EXTRA) if read == "show" else row
+    return (*row, *contract.MAP_SHOW_EXTRA) if read in {"show", "symbol", "outline"} else row
 
 
 def _check_map(arguments: dict[str, Any]) -> None:
@@ -73,8 +73,7 @@ def _check_map(arguments: dict[str, Any]) -> None:
     if read == "show" and ("work_id" in arguments) != (arguments.get("scope") == "ticket"):
         violations.append("work_id: required with scope ticket, and taken only with it")
     if violations:
-        raise AdapterInputError("INVALID_ARGUMENTS", "map: show takes section, or scope ticket with work_id; search "
-                                                     "takes text, with kind and limit", violations=violations)
+        raise AdapterInputError("INVALID_ARGUMENTS", f"map: invalid arguments for read {read}", violations=violations)
 
 
 def _check_resolve(arguments: dict[str, Any]) -> None:

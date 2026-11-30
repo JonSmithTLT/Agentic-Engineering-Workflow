@@ -1,11 +1,12 @@
-**UAT profile.** The November 24 codebase mapping audit guides this bounded C/C++ syntax slice. Adopt
+**UAT profile.** The November 24 codebase mapping audit guides this bounded C/C++ and Python syntax slice. Python
+covers the Python-Markdown UAT story. Adopt
 `maps.reads: structural` and `maps.symbols: ctags` in the test project's execution policy. A fresh Lead session
 offers `map` reads `symbol` and `outline`. A freshly launched worker with `context.read` can run
 `aew map symbol NAME` and `aew map outline PATH` through its own bridge. An existing run keeps its launch snapshot.
 
 Queries use the requested Git commit or the worker's invocation base. The shipped Universal Ctags pin is verified
 before a Linux bubblewrap process reads the selected regular blobs under generated names. The answer reports the
-source commit and tree, the extractor pin, the C/C++ syntax profile, scope, omissions, and approximate
+source commit and tree, the extractor pin, the syntax profile, scope, omissions, and approximate
 `AGENT_REACHABLE_DERIVED` observations. The existing structural answer shape carries the results. A repository with
 an unavailable extractor still offers its structural reads. Calls, resolved types, and macro expansion are
 unsupported in this profile. Qualification and broader deployment stay subject to the measured-value gate.

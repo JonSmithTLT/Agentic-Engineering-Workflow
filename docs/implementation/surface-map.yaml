@@ -1660,19 +1660,19 @@ commands:
     users: [operator, lead, worker]
     journeys: []
     mutates: "no"
-    mutates_basis: "reads bounded approximate C/C++ symbol facts from Git objects with the contained extractor"
-    probe: [map, symbol, main, --json]
+    mutates_basis: "reads bounded approximate symbol facts from Git objects with the contained extractor"
+    probe: [map, symbol, main, --limit, "10", --commit, HEAD, --work, T-0001, --json]
     relayed: contained-lead
-    refusals: [PERMISSION_DENIED, PROJECT_NOT_FOUND, STALE_AUTHORITY, USAGE]
+    refusals: [NOT_FOUND, PERMISSION_DENIED, PROJECT_NOT_FOUND, STALE_AUTHORITY, USAGE]
   - name: map outline
     home: product
     users: [operator, lead, worker]
     journeys: []
     mutates: "no"
-    mutates_basis: "reads the approximate outline of one tracked C/C++ source file at the reader's basis"
-    probe: [map, outline, src/main.c, --json]
+    mutates_basis: "reads the approximate outline of one tracked source file at the reader's basis"
+    probe: [map, outline, src/main.c, --limit, "10", --commit, HEAD, --work, T-0001, --json]
     relayed: contained-lead
-    refusals: [PERMISSION_DENIED, PROJECT_NOT_FOUND, STALE_AUTHORITY, USAGE]
+    refusals: [NOT_FOUND, PERMISSION_DENIED, PROJECT_NOT_FOUND, STALE_AUTHORITY, USAGE]
   - name: map diff
     home: diagnostic
     users: [operator, lead]

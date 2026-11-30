@@ -1,4 +1,4 @@
-"""UAT slice for committed, scope-bounded C/C++ syntax reads."""
+"""UAT slice for committed, scope-bounded syntax reads."""
 
 import json
 from dataclasses import replace
@@ -6,12 +6,15 @@ from dataclasses import replace
 from aewflow import sample_project
 from test_map_query import ctx, g, make_repo
 
+from aew.cli.main import main
 from aew.engine.api import Engine
 from aew.harness import bridge, contract
-from aew.harness.containment import layout
 from aew.maps import query, semantic
 from aew.maps.canonical import sha256
 from aew.surface import contract as surface
+from aew.surface.context import SurfaceContext, switches_for
+from aew.surface.run import run_tool
+from aew.util import dump_yaml, load_yaml
 
 
 def test_symbol_reads_use_committed_blobs_and_preserve_their_path_and_scope(tmp_path, monkeypatch):
@@ -26,7 +29,7 @@ def test_symbol_reads_use_committed_blobs_and_preserve_their_path_and_scope(tmp_
     binary = tmp_path / "provider"
     binary.write_bytes(b"fixture extractor")
     digest = sha256(binary.read_bytes())
-    monkeypatch.setattr(layout, "find_bwrap", lambda: "/unused")
+    monkeypatch.setattr(semantic, "_sandbox", lambda: "/unused")
     monkeypatch.setattr(semantic, "_provider", lambda: (binary, {"id": "fixture", "version": "1", "sha256": digest}))
 
     def run(_bwrap, scratch, names, _deadline):
@@ -42,12 +45,14 @@ def test_symbol_reads_use_committed_blobs_and_preserve_their_path_and_scope(tmp_
     assert [(row["path"], row["line"]) for row in got["items"]] == [("src/copy.c", 1), ("src/main.c", 1)]
     assert got["basis"]["commit"] == original
     assert got["freshness"]["semantic"]["extractor"]["sha256"] == digest
-    assert got["omitted"]["by_scope"] == 1 and got["omitted"]["by_cap"] == 1
+    assert got["omitted"]["by_scope"] == 1 and got["coverage"]["skipped"] == {"lfs_pointer": 1}
     assert not got["coverage"]["complete"]
     assert query.serve(basis, "map.symbol", {"text": "worktree_only"})["terminal"] == "NOT_SUPPORTED"
-    outline = query.serve(basis, "map.outline", {"text": "src/main.c"})
+    outline = query.serve(basis, "map.outline", {"text": "./src/main.c"})
     assert outline["coverage"]["complete"] and [row["name"] for row in outline["items"]] == ["run_job"]
     assert query.serve(basis, "map.outline", {"text": "src/nonexistent.c"})["terminal"] == "NOT_FOUND"
+    hidden = query.serve(basis, "map.outline", {"text": "other/missing.c"})
+    assert hidden["terminal"] == "NOT_SUPPORTED" and "outside" in hidden["coverage"]["cause"]
 
 
 def test_opt_in_is_pinned_at_worker_launch_and_leaves_the_existing_map_schema_intact(tmp_path):
@@ -64,3 +69,54 @@ def test_opt_in_is_pinned_at_worker_launch_and_leaves_the_existing_map_schema_in
                             ({surface.MAPS, surface.MAP_SYMBOLS}, ["show", "search", "symbol", "outline"])):
         assert surface.catalog(frozenset(switches))["map"].input_schema["properties"]["read"]["enum"] == names
     assert project.aew("map", "symbol", "main", "--json").json["terminal"] == "NOT_SUPPORTED"
+
+
+def test_selected_cpp_suffix_and_answer_byte_cap(tmp_path, monkeypatch):
+    sources = {f"src/{number:02d}{'x' * 170}.C": b"namespace store { int version() { return 1; } }\n"
+               for number in range(8)}
+    repo = make_repo(tmp_path / "repo", sources)
+    binary = tmp_path / "provider"
+    binary.write_bytes(b"fixture")
+    digest = sha256(binary.read_bytes())
+    monkeypatch.setattr(semantic, "_sandbox", lambda: "/unused")
+    monkeypatch.setattr(semantic, "_provider", lambda: (binary, {"id": "fixture", "version": "1", "sha256": digest}))
+
+    def run(_bwrap, _scratch, names, _deadline):
+        [filename] = names
+        assert filename.endswith(".C")
+        return json.dumps({"_type": "tag", "path": filename, "name": "version", "scope": "store", "line": 1}).encode()
+
+    monkeypatch.setattr(semantic, "_run", run)
+    monkeypatch.setattr(query, "MAX_ANSWER_BYTES", 3000)
+    basis = replace(ctx(repo, repo / ".aew"), symbols=True)
+    answer = query.serve(basis, "map.symbol", {"text": "store::version"})
+    assert 0 < len(answer["items"]) < len(sources)
+    assert answer["omitted"]["by_budget"] > 0 and not answer["coverage"]["complete"]
+
+
+def test_opted_in_cli_and_typed_lead_share_the_same_python_map_facts(tmp_path, monkeypatch, capsys):
+    project = sample_project(tmp_path)
+    policy = project.root / ".aew/policy/execution.yaml"
+    doc = load_yaml(policy.read_text(encoding="utf-8"))
+    doc["maps"].update(reads="structural", symbols="ctags")
+    policy.write_text(dump_yaml(doc), encoding="utf-8")
+    project.pin_policy()
+    engine = Engine.discover(project.root)
+    calls = []
+
+    def definitions(_repo, commit, *, name=None, path=None, scope=()):
+        calls.append((name, path, scope))
+        return semantic.Symbols([{"name": "plus", "path": "calc/core.py", "line": 1,
+                                  "at": {"commit": commit}, "language": "Python"}], files=1,
+                                provider={"id": "fixture", "version": "1", "sha256": "1" * 64})
+
+    monkeypatch.setattr(semantic, "definitions", definitions)
+    context = SurfaceContext.outside_session(switches=switches_for(engine))
+    for read, text in (("symbol", "plus"), ("outline", "calc/core.py")):
+        assert main(["-C", str(project.root), "map", read, text, "--json"]) == 0
+        cli = json.loads(capsys.readouterr().out)
+        typed = run_tool(engine, context, "map", {"read": read, "text": text})
+        assert typed["ok"] and typed["result"]["terminal"] == "SATISFIED"
+        assert cli["items"] == typed["result"]["items"]
+        assert cli["basis"]["commit"] == typed["result"]["basis"]["commit"]
+    assert calls == [("plus", None, ()), ("plus", None, ()), (None, "calc/core.py", ()), (None, "calc/core.py", ())]

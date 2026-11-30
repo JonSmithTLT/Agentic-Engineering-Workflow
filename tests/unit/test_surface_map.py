@@ -252,7 +252,7 @@ def worker_commands() -> set[str]:
 
     local = {" ".join(command.strip("`").split()[1:3]) for op, command in OPERATION_COMMANDS.items()
              if op not in bridge.OPERATIONS}
-    bridged = bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_OPERATIONS
+    bridged = bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_ALL_OPERATIONS
     return {op.replace(".", " ") for op in bridged} | local
 
 

@@ -64,8 +64,6 @@ EXEMPT = {
     "src/aew/engine/custody_ops.py:159": "the command word comes from a value: test_operator_terminal_refusals_parse",
     "src/aew/cli/capability_commands.py:145": "the command word comes from a value: "
                                               "test_each_capability_change_names_a_capability_command",
-    "src/aew/harness/contract.py:406": "the command words come from bridge.MAP_OPERATIONS: "
-                                       "test_the_worker_map_reads_line_names_real_commands",
 }
 
 
@@ -345,8 +343,7 @@ def test_each_capability_change_names_a_capability_command() -> None:
 
 
 def test_the_worker_map_reads_line_names_real_commands() -> None:
-    """Blind spot 1 again (a run's map-reads rule, ``aew {op}`` from ``bridge.MAP_OPERATIONS``; register F15.8): every
-    command the line renders is a real `aew` command."""
+    """The structural map guidance stays aligned with the structural bridge rows."""
     from aew.harness.bridge import MAP_OPERATIONS
 
     [line] = [rule for rule in K.run_rules(K.LaunchContract(

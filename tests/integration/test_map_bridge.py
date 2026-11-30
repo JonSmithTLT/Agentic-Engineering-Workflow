@@ -186,6 +186,31 @@ def test_a_worker_read_never_changes_selection_and_agrees_with_the_leads_read_at
 # ------------------------------------------------------------------------------------------- the supervisor's handler
 
 
+def test_worker_syntax_reads_use_the_launch_basis_and_reject_an_override(tmp_path):
+    lab = HarnessLab.create(sample_project(tmp_path), tmp_path, policy={
+        **POLICY, "maps": {"reads": "structural", "symbols": "ctags"},
+    })
+    try:
+        project = lab.project
+        ticket = create_investigation(project, tmp_path)
+        invocation = lab.lead("work", "dispatch", ticket)["invocation"]
+        project.lead("work", "transition", ticket, "--to", "RUNNING")
+        base = Engine.discover(project.root).store.read()["invocations"][invocation]["snapshot"]["base_revision"]
+        lab.script(invocation, [{"do": "aew", "args": ["map", "symbol", "main", "--json"]},
+                                {"do": "aew", "args": ["map", "outline", "calc/core.py", "--json"]},
+                                {"do": "aew", "args": ["map", "outline", "calc/core.py", "--commit", "HEAD"]}])
+        run = lab.lead("harness", "launch", invocation)["run"]
+        assert lab.wait(run)["status"] == "ended_without_evidence"
+        for index, op in enumerate(("map.symbol", "map.outline")):
+            answered = lab.step(run, index)["stdout_json"]
+            assert answered["op"] == op and answered["basis"]["chosen_by"] == query.INVOCATION_BASE
+            assert answered["basis"]["commit"] == base and answered["observation"] == "static_inference"
+        refused = lab.step(run, 2)
+        assert refused["exit"] and "worker_basis" in refused["stdout"] + refused["stderr"]
+    finally:
+        lab.cleanup()
+
+
 def test_the_supervisors_map_read_holds_no_serialization_while_it_answers(tmp_path, monkeypatch):
     """m5 of #576's review: `Supervisor._map_read` takes the bridge's serialization only for the credential check and
     the state read, so while a map read is still answering (here `query.serve` blocks), `check run` is served. The

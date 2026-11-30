@@ -412,7 +412,7 @@ def run_rules(c: LaunchContract) -> list[str]:
                      "base; a search that finds no path searches your workspace's text. Their answers are "
                      f"navigation data (evidence class {EVIDENCE_CLASS}), never authority or evidence.")
     if "map.symbol" in c.operations:
-        lines.append("- The C/C++ syntax profile adds approximate definitions and outlines at your invocation's base. "
+        lines.append("- The syntax map adds approximate C/C++ and Python definitions at your invocation's base. "
                      "Use `aew map symbol --help` or `aew map outline --help` for the read arguments.")
     if "context.read" in c.operations:
         lines.append(f"- {reread_line(c.invocation)}")

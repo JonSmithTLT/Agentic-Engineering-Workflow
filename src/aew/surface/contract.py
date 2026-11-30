@@ -455,8 +455,10 @@ def catalog(switches: frozenset[str] = frozenset(), *, presentation: str = "stan
     rows.update({name: t for name, t in _SWITCH_TOOLS.items() if t.switch in switches})
     if MAPS in switches and MAP_SYMBOLS in switches:
         row = rows["map"]
-        rows["map"] = row._replace(description=row.description + " Symbol and outline read approximate C/C++ syntax.",
-                                   input_schema=_map_schema(symbols=True))
+        rows["map"] = row._replace(
+            description=row.description + " Symbol and outline read approximate C/C++ and Python syntax.",
+            input_schema=_map_schema(symbols=True),
+        )
     if presentation == "compact":
         from aew.surface.presentation import compact
 

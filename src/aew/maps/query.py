@@ -176,8 +176,9 @@ def _answer(ctx: Context, op: str, subject: dict[str, Any], terminal: str, *, ba
         freshness = {"structural": fresh}
         if semantic_freshness is not None:
             freshness["semantic"] = semantic_freshness
+        reported = {**coverage, "complete": False} if semantic_freshness and omitted["by_budget"] else coverage
         return {"schema": SCHEMA, "op": op, "subject": subject, "terminal": terminal, "basis": basis,
-                "evidence_class": EVIDENCE_CLASS, "observation": observation, "coverage": coverage,
+                "evidence_class": EVIDENCE_CLASS, "observation": observation, "coverage": reported,
                 "freshness": freshness, "map": _map_field(record, why), "items": items,
                 "locators": [loc for loc in map(_locator, items) if loc is not None], "omitted": omitted,
                 "limits": {"answer_bytes": MAX_ANSWER_BYTES, **(limits or {})}, "next": _next(record, fresh),
@@ -224,7 +225,7 @@ def capabilities(*, symbols: bool = False) -> dict[str, Any]:
            "evaluation": "unevaluated"}
     if symbols:
         out["operations"].update(dict.fromkeys(MAP_SEMANTIC_OPERATIONS, "EXPERIMENTAL"))
-        out["observations"][STATIC_INFERENCE] = "C/C++ definitions and outlines, approximate"
+        out["observations"][STATIC_INFERENCE] = "C/C++ and Python definitions and outlines, approximate"
     return out
 
 
@@ -584,28 +585,35 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
     from aew.maps import semantic
 
     text = _check_text(ctx, text, "path" if op == "map.outline" else "any")
+    if op == "map.outline":
+        text = posixpath.normpath(text.replace("\\", "/"))
     limit = _parse_limit(ctx, raw_limit)
     basis, record, why, fresh = _read(ctx)
     subject = {"read": op.removeprefix("map."), "text": render_text(text)}
     if not ctx.symbols:
-        result = semantic.Symbols([], cause="the project has not enabled the C/C++ syntax profile")
+        result = semantic.Symbols([], cause="the project has not enabled the syntax profile")
     elif ctx.scope_paths is None:
         result = semantic.Symbols([], cause="the Ticket scope could not be read")
     else:
         selection = {"path": text} if op == "map.outline" else {"name": text}
         result = semantic.definitions(ctx.repo_root, basis["commit"], scope=ctx.scope_paths, **selection)
-    omitted = {"by_cap": result.skipped + result.omitted + max(0, len(result.items) - limit),
-               "by_scope": result.out_of_scope}
-    complete = not (result.cause or result.exhausted or omitted["by_cap"])
+    omitted: dict[str, Any] = {"by_cap": result.omitted + max(0, len(result.items) - limit)
+                               + sum(result.skipped.get(key, 0) for key in ("input_cap", "blob_size_cap")),
+                               "by_scope": result.out_of_scope}
+    if result.exhausted:
+        omitted["unknown"] = ["by_cap"]
+    complete = not (result.cause or result.exhausted or result.skipped or omitted["by_cap"])
     terminal = (SATISFIED if result.items else NOT_FOUND if complete else
                 EXHAUSTED_BUDGET if result.exhausted else NOT_SUPPORTED)
     provenance = {"status": F.CURRENT if result.provider and not result.cause else F.UNKNOWN,
-                  "tree": basis["tree"], "extractor": result.provider, "configuration": "unconfigured C/C++ syntax"}
+                  "tree": basis["tree"], "extractor": result.provider, "configuration": "unconfigured syntax"}
     return _answer(ctx, op, subject, terminal, basis=basis, record=record, why=why, fresh=fresh,
                    observation=STATIC_INFERENCE, items=result.items[:limit], omitted=omitted,
                    limits={"limit": limit, "files": semantic.MAX_FILES, "seconds": semantic.SECONDS},
-                   coverage={"domain": "regular tracked C/C++ source in the selected scope", "complete": complete,
-                             "files": result.files, "languages": list(semantic.LANGUAGES), "quality": "approximate",
+                   coverage={"domain": "regular tracked source in the selected syntax profile and scope",
+                             "complete": complete,
+                             "files": result.files, "skipped": result.skipped,
+                             "languages": list(semantic.LANGUAGES), "quality": "approximate",
                              "unsupported": ["types", "call resolution", "macro expansion"], "cause": result.cause},
                    semantic_freshness=provenance)
 

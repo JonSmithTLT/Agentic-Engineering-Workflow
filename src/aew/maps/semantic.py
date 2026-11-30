@@ -1,4 +1,4 @@
-"""Bounded C/C++ syntax facts from the Git tree, through the pinned Ctags bundle."""
+"""Bounded syntax facts from the Git tree, through the pinned Ctags bundle."""
 
 from __future__ import annotations
 
@@ -6,10 +6,12 @@ import json
 import os
 import selectors
 import subprocess
+import sys
 import tempfile
 import time
-from dataclasses import dataclass
-from pathlib import Path
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from aew.errors import AEWError
@@ -18,9 +20,11 @@ from aew.maps.canonical import render_text, sha256
 from aew.util import glob_any
 
 PROVIDER = "universal-ctags"
-LANGUAGES = ("C", "C++")
-SUFFIXES = frozenset({".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"})
-OPTIONS = ("--options=NONE", "--output-format=json", "--languages=C,C++", "--fields=+nKls",
+LANGUAGES = ("C", "C++", "Python")
+# Source extensions from the pinned release. In particular, .C and .c select different parsers.
+SUFFIXES = frozenset({".c", ".h", ".cc", ".cp", ".cpp", ".cxx", ".c++", ".h++", ".hh", ".hp", ".hpp", ".hxx",
+                      ".inl", ".C", ".H", ".CPP", ".CXX", ".py"})
+OPTIONS = ("--options=NONE", "--output-format=json", f"--languages={','.join(LANGUAGES)}", "--fields=+nKls",
            "--extras=-p", "--sort=no", "-f", "-")
 MAX_FILES, MAX_BLOB_BYTES, MAX_INPUT_BYTES = 180, 256 * 1024, 2 * 1024 * 1024
 MAX_OUTPUT_BYTES, SECONDS = 2 * 1024 * 1024, 8.0
@@ -32,7 +36,7 @@ LFS_PREFIX = b"version https://git-lfs.github.com/spec/v1\n"
 class Symbols:
     items: list[dict[str, Any]]
     files: int = 0
-    skipped: int = 0
+    skipped: dict[str, int] = field(default_factory=dict)
     out_of_scope: int = 0
     provider: dict[str, str] | None = None
     cause: str | None = None
@@ -109,13 +113,15 @@ def _parse(data: bytes, staged: dict[str, list[str]], commit: str, name: str | N
         if not paths:
             malformed += 1
             continue
-        qualified = f"{row['scope']}::{row['name']}" if isinstance(row.get("scope"), str) else row["name"]
+        separator = "." if row.get("language") == "Python" else "::"
+        qualified = separator.join((row["scope"], row["name"])) if isinstance(row.get("scope"), str) else row["name"]
         if name is not None and name not in {row["name"], qualified}:
             continue
         facts = {field: render_text(value, 200) for field in ("name", "kind", "scope", "language")
                  if isinstance(value := row.get(field), str)}
         remaining = MAX_ROWS - len(rows)
-        rows.extend({**facts, "path": path, "line": row["line"], "at": {"commit": commit}}
+        rows.extend({**facts, "path": path, "line": row["line"],
+                     "at": {"commit": commit, "blob": row["path"].removeprefix("./").split(".", 1)[0]}}
                     for path in paths[:remaining])
         omitted += max(0, len(paths) - remaining)
     return sorted(rows, key=lambda row: (row["path"], row["line"], row["name"])), malformed, omitted
@@ -124,9 +130,10 @@ def _parse(data: bytes, staged: dict[str, list[str]], commit: str, name: str | N
 def definitions(repo: Path, commit: str, *, path: str | None = None, name: str | None = None,
                 scope: tuple[str, ...] = ()) -> Symbols:
     """A fresh, disposable extraction. Results are approximate syntax and qualify only the named tree."""
-    from aew.harness.containment.layout import find_bwrap
-
-    bwrap = find_bwrap()
+    patterns = list(scope)
+    if path is not None and patterns and not glob_any(path, patterns):
+        return Symbols([], cause="the requested path is outside the Ticket scope")
+    bwrap = _sandbox()
     if bwrap is None:
         return Symbols([], cause="isolated Ctags extraction requires Linux bubblewrap")
     deadline = time.monotonic() + SECONDS
@@ -144,7 +151,7 @@ def definitions(repo: Path, commit: str, *, path: str | None = None, name: str |
             copy = scratch / "ctags"
             copy.write_bytes(binary)
             copy.chmod(0o500)
-            return _extract(repo, commit, path, name, scope, bwrap, scratch, provider, deadline)
+            return _extract(repo, commit, path, name, patterns, bwrap, scratch, provider, deadline)
     except (TimeoutError, subprocess.TimeoutExpired):
         return Symbols([], cause="the extraction budget expired", exhausted=True)
     except (AEWError, OSError) as exc:
@@ -152,11 +159,17 @@ def definitions(repo: Path, commit: str, *, path: str | None = None, name: str |
         return Symbols([], cause="the tree or the contained extractor could not be read", exhausted=expired)
 
 
-def _extract(repo: Path, commit: str, path: str | None, name: str | None, scope: tuple[str, ...], bwrap: str,
+def _sandbox() -> str | None:
+    from aew.harness.containment.layout import find_bwrap
+
+    return find_bwrap() if sys.platform == "linux" else None
+
+
+def _extract(repo: Path, commit: str, path: str | None, name: str | None, patterns: list[str], bwrap: str,
              scratch: Path, provider: dict[str, str], deadline: float) -> Symbols:
-    files, skipped, outside, size = 0, 0, 0, 0
+    files, outside, size = 0, 0, 0
+    skipped: Counter[str] = Counter()
     staged: dict[str, list[str]] = {}
-    patterns = list(scope)
     inputs = scratch / "inputs"
     inputs.mkdir()
     exact_exists = path is None
@@ -165,25 +178,37 @@ def _extract(repo: Path, commit: str, path: str | None, name: str | None, scope:
             if path is not None and entry.path != path:
                 continue
             exact_exists = True
-            suffix = Path(entry.path).suffix.lower()
+            suffix = PurePosixPath(entry.path).suffix
             if patterns and not glob_any(entry.path, patterns):
                 outside += int(suffix in SUFFIXES)
                 continue
             if suffix not in SUFFIXES:
                 if path is not None:
-                    return Symbols([], cause="the file type is outside the C/C++ syntax profile")
+                    return Symbols([], cause="the file type is outside the syntax profile")
                 continue
-            if not entry.regular or not entry.utf8 or entry.size is None or entry.size > MAX_BLOB_BYTES:
-                skipped += 1
+            if not entry.regular:
+                skipped["non_regular"] += 1
+                continue
+            if not entry.utf8:
+                skipped["path_encoding"] += 1
+                continue
+            if entry.size is None:
+                skipped["missing_blob"] += 1
+                continue
+            if entry.size > MAX_BLOB_BYTES:
+                skipped["blob_size_cap"] += 1
                 continue
             if files >= MAX_FILES or size + entry.size > MAX_INPUT_BYTES:
-                skipped += 1
+                skipped["input_cap"] += 1
                 continue
             staged_name = f"{entry.oid}{suffix}"
             if staged_name not in staged:
                 contents = tree.read(entry.path)
-                if contents.startswith(LFS_PREFIX) or b"\0" in contents:
-                    skipped += 1
+                if contents.startswith(LFS_PREFIX):
+                    skipped["lfs_pointer"] += 1
+                    continue
+                if b"\0" in contents:
+                    skipped["binary_blob"] += 1
                     continue
                 (inputs / staged_name).write_bytes(contents)
                 staged[staged_name] = []
@@ -191,11 +216,9 @@ def _extract(repo: Path, commit: str, path: str | None, name: str | None, scope:
             files += 1
             size += entry.size
     if not staged:
-        cause = "the requested path is outside the Ticket scope" if outside and not skipped else None
-        if path is None and not skipped and not outside:
-            cause = "this tree has no C/C++ source in the syntax profile"
-        if not exact_exists:
-            cause = None  # an exact tracked path was absent over a complete listing
-        return Symbols([], skipped=skipped, out_of_scope=outside, provider=provider, cause=cause)
+        cause = "no source in scope could be parsed under the syntax profile" if exact_exists else None
+        return Symbols([], skipped=dict(skipped), out_of_scope=outside, provider=provider, cause=cause)
     rows, malformed, omitted = _parse(_run(bwrap, scratch, sorted(staged), deadline), staged, commit, name)
-    return Symbols(rows, files, skipped + malformed, outside, provider, omitted=omitted)
+    if malformed:
+        skipped["extractor_record"] = malformed
+    return Symbols(rows, files, dict(skipped), outside, provider, omitted=omitted)

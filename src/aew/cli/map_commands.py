@@ -80,7 +80,7 @@ def _bridge_read(op: str, args: dict[str, Any]) -> Any:
         if not isinstance(offered, list) or op in offered:
             raise
         if op in bridge.MAP_SEMANTIC_OPERATIONS and "map.show" in offered:
-            raise PermissionDenied("this run was launched without the C/C++ syntax profile",
+            raise PermissionDenied("this run was launched without the syntax map profile",
                                    reason="map_symbols_off", operation=op) from None
         who = bridge.call("whoami", {})
         if "context.read" in (who.get("operations") or []):
@@ -197,8 +197,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     _add_json(q)
     q.set_defaults(handler=_search)
 
-    for name, subject, help_text in (("symbol", "NAME", "find approximate C/C++ definitions by name"),
-                                    ("outline", "PATH", "show the approximate C/C++ outline of one tracked file")):
+    for name, subject, help_text in (("symbol", "NAME", "find approximate definitions by name"),
+                                    ("outline", "PATH", "show the approximate outline of one tracked file")):
         q = msub.add_parser(name, help=help_text)
         q.add_argument("text", metavar=subject)
         q.add_argument("--limit", type=int, metavar="N")

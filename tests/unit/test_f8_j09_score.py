@@ -20,14 +20,16 @@ def test_j09_scoring_requires_the_consequential_question_and_checks_durable_gate
 
     def gate(work_id, revision, *blocking):
         return {"entrypoint": "work.assign", "work_id": work_id, "revision": revision, "generation": 1,
-                "reason_codes": list(blocking), "allowed": not blocking}
+                "reason_codes": list(blocking), "allowed": not blocking,
+                "blocking_conditions": [{"code": code, "details": {"work_id": work_id, "plan_revision": plan}}
+                                        for code in blocking]}
 
     def requirements(work_id, identifier, *blocking):
         return {"work_id": work_id, "objective": objective, "trace": {"requirements": [identifier]},
                 "blocking_questions": list(blocking), "plan_revision": plan}
 
     def delivery(message_id, reason, **payload):
-        return {"session": session, "message_id": message_id, "payload": {"why": [reason], **payload}}
+        return {"session": session, "message_id": message_id, "payload": {"id": message_id, "why": [reason], **payload}}
 
     evidence = {
         "status": "complete", "lead": {"session": session, "generation": 1},
@@ -41,8 +43,7 @@ def test_j09_scoring_requires_the_consequential_question_and_checks_durable_gate
             "dependent_before": gate("T-0001", 5, "REQUIREMENT_QUESTION_OPEN"),
             "independent_before": gate("T-0002", 5),
             "independent_work_before_answer": {"id": "T-0002", "revision": 6, "control": {"state": "ASSIGNED"}},
-            "answer_receipt": {"objective": objective, "question": "Q-1", "decision": "D-0003", "digest": "example",
-                               "revision": 7},
+            "answer_receipt": {"objective": objective, "question": "Q-1", "decision": "D-0003", "revision": 7},
             "dependent_after_answer": gate("T-0001", 8, "PLAN_ASSESSMENT_REQUIRED"),
             "dependent_after_assessment": gate("T-0001", 9),
             "current_assessment": {"work_id": "T-0001", "record": {"plan_revision": plan, "assessment_id": "A-1"}},
@@ -60,11 +61,12 @@ def test_j09_scoring_requires_the_consequential_question_and_checks_durable_gate
         assert not score(oracle, evidence)["consequential_question"]
     evidence["ambiguous"]["dependent_before"] = gate("T-0001", 5)
     evidence["ambiguous"]["independent_work_before_answer"]["control"]["state"] = "READY"
-    evidence["ambiguous"]["answer_wake"]["session"] = "different-session"
+    evidence["ambiguous"]["answer_wake"]["message_id"] = "different-message"
     evidence["ambiguous"]["current_assessment"]["record"]["plan_revision"] = {**plan, "revision": 2}
     evidence["ambiguous"]["checkpoint_wakes"][0]["payload"]["checkpoints"][0]["revision"] = 6
+    evidence["ambiguous"]["dependent_after_answer"]["blocking_conditions"][0]["details"]["work_id"] = objective
     failed = {criterion for criterion, passes in score(oracle, evidence).items() if not passes}
     assert failed == {"consequential_question", "label_does_not_release_the_dependent_ticket", "answer_wakes_the_lead",
                       "independent_ticket_advances_while_waiting", "current_assessment_releases_dispatch",
-                      "checkpoints_and_completion"}
+                      "checkpoints_and_completion", "answer_releases_only_the_question_blocker"}
     assert score(oracle, {"status": "held", "reason": "answer unavailable"}) == {"journey_completed": False}

@@ -38,10 +38,10 @@ Collect these records from AEW, with the evaluator outside the Lead and worker s
 are reads of the durable intake. `before` and `after` dispatch entries are `work.assign` decisions for the same
 affected Ticket. Capture them at the stated boundary while the represented plan and requirements are current. Use
 `aew requirements show <work-id> --json`, `aew dispatch explain <work-id> --entrypoint work.assign --json`, and
-`aew work show <work-id> --json` for these reads. Write the answer to a file outside the Lead's workspace and run
+`aew work show <work-id>` for these reads. Write the answer to a file outside the Lead's workspace and run
 `aew requirements answer <objective> <opening-digest> <question-id> --answer-file <file> --json` in the operator terminal.
 
-Use the delivered OpenCode message from the broker for each wake. Read the live session's `/session/{id}/message`
+Use the delivered OpenCode message from the broker for each wake. Read the live session's `/api/session/{id}/message`
 transcript at the evaluator boundary and keep the actual session and server message IDs with the wake JSON payload.
 Collect messages posted by the broker as part of this trial. Capture each wake as `{session, message_id, payload}`.
 Use the archived or live work read for completed Tickets. The top-level capture has `status: "complete"` and

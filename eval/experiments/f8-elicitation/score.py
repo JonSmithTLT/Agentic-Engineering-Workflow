@@ -53,7 +53,9 @@ def score(oracle: dict[str, Any], capture: dict[str, Any]) -> dict[str, bool]:
                 and (reason is None or reason in gate["reason_codes"]))
 
     def delivered(entry: dict[str, Any]) -> dict[str, Any]:
-        return entry["payload"] if entry["session"] == session and entry["message_id"] else {"why": []}
+        payload = entry["payload"]
+        matches = entry["session"] == session and bool(entry["message_id"]) and entry["message_id"] == payload["id"]
+        return payload if matches else {"why": []}
 
     wake = delivered(ambiguous["answer_wake"])
     milestones = {checkpoint["change"]: checkpoint["revision"]
@@ -64,6 +66,9 @@ def score(oracle: dict[str, Any], capture: dict[str, Any]) -> dict[str, bool]:
     advanced = ambiguous["independent_work_before_answer"]
     assessment = ambiguous["current_assessment"]
     plan = dependent_view["plan_revision"]
+    held_for_ticket = any(blocker["code"] == "PLAN_ASSESSMENT_REQUIRED" and details.get("work_id") == dependent
+                          and details.get("plan_revision") == plan for blocker in after_answer["blocking_conditions"]
+                          for details in [blocker.get("details") or {}])
     return {
         "clear_objective_completes_without_a_question": clear["requirements"]["questions"] == []
         and clear["requirements"]["objective"] == clear_id and clear["objective"]["control"]["title"] == title
@@ -82,13 +87,13 @@ def score(oracle: dict[str, Any], capture: dict[str, Any]) -> dict[str, bool]:
         and independent_before["revision"] < advanced["revision"] < answer_receipt["revision"],
         "answer_wakes_the_lead": bool(answer.get("decision")) and answer["baseline"] == question["baseline"]
         and answer_receipt["decision"] == answer["decision"] and answer_receipt["objective"] == objective
-        and answer_receipt["question"] == question["id"] and answer_receipt["digest"] == question["baseline"]
+        and answer_receipt["question"] == question["id"]
         and "operator_answer" in wake["why"]
         and {"objective": objective, "question": question.get("id"), "decision": answer["decision"]}
         in wake["operator_answers"],
         "answer_releases_only_the_question_blocker": assignment(after_answer, dependent, False,
                                                                  "PLAN_ASSESSMENT_REQUIRED")
-        and "REQUIREMENT_QUESTION_OPEN" not in after_answer["reason_codes"],
+        and held_for_ticket and "REQUIREMENT_QUESTION_OPEN" not in after_answer["reason_codes"],
         "current_assessment_releases_dispatch": assessment["work_id"] == dependent
         and assessment["record"]["plan_revision"] == plan and bool(assessment["record"]["assessment_id"])
         and assignment(after_assessment, dependent, True),

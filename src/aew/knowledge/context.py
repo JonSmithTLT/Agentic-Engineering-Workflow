@@ -400,6 +400,8 @@ def _scope_duties(p: PackInputs, delivered: set[str]) -> list[str]:
                 "states, against the source in your workspace and the evidence",
                 "name consequential reliance the plan omits, and the dependency, integration, feasibility and evidence "
                 "obligations it leaves without an owner",
+                "give the minimum justified class and its reason; set requires_g3 for work touching a security "
+                "or trust boundary, even at Class 2",
                 "give every gap in the trace and every premise that fails a finding of its own"]
     duties = []
     look = ("look for defects, plan violations, missing tests, ownership mistakes, security and error-path problems, "

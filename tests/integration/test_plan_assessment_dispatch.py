@@ -439,8 +439,19 @@ def test_the_leads_typed_route_dispatches_and_launches_an_assessor_of_the_accept
     result carries none. The same refusals hold: a second assessor of a revision that is assessed is refused."""
     p = lab.project
     wid = create_planned_ticket(p, tmp_path)
-    lab.script("default", [{"do": "submit", "kind": E.PLAN_ASSESSMENT, "meta": assessment()}])
-    res = resolve_assess(p, lab.env, f"{wid}{E.PLAN_ITEM}")
+    gate_file = p.root / ".aew/policy/gates.yaml"
+    with gate_file.open("a", encoding="utf-8") as stream:
+        stream.write("require_plan_assessment: true\n")
+    p.adopt_policy()
+    refusal = p.ok("dispatch", "explain", wid, "--entrypoint", "work.assign")
+    [blocker] = refusal["blocking_conditions"]
+    assert blocker["code"] == "PLAN_ASSESSMENT_REQUIRED"
+    arguments = blocker["details"]["arguments"]
+    lab.script("default", [{"do": "submit", "kind": E.PLAN_ASSESSMENT, "meta": assessment(
+        risk_class={"minimum": 1, "reason": "bounded code change", "requires_g3": False},
+    )}])
+    res = run_aew("-C", str(p.root), "lead", "tool", "resolve", "--arguments", "-", input=json.dumps(arguments),
+                  env={**lab.env, "AEW_LEAD_TOKEN": p.token})
     assert res.returncode == 0, res.stderr or res.stdout
     out = res.json
     assert out["ok"] and [s["primitive"] for s in out["completed_steps"]] == ["plan.assess"]
@@ -453,7 +464,7 @@ def test_the_leads_typed_route_dispatches_and_launches_an_assessor_of_the_accept
     assert lab.wait(run)["status"] == "ended_with_evidence"
     # The call's rationale is the dispatch's recorded reason (#586 review, m3).
     [entry] = [t for t in Engine.discover(p.root).history_log(since=0)["transitions"] if t["op"] == "plan.assess"]
-    assert entry["reason"] == "the plan rests on code I have not read"
+    assert entry["reason"] == arguments["rationale"]
     again = resolve_assess(p, lab.env, f"{wid}{E.PLAN_ITEM}")
     assert again.returncode != 0 and again.json["stopped"]["error"]["details"]["reason"] == "plan_revision_assessed"
     assert_control_invariants(p)

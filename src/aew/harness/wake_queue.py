@@ -323,6 +323,12 @@ class WakeQueue:
         self.current, self.serial, self.ended_result = current, serial, ended_result
         self.verify = verify
         self.checkpoint_start = checkpoint_start
+        if checkpoint_start is not None and "checkpoint_revision" not in self.doc:
+            with self.serial():
+                self.doc = read(self.aew_root) or _empty()
+                if "checkpoint_revision" not in self.doc:
+                    self.doc["checkpoint_revision"] = checkpoint_start
+                    self._save()
 
     # ---- one pass
 

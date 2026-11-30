@@ -1501,6 +1501,7 @@ None.
 - `aew.engine.priority`
 - `aew.engine.ref_review`
 - `aew.engine.request_ids`
+- `aew.engine.requirement_ops`
 - `aew.engine.scope_ops`
 - `aew.engine.seams`
 - `aew.engine.transitions`

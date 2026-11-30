@@ -20,6 +20,7 @@ from aew.engine.dependencies import readiness_blockers, recompute_readiness
 from aew.engine.dispatch import Blocker
 from aew.engine.guards import NotQueryable, checked, refusal, require
 from aew.engine.request_ids import ControlRequest
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.seams import SOURCE, GuardRegistration
 from aew.errors import (
     DependencyUnsatisfied,
@@ -830,6 +831,8 @@ class WorkCommands:
             decision = self.k.new_decision(ctx, "plan_acceptance", f"{work_id} plan v{revision} accepted",
                                          work_unit=work_id,
                                          evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]])
+            if RequirementIntake(self.k).offered():
+                ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan"})
             if unit["state"] == "REPLAN_REQUIRED":
                 # Work done under the superseded plan never continues implicitly: the old attempt's workspace
                 # stops being live and its invocations are cancelled; the next assignment starts fresh (review M2).

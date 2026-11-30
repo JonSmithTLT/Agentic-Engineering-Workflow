@@ -95,9 +95,6 @@ def derive_events(before: dict[str, Any], working: dict[str, Any], committed: di
                 events.append({"kind": "work.binding", "id": wid, "field": "parent"})
             if old.get("role_plan") != new.get("role_plan") and role_plan_digest(old) != role_plan_digest(new):
                 events.append({"kind": "work.binding", "id": wid, "field": "role_plan"})
-            plan = (new.get("plan") or {}).get("accepted")
-            if plan is not None and plan != (old.get("plan") or {}).get("accepted"):
-                events.append({"kind": "work.binding", "id": wid, "field": "accepted_plan"})
     old_inv, new_inv = before.get("invocations") or {}, working.get("invocations") or {}
     for iid in sorted(new_inv):
         inv, was = new_inv[iid], (old_inv.get(iid) or {})

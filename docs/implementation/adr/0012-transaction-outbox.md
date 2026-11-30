@@ -295,9 +295,11 @@ which is not kept, so the binding and the time beside each id keep the log unamb
 
 ## Note of 2026-11-30: committed work checkpoints (F8)
 
-`work.binding` gains the `accepted_plan` field value when a unit acquires a new accepted plan revision.
+When a project adopts requirements intake, `plan.accept` records the `accepted_plan` value of
+`work.binding` as it accepts the revision.
 A Ticket moving to `DONE` is already a `work.state` event. The F8 Lead wake reads these events from
-the committed transition chain. Its cursor advances after delivery. The wake gives the operator the
+the committed transition chain. It saves its starting cursor before the first scan and advances past
+queued checkpoints after delivery. The wake gives the operator the
 work item, change, and next step in the Lead chat. It grants no authority.
 
 ## Checks before relying on this ADR

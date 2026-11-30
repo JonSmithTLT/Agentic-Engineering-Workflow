@@ -373,7 +373,7 @@ def test_since_last_wake_counts_from_the_last_trigger():
 
 def test_the_why_enum_is_closed_and_the_poll_detects_four():
     assert P.WHY == ("run_ended", "test_failed", "out_of_scope", "worker_message", "worker_idle", "quiet",
-                     "loop_waiting", "operator_answer")
+                     "loop_waiting", "operator_answer", "operator_checkpoint")
     # a wait is about runs: the reasons only a push wake gives, and `worker_message` until messaging is on, aren't in it
     assert set(P.DETECTED_IN_POLL) == set(P.WHY) - {P.WORKER_MESSAGE, *K.PUSHED_ONLY}
     assert set(K.PUSHED_ONLY) == {P.QUIET, K.LOOP_WAITING, K.OPERATOR_ANSWER, K.OPERATOR_CHECKPOINT}

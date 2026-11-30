@@ -17,6 +17,7 @@ from aew.harness import contract as K
 from aew.harness import progress as P
 from aew.harness import told_messages as T
 from aew.harness import wake_queue as W
+from aew.knowledge.manifest import DEFAULT_GATES
 
 
 class Poster:
@@ -125,32 +126,34 @@ def test_operator_answer_is_redelivered_when_the_admitting_session_is_lost(tmp_p
 
 
 def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path):
-    project = sample_project(tmp_path)
+    project = sample_project(tmp_path, gates={**DEFAULT_GATES, "requirements_intake": True})
     engine = Engine.discover(project.root)
     poster = Poster()
-    checkpoint_start = project.rev()
-    ticket = create_investigation(project, tmp_path)
-    complete_investigation(project, ticket)
 
     def restart(generation):
         return W.WakeQueue(engine.aew_root, poster=poster, state=engine.store.current, quiet_s=lambda: 10000,
                            clock=lambda: 100.0, new_id=poster.new_id, generation=generation,
-                           messages=lambda: {"awaiting_lead": [], "omitted": 0}, checkpoint_start=checkpoint_start)
+                           messages=lambda: {"awaiting_lead": [], "omitted": 0}, checkpoint_start=project.rev())
 
-    restart(1).tick()
+    start = project.rev()
+    restart(1)
+    assert W.read(engine.aew_root)["checkpoint_revision"] == start
+    ticket = create_investigation(project, tmp_path)
+    complete_investigation(project, ticket)
+    restart(2).tick()
     assert shape(poster)["why"] == [K.OPERATOR_CHECKPOINT]
     checkpoints = shape(poster)["checkpoints"]
     assert [(c["work_id"], c["change"]) for c in checkpoints] == [(ticket, "Plan accepted"),
                                                                         (ticket, "Ticket completed")]
     assert checkpoints[0]["revision"] < checkpoints[1]["revision"]
     poster.target = "session-b"
-    resumed = restart(2)
+    resumed = restart(3)
     resumed.tick()
     assert shape(poster)["checkpoints"] == checkpoints
     assert f"{ticket} — Plan accepted." in poster.attempts[-1][2]
     poster.delivered = True
     resumed.tick()
-    restart(3).tick()
+    restart(4).tick()
     assert len(poster.attempts) == 2
 
 

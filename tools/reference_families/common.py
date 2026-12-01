@@ -63,6 +63,9 @@ class Context:
     _sources: dict[str, Source] | None = None
     _indexes: dict[str, Index] = field(default_factory=dict)
     _built: dict[str, Any] = field(default_factory=dict)
+    # The requirement and register IDs the repository owns (``derived_id_pattern``), which ``tools/reference.py`` reads
+    # from their owners: a family that quotes text replaces them.
+    ids: re.Pattern[str] | None = None
 
     def once(self, key: str, make: Callable[[], Any]) -> Any:
         """``make()``, made once per render: an analysis of the whole tree that several families read (the parsed
@@ -345,6 +348,67 @@ def text_problems(name: str, text: str, home: Path | None = None) -> list[str]:
         spellings = {str(home), home.as_posix(), str(home).replace("\\", "\\\\")}
         problems += [f"{name}: names this machine's home directory" for s in sorted(spellings) if s and s in text]
     return problems
+
+
+# ---------------------------------------------------------------------------------------------------- requirement ids
+
+# The shape of the design workspace's requirement IDs, exactly as its pack cutter matches it. The cutter checks each
+# match against its own index of requirements, so a code fact passes there; this repository has no such index, so here
+# a match is a hit unless it is allowed below, each entry with its reason. The allowlist is minimal: an entry is added
+# when a page first needs it, in the pull request that adds the page, where its reason is reviewed.
+ID_SHAPE = re.compile(
+    r"(?<![\w/.-])([A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[A-Z]?\d{1,3}[a-z]?(?:\.[a-z0-9]{1,3})?)(?![\w-])")
+ID_ALLOWED = {
+    "STG-02": "a stage: the code's own name for the slice (`aew.process_kind`'s reason for `aew.stg02.server`)",
+    "G3": "a component: the code's own name for the confirmer client (`aew.g3client`, the `aew g3` command)",
+    "SHA-256": "a standard: the hash function",
+    "UTF-8": "a standard: the text encoding",
+    "UTF-16": "a standard: the text encoding",
+    "GPL-2.0": "a standard: the licence a docstring names",
+}
+# What a requirement or register ID in quoted text (a docstring on a package page) is replaced by: no ID shape, and
+# no Markdown link however it is followed.
+ID_PLACEHOLDER = "{id}"
+
+
+def derived_id_pattern(prefixes: Iterable[str], row_id_shape: str, row_ids: Iterable[str]) -> re.Pattern[str]:
+    """The IDs the repository itself owns, built from what their owners hold (derive, don't restate): the requirements
+    ledger's source prefixes (``<PREFIX>-<n>``), the register's row-id shape and the register's own row ids, ``STG-NN``
+    included. ``tools/reference.py`` reads the owners and passes them; no path is named here."""
+    shaped = {i for i in row_ids if re.fullmatch(r"[A-Z][A-Z0-9]*(?:-[0-9]+[a-z]?)?(?:\.[0-9]+)?", i)
+              and any(c.isdigit() for c in i)}
+    parts = [r"(?:" + "|".join(re.escape(p) for p in sorted(set(prefixes), key=len, reverse=True)) + r")-\d+[a-z]?",
+             row_id_shape.removeprefix("^").removesuffix("$"),
+             *(re.escape(i) for i in sorted(shaped, key=len, reverse=True))]
+    return re.compile(r"(?<![\w.-])(?:" + "|".join(parts) + r")(?![\w-])")
+
+
+def id_hits(text: str, derived: re.Pattern[str]) -> list[str]:
+    """What in ``text`` is a requirement or register ID and is not allowed: the design workspace's shape, and the
+    repository's own ledger prefixes and register row ids, each exactly as its owner has it."""
+    found = {m.group(1) for m in ID_SHAPE.finditer(text)} | {m.group(0) for m in derived.finditer(text)}
+    return sorted(found - set(ID_ALLOWED))
+
+
+def without_ids(text: str, derived: re.Pattern[str]) -> tuple[str, int]:
+    """``text`` with every ID :func:`id_hits` finds replaced by :data:`ID_PLACEHOLDER`, and how many were replaced. A
+    replacement can expose a token the lookbehind had hidden, so it repeats until none is left."""
+    replaced = 0
+
+    def swap(match: re.Match[str]) -> str:
+        nonlocal replaced
+        token = match.group(match.lastindex or 0)
+        if token in ID_ALLOWED:
+            return match.group(0)
+        replaced += 1
+        return match.group(0).replace(token, ID_PLACEHOLDER)
+
+    for _ in range(8):
+        if not id_hits(text, derived):
+            return text, replaced
+        text = derived.sub(swap, text)
+        text = ID_SHAPE.sub(swap, text)
+    raise ReferenceError(f"an ID is left after replacing them: {id_hits(text, derived)[:5]}")
 
 
 # ---------------------------------------------------------------------------------------------------- AST helpers

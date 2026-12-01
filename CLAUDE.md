@@ -35,7 +35,7 @@ execution. It is a Python package (`src/aew`, CLI `aew`) plus a dashboard (`web/
 
 How each of these is done is in [`docs/README.md`](docs/README.md), "Keeping this map true".
 - **Every `.md` and `.yaml` under `docs/`** is linked from `docs/README.md`, except under `skills/`, the register's
-  `notes.d/` and `contracts/`, each reached through its own README on that page.
+  `notes.d/`, `contracts/` and the reference's `packages/`, each reached through its own README.
 - **Ingesting a design is a hard gate, not a file move:** every requirement goes into the requirements ledger, and a
   dropped one gets an explicit disposition, never silence.
 - **The register is data.** Edit `future-work.yaml` and run `python tools/register.py render`; never edit the rendered
@@ -66,8 +66,11 @@ The lanes, the CI tiers, the static checks and the local commands are in
 
 ## Code
 
-- Match the surrounding code: its comment density, naming and idiom. Comments say why, and cite the decision (ADR,
-  plan, register id, review finding) when the reason lives elsewhere.
+- Match the surrounding code: its naming and idiom. A docstring or comment says concretely what the code does; a
+  reason that lives elsewhere links only to an adopted in-repo design document by its stable id (an ADR, a contract
+  under `docs/contracts/` and its section ids, an adopted design document), never a register row (E###, F##, STG-##,
+  SYS-##), a plan or stage label, a review finding (m1, M2), a pull-request number or a meeting date.
+  `tools/ci/tracker_ids.py` counts them per file, and the count only falls.
 - Errors are typed (`src/aew/errors.py`): a stable `code`, plus a reason code in `details` where one error class covers
   several causes. Tests and operators rely on both. A refusal says what was refused, why, and what to do instead.
 - **Reuse work product, not proof.** Evidence is bound to the snapshot it was produced on; a change invalidates the

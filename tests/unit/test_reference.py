@@ -24,7 +24,6 @@ import re
 import subprocess
 import sys
 import tarfile
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -132,6 +131,7 @@ def test_a_planted_drift_fails_the_check_and_the_message_names_the_command(tmp_p
         out.mkdir()
         for name, data in {**files, "index.json": index}.items():
             if data is not None:
+                (out / name).parent.mkdir(parents=True, exist_ok=True)
                 (out / name).write_bytes(data)
         assert reference.check(ROOT, out, files) == [], what  # git ignores it: never compared
     nested = reference.check(ROOT, tmp_path / "a-stray-nested-json", files)
@@ -151,7 +151,8 @@ def test_render_writes_what_check_accepts_removes_strays_at_any_depth_and_is_ide
     assert reference.check(ROOT, out, rendered()) == []
     assert reference.render(ROOT, out, rendered()) == []  # nothing to write the second time
     assert (out / "index.json").read_bytes() == rendered()["index.json"]  # render writes the index, for local use
-    assert committed() == reference.committed({name: (out / name).read_bytes() for name in sorted(os.listdir(out))})
+    assert committed() == reference.committed(reference._on_disk(out))
+    assert (out / "packages").is_dir() and "packages/" not in changed  # a page's directory is no stray
 
 
 # ------------------------------------------------------------------------------------------ determinism
@@ -268,48 +269,18 @@ def test_the_privacy_check_sees_this_machines_home_directory_in_every_spelling()
         assert any("home directory" in p for p in C.text_problems("f", f"x {spelling} y", home)), spelling
 
 
-# The shape of the design workspace's requirement IDs, exactly as its pack cutter matches it. The cutter checks each
-# match against its own index of requirements, so a code fact passes there; this repository has no such index, so here
-# a match is a hit unless it is allowed below, each entry with its reason. The allowlist is minimal: an entry is added
-# when a page first needs it, in the pull request that adds the page, where its reason is reviewed (a standard such as
-# SHA-256 or UTF-8, or a family's own name such as DOC-03, is allowed then, not before). Measured over the committed
+# The requirement-ID check's shape, allowlist and derived pattern are the generator's own (``common``): it replaces
+# what it quotes from docstrings with them, so the pages and this check cannot disagree. Measured over the committed
 # pages when this test was written: 2 matches, both `STG-02` (the table's reason for the STG-02 slice's producer).
-ID_SHAPE = re.compile(
-    r"(?<![\w/.-])([A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[A-Z]?\d{1,3}[a-z]?(?:\.[a-z0-9]{1,3})?)(?![\w-])")
-ID_ALLOWED = {
-    "STG-02": "a stage: the code's own name for the slice (`aew.process_kind`'s reason for `aew.stg02.server`)",
-}
+ID_SHAPE, ID_ALLOWED = C.ID_SHAPE, C.ID_ALLOWED
 
 
 def id_hits(text: str) -> list[str]:
-    """What in ``text`` is a requirement or register ID and is not allowed: the design workspace's shape, and the
-    repository's own ledger prefixes and register row ids, each exactly as its owner has it."""
-    found = {m.group(1) for m in ID_SHAPE.finditer(text)} | {m.group(0) for m in derived_id_pattern().finditer(text)}
-    return sorted(found - set(ID_ALLOWED))
+    return C.id_hits(text, derived_id_pattern())
 
 
-@cache
 def derived_id_pattern() -> re.Pattern[str]:
-    """The IDs the repository itself owns, built from their owners (derive, don't restate): the requirements ledger's
-    source prefixes (``<PREFIX>-<n>``, the shape ``test_requirements_ledger`` gives them), the register's row-id shape
-    (``tools/register.py``'s ``ID_RE``) and the register's own row ids, ``STG-NN`` included."""
-    import yaml
-
-    ledger = yaml.safe_load((ROOT / "docs" / "design" / "requirements-ledger.yaml").read_text(encoding="utf-8"))
-    prefixes = sorted({s["prefix"] for s in ledger["sources"]}, key=len, reverse=True)
-    spec = importlib.util.spec_from_file_location("register_for_reference", ROOT / "tools" / "register.py")
-    assert spec is not None and spec.loader is not None
-    register = importlib.util.module_from_spec(spec)
-    sys.modules["register_for_reference"] = register
-    spec.loader.exec_module(register)
-    rows = yaml.safe_load(register.YAML.read_text(encoding="utf-8"))["sections"]
-    row_ids = {str(r["#"]) for s in rows for r in s.get("rows", []) if isinstance(r, dict) and r.get("#")}
-    shaped = {i for i in row_ids if re.fullmatch(r"[A-Z][A-Z0-9]*(?:-[0-9]+[a-z]?)?(?:\.[0-9]+)?", i)
-              and any(c.isdigit() for c in i)}
-    parts = [r"(?:" + "|".join(re.escape(p) for p in prefixes) + r")-\d+[a-z]?",
-             register.ID_RE.pattern.removeprefix("^").removesuffix("$"),
-             *(re.escape(i) for i in sorted(shaped, key=len, reverse=True))]
-    return re.compile(r"(?<![\w.-])(?:" + "|".join(parts) + r")(?![\w-])")
+    return reference.id_pattern(ROOT)
 
 
 def test_no_requirement_id_is_in_the_reference():
@@ -323,14 +294,14 @@ def test_no_requirement_id_is_in_the_reference():
 @pytest.mark.parametrize("text", [
     "see CRD-13", "MOD-08", "WIS-01a", "D-CS1-12", "CS-01", "CB-09", "AIR-75.", "(WCA-3)", "CRD-13a",   # design shapes
     "STG-05",                                           # a stage name nobody has allowed: the allowlist is deliberate
-    "SHA-256", "UTF-8", "DOC-03",                       # standards and family names too, until a page needs them
+    "DOC-03",                                           # a family name too, until a page needs it
     "register F44", "row F15.2 says", "E71"])           # the register's own row ids
 def test_the_id_check_sees_each_wrong_case(text):
     assert id_hits(text), text
 
 
 @pytest.mark.parametrize("text", [
-    "STG-02",                                                                        # allowed, with its reason
+    "STG-02", "G3", "SHA-256", "UTF-8",                                              # allowed, with its reason
     "aew.process_kind:ENTRY_POINTS", "python3.11", "http-problem-matrix", "src/aew/engine/store.py", "version 0.5.4",
     "entry-points:aew.stg02.server", "an ordinary sentence."])
 def test_the_id_check_leaves_what_is_allowed_or_not_an_id_alone(text):
@@ -344,7 +315,8 @@ def test_every_allowed_id_has_its_reason_is_matched_by_the_shape_and_is_used_by_
     pages = " ".join(data.decode("utf-8") for data in committed().values())
     for entry, reason in ID_ALLOWED.items():
         assert reason.strip(), entry
-        assert ID_SHAPE.search(entry), f"{entry} is not matched by the shape, so it needs no entry"
+        matched = ID_SHAPE.search(entry) or derived_id_pattern().search(entry)
+        assert matched, f"{entry} is matched by neither pattern, so it needs no entry"
         assert entry in pages, f"{entry} occurs in no committed page: drop it until a page needs it"
 
 

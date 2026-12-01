@@ -1,4 +1,4 @@
-"""What G3 reads beyond the sealed STG-01 v0.5.4 files: the sealed registry and O-01 schema, plus AEW's own overlay.
+"""What G3 reads beyond its sealed v0.5.4 design files: the sealed registry and O-01 schema, plus AEW's own overlay.
 
 The sealed files are byte-pinned (:mod:`aew.stg02.adopted`), so a protected action that has a real owner today cannot be
 added to them. The overlay carries A-39's ``SET_STEERING_MODE`` forward from ``docs/contracts/A-43/``, a test pinning

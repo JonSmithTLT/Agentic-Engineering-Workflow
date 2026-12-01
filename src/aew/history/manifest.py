@@ -4,7 +4,7 @@ The authoritative history is an append-only sequence of entries. Each entry desc
 terminal unit's bundle, an annotation, an audit record) by path and SHA-256. Entries are chained:
 
     h(0)   = GENESIS_H
-    h(n) = SHA-256( bytes.fromhex(h) || canonical_json(entry(n)))
+    h(n)   = SHA-256( bytes.fromhex(h(n-1)) || canonical_json(entry(n)) )
 
 ``canonical_json`` is JSON with sorted keys, no whitespace and UTF-8, over the entry without its own ``h``; it is
 never the YAML bytes, so the layout of the files can change without changing a single hash.
@@ -74,7 +74,7 @@ def _require_json(value: Any, where: str) -> None:
 
 
 def chain_hash(prev_h: str, entry: dict[str, Any]) -> str:
-    """h(n) from h and entry n (``h`` itself is excluded)."""
+    """h(n) from h(n-1) and entry n (the entry's own ``h`` is excluded)."""
     body = {k: v for k, v in entry.items() if k != "h"}
     _require_json(body, f"entry {body.get('seq')}")
     return hashlib.sha256(bytes.fromhex(prev_h) + canonical_json(body)).hexdigest()

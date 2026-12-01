@@ -1,4 +1,4 @@
-"""The four D-01 0.3.4 reads of the STG-02 journey, built from the two providers of :mod:`aew.stg02.world`.
+"""The four D-01 0.3.4 reads of the stg02 journey, built from the two providers of :mod:`aew.stg02.world`.
 
 Every read is for the authenticated recipient only: a member it may not see changes no count, page, cursor or error.
 Every consequential fact carries a stamp naming its owner (``FieldSource`` where a resource mixes owners, pinned as

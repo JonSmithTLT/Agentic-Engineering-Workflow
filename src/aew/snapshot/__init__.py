@@ -1,9 +1,10 @@
 """Fingerprint the Git tree and workspace contents that evidence refers to.
 
-``fingerprint`` combines the tracked tree, the changed and untracked paths
-included by the snapshot rules and the repository's Git object format. It
-supports reading a commit directly and calculating the tree for a workspace
-without updating its real index. Read-only processes calculate object IDs
+``fingerprint`` computes the Git tree id of the workspace's relevant inputs
+(tracked files, untracked files not ignored, declared ignored inputs, minus
+``.aew/`` and exclusions) in a temporary index, hashing it in the repository's
+object format where it must not be stored. It also reads HEAD's tree and the
+paths that differ between trees. Read-only processes calculate object IDs
 without writing those objects to the repository.
 
 The engine compares fingerprints when deciding whether passing evidence

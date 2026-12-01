@@ -66,7 +66,8 @@ MAX_THREAD_MESSAGES = 200
 MAX_UNDELIVERED_LEAD = 16  # Lead messages on one thread not yet delivered
 MAX_UNSEEN_WORKER = 20  # worker messages on one thread not yet shown to the Lead (LEAD_INBOX_FULL)
 
-# The message kinds control presentation. Recording and reading use the same rules for every kind.
+# The message kinds control presentation, except that a reply of kind ``acknowledgement`` gives its parent the
+# ACKNOWLEDGED fact (``coordination_ops.facts_of``); recording treats every kind alike.
 KINDS = ("instruction", "question", "clarification", "finding", "blocker", "status", "acknowledgement", "correction")
 LEAD_DEFAULT_KIND = "instruction"
 WORKER_DEFAULT_KIND = "status"

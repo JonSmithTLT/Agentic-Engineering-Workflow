@@ -89,7 +89,7 @@ def _modules() -> list[dict[str, str]]:
 
 
 def _yaml() -> dict[str, str]:
-    from aew.util import yaml_backend  # these reads avoid taking the writer lock
+    from aew.util import yaml_backend  # libyaml is what keeps every read and write of the control state fast
 
     if yaml_backend() == "libyaml":
         return _check("yaml", "PASS", "libyaml: PyYAML's C parser and emitter read and write the control state")

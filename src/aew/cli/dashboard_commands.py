@@ -24,7 +24,7 @@ from aew.dashboard.defaults import DEFAULT_HOURS, DEFAULT_PORT, MAX_HOURS, MIN_H
 from aew.errors import NotFound, OperatorAuthorizationRequired, UsageError
 
 # The server stack (``service``, ``control``) and the operator prompt are imported by the handlers that use them: the
-# parser is built for every `aew` command, which must not pay for the server (CI redesign P2).
+# parser is built for every `aew` command, which must not pay for the server.
 
 
 def register(sub: argparse._SubParsersAction) -> None:

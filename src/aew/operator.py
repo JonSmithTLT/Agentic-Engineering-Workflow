@@ -1,4 +1,4 @@
-"""Out-of-band operator authorization (ambiguity report A2, decision D-op-3).
+"""Out-of-band operator authorization (ADR-0005).
 
 Authorization is obtained by the engine itself from the **controlling terminal**
 (``/dev/tty`` on POSIX, the console on Windows). It is never read from argv,
@@ -7,9 +7,9 @@ self-authorize by supplying a flag or boolean. The operator must type back a
 one-time challenge code displayed on that terminal.
 
 With no controlling terminal (the normal case for a harness tool call) the
-request is refused. This check classifies the terminal it observes. Processes running under
-the same user account can control their own terminal allocation.
-future designs (operator-issued one-time token held outside the agent's reach,
+request is refused. The check trusts the terminal it observes: a process under
+the same user account that deliberately fabricates a pseudo-terminal passes it.
+Future designs (operator-issued one-time token held outside the agent's reach,
 approval artifact, or formal lease expiry) close that gap.
 """
 

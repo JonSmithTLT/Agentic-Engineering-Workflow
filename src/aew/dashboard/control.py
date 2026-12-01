@@ -131,7 +131,7 @@ class ControlServer:
         if self._closed.is_set():
             return
         self._closed.set()
-        # Unblock accept() so the serving thread observes the closure and answers the wake connection's handshake.
+        # Unblock accept() so the serving thread observes the closure; the wake never waits forever on a handshake.
         stop_listener(self._listener, self.address, self._family, self.key, self._private_dir, serving=self._thread)
 
 

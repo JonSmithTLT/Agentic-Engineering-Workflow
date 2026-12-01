@@ -126,7 +126,7 @@ def register(sub: argparse._SubParsersAction, *, recall_search: bool = False) ->
                                                                   until=a.until, limit=a.limit))
 
     # Any record's body, current or archived, printed as written. A read: it takes no credential and grants
-    # nothing. It is not `aew evidence show`, a structured and bounded Evidence read that keeps that name.
+    # nothing. The name `aew evidence show` is kept for a later, structured and bounded Evidence read.
     p = sub.add_parser("record", help="a record's body, as it was written")
     rsub = p.add_subparsers(dest="record_cmd", required=True)
     q = rsub.add_parser("body", help="print a work unit's, a plan revision's, an evidence record's or a decision's "

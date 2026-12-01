@@ -67,7 +67,7 @@ SHORT = {"implementation_report": "impl", "review": "review", "verification": "v
 # silently overwritten, so forged bindings or control decisions are visible failures.
 ENGINE_OWNED = {"schema", "id", "kind", "work_unit", "created_at", "evaluated_snapshot", "plan_revision",
                 "seq", "integrity", "sealed_by", "attempt", "subject",
-                "coordination_inputs", "coordination_through", "coordination_rev",  # the Lead messages it had
+                "coordination_inputs", "coordination_through", "coordination_rev",  # its thread as of submission
                 "reviewed_ref", "verdict"}  # a ref review's pin and the verdict its findings give
 # Producer fields the engine records from control state: identity, the pinned execution, and
 # the credential and harness run that presented the submission. A submitter may only *declare* the rest.

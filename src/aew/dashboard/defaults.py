@@ -1,5 +1,5 @@
 """The dashboard's defaults, importable without the server stack: the CLI builds its parser from these on every command
-(`aew status` included), and must not pay for importing the server to do it (CI redesign P2)."""
+(`aew status` included), and must not pay for importing the server to do it."""
 
 from __future__ import annotations
 

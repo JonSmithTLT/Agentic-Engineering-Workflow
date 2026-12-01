@@ -56,8 +56,8 @@ class TrackedTree:
 
     def require(self, paths: list[str]) -> None:
         """Refuse, naming every one of them, when any of the blobs the generator needs is missing. ``ls-tree -l``
-        reads each
-        blob's header for its size, so a listed size proves the object is here; a missing one has none (``BAD``)."""
+        reads each blob's header for its size, so a listed size proves the object is here; a missing one has none
+        (``BAD``)."""
         missing = sorted(p for p in paths if self._by_path[p].size is None)
         if missing:
             raise MapCurrentnessUnproven(

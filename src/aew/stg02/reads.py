@@ -322,7 +322,7 @@ class Reads:
     def _index_item(self, o: dict[str, Any], recipient: str) -> dict[str, Any]:
         # The item's source is its own owner, with that owner's fixture epoch, and its issuer where the fixture
         # world has one, never HEB's. SourceStamp cannot name one owner the entry can, so that item's stamp alone is
-        # The integration owner's unqualified record label in the read contract. It
+        # CNI's unqualified report of the record (``STAMPED_AS_CNI``). It
         # qualifies nothing: wire.stamp sets unqualified. The item's own data stays its real owner's.
         stamped = "CNI" if o["owner"] == STAMPED_AS_CNI else o["owner"]
         s = W.stamp(stamped, "op-record:" + o["operation_ref"], self.fx.owner_epoch(stamped),

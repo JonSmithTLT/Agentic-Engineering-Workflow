@@ -3,8 +3,8 @@
 An evaluated snapshot is {base_revision, workspace_id, relevant_inputs_fingerprint}.
 It identifies the engineering inputs actually evaluated, including relevant uncommitted changes:
 
-    base_revision HEAD commit of the workspace (may be None in an empty repo)
-    workspace_id attributable workspace identity
+    base_revision               HEAD commit of the workspace (may be None in an empty repo)
+    workspace_id                attributable workspace identity
     relevant_inputs_fingerprint git tree id of the working state, synthesized in a
                                 temporary index: tracked + untracked-not-ignored files,
                                 plus policy-declared ignored inputs, minus the AEW

@@ -92,11 +92,12 @@ REQUIRED_FIELDS: dict[str, dict[str, str]] = {
     # `experimental.policies` carries the Lead's provider deny (projection.LEAD_DENIED_PROVIDERS): a release that
     # respells it fails closed at a worker's launch, which probes this schema; the Lead's TUI is not probed.
     # `warming` and `experimental.image_generate` are the defaults every projection closes (projection.CLOSED), and
-    # `pool` the Lead's MCP server's: a release that respells one fails closed rather than leaving it open.
+    # `pool` the Lead's MCP server's: a release that respells one fails closed rather than leaving it open. `model`
+    # names the Lead's model, which the pinned TUI takes no option for (lead.tui_args).
     "Config.InfoEncoded": {"agents": O, "plugins": A, "snapshots": B, "update": S, "share": S, "lsp": B,
                            "formatter": B, "default_agent": S, "permissions": A, "commands": O, "mcp": O,
                            "mcp.servers": O, "experimental": O, "experimental.policies": A, "warming": B,
-                           "experimental.image_generate": B},
+                           "experimental.image_generate": B, "model": S},
     # The Lead's typed surface (F15.1): a release that respells local MCP servers fails closed at launch. Its
     # `environment` pins the server's import path to the projecting `aew` (E180).
     "Mcp.LocalConfigEncoded": {"type": S, "command": A, "codemode": B, "environment": O, "pool": B},

@@ -46,7 +46,9 @@ Run as ``opencode --server <url> <dir>`` (what ``aew opencode`` starts) it is th
 ``<scripts>/lead-tui.json`` with the environment AEW gave the server and the TUI alike, and records the
 steps in ``<scripts>/lead-tui.jsonl``. A ``lead-tui.json`` of the form
 ``{"driver": "vertical", ...}`` runs the vertical UAT's scripted Lead instead (``vertical/lead.py``): a policy that
-reads the projection and asks the operator, not a fixed list of steps.
+reads the projection and asks the operator, not a fixed list of steps. Its top-level options are the pinned
+release's, as recorded from the real binary (``tests/fixtures/opencode/tui-argv-<version>.json``): any other it refuses
+as that release does, before the TUI starts (:func:`tui_refusal`).
 """
 
 from __future__ import annotations
@@ -989,12 +991,50 @@ def read_db(path: Path) -> dict[str, Any]:
 
 
 TUI_SCRIPT, TUI_TRANSCRIPT, TUI_ARGV = "lead-tui.json", "lead-tui.jsonl", "lead-tui-argv.json"
+TUI_RECORD = HERE.parent / "fixtures" / "opencode" / f"tui-argv-{PINNED}.json"
+
+
+def recorded_tui_options(record: Path = TUI_RECORD) -> dict[str, bool]:
+    """The pinned release's top-level options, each with whether it takes a value, read from its recorded ``--help``
+    (the FLAGS and GLOBAL FLAGS sections: ``  --session, -s string    Session ID ...``)."""
+    lines = json.loads(record.read_text(encoding="utf-8"))["help"]
+    options: dict[str, bool] = {}
+    section = ""
+    for line in lines:
+        if line and not line.startswith(" "):
+            section = line.strip()
+            continue
+        if section not in ("FLAGS", "GLOBAL FLAGS") or not line.strip():
+            continue
+        head = re.split(r"\s{2,}", line.strip())[0]
+        parts = [part.partition(" ") for part in head.split(", ")]
+        takes = any(rest for _name, _sep, rest in parts)
+        options.update(dict.fromkeys((name for name, _sep, _rest in parts), takes))
+    return options
+
+
+def tui_refusal(argv: list[str], options: dict[str, bool] | None = None) -> str | None:
+    """The pinned release's refusal of a top-level option it does not take, as it words it, or None."""
+    options = recorded_tui_options() if options is None else options
+    i = 0
+    while i < len(argv):
+        name, eq, _value = argv[i].partition("=")
+        if name.startswith("-"):
+            if name not in options:
+                return f"Unrecognized flag: {name} in command opencode"
+            i += 1 if eq or not options[name] else 2
+            continue
+        i += 1
+    return None
 
 
 def tui(argv: list[str], scripts: Path) -> int:
     """The Lead's TUI (``--server``): the Lead's model acts in the server's environment, which AEW sets to the TUI's,
     without the password the real server removes from it (``--stdio``, measured on 2.2.6)."""
     (scripts / TUI_ARGV).write_text(json.dumps(argv), encoding="utf-8")
+    if refused := tui_refusal(argv):
+        print(f"ERROR\n  {refused}", file=sys.stderr)
+        return 1
     popped = [os.environ.pop(name, None) for name in ("OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD")]
     password = next((p for p in popped if p), "")
     spec = json.loads((scripts / TUI_SCRIPT).read_text(encoding="utf-8"))

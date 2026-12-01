@@ -177,6 +177,25 @@ def test_print_config_starts_nothing_and_shows_no_values(lab):
     assert not (Path(lab.env["AEW_OPENCODE_BIN"]).parent / "tui-argv.json").exists()
 
 
+def test_the_lead_model_is_in_its_configuration_and_never_in_the_tui_argv(lab):
+    """The pinned TUI refuses a model option (tests/fixtures/opencode/tui-argv-2.2.6.json), so `-- --model` names the
+    Lead agent's model in its configuration: as `--print-config` shows it, and as the start's presentation, taken
+    after the seat is held, sets it again."""
+    model = "openai/lead-model"
+    res = run_aew("-C", str(lab.root), "opencode", "--print-config", "--", "--model", model,
+                  env={**lab.env, "AEW_LEAD_TOKEN": lab.project.token})
+    assert res.returncode == 0, res.stderr
+    shown = res.json
+    assert shown["config"]["agents"][projection.LEAD_AGENT]["model"] == model
+    assert model not in shown["command"] and shown["command"][-3:] == ["--server", shim.SERVER_URL, str(lab.root)]
+    from aew.engine.api import Engine
+
+    engine = Engine.discover(lab.root)
+    prepared = lead.session_presentation(engine, provider_env=[], model=model)(dict(lab.env), frozenset())
+    config = json.loads(prepared["OPENCODE_CONFIG_CONTENT"])
+    assert config["agents"][projection.LEAD_AGENT]["model"] == config["model"] == model
+
+
 @pytest.mark.parametrize("args", [["--", "--server", "http://127.0.0.1:4096"], ["--", "--standalone"],
                                   ["--provider-env", "AEW_LEAD_TOKEN"]],
                          ids=["another-server", "own-server", "aew-variable"])

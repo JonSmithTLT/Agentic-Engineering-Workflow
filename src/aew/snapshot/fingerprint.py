@@ -462,7 +462,7 @@ def changed_paths(workspace: Path, base: str, *, stores: bool | None = None,
 def workspace_paths(workspace: Path, base: str, *, stores: bool | None = None,
                     cache_patterns: tuple[tuple[str, ...], ...] = (),
                     include_ignored: list[str] | None = None) -> dict[str, list[str]]:
-    """What a workspace holds beyond ``base``, for a worker who inherits it (register F36, the recovery section):
+    """What a workspace holds beyond ``base``, for a worker who inherits it (the pack's recovery section):
     ``changed`` is :func:`changed_paths`; ``staged`` the paths whose entry in the workspace's own index differs from
     ``base``; ``deleted`` the changed or staged paths with no file there now (removed, or the old name of a move);
     ``untracked`` the changed paths that neither that index nor ``base`` holds. The index is read from a copy, as

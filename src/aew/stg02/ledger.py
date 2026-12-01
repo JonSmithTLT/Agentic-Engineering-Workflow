@@ -103,8 +103,8 @@ class Txn:
         return row is not None and bool(row["entitled"])
 
     def seed_entitlement(self, recipients: list[str]) -> None:
-        """Record the world's stated entitlements at start. A grant the world no longer states is dropped (review
-        An earlier world's statement is not this world's); a recorded withdrawal is kept across restarts."""
+        """Record the world's stated entitlements at start. A grant the world no longer states is dropped (an
+        earlier world's statement is not this world's); a recorded withdrawal is kept across restarts."""
         granted = [row["recipient"] for row in self.c.execute("SELECT recipient FROM entitlement WHERE entitled = 1")]
         for r in granted:
             if r not in recipients:

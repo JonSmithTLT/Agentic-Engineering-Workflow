@@ -281,7 +281,7 @@ def _read_metadata(tree: Tree, r: dict[str, Any]) -> _Facts:
 def directory_rows(entries: tuple[Entry, ...] | list[Entry], r: dict[str, Any]) -> list[dict[str, Any]]:
     """The root's row and every directory's at depth <= DIRECTORY_DEPTH, by file count (most first) and then path: the
     section's rows before its cap. A slice reads the rows of a Ticket's scope from here when the cap left some of
-    them out of the record (register E293: the cap bounds the global view, never the Ticket's own directories)."""
+    them out of the record: the cap bounds the global view, never the Ticket's own directories."""
     files = [e for e in entries if e.type == "blob"]
     gitlinks = [e for e in entries if e.gitlink]
     count: Counter[str] = Counter()

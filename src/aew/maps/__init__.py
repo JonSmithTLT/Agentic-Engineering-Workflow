@@ -12,7 +12,7 @@ Map records supply navigation context. Workflow authority remains with the
 engine. ADR-0015 describes the storage and registry.
 """
 
-# The evidence class of every map V-01 serves (A-14 P01-37; register E293). It follows the path that produced and
+# The evidence class of every map V-01 serves (A-14 P01-37). It follows the path that produced and
 # stored the map, never what the map says of itself: maps are written by agent-reachable code into agent-reachable
 # ``.aew/local/maps/``, with no protected producer or ingress, so every map is this class, whatever its digest,
 # generator name or freshness says. A reader adds it; the artifact never carries it (a self-label is a claim), and

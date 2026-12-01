@@ -50,7 +50,7 @@ def _priority_text(unit: dict[str, Any], now: dt.datetime | None) -> str:
 
 
 def _scope_added(unit: dict[str, Any]) -> str:
-    """The test paths the Lead added to a live Ticket's scope, listed (register E126), on one line: rule 1 refuses a
+    """The test paths the Lead added to a live Ticket's scope, listed on one line: rule 1 refuses a
     path with a control character, and the line keeps none either way."""
     from aew.engine import scope_ops  # the engine's owner of the listing; imported here, as the engine imports this
 

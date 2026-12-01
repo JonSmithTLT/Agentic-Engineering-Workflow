@@ -82,7 +82,7 @@ def shipped() -> frozenset[str]:
 
 
 def lead() -> tuple[str, ...]:
-    """The Lead's own list (register E161): the ids the manifest offers the Lead, which has no card. Only ids, as a
+    """The Lead's own list: the ids the manifest offers the Lead, which has no card. Only ids, as a
     card's lists are: what it gets of them is :func:`plan`'s, with every one optional."""
     names = manifest().get(LEAD)
     return tuple(sorted({str(n) for n in names})) if isinstance(names, list) else ()

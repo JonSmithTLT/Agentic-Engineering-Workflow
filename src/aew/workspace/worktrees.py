@@ -21,8 +21,8 @@ from aew.snapshot import fingerprint
 from aew.util import dump_yaml, utc_now
 from aew.workspace import git
 
-# Every branch AEW makes for a mutating Ticket's workspace starts with this. A ref review never names one (register
-# E168): that Ticket's change is reviewed through its own review, and its unintegrated work stays invisible to other
+# Every branch AEW makes for a mutating Ticket's workspace starts with this. A ref review never names one: that
+# Ticket's change is reviewed through its own review, and its unintegrated work stays invisible to other
 # Tickets (ADR-0008).
 BRANCH_PREFIX = "aew/"
 

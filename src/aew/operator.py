@@ -58,7 +58,7 @@ def challenge(code: str, text: str | list[str], *, requested_by: str | None = No
               warning: str | None = None) -> str:
     """The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types
     back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session
-    (F20.3), naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
+    naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
     that releases no credential: it names what changes, in place of the credential's destination. ``warning`` replaces
     :data:`RELAY_WARNING` for a prompt that asks no code (:data:`PLAIN_WARNING`). Pass preview lines separately when a
     field within a line can itself contain a newline."""
@@ -87,7 +87,7 @@ def challenge(code: str, text: str | list[str], *, requested_by: str | None = No
 # The code is the authorization; a model that can run `aew dashboard open` from a shell with a terminal could ask the
 # human for it in chat. The prompt says so, every time.
 RELAY_WARNING = "Type it only into a terminal you opened yourself. Never give it to an agent or paste it into a chat."
-# The plain confirmation's form of it (register E331; review of #641, point 7): no code to give away, but the answer is
+# The plain confirmation's form of it: no code to give away, but the answer is
 # the authorization all the same.
 PLAIN_WARNING = "Answer only in a terminal you opened yourself. Never let an agent answer it for you."
 
@@ -140,7 +140,7 @@ def answer(text: str, *, timeout: float = DEFAULT_TIMEOUT_S, instruction: str | 
     code as ``{code}``. Raises ``PermissionDenied`` on anything else typed, a timeout or a closed terminal, and
     ``OperatorAuthorizationRequired`` with no terminal: none of those is an answer. The one approval site, so G3's
     later in-process adapter finds it here. Input already queued isn't an answer to a prompt nobody has seen: Enter is
-    a remembered no here, so it is discarded first (review of the switch offer, point 6)."""
+    a remembered no here, so it is discarded first."""
     discard_typed_ahead()
     return _answered(text, timeout=timeout, instruction=instruction, purpose=purpose)
 
@@ -169,8 +169,8 @@ PLAIN_YES = "yes"
 
 def confirm(text: list[str], *, purpose: str, code_because: str | None,
             timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, str]:
-    """The operator's confirmation at their own terminal where the caller decides whether a code is asked (register
-    E331: the register of weaker contexts decides it). With ``code_because`` None the operator confirms plainly, by
+    """The operator's confirmation at their own terminal where the caller decides whether a code is asked (the
+    register of weaker contexts decides it). With ``code_because`` None the operator confirms plainly, by
     typing ``yes``; otherwise they type back a one-time code, and the prompt says why (``code_because`` names the weaker
     run). Input already queued is dropped first, so nothing typed before the prompt answers it. Raises
     ``PermissionDenied`` on any other answer, a timeout or a closed terminal, and ``OperatorAuthorizationRequired``

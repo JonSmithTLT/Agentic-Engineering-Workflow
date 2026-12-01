@@ -43,7 +43,7 @@ What the record decides:
 
 **R10: the Lead creates and removes Tickets freely while the requirement stays serviced** (design workspace record
 `2026-11-30-operator-lead-manages-tickets-requirements-stay-serviced.md`, `f78a3b6`). Today the Lead can cancel any
-Ticket (`work cancel` and `work transition` are in `LEAD_REACHABLE`, `lead_broker.py:146-149`); on the wire, cancelling
+Ticket (`work cancel` and `work transition` are in `LEAD_REACHABLE`, `src/aew/harness/lead_broker.py:146-149`); on the wire, cancelling
 or replacing a Ticket is W03 `CANCEL_OR_REPLACE_TICKET` (`PROTECTED_G3`, WIS), the operator's PIN-protected judgment.
 The operator observed:
 

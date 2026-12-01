@@ -9,7 +9,7 @@ where G3 doesnt count". What the record decides:
 - Where G3 counts on the host (`aew.g3standing`), seat resume is `REATTACH_LEAD` with one PIN. A G3 failure or no
   answer holds the resume under G3-11; it never falls back to the typed code.
 - Where G3 does not count (Windows, G3 not installed, or not qualified), the typed seat-resume code
-  (`lead_ops.py:258-265`) stays the resume path, and the operator sees the standing's reason and fix, as the steering
+  (`src/aew/engine/lead_ops.py`, `lead_resume`; the record cites it by an older line range) stays the resume path, and the operator sees the standing's reason and fix, as the steering
   raise does today.
 - The vertical's counting: the code keeps counting under `pin_reentries` where it is used (Q5, 2026-11-26); a G3
   resume counts as the reopen step's PIN.

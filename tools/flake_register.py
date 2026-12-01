@@ -398,26 +398,32 @@ def queue(doc: dict[str, Any], recent: Iterable[tuple[str, dict[str, Any]]],
 
 
 GH_ERROR_CHARS = 500  # gh's error is a line or two; the tail is kept should it print more
-GH_TIMEOUT_S = 45  # one gh call; the bound this module has always given a single read
-# One HTTP 502 from the GraphQL API failed the nightly flake-queue job on 2026-11-30 (run 46503343187) although every
-# test lane had passed. So a read that fails transiently is tried again: 3 attempts, 2 s and 4 s apart, the same choice
-# as for the evidence scanner's download in tools/ci/install_evidence.py, whose loop retries curl on its own errors. A
-# 5xx is answered at once, so a read that answers one costs at most 6 s more; only a read that times out every attempt
-# reaches 3 x 45 s + 6 s, inside the flake-queue job's 5-minute limit for one such read.
+GH_TIMEOUT_S = 45  # one gh call
+# A read that fails transiently is tried GH_ATTEMPTS times, GH_BACKOFF_S apart. A 5xx is answered at once, so such a
+# read costs at most sum(GH_BACKOFF_S) more; a read that times out every attempt takes GH_READ_WORST_S, which a caller
+# that waits on gh reads within a job's limit allows for.
 GH_ATTEMPTS = 3
 GH_BACKOFF_S = (2.0, 4.0)
+GH_READ_WORST_S = GH_ATTEMPTS * GH_TIMEOUT_S + sum(GH_BACKOFF_S)
 # What gh prints for a failure worth another attempt: the status of a 5xx or 429 reply ("gh: Server Error (HTTP 502)"),
-# or Go's own words for a dropped or stalled connection. Any other failure (a 4xx such as 401 or 404, or a GraphQL
-# error in a 200 reply) is the answer and is not retried.
+# or Go's own words for a dropped or stalled connection, a keep-alive connection the server closed (`...": EOF`) and an
+# HTTP/2 connection it is shutting down (GOAWAY). Any other failure is the answer and is not retried: a 4xx such as 401
+# or 404, a 403 secondary rate limit (GitHub asks for a wait of a minute or more), a GraphQL error in a 200 reply
+# (including "Something went wrong while executing your query", which can be a server timeout), and a DNS failure
+# ("no such host").
 GH_TRANSIENT = re.compile(
-    rb"\bHTTP (?:5\d\d|429)\b|connection (?:reset|refused)|i/o timeout|TLS handshake timeout|unexpected EOF"
-    rb"|Client\.Timeout",
+    rb"\bHTTP (?:5\d\d|429)\b|connection (?:reset|refused)|i/o timeout|TLS handshake timeout|(?::|unexpected) EOF\b"
+    rb"|Client\.Timeout|GOAWAY",
     re.IGNORECASE,
 )
 # gh api flags that take a value, so the endpoint can be told from their values.
 GH_VALUE_FLAGS = frozenset({"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header", "--input",
                             "-q", "--jq", "-t", "--template", "-p", "--preview", "--hostname", "--cache"})
-GH_FIELD_FLAGS = frozenset({"-f", "--raw-field", "-F", "--field", "--input"})
+# The flags that give a request a body or fields, in any spelling: spaced (`-f a=b`) or attached (`-fa=b`,
+# `--field=a=b`, `--input=f`). With no method, gh sends any of them as a POST.
+GH_BODY_PREFIXES = ("-f", "-F", "--field", "--raw-field", "--input")
+GH_FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
+GH_MUTATION = re.compile(r"\bmutation\b")
 
 
 def _gh_method(args: tuple[str, ...]) -> str | None:
@@ -432,9 +438,8 @@ def _gh_method(args: tuple[str, ...]) -> str | None:
     return None
 
 
-def _gh_call(args: tuple[str, ...]) -> str:
-    """Name a ``gh api`` call by its method and endpoint, without the field values (a GraphQL query is long)."""
-    method = _gh_method(args)
+def _gh_endpoint(args: tuple[str, ...]) -> str | None:
+    """The endpoint of a ``gh api`` call: its first argument that is neither a flag nor a flag's value."""
     index = 0
     while index < len(args):
         if args[index] in GH_VALUE_FLAGS:
@@ -442,31 +447,43 @@ def _gh_call(args: tuple[str, ...]) -> str:
         elif args[index].startswith("-"):
             index += 1
         else:
-            return f"gh api {method + ' ' if method else ''}{args[index]}"
-    return "gh api"
+            return args[index]
+    return None
+
+
+def _gh_call(args: tuple[str, ...]) -> str:
+    """Name a ``gh api`` call by its method and endpoint, without the field values (a GraphQL query is long)."""
+    method, endpoint = _gh_method(args), _gh_endpoint(args)
+    return " ".join(part for part in ("gh api", method, endpoint) if part)
 
 
 def _gh_is_read(args: tuple[str, ...]) -> bool:
-    """Whether a ``gh api`` call only reads, so another attempt cannot repeat a change.
+    """Whether a ``gh api`` call is known to only read, so another attempt cannot repeat a change.
 
-    gh sends a POST when fields or ``--input`` are given and no method is; a GraphQL call is a POST and reads unless
-    its query is a mutation.
+    Anything it cannot show to be a read counts as a change. A REST call reads when it names no method or GET and has
+    no field or body in any spelling. A GraphQL call reads when its only body is spaced ``query=`` fields given
+    literally (not ``@file``), none of which contains the word ``mutation``, so a leading comment or a document with
+    several operations counts as a change too.
     """
-    pairs = list(zip(args, args[1:], strict=False))
-    method = _gh_method(args)
-    if "graphql" in args:
-        queries = [value.split("=", 1)[1] for flag, value in pairs if flag in GH_FIELD_FLAGS
-                   and value.startswith("query=")]
-        return method in (None, "POST") and not any(query.lstrip().startswith("mutation") for query in queries)
-    if method is not None:
-        return method == "GET"
-    return not any(arg in GH_FIELD_FLAGS for arg in args)
+    method, fields = _gh_method(args), []
+    for index, arg in enumerate(args):
+        if arg in GH_FIELD_FLAGS:
+            if index + 1 == len(args):
+                return False
+            fields.append(args[index + 1])
+        elif arg.startswith(GH_BODY_PREFIXES) and not (index and args[index - 1] in GH_FIELD_FLAGS):
+            return False  # --input, or a field with its value attached
+    if _gh_endpoint(args) == "graphql":
+        queries = [field.removeprefix("query=") for field in fields if field.startswith("query=")]
+        return (method in (None, "POST") and bool(queries)
+                and not any(query.startswith("@") or GH_MUTATION.search(query) for query in queries))
+    return method in (None, "GET") and not fields
 
 
 class GhReadError(subprocess.CalledProcessError):
     """A failed ``gh api`` read whose message carries gh's own error text, which names the HTTP status.
 
-    A read that failed transiently on every attempt names the call and the attempts it was given.
+    A read that was tried more than once names the call and the attempts it was given.
     """
 
     call = ""
@@ -475,19 +492,19 @@ class GhReadError(subprocess.CalledProcessError):
     def __str__(self) -> str:
         detail = (self.stderr or b"").decode("utf-8", "replace").strip()[-GH_ERROR_CHARS:] or "gh printed no error"
         if self.attempts > 1:
-            return f"{self.call} failed on all {self.attempts} attempts; the last error: {detail}"
+            return f"{self.call} failed after {self.attempts} attempts; the last error: {detail}"
         return f"{super().__str__().rstrip('.')}: {detail}"
 
 
 class GhReadTimeout(subprocess.TimeoutExpired):
-    """A ``gh api`` read that timed out on its last attempt, named with the attempts it was given."""
+    """A ``gh api`` call that timed out on its last attempt, named with the attempts it was given when retried."""
 
     call = ""
     attempts = 1
 
     def __str__(self) -> str:
         if self.attempts > 1:
-            return f"{self.call} failed on all {self.attempts} attempts; the last error: {super().__str__()}"
+            return f"{self.call} failed after {self.attempts} attempts; the last error: {super().__str__()}"
         return super().__str__()
 
 
@@ -496,7 +513,7 @@ def _gh_read(*args: str) -> bytes:
 
     A read that fails transiently (a 5xx or 429 reply, a dropped connection, a timeout) is tried up to
     ``GH_ATTEMPTS`` times, ``GH_BACKOFF_S`` apart; any other failure, and any failure of a call that changes
-    something, is raised at once.
+    something, is raised at once. An error raised after more than one attempt names the call and the attempts.
     """
     retry = _gh_is_read(args)
     attempt = 1
@@ -512,10 +529,9 @@ def _gh_read(*args: str) -> bytes:
             transient = bool(GH_TRANSIENT.search(exc.stderr or b""))
         except subprocess.TimeoutExpired as exc:
             error, transient = GhReadTimeout(exc.cmd, exc.timeout, exc.output, exc.stderr), True
-        if not (retry and transient):
-            raise error from None
-        if attempt == GH_ATTEMPTS:
-            error.call, error.attempts = _gh_call(args), attempt
+        if not (retry and transient) or attempt == GH_ATTEMPTS:
+            if attempt > 1:
+                error.call, error.attempts = _gh_call(args), attempt
             raise error from None
         print(f"{_gh_call(args)} attempt {attempt} of {GH_ATTEMPTS} failed ({error}); retrying", file=sys.stderr,
               flush=True)

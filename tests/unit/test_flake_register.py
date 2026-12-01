@@ -401,24 +401,94 @@ def _gh_failure(stderr):
 CHECK_READ = ("graphql", "-f", f"query={flake.CHECK_DETAILS}", "-f", "ids[]=CR_1")
 
 
-def test_a_read_answered_with_a_502_is_retried_and_returns_the_next_answer(monkeypatch):
-    calls, sleeps = _gh_runner(monkeypatch, [_gh_failure(b"gh: HTTP 502\n"), b'{"data": {"nodes": []}}'])
+@pytest.mark.parametrize("stderr", [
+    b"gh: HTTP 502\n", b"gh: Too Many Requests (HTTP 429)\n",
+    b'Post "https://api.github.com/graphql": EOF\n',  # a keep-alive connection the server closed
+    b"http2: server sent GOAWAY and closed the connection\n",
+])
+def test_a_read_answered_with_a_502_is_retried_and_returns_the_next_answer(monkeypatch, stderr):
+    calls, sleeps = _gh_runner(monkeypatch, [_gh_failure(stderr), b'{"data": {"nodes": []}}'])
     assert flake._gh_json(*CHECK_READ) == {"data": {"nodes": []}}
     assert calls == [["gh", "api", *CHECK_READ]] * 2 and sleeps == [flake.GH_BACKOFF_S[0]]
+
+
+# Every spelling gh's flag parser accepts for a call that changes something, then the calls known to only read.
+GH_CHANGES = [
+    # the write call shapes of tools/ci
+    ("--method", "POST", "repos/o/r/check-runs", "--input", "c.json"),
+    ("--method", "POST", "repos/o/r/actions/workflows/1/dispatches", "-f", "ref=b", "-f", "inputs[probe_origin]=1-1"),
+    ("--method", "POST", "repos/o/r/actions/runs/1/cancel"),
+    ("--method", "PATCH", "repos/o/r/check-runs/1", "--input", "c.json"),
+    ("-X", "PATCH", "repos/o/r/check-runs/1", "--input", "b.json"),
+    ("--method=PUT", "repos/o/r/x"),
+    ("-XDELETE", "repos/o/r/x"),
+    # fields or a body with no method, which gh sends as a POST, spaced and attached
+    ("repos/o/r/issues", "-f", "title=x"),
+    ("repos/o/r/issues", "--raw-field", "title=x"),
+    ("repos/o/r/issues", "-F", "n=1"),
+    ("repos/o/r/issues", "--field", "n=1"),
+    ("repos/o/r/issues", "--input", "-"),
+    ("repos/o/r/issues", "-ftitle=x"),
+    ("repos/o/r/issues", "-Fn=1"),
+    ("repos/o/r/issues", "--field=n=1"),
+    ("repos/o/r/issues", "--raw-field=title=x"),
+    ("repos/o/r/issues", "--input=b.json"),
+    ("-X", "GET", "repos/o/r/x", "-f", "q=1"),  # a read, but not shown to be one: it counts as a change
+    # GraphQL mutations, and documents whose operation cannot be seen
+    ("graphql", "-f", "query=mutation { x }"),
+    ("graphql", "-f", "query=  \n mutation { x }"),
+    ("graphql", "-fquery=mutation { x }"),
+    ("graphql", "--raw-field=query=mutation { x }"),
+    ("graphql", "-f", "query=# a comment\nmutation { x }"),
+    ("graphql", "-F", "query=@mutation.graphql"),
+    ("graphql", "--input", "mutation.json"),
+    ("graphql", "-f", "query=query Q { a } mutation M { x }", "-f", "operationName=M"),
+]
+GH_READS = [
+    ("repos/o/r/actions/runs/1",),
+    ("--paginate", "--slurp", "repos/o/r/x"),
+    ("--include", "--silent", "repos/o/r/x"),
+    ("-X", "GET", "repos/o/r/x"),
+    ("repos/o/r/issues/7/labels?per_page=100", "--jq", ".[].name"),
+    ("graphql", "-f", "query=query { a }", "-f", "ids[]=1"),
+    ("graphql", "-f", f"query={flake.CHECK_QUERY}", "-f", "ids[]=1"),
+    CHECK_READ,
+]
+
+
+@pytest.mark.parametrize("args", GH_CHANGES)
+def test_a_call_not_shown_to_only_read_is_never_retried(monkeypatch, args):
+    assert not flake._gh_is_read(args)
+    calls, sleeps = _gh_runner(monkeypatch, [_gh_failure(b"gh: HTTP 502\n")] * flake.GH_ATTEMPTS)
+    with pytest.raises(flake.GhReadError, match=r"exit status 1: gh: HTTP 502"):
+        flake._gh_read(*args)
+    assert len(calls) == 1 and sleeps == []
+
+
+@pytest.mark.parametrize("args", GH_READS)
+def test_the_calls_this_repository_reads_with_are_reads(args):
+    assert flake._gh_is_read(args)
 
 
 @pytest.mark.parametrize(("args", "stderr"), [
     (("repos/o/r/actions/runs/1",), b"gh: Not Found (HTTP 404)\n"),
     (("repos/o/r/actions/runs/1",), b"gh: Bad credentials (HTTP 401)\n"),
     (CHECK_READ, b"gh: Could not resolve to a node with the global id of 'CR_1'\n"),  # a GraphQL error in a 200
-    (("--method", "POST", "repos/o/r/check-runs", "--input", "body.json"), b"gh: HTTP 502\n"),  # a write
-    (("-XPOST", "repos/o/r/actions/runs/1/cancel"), b"gh: HTTP 502\n"),
 ])
-def test_a_permanent_failure_or_a_failed_write_fails_on_the_first_attempt(monkeypatch, args, stderr):
+def test_a_permanent_failure_fails_on_the_first_attempt(monkeypatch, args, stderr):
     calls, sleeps = _gh_runner(monkeypatch, [_gh_failure(stderr)] * flake.GH_ATTEMPTS)
     with pytest.raises(flake.GhReadError, match="exit status 1: gh: ") as raised:
         flake._gh_read(*args)
     assert raised.value.stderr == stderr and len(calls) == 1 and sleeps == []
+
+
+def test_a_permanent_failure_after_a_retry_names_the_attempts(monkeypatch):
+    failures = [_gh_failure(b"gh: HTTP 502\n"), _gh_failure(b"gh: Not Found (HTTP 404)\n")]
+    calls, sleeps = _gh_runner(monkeypatch, failures)
+    with pytest.raises(flake.GhReadError) as raised:
+        flake._gh_read(*CHECK_READ)
+    assert str(raised.value) == "gh api graphql failed after 2 attempts; the last error: gh: Not Found (HTTP 404)"
+    assert len(calls) == 2 and sleeps == [flake.GH_BACKOFF_S[0]]
 
 
 @pytest.mark.parametrize(("last", "error", "message"), [
@@ -434,5 +504,5 @@ def test_a_read_that_fails_every_attempt_names_the_call_the_attempts_and_the_las
     calls, sleeps = _gh_runner(monkeypatch, failures)
     with pytest.raises(error) as raised:
         flake._gh_json(*CHECK_READ)
-    assert str(raised.value) == f"gh api graphql failed on all {flake.GH_ATTEMPTS} attempts; the last error: {message}"
+    assert str(raised.value) == f"gh api graphql failed after {flake.GH_ATTEMPTS} attempts; the last error: {message}"
     assert len(calls) == flake.GH_ATTEMPTS and sleeps == list(flake.GH_BACKOFF_S)

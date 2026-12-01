@@ -406,6 +406,42 @@ def test_collector_reason_must_agree_with_the_completed_run(tmp_path):
         tmp_path, kind="cancel", cancel_reason=CANCEL.classify(OLD, {}, NOTES[:1])))
 
 
+def test_a_cancel_lookup_killed_mid_read_still_leaves_the_unavailable_observation(tmp_path, monkeypatch):
+    for name, value in {"GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1",
+                        "GH_TOKEN": "synthetic"}.items():
+        monkeypatch.setenv(name, value)
+    record = tmp_path / CANCEL.REASON_FILE
+    unresolved = {"kind": "unresolved", "detail": "cancellation annotation unavailable at collection"}
+
+    class Killed(BaseException):
+        """The parent's timeout ending the lookup child: nothing in the child catches it."""
+
+    def stalled(repo, endpoint):
+        assert json.loads(record.read_text()) == unresolved  # already on disk before the first read
+        raise Killed
+
+    monkeypatch.setattr(CANCEL, "_api", stalled)
+    with pytest.raises(Killed):
+        CANCEL.collect_reason(tmp_path, "lane")
+    assert json.loads(record.read_text()) == unresolved
+    # A lookup that resolves replaces it.
+    resolved = {"kind": "manual-or-api", "message": CANCEL.MANUAL}
+    monkeypatch.setattr(CANCEL, "_api", lambda repo, endpoint: {"id": 42})
+    monkeypatch.setattr(CANCEL, "run_jobs", lambda repo, run, attempt: [{"name": "lane"}])
+    monkeypatch.setattr(CANCEL, "observe", lambda repo, run, target, jobs: resolved)
+    CANCEL.collect_reason(tmp_path, "lane")
+    assert json.loads(record.read_text()) == resolved
+
+
+def test_the_cancel_ready_jobs_fit_their_poll_and_one_read_retried_to_its_worst_case():
+    import cancel_evidence_plant as plant
+    import flake_register
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/evidence-proof.yml").read_text())["jobs"]
+    for name in ("cancel-ready-linux", "cancel-ready-windows"):
+        assert jobs[name]["timeout-minutes"] * 60 >= plant.POLL_S + flake_register.GH_READ_WORST_S + plant.SETUP_S
+
+
 def test_replaying_the_recorder_updates_only_its_own_check(monkeypatch):
     record = _load("record_cancel_evidence")
     rows = [{"run": OLD["id"], "job": 1, "kind": "manual/API cancel", "A1": "n/a", "A2": "n/a",

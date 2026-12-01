@@ -60,7 +60,7 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 26 | closed: E156 | Refuse a launch with no provider key, close the Lead's OpenCode provider, and Lead permission tightening, closed by #340 |
 | 27 | closed: E157 | `report_write`, its separate store and explicit CLI read. The dashboard goes to the frontend build |
 | 28 | E158 | The consult: the Lead spawns a read-only card on a question in one call, in two PRs |
-| 29 | E164, E165 | The models the Lead may pin: the operator's allow command, and `--model` held to profiles plus the allow-list, always bounded |
+| 29 | E164, E165 | The models the Lead may pin: the operator's allow command, and `--model` held to profiles plus the allow-list, always bounded (E164 held: it waits for I-6's settings door, 2026-11-30) |
 | 30 | E159, E166 | The Lead change, with the light review, requested gates and `review_triggers` levels, and first configuration proposing those levels and keyed profiles |
 | 31 | E160 | The plan assessment gate and the `plan_assessor` card, with planner staffing in the Lead's text |
 | 32 | E161 | The Lead's skills, after E127 |
@@ -767,7 +767,7 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 
 **Source (governing):** A-51, the AP5 position (`AP5-01`, `AP5-R01`, `AP5-R02`); the operator's decision of 2026-11-30 (design workspace record `2026-11-30-operator-build-the-host-assessor.md`, `91522c4`): "oh yeah build it this is basically a preflight. doctor is staticvc this would actively go out and test if aew can work in the enviroment yup makes sense"
 
-**Belongs to or gated by:** **Stage.** STG-26; V-01's strict cases that reach V01-01 steps 6 and 7 wait for it, and are not excused (the operator, 2026-11-30). Its own design session comes after the designer's V-01 wire design; it starts under the limit on half-built work (§1)
+**Belongs to or gated by:** **Stage.** STG-26; V-01's strict cases that reach V01-01 steps 6 and 7 wait for it, and are not excused (the operator, 2026-11-30). Its own design session comes after the designer's V-01 wire design (the Lead's reading: as a new system, it starts under the limit on half-built work, §1)
 
 **Notes:** Filed by the register PR of 2026-11-30. One row per build stage, and each slice notes on it (designer, D-CS1-12, 2026-10-23). The operator's framing for the design, as the record words it (not a quote): an active preflight that goes out and tests whether AEW can work in the environment, beside `aew doctor`'s static checks. E308 records assessments and does not qualify a host
 
@@ -1848,7 +1848,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E164
 
-**Work:** `aew policy model allow <provider/model>`, and a profile add beside it: each is one command at the operator's terminal, refused in a Lead session and attributed through `require_operator_attribution`, that writes and adopts the execution policy's change in one step, with its surface-map entry. With them, `aew policy route <archetype> <provider/model>`: one typed operator action that routes an archetype to a model, reusing or adding that model's profile, and adopts the validated policy through the operator-terminal adopt (E331), with the displayed diff bound to the decision; the model must already be allowed, no restart is needed, and its record is functional, `NOT_ESTABLISHED` under IF13-10. The site's settings editor gets the same lever when the dashboard's settings work reaches the execution policy
+**Work:** `aew policy model allow <provider/model>`, and a profile add beside it: each is one command at the operator's terminal, refused in a Lead session and attributed through `require_operator_attribution`, that writes and adopts the execution policy's change in one step, with its surface-map entry. With them, `aew policy route <archetype> <provider/model>`: one typed operator action that routes an archetype to a model, reusing or adding that model's profile, and adopts the validated policy through the operator-terminal adopt (E331), with the displayed diff bound to the decision; the model must already be allowed, no restart is needed, and its record is functional, `NOT_ESTABLISHED` under IF13-10. The site's settings editor gets the same lever when the dashboard's settings work reaches the execution policy. The one-step write-and-adopt shape is superseded: the operator's ruling of 2026-11-30 delivers these as typed settings through I-6's settings door (notes.d/E164)
 
 **Source:** The operator's decision of 2026-11-06, more leeway for the Lead (design workspace `9ed0eb2`), its pointer on the models the Lead may pin; the designer's decision of 2026-11-06, the Lead's consult (v2), its pointer on adding a model; the operator's answers of 2026-11-10 on the alpha's G3-held steps (design workspace record `2026-11-11-operator-alpha-g3-steps.md`), question 3, which adds the route command and revises the 2026-11-06 STG-14 disposition for the alpha's terminal path
 

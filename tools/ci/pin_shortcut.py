@@ -93,7 +93,7 @@ def _git(*args: str) -> str:
 
 
 def _gh_json(path: str) -> Any:
-    return json.loads(tiers._run(["gh", "api", path]).stdout)
+    return json.loads(tiers.gh_read(path))
 
 
 def pin_only_ancestors(head: str, limit: int = MAX_WALK) -> Iterator[str]:

@@ -1089,8 +1089,9 @@ sources:
     path: docs/design/proposals/context-continuity-and-compaction-design-note-v0.1.md
     role: proposal
     # The designer's context continuity and compaction note v0.1 (2026-10-09), "C1" in later records; ingested
-    # 2026-11-30. Not governing. Later records (MCD's D4, MIC's D6, CFI §18 #13, the E35 note of 2026-10-25) cite a
-    # designer ruling on C1 dated 2026-10-10 whose text is not in this repository, and C1 has no register row (MCD §3):
+    # 2026-11-30. Not governing. MCD's D4 and MIC's D6 cite C1 as a design; CFI §18 #13 and the E35 note of 2026-10-25
+    # cite a designer ruling on C1 (dated 2026-10-10 in CFI) whose text is not in this repository; C1 has no register
+    # row (MCD §3):
     # its work is tracked by the existing owners its §18 names. No status below comes from that ruling; where a later
     # record on main states how C1 applies, the entry names it.
     no_requirements:
@@ -3568,6 +3569,7 @@ requirements:
   CCN-45: {section: "Q4. Does a context assembly ID / context epoch earn its cost?", kind: open-question, tracked_by: [F35, F19], statement: "Designer proposal, not governing; a question to the reviewer: does a context assembly id or context epoch earn its cost? Recommended as bounded provenance and telemetry only, rejected if existing run, invocation and event identities give the same diagnostic value (no answer text is in this repository)"}
   CCN-46: {section: "Q5. Are there additional dangerous compaction seams?", kind: open-question, tracked_by: [F19, F31, F4, E264], statement: "Designer proposal, not governing; a question to the reviewer: are there further dangerous compaction seams, especially publication and custodian state, F18 attachment and generation changes, F4 revision transitions, reviewer independence, active rework, stale Evidence admissibility, capability changes, Knowledge request binding and multi-worker supervision? (No answer text is in this repository)"}
   CCN-47: {section: "Q6. Where should implementation/conformance work land?", kind: open-question, tracked_by: [F35, F19], statement: "Designer proposal, not governing; a question to the reviewer: classify each required change as existing owner with no change, implementation-local refinement, conformance test only, register refinement, editorial contract clarification, or true governing amendment, escalating only real design gaps (no answer text is in this repository)"}
+  CCN-48: {section: "17. Proposed architecture decision", kind: gate, tracked_by: [E35, F24, F19], statement: "Designer proposal, not governing: rule 12, every supported harness must pass the context-continuity conformance tests (§16, CCN-29 to CCN-37)"}
 retired:
   CUL-16: {disposition: "superseded-by: CUL-24 (v0.2: the designer revised R8 for Q12 on 2026-10-06; usage is recorded per AEW attachment and generation, not per native Lead session committed by the broker at session end)"}
   CUL-17: {disposition: "superseded-by: CUL-25 (v0.2: the same invariants restated for the attachment record, plus that a stale generation gains no authority when its TUI later exits)"}

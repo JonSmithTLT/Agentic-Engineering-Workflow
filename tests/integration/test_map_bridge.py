@@ -186,9 +186,10 @@ def test_a_worker_read_never_changes_selection_and_agrees_with_the_leads_read_at
 # ------------------------------------------------------------------------------------------- the supervisor's handler
 
 
-def test_worker_syntax_reads_use_the_launch_basis_and_reject_an_override(tmp_path):
+@pytest.mark.parametrize("profile", ["ctags", "python-ast"])
+def test_worker_syntax_reads_use_the_launch_basis_and_reject_an_override(tmp_path, profile):
     lab = HarnessLab.create(sample_project(tmp_path), tmp_path, policy={
-        **POLICY, "maps": {"reads": "structural", "symbols": "ctags"},
+        **POLICY, "maps": {"reads": "structural", "symbols": profile},
     })
     try:
         project = lab.project
@@ -196,7 +197,10 @@ def test_worker_syntax_reads_use_the_launch_basis_and_reject_an_override(tmp_pat
         invocation = lab.lead("work", "dispatch", ticket)["invocation"]
         project.lead("work", "transition", ticket, "--to", "RUNNING")
         base = Engine.discover(project.root).store.read()["invocations"][invocation]["snapshot"]["base_revision"]
-        lab.script(invocation, [{"do": "aew", "args": ["map", "symbol", "main", "--json"]},
+        if profile == "python-ast":
+            indexed = project.lead("map", "generate", "--commit", base, "--json")["symbol_index"]
+            assert indexed["status"] == "built" and indexed["commit"] == base
+        lab.script(invocation, [{"do": "aew", "args": ["map", "symbol", "add", "--json"]},
                                 {"do": "aew", "args": ["map", "outline", "calc/core.py", "--json"]},
                                 {"do": "aew", "args": ["map", "outline", "calc/core.py", "--commit", "HEAD"]}])
         run = lab.lead("harness", "launch", invocation)["run"]
@@ -205,6 +209,9 @@ def test_worker_syntax_reads_use_the_launch_basis_and_reject_an_override(tmp_pat
             answered = lab.step(run, index)["stdout_json"]
             assert answered["op"] == op and answered["basis"]["chosen_by"] == query.INVOCATION_BASE
             assert answered["basis"]["commit"] == base and answered["observation"] == "static_inference"
+            if profile == "python-ast":
+                assert answered["items"][0]["name"] == "add"
+                assert answered["freshness"]["semantic"]["index_root"] == indexed["root"]
         refused = lab.step(run, 2)
         assert refused["exit"] and "worker_basis" in refused["stdout"] + refused["stderr"]
     finally:

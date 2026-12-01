@@ -60,7 +60,7 @@ def switches_for(engine: Any) -> frozenset[str]:
 def _maps_switches(engine: Any) -> set[str]:
     """Map options read from the adopted execution policy for this Lead session."""
     from aew.policy import execution as X
-    from aew.surface.contract import MAP_SYMBOLS, MAPS
+    from aew.surface.contract import MAP_PYTHON_AST, MAP_SYMBOLS, MAPS
 
     read = getattr(engine, "execution_policy", None)
     if read is None:
@@ -69,6 +69,9 @@ def _maps_switches(engine: Any) -> set[str]:
         policy, _ = read()
     except Exception:  # noqa: BLE001 - an unreadable policy offers no map reads, as an absent key reads
         return set()
-    if X.maps_symbols(policy):
+    profile = X.symbol_profile(policy)
+    if profile == X.MAPS_SYMBOLS_PYTHON:
+        return {MAPS, MAP_SYMBOLS, MAP_PYTHON_AST}
+    if profile == X.MAPS_SYMBOLS_CTAGS:
         return {MAPS, MAP_SYMBOLS}
     return {MAPS} if X.maps_reads(policy) == X.MAPS_READS_STRUCTURAL else set()

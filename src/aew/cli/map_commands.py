@@ -118,14 +118,14 @@ def _search(a: argparse.Namespace) -> Any:
 def _syntax(a: argparse.Namespace) -> Any:
     from aew.maps import query, service
     from aew.surface.context import switches_for
-    from aew.surface.contract import MAP_SYMBOLS
+    from aew.surface.contract import map_symbol_profile
 
     op = f"map.{a.map_cmd}"
     args = {"text": a.text, "limit": str(a.limit) if a.limit is not None else ""}
     if _in_worker_run(a, "commit", "work"):
         return _text(_bridge_read(op, args), a.json)
     engine = _engine(a)
-    ctx = service.read_context(engine, commit=a.commit, work=a.work, symbols=MAP_SYMBOLS in switches_for(engine))
+    ctx = service.read_context(engine, commit=a.commit, work=a.work, symbols=map_symbol_profile(switches_for(engine)))
     return _text(query.serve(ctx, op, args), a.json)
 
 

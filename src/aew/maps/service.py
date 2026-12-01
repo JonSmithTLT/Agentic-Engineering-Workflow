@@ -72,7 +72,7 @@ def _default_commit(engine: Any) -> str:
 
 def read_context(engine: Any, *, commit: str | None = None, work: str | None = None,
                  recipient: dict[str, Any] | None = None, arguments: str = query.FLAGS,
-                 symbols: bool = False) -> query.Context:
+                 symbols: bool | str = False) -> query.Context:
     """The Lead's and the operator's map read context (register F15.8): ``commit``, else the authoritative head, and
     with ``work`` that Ticket's scope paths. ``aew map show --scope ticket``, ``aew map search`` and the Lead's typed
     ``map`` tool (PR A2) all read here, so they answer at the same basis; a worker's basis is its invocation's
@@ -124,6 +124,14 @@ def generate(engine: Any, *, token: str, commit: str | None = None, select: bool
                               "path": f"{engine.aew_root.name}/{root}",
                               "source_revision": record["source_revision"], "source_tree": record["source_tree"],
                               "generator": record["generator"], "limits": record["limits"], "selected": False}
+    from aew.policy import execution as X
+
+    policy = None
+    with contextlib.suppress(AEWError):
+        policy, _ = engine.execution_policy()
+    if X.symbol_profile(policy) == X.MAPS_SYMBOLS_PYTHON:
+        result["symbol_index"] = refresh_symbol_index(
+            engine, commit=record["source_revision"], authorize=lambda: _lead_actor(engine, token, committed=True))
     try:
         registry = store.read_registry(engine.aew_root)
     except MapRegistryInvalid:
@@ -153,6 +161,23 @@ def generate(engine: Any, *, token: str, commit: str | None = None, select: bool
 # Who selected a map that no Lead asked for (ADR-0015 D4, amended 2026-11-07 for register E184): the operator's own
 # `aew init`, before any Lead exists. A selection grants nothing (D1), so this adds a writer, never an authority.
 INIT_ACTOR = {"kind": "operator", "id": "aew init", "generation": None}
+
+
+def refresh_symbol_index(engine: Any, *, commit: str | None = None,
+                         authorize: Callable[[], object] | None = None) -> dict[str, Any]:
+    """Build derived index data at init or on explicit generation, outside dispatch and read paths."""
+    from aew.maps import python_index
+
+    start = time.monotonic()
+    revision = commit
+    try:
+        revision = revision or engine.authoritative_commit()
+        if not revision:
+            return {"status": "unavailable", "reason": "no_commit"}
+        return python_index.build(engine.aew_root, engine.repo_root, revision, authorize=authorize)
+    except Exception as exc:  # optional map work must leave init and the structural artifact usable
+        return {"status": "unavailable", "reason": getattr(exc, "code", type(exc).__name__),
+                "commit": revision, "seconds": round(time.monotonic() - start, 3)}
 
 
 def first_map(engine: Any) -> dict[str, Any]:

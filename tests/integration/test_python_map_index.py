@@ -1,0 +1,99 @@
+"""The stored map exists after init and refreshes by committed source identity."""
+
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+
+import pytest
+from conftest import Project, git, make_git_repo
+from test_map_query import ctx
+
+from aew.engine.api import Engine
+from aew.harness.contract import maps_reads_snapshot
+from aew.maps import python_index, query
+from aew.surface.context import SurfaceContext, switches_for
+from aew.surface.run import run_tool
+
+
+def test_init_publishes_a_repo_wide_index_and_reads_it_without_extracting(tmp_path, monkeypatch):
+    source = "class Handler:\n    def run(self):\n        pass\n"
+    repo = make_git_repo(tmp_path / "repo", {"src/run.py": source, "other/run.py": source, "src/empty.py": ""})
+    project = Project(repo)
+    result = project.ok("init", "--map-symbols", "python-ast", "--fetch-tool", "none")
+    index = result["symbol_index"]
+    assert (index["status"], index["files"], index["parsed"], index["reused"]) == ("built", 3, 2, 1)
+    assert (repo / ".aew" / python_index.REL).is_file()
+    engine = Engine.discover(repo)
+    policy, _ = engine.execution_policy()
+    assert maps_reads_snapshot(policy) == {"maps": {"reads": "structural", "symbols": "python-ast"}}
+
+    def unexpected_parse(_source):
+        pytest.fail("map queries must not parse source")
+
+    monkeypatch.setattr(python_index, "_extract", unexpected_parse)
+    (repo / "src/run.py").write_text("class Uncommitted: pass\n", encoding="utf-8")
+    all_rows = project.ok("map", "symbol", "Handler.run", "--json")
+    assert [row["path"] for row in all_rows["items"]] == ["other/run.py", "src/run.py"]
+    assert all_rows["freshness"]["semantic"]["index_root"] == index["root"]
+    assert all_rows["coverage"]["complete"]
+    assert len(all_rows["items"][0]["at"]["fact_sha256"]) == 64
+    context = replace(ctx(repo, engine.aew_root, scope=("src/**",)), symbols="python-ast")
+    scoped = query.serve(context, "map.symbol", {"text": "Handler.run"})
+    assert [row["path"] for row in scoped["items"]] == ["src/run.py"]
+    lead = SurfaceContext.outside_session(switches=switches_for(engine))
+    typed = run_tool(engine, lead, "map", {"read": "symbol", "text": "Handler.run"})
+    assert typed["result"]["items"] == all_rows["items"]
+    with closing(sqlite3.connect(engine.aew_root / python_index.REL)) as db:
+        root, build_stats = db.execute("SELECT root, build FROM snapshot").fetchone()
+        assert json.loads(root)["artifact_sha256"] == index["root"]
+        assert json.loads(build_stats) == index
+
+
+def test_refresh_reuses_unchanged_units_and_keeps_the_old_root(tmp_path):
+    repo = make_git_repo(tmp_path / "repo", {
+        "src/keep.py": "def same(): pass\n", "src/edit.py": "def old(): pass\n",
+    })
+    project = Project(repo)
+    old = project.ok("init", "--map-symbols", "python-ast", "--fetch-tool", "none")["symbol_index"]
+    project.token = project.ok("lead", "acquire", "--session-label", "index fixture")["token"]
+    (repo / "src/edit.py").write_text("def new(): pass\n", encoding="utf-8")
+    git("add", "src/edit.py", cwd=repo)
+    git("commit", "-qm", "edit one definition", cwd=repo)
+    pending = project.ok("map", "symbol", "new", "--json")
+    assert pending["terminal"] == "NOT_SUPPORTED" and "no Python index" in pending["coverage"]["cause"]
+
+    new = project.lead("map", "generate", "--json")["symbol_index"]
+    assert (new["status"], new["parsed"], new["reused"]) == ("built", 1, 1)
+    assert new["root"] != old["root"]
+    assert project.lead("map", "generate", "--json")["symbol_index"]["status"] == "reused"
+    assert project.ok("map", "symbol", "new", "--json")["items"][0]["name"] == "new"
+    answer = project.ok("map", "symbol", "old", "--commit", old["commit"], "--json")
+    assert answer["items"][0]["name"] == "old" and answer["freshness"]["semantic"]["index_root"] == old["root"]
+
+
+def test_an_unborn_branch_can_initialize_with_the_index_selected(tmp_path):
+    git("init", "-q", "-b", "main", cwd=tmp_path)
+    out = Project(tmp_path).ok("init", "--map-symbols", "python-ast", "--fetch-tool", "none")
+    assert out["symbol_index"] == {"status": "unavailable", "reason": "no_commit"}
+
+
+def test_refused_publication_leaves_the_prior_snapshot_and_rolls_back_new_facts(tmp_path):
+    repo = make_git_repo(tmp_path / "repo", {"code.py": "def old(): pass\n"})
+    project = Project(repo)
+    old = project.ok("init", "--map-symbols", "python-ast", "--fetch-tool", "none")["symbol_index"]
+    (repo / "code.py").write_text("def new(): pass\n", encoding="utf-8")
+    git("add", "code.py", cwd=repo)
+    git("commit", "-qm", "edit one definition", cwd=repo)
+    head = git("rev-parse", "HEAD", cwd=repo)
+    aew_root = repo / ".aew"
+
+    def refused():
+        raise PermissionError("authorisation changed")
+
+    with pytest.raises(PermissionError, match="authorisation changed"):
+        python_index.build(aew_root, repo, head, authorize=refused)
+    with closing(sqlite3.connect(aew_root / python_index.REL)) as db:
+        assert db.execute("SELECT digest FROM snapshot").fetchall() == [(old["root"],)]
+        assert db.execute("SELECT name FROM definition").fetchall() == [("old",)]
+    assert python_index.build(aew_root, repo, head)["parsed"] == 1

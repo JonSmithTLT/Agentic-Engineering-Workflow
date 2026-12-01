@@ -43,6 +43,13 @@ import os
 for name in ("OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"):  # the real server removes them (--stdio, measured)
     os.environ.pop(name, None)
 (here / "tui-argv.json").write_text(json.dumps(sys.argv[1:]))
+# the pinned release's top-level options only, as recorded from it (fake_opencode.tui_refusal)
+sys.path.insert(0, {helpers!r})
+import fake_opencode
+refused = fake_opencode.tui_refusal(sys.argv[1:])
+if refused:
+    print("ERROR" + chr(10) + "  " + refused, file=sys.stderr)
+    sys.exit(1)
 sys.argv = ["fake_agent", "--script", str(here / "tui-script.json"), "--transcript", str(here / "tui.jsonl")]
 sys.path.insert(0, {helpers!r})
 import fake_agent
@@ -175,6 +182,19 @@ def test_print_config_starts_nothing_and_shows_no_values(lab):
     assert "OPENAI_API_KEY" not in shown["env_names"] and "AEW_LEAD_BROKER" in shown["env_names"]
     assert SECRET not in res.stdout and lab.project.token not in res.stdout
     assert not (Path(lab.env["AEW_OPENCODE_BIN"]).parent / "tui-argv.json").exists()
+
+
+@UNCONTAINED_PATH
+def test_the_uncontained_lead_runs_with_its_model_configured_and_no_model_argv(lab, tmp_path):
+    sync = tmp_path / "sync"
+    sync.mkdir(exist_ok=True)
+    model = "openai/lead-model"
+    res, _, argv = run_tui(lab, [{"do": "dump_env", "path": str(sync / "env")}], "--provider-env", "OPENAI_API_KEY",
+                           "--", "--model", model)
+    assert res.returncode == 0, res.stderr
+    assert argv == ["--server", "http://127.0.0.1:4100", str(lab.root)]  # the fake TUI refuses what 2.2.6 refuses
+    config = json.loads(json.loads((sync / "env").read_text())["OPENCODE_CONFIG_CONTENT"])
+    assert config["agents"][projection.LEAD_AGENT]["model"] == config["model"] == model
 
 
 def test_the_lead_model_is_in_its_configuration_and_never_in_the_tui_argv(lab):

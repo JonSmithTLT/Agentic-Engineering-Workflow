@@ -85,8 +85,9 @@ carries `G_AEW_COORDINATE`. v0.8's P cell stands; M6a's profile catalog models t
 
 ### D4. Codex compaction with no off switch
 
-C1, the context-continuity design, runs OpenCode with `compaction.auto=false` and handles overflow itself, by
-relaunching or reinjecting. The probe found no way to switch off Codex's automatic compaction: it compacts mid-turn
+C1, the context-continuity design ([the designer's note](proposals/context-continuity-and-compaction-design-note-v0.1.md),
+ledger CCN, as the designer's ruling on it refines it), runs OpenCode with `compaction.auto=false` and handles overflow
+itself, by relaunching or reinjecting. The probe found no way to switch off Codex's automatic compaction: it compacts mid-turn
 when reported usage crosses about 90% of the model's context window, and its token-limit setting can only lower that
 threshold. Codex keeps the first user message (the launch contract) verbatim through compaction and drops tool calls
 and their outputs. The brief proposed first testing one lever, declaring a context window larger than the

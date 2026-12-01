@@ -374,3 +374,65 @@ def test_queue_keeps_the_census_and_diagnostics_out_of_eligibility():
     doc["census"][0]["evidence"] = []
     with pytest.raises(flake.InvalidRegister, match="at least one item of evidence"):
         load(doc)
+
+
+def _gh_runner(monkeypatch, outcomes):
+    """Fake ``subprocess.run`` for gh: each call takes the next outcome, an exception to raise or the bytes gh prints.
+    The backoff is recorded and skipped for this test's thread only."""
+    from sleep_patch import patch_sleep
+
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        outcome = outcomes[len(calls) - 1]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return flake.subprocess.CompletedProcess(argv, 0, outcome, b"")
+
+    monkeypatch.setattr(flake.subprocess, "run", run)
+    return calls, patch_sleep(monkeypatch, flake)
+
+
+def _gh_failure(stderr):
+    return flake.subprocess.CalledProcessError(1, ["gh", "api"], b"", stderr)
+
+
+CHECK_READ = ("graphql", "-f", f"query={flake.CHECK_DETAILS}", "-f", "ids[]=CR_1")
+
+
+def test_a_read_answered_with_a_502_is_retried_and_returns_the_next_answer(monkeypatch):
+    calls, sleeps = _gh_runner(monkeypatch, [_gh_failure(b"gh: HTTP 502\n"), b'{"data": {"nodes": []}}'])
+    assert flake._gh_json(*CHECK_READ) == {"data": {"nodes": []}}
+    assert calls == [["gh", "api", *CHECK_READ]] * 2 and sleeps == [flake.GH_BACKOFF_S[0]]
+
+
+@pytest.mark.parametrize(("args", "stderr"), [
+    (("repos/o/r/actions/runs/1",), b"gh: Not Found (HTTP 404)\n"),
+    (("repos/o/r/actions/runs/1",), b"gh: Bad credentials (HTTP 401)\n"),
+    (CHECK_READ, b"gh: Could not resolve to a node with the global id of 'CR_1'\n"),  # a GraphQL error in a 200
+    (("--method", "POST", "repos/o/r/check-runs", "--input", "body.json"), b"gh: HTTP 502\n"),  # a write
+    (("-XPOST", "repos/o/r/actions/runs/1/cancel"), b"gh: HTTP 502\n"),
+])
+def test_a_permanent_failure_or_a_failed_write_fails_on_the_first_attempt(monkeypatch, args, stderr):
+    calls, sleeps = _gh_runner(monkeypatch, [_gh_failure(stderr)] * flake.GH_ATTEMPTS)
+    with pytest.raises(flake.GhReadError, match="exit status 1: gh: ") as raised:
+        flake._gh_read(*args)
+    assert raised.value.stderr == stderr and len(calls) == 1 and sleeps == []
+
+
+@pytest.mark.parametrize(("last", "error", "message"), [
+    (_gh_failure(b"gh: Service Unavailable (HTTP 503)\n"), flake.GhReadError, "gh: Service Unavailable (HTTP 503)"),
+    (flake.subprocess.TimeoutExpired(["gh", "api"], flake.GH_TIMEOUT_S), flake.GhReadTimeout,
+     f"Command '['gh', 'api']' timed out after {flake.GH_TIMEOUT_S} seconds"),
+])
+def test_a_read_that_fails_every_attempt_names_the_call_the_attempts_and_the_last_error(monkeypatch, last, error,
+                                                                                         message):
+    failures = [_gh_failure(b"gh: HTTP 502\n"), flake.subprocess.TimeoutExpired(["gh", "api"], flake.GH_TIMEOUT_S),
+                last]
+    assert len(failures) == flake.GH_ATTEMPTS == len(flake.GH_BACKOFF_S) + 1
+    calls, sleeps = _gh_runner(monkeypatch, failures)
+    with pytest.raises(error) as raised:
+        flake._gh_json(*CHECK_READ)
+    assert str(raised.value) == f"gh api graphql failed on all {flake.GH_ATTEMPTS} attempts; the last error: {message}"
+    assert len(calls) == flake.GH_ATTEMPTS and sleeps == list(flake.GH_BACKOFF_S)

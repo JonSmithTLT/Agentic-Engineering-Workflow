@@ -819,12 +819,12 @@ def test_a_failed_gh_read_names_gh_s_own_error(monkeypatch):
     import flake_register
 
     def run(argv, **_kw):
-        raise subprocess.CalledProcessError(1, argv, b"", b"gh: Server Error (HTTP 502)\n")
+        raise subprocess.CalledProcessError(1, argv, b"", b"gh: Not Found (HTTP 404)\n")
 
     monkeypatch.setattr(flake_register.subprocess, "run", run)
-    with pytest.raises(subprocess.CalledProcessError, match=r"exit status 1: gh: Server Error \(HTTP 502\)") as raised:
+    with pytest.raises(subprocess.CalledProcessError, match=r"exit status 1: gh: Not Found \(HTTP 404\)") as raised:
         flake_register._gh_read("repos/o/r/actions/runs/1/attempts/1/jobs")
-    assert raised.value.stderr == b"gh: Server Error (HTTP 502)\n"  # _pages still reads the raw text
+    assert raised.value.stderr == b"gh: Not Found (HTTP 404)\n"  # _pages still reads the raw text
 
 
 # A lane cancelled while its sessions start (register E3): superseded CI run 45590135545 cancelled ten lanes 37 to 96 s

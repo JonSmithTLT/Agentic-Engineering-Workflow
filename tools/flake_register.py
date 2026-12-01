@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -397,25 +398,129 @@ def queue(doc: dict[str, Any], recent: Iterable[tuple[str, dict[str, Any]]],
 
 
 GH_ERROR_CHARS = 500  # gh's error is a line or two; the tail is kept should it print more
+GH_TIMEOUT_S = 45  # one gh call; the bound this module has always given a single read
+# One HTTP 502 from the GraphQL API failed the nightly flake-queue job on 2026-11-30 (run 46503343187) although every
+# test lane had passed. So a read that fails transiently is tried again: 3 attempts, 2 s and 4 s apart, the same choice
+# as for the evidence scanner's download in tools/ci/install_evidence.py, whose loop retries curl on its own errors. A
+# 5xx is answered at once, so a read that answers one costs at most 6 s more; only a read that times out every attempt
+# reaches 3 x 45 s + 6 s, inside the flake-queue job's 5-minute limit for one such read.
+GH_ATTEMPTS = 3
+GH_BACKOFF_S = (2.0, 4.0)
+# What gh prints for a failure worth another attempt: the status of a 5xx or 429 reply ("gh: Server Error (HTTP 502)"),
+# or Go's own words for a dropped or stalled connection. Any other failure (a 4xx such as 401 or 404, or a GraphQL
+# error in a 200 reply) is the answer and is not retried.
+GH_TRANSIENT = re.compile(
+    rb"\bHTTP (?:5\d\d|429)\b|connection (?:reset|refused)|i/o timeout|TLS handshake timeout|unexpected EOF"
+    rb"|Client\.Timeout",
+    re.IGNORECASE,
+)
+# gh api flags that take a value, so the endpoint can be told from their values.
+GH_VALUE_FLAGS = frozenset({"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header", "--input",
+                            "-q", "--jq", "-t", "--template", "-p", "--preview", "--hostname", "--cache"})
+GH_FIELD_FLAGS = frozenset({"-f", "--raw-field", "-F", "--field", "--input"})
+
+
+def _gh_method(args: tuple[str, ...]) -> str | None:
+    """The HTTP method a ``gh api`` call names, in any of gh's spellings, or None when it names none."""
+    for index, arg in enumerate(args):
+        if arg in ("-X", "--method") and index + 1 < len(args):
+            return args[index + 1].upper()
+        if arg.startswith("--method="):
+            return arg.split("=", 1)[1].upper()
+        if arg.startswith("-X") and len(arg) > 2:
+            return arg[2:].upper()
+    return None
+
+
+def _gh_call(args: tuple[str, ...]) -> str:
+    """Name a ``gh api`` call by its method and endpoint, without the field values (a GraphQL query is long)."""
+    method = _gh_method(args)
+    index = 0
+    while index < len(args):
+        if args[index] in GH_VALUE_FLAGS:
+            index += 2
+        elif args[index].startswith("-"):
+            index += 1
+        else:
+            return f"gh api {method + ' ' if method else ''}{args[index]}"
+    return "gh api"
+
+
+def _gh_is_read(args: tuple[str, ...]) -> bool:
+    """Whether a ``gh api`` call only reads, so another attempt cannot repeat a change.
+
+    gh sends a POST when fields or ``--input`` are given and no method is; a GraphQL call is a POST and reads unless
+    its query is a mutation.
+    """
+    pairs = list(zip(args, args[1:], strict=False))
+    method = _gh_method(args)
+    if "graphql" in args:
+        queries = [value.split("=", 1)[1] for flag, value in pairs if flag in GH_FIELD_FLAGS
+                   and value.startswith("query=")]
+        return method in (None, "POST") and not any(query.lstrip().startswith("mutation") for query in queries)
+    if method is not None:
+        return method == "GET"
+    return not any(arg in GH_FIELD_FLAGS for arg in args)
 
 
 class GhReadError(subprocess.CalledProcessError):
-    """A failed ``gh api`` read whose message carries gh's own error text, which names the HTTP status."""
+    """A failed ``gh api`` read whose message carries gh's own error text, which names the HTTP status.
+
+    A read that failed transiently on every attempt names the call and the attempts it was given.
+    """
+
+    call = ""
+    attempts = 1
 
     def __str__(self) -> str:
-        detail = (self.stderr or b"").decode("utf-8", "replace").strip()[-GH_ERROR_CHARS:]
-        return f"{super().__str__().rstrip('.')}: {detail or 'gh printed no error'}"
+        detail = (self.stderr or b"").decode("utf-8", "replace").strip()[-GH_ERROR_CHARS:] or "gh printed no error"
+        if self.attempts > 1:
+            return f"{self.call} failed on all {self.attempts} attempts; the last error: {detail}"
+        return f"{super().__str__().rstrip('.')}: {detail}"
+
+
+class GhReadTimeout(subprocess.TimeoutExpired):
+    """A ``gh api`` read that timed out on its last attempt, named with the attempts it was given."""
+
+    call = ""
+    attempts = 1
+
+    def __str__(self) -> str:
+        if self.attempts > 1:
+            return f"{self.call} failed on all {self.attempts} attempts; the last error: {super().__str__()}"
+        return super().__str__()
 
 
 def _gh_read(*args: str) -> bytes:
-    try:
-        result = subprocess.run(["gh", "api", *args],
-                                check=True, capture_output=True, timeout=45,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except subprocess.CalledProcessError as exc:
-        # Without this a failed read's traceback says only "exit status 1" (#546, job 138579044835).
-        raise GhReadError(exc.returncode, exc.cmd, exc.output, exc.stderr) from None
-    return result.stdout
+    """Run ``gh api`` with ``args`` and return its output.
+
+    A read that fails transiently (a 5xx or 429 reply, a dropped connection, a timeout) is tried up to
+    ``GH_ATTEMPTS`` times, ``GH_BACKOFF_S`` apart; any other failure, and any failure of a call that changes
+    something, is raised at once.
+    """
+    retry = _gh_is_read(args)
+    attempt = 1
+    while True:
+        error: GhReadError | GhReadTimeout
+        try:
+            return subprocess.run(["gh", "api", *args],
+                                  check=True, capture_output=True, timeout=GH_TIMEOUT_S,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        except subprocess.CalledProcessError as exc:
+            # Without this a failed read's traceback says only "exit status 1" (#546, job 138579044835).
+            error = GhReadError(exc.returncode, exc.cmd, exc.output, exc.stderr)
+            transient = bool(GH_TRANSIENT.search(exc.stderr or b""))
+        except subprocess.TimeoutExpired as exc:
+            error, transient = GhReadTimeout(exc.cmd, exc.timeout, exc.output, exc.stderr), True
+        if not (retry and transient):
+            raise error from None
+        if attempt == GH_ATTEMPTS:
+            error.call, error.attempts = _gh_call(args), attempt
+            raise error from None
+        print(f"{_gh_call(args)} attempt {attempt} of {GH_ATTEMPTS} failed ({error}); retrying", file=sys.stderr,
+              flush=True)
+        time.sleep(GH_BACKOFF_S[attempt - 1])
+        attempt += 1
 
 
 def _gh_json(*args: str) -> Any:

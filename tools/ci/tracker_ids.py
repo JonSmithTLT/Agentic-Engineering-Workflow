@@ -6,7 +6,9 @@ document by its stable id. A tracker id is none of those: it names a register ro
 finding or a pull request, which this check counts. The ids it leaves alone are the stable ids of adopted documents:
 ``ADR-NNNN`` (``docs/implementation/adr/``), a contract position ``A-NN`` that is published under ``docs/contracts/``,
 and the section and requirement ids inside those documents (``CS-07``, ``CAPR-01``, ``CB-03``, ``INV-02``, ``O-01``,
-``D-01``), which :data:`TRACKER_RE` does not match.
+``D-01``), which :data:`TRACKER_RE` does not match. Not counted, though the rule excludes them too: review labels in
+the ``R2-m3`` form, "plan vN" labels, dates, and single-letter register rows other than ``E`` and ``F`` (``D``, ``Q``,
+``R``, ``S``, ``U`` and ``V`` collide with contract and product names). Those are left to review.
 
     python tools/ci/tracker_ids.py check [--base REF]   # exit 1 on a count that differs from its allowance, or with
                                                         # --base on an allowance that rose against REF's
@@ -204,7 +206,7 @@ def _run(args: argparse.Namespace) -> int:
         rises = [p for p, n in found.items() if n > allowed.get(p, 0)]
         if rises and (ROOT / ALLOWANCE).is_file():
             print("the allowance only shrinks; these rose:\n  " + "\n  ".join(differences(
-                {p: found[p] for p in rises}, allowed)), file=sys.stderr)
+                {p: found[p] for p in rises}, {p: allowed.get(p, 0) for p in rises})), file=sys.stderr)
             return 1
         (ROOT / ALLOWANCE).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / ALLOWANCE).write_bytes(dumps(found).encode("utf-8"))

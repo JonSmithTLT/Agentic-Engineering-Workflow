@@ -91,7 +91,7 @@ becomes a ``--name=value`` argument before the command's arguments are parsed, s
 The mapping is parsed as data, not taken byte for byte. Scalars are read with YAML's base loader (``1.10`` is not
 ``1.1``, ``yes`` is not a boolean), and quoted values follow YAML's rules (double quotes process escapes, as in
 JSON). Every YAML form that would silently change authored text is refused, with a hint: a ``#`` comment after an
-unquoted value (``Finish #1`` would be stored ``Finish``), an unquoted value continued on another line (the line
+unquoted value (``Finish # step one`` would be stored ``Finish``), an unquoted value continued on another line (the line
 break would become a space), a repeated key or two spellings of one option (only the last would be kept), and
 anchors, aliases and tags (independent audit {id}).
 

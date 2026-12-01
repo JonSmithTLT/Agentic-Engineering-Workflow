@@ -13,7 +13,7 @@
     "src/aew/cli/commands.py": 14,
     "src/aew/cli/credentials.py": 4,
     "src/aew/cli/dashboard_commands.py": 1,
-    "src/aew/cli/fields.py": 4,
+    "src/aew/cli/fields.py": 3,
     "src/aew/cli/g3_commands.py": 3,
     "src/aew/cli/history_commands.py": 5,
     "src/aew/cli/main.py": 10,

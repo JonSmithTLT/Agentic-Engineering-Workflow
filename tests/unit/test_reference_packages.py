@@ -33,6 +33,7 @@ def test_a_missing_docstring_is_shown_as_missing_and_listed_never_written():
     text, lacking, _ = page_of(source("aew.sample", "", package=True),
                                source("aew.sample.bare", "def run():\n    pass\n"),
                                source("aew.sample.done", '"""Done."""\n'))
+    assert P.MISSING == "*No docstring.*"
     assert P.MISSING in text and "- `def run`: " + P.MISSING in text
     assert lacking == ["aew.sample", "aew.sample.bare"]
     assert text.rstrip().endswith("- `aew.sample.bare`")

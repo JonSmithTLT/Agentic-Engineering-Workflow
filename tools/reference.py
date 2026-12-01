@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import importlib.util
 import json
 import subprocess
 import sys
@@ -50,6 +51,7 @@ FAMILY_MODULES = (
     "layout",
     "machines",
     "modules",
+    "packages",
     "stg02",
     "writers",
 )
@@ -103,6 +105,37 @@ def _one_tree(common: Any, root: Path) -> None:
             f"aew is imported from {where.parent.as_posix()}, not from this tree's {src.as_posix()}. {rule}")
 
 
+_IDS: dict[Path, Any] = {}
+
+
+def id_pattern(root: Path = ROOT) -> Any:
+    """The requirement and register IDs the tree at ``root`` owns (``common.derived_id_pattern``), read from their
+    owners: the requirements ledger's source prefixes and the register's row-id shape and row ids. The reference holds
+    none of them; the package pages replace them in what they quote. Raises ReferenceError when an owner is
+    unreadable."""
+    key = root.resolve()
+    if key in _IDS:
+        return _IDS[key]
+    common = _families()[0]
+    import yaml
+
+    try:
+        ledger = yaml.safe_load((root / "docs" / "design" / "requirements-ledger.yaml").read_text(encoding="utf-8"))
+        prefixes = [s["prefix"] for s in ledger["sources"]]
+        spec = importlib.util.spec_from_file_location("register_for_reference", root / "tools" / "register.py")
+        if spec is None or spec.loader is None:
+            raise OSError("tools/register.py cannot be loaded")
+        register = importlib.util.module_from_spec(spec)
+        sys.modules["register_for_reference"] = register
+        spec.loader.exec_module(register)
+        rows = yaml.safe_load(register.YAML.read_text(encoding="utf-8"))["sections"]
+    except (OSError, KeyError, TypeError, yaml.YAMLError) as exc:
+        raise common.ReferenceError(f"the requirement-ID owners cannot be read ({exc})") from exc
+    row_ids = [str(r["#"]) for s in rows for r in s.get("rows", []) if isinstance(r, dict) and r.get("#")]
+    _IDS[key] = common.derived_id_pattern(prefixes, register.ID_RE.pattern, row_ids)
+    return _IDS[key]
+
+
 def render_files(root: Path = ROOT) -> dict[str, bytes]:
     """Every file ``docs/reference/`` holds, by name under it: the bytes ``render`` writes. Raises ReferenceError when
     an owner is unreadable or the output breaks a rule (the index's invariants, the privacy and format rules)."""
@@ -126,7 +159,7 @@ def _render(root: Path) -> Rendered:
     _one_tree(common, root)
     from reference_families import writers_flow  # imported by _families(), so no path is needed
 
-    ctx = common.Context(root)
+    ctx = common.Context(root, ids=id_pattern(root))
     records, page_text, late, family_counts = [], {}, {}, {}
     with writers_flow.measuring() as measured:  # one block over every family: the caps are held to the whole render
         for family in families:
@@ -177,10 +210,22 @@ def committed(files: dict[str, bytes]) -> dict[str, bytes]:
     return {name: data for name, data in files.items() if name != INDEX}
 
 
+def directories(files: Iterable[str]) -> dict[str, bytes]:
+    """The directories the generator's files sit in (``packages/`` for ``packages/engine.md``), as ``_on_disk`` names
+    them: expected entries, never strays."""
+    found = {}
+    for name in files:
+        parts = name.split("/")[:-1]
+        for depth in range(1, len(parts) + 1):
+            found["/".join(parts[:depth]) + "/"] = b""
+    return found
+
+
 def differences(files: dict[str, bytes], out: Path = OUT) -> list[str]:
     """What differs between ``files`` and the directory, one line each; the first line of a changed file says where.
     Only the committed entries are compared (``committed``)."""
     files, have = committed(files), committed(_on_disk(out))
+    files = {**files, **directories(files)}
     found = []
     for name in sorted(files.keys() | have.keys()):
         if name not in have:
@@ -214,9 +259,11 @@ def render(root: Path = ROOT, out: Path = OUT, files: dict[str, bytes] | None = 
     changed = []
     for name, data in files.items():
         if have.get(name) != data:
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
             (out / name).write_bytes(data)
             changed.append(name)
-    for name in sorted(have.keys() - files.keys(), reverse=True):  # a directory's files before the directory
+    kept = files.keys() | directories(files).keys()
+    for name in sorted(have.keys() - kept, reverse=True):  # a directory's files before the directory
         if name.endswith("/"):
             (out / name).rmdir()
         else:

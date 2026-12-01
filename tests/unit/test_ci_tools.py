@@ -1704,7 +1704,10 @@ CORE_ONLY_READERS = ("tools/register.py", "tools/ci/tier.py", "tools/dashboard/i
                      # the build board's check: only tests/unit/test_systems.py runs it (the systems generator)
                      "tools/systems.py",
                      # the launch census's helper: only tests/unit/test_launch_census.py imports it (E112)
-                     "tests/helpers/launch_census.py")
+                     "tests/helpers/launch_census.py",
+                     # the tracker-id count: tests/unit/test_tracker_ids.py and the `static` job, which runs in every
+                     # tier, are its only runners (it reads src/ and the published contracts' names)
+                     "tools/ci/tracker_ids.py")
 # Rooted expressions without a literal base that do not read the repository widely (PR #163 review, V7-3), by file
 # and source text. Each needs its reason; anything new of this shape fails the guard until it is listed or rewritten.
 _CONTRACT = "ROOT / CT.CONTRACT_REL"  # the dashboard contract: its literal path is in src/aew/dashboard/contract.py,

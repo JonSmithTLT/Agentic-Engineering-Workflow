@@ -23,11 +23,12 @@ import pytest
 from fake_harness import contains_credential
 from lead_session import KEYS, RECENT_MODELS, SECRET, Upstream, at_the_terminal, guide_of, make_lab, synthetic_home
 
+from aew import skills
 from aew.capability import ops as capability
 from aew.harness import procs, wake_queue
-from aew.harness.containment import netns
+from aew.harness.containment import netns, probe
 from aew.harness.opencode import lead, projection
-from aew.harness.opencode.capabilities import TESTED_VERSIONS
+from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VERSIONS
 
 # Every Lead's provider deny, written out: the designer's ruling of 2026-11-06 (both of OpenCode's own providers)
 DENY = [{"action": "provider.use", "resource": "opencode", "effect": "deny"},
@@ -56,7 +57,7 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
             {"do": "dump_env", "path": str(sync / "env")},
             {"do": "aew", "args": ["lead", "show"]},
             {"do": "lead", "args": ["checkpoint", "--next", "dispatch T-0001 with --launch"]},
-            {"do": "aew", "args": ["lead", "handoff", "offer", "--expect-rev", "1"]},
+            {"do": "aew", "args": ["lead", "handoff", "offer", ]},
             {"do": "aew", "args": ["resume", "--json"]},
             {"do": "read", "path": str(home / ".local/share/opencode/opencode.db")}]))
         done = at_the_terminal(lab, home, extra={"XDG_RUNTIME_DIR": str(tmp_path / "operator-runtime"),
@@ -68,7 +69,7 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
         assert out["exit"] == 0, (done["stdout"].split(procs.TERMINAL_LEAVE)[0][-3000:], transcript)
         assert (out["seat"], out["opencode"]) == ("held by your AEW_LEAD_TOKEN", TESTED_VERSIONS[0])
         label = out["containment"]
-        assert label["filesystem"] == "os_readonly_roots" and sorted(label["self_test"]["rows"]) == list("123456")
+        assert label["filesystem"] == "os_readonly_roots" and sorted(label["self_test"]["rows"]) == list(probe.ROWS)
         assert all(r["ok"] for r in label["self_test"]["rows"].values())
         assert label["network"]["mode"] == "proxy_only" and label["network"]["egress_policy"] == "any_public"
         run_dir = lab.aew_root / "local" / "harness" / "runs" / label["session"]
@@ -93,6 +94,7 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
                                                             "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"}  # none the operator's
         egress = f"http://127.0.0.1:{netns.EGRESS_PORT}"
         assert env["HTTPS_PROXY"] == env["HTTP_PROXY"] == egress and "127.0.0.1" in env["NO_PROXY"]
+        assert [env[n] for n in PROJECT_CONFIG_SWITCHES] == ["1", "1"]  # both names (E35)
         config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
         relays = {p: v["settings"]["baseURL"] for p, v in (config.get("providers") or {}).items()}
         # E180 came from a contained Lead: what its start hands over is this interpreter's server on this `aew`'s
@@ -102,8 +104,14 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
         assert server["command"] == [sys.executable, *procs.ENGINE_PYTHON_FLAGS, "-m", "aew", "lead", "mcp"]
         assert server["environment"] == procs.engine_imports({})
         # The tools the host gives: `rg` on a machine that has it (the Rocky VM), and none on one that doesn't.
+        # The Lead's skills (E161): the manifest's list, copied into this start's own folder and bound read-only
+        assert label["skills"]["exposed"] == list(skills.lead()) and label["skills"]["copy"] == "read_only_bind"
+        assert json.loads((run_dir / "label.json").read_text())["skills"] == label["skills"]
+        [start] = (lab.aew_root / lead.LEAD_SKILLS_DIR).iterdir()
+        at = lead.lead_skills_at(lab, start.name)
         assert config == projection.lead_config(guide_of(lab), contained=label, relays=relays,
-                                                tools=capability.placed(label, contained=True), push_wake=True)
+                                                tools=capability.placed(label, contained=True), push_wake=True,
+                                                skills_dir=at, skills_planned=label["skills"])
         assert config["experimental"]["policies"] == DENY  # OpenCode's own providers off (2026-11-06)
         assert wake_queue.HEADER in config["agents"][projection.LEAD_AGENT]["system"]  # no key names it: it is on
         assert "your OpenCode configuration is not loaded in the contained Lead; its MCP servers are left out: docs" \
@@ -121,6 +129,29 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
         assert ((steps[3].get("stderr_json") or {}).get("error") or {}).get("code") == "USAGE"
         assert steps[4]["stdout_json"]["lead_note"] == "dispatch T-0001 with --launch"
         assert steps[5] == {"readable": False, "error": "FileNotFoundError"}  # the login store is masked
+    finally:
+        lab.cleanup()
+
+
+def test_a_lead_copy_changed_after_delivery_is_never_bound_and_its_record_says_copy_failed(tmp_path):
+    """E161, the copy checked again just before the contained Lead's layout binds it (``ContainedLead.__call__``;
+    #565's quick check, m3): a copy whose file changed after delivery is not bound, the start goes on contained, and
+    its ``label.json`` reports every skill of the list ``copy_failed``, as a copy that failed would."""
+    lab, tui = make_lab(tmp_path)
+    try:
+        home = synthetic_home(tmp_path, {"anthropic": KEYS["anthropic"]})
+        (tui / "mode").write_text("agent")
+        (tui / "tui-script.json").write_text(json.dumps([]))
+        done = at_the_terminal(lab, home, change_lead_copy=True)
+        assert done["code"] == 0, done["stderr"][-3000:]
+        label = done["result"]["containment"]
+        assert label["filesystem"] == "os_readonly_roots"
+        assert label["layout"]["skills_binds"] == []
+        failed = {name: skills.COPY_FAILED for name in skills.lead()}
+        assert (label["skills"]["exposed"], label["skills"]["reasons"]) == ([], failed)
+        assert "copy" not in label["skills"]  # nothing bound, so nothing to say of how a copy was kept
+        run_dir = lab.aew_root / "local" / "harness" / "runs" / label["session"]
+        assert json.loads((run_dir / "label.json").read_text())["skills"] == label["skills"]
     finally:
         lab.cleanup()
 
@@ -157,6 +188,43 @@ def test_a_relayed_file_argument_is_read_where_the_client_runs(tmp_path):
         lab.cleanup()
 
 
+def test_the_contained_lead_reads_a_guide_section_through_its_broker_and_its_lookups_are_counted(tmp_path):
+    """E231, from a real contained session: the Lead's system text carries the guide's core only, and its shell, in the
+    sandbox, reads a section with `aew guide <section>`, relayed to its broker on the host. An unknown section is
+    refused with the names that exist. Each read and a `--help` lookup are counted against this session in the
+    broker's telemetry, which `aew lead telemetry` reads."""
+    from aew.engine import guide
+    from aew.engine.api import Engine
+    from aew.harness import tool_calls
+    from aew.surface import lead_text
+
+    lab, tui = make_lab(tmp_path)
+    try:
+        home = synthetic_home(tmp_path, {"anthropic": KEYS["anthropic"]})
+        sync = tmp_path / "sync"
+        (tui / "mode").write_text("agent")
+        (tui / "tui-script.json").write_text(json.dumps([
+            {"do": "dump_env", "path": str(sync / "env")},
+            {"do": "aew", "args": ["guide", "steps"]},
+            {"do": "aew", "args": ["guide", "nope"]},
+            {"do": "aew", "args": ["work", "show", "--help"]}]))
+        done = at_the_terminal(lab, home)
+        assert done["code"] == 0, done["stderr"][-3000:]
+        doc = lead_text.document_for(Engine.discover(lab.root))
+        config = json.loads(json.loads((sync / "env").read_text())["OPENCODE_CONFIG_CONTENT"])
+        system = config["agents"][projection.LEAD_AGENT]["system"]
+        assert system.endswith(doc.core) and doc.sections["steps"].text() not in system
+        steps = {e["i"]: e["result"] for e in map(json.loads, (tui / "tui.jsonl").read_text().splitlines())}
+        assert steps[1]["exit"] == 0 and steps[1]["stdout"] == doc.sections["steps"].text(), steps[1]
+        refused = steps[2]["stderr_json"]["error"]
+        assert steps[2]["exit"] == 2 and refused["details"]["sections"] == doc.names() == [guide.CORE, *doc.sections]
+        assert steps[3]["exit"] == 0 and "usage: aew work show" in steps[3]["stdout"], steps[3]
+        [row] = [r for r in tool_calls.counters(tool_calls.read(lab.aew_root)).values() if r["guide_reads"]]
+        assert (row["guide_sections"], row["help_commands"]) == ({"steps": 1, "(unknown)": 1}, {"work show": 1})
+    finally:
+        lab.cleanup()
+
+
 # --------------------------------------------------------------------------------------------------- outcome 3
 
 def test_every_provider_in_the_stored_login_has_its_own_relay_and_the_sandbox_holds_only_sentinels(tmp_path):
@@ -189,7 +257,7 @@ def test_every_provider_in_the_stored_login_has_its_own_relay_and_the_sandbox_ho
                 assert sentinel.startswith("aew-relay-")
                 assert inside["calls"][provider][0] == 200, inside["calls"]
                 want = fed if provider == "google" else KEYS[provider]
-                assert upstream.seen == [("/v1/probe", f"Bearer {want}")], (provider, upstream.seen)
+                assert upstream.seen == [("/v1/responses", f"Bearer {want}")], (provider, upstream.seen)
             assert "OPENCODE_API_KEY" not in inside["env"] and "opencode" not in inside["calls"]
             # empty under the mask, or absent where the home is under /tmp, private inside (the mask itself:
             # tests/integration/test_lead_containment.py, whose home is not)
@@ -261,7 +329,7 @@ def test_the_chatgpt_login_is_relayed_as_stored_and_an_expired_one_says_what_ref
             assert body.startswith("AEW: your stored openai login has expired") and "`opencode auth list`" in body
             assert "the Lead's next request then works, with no restart" in body
             assert [r["openai"][0] for r in inside["later"]] == [200, 200], inside["later"]
-            assert up.seen == [("/backend-api/codex/probe", f"Bearer synthetic-access-fresh-{n}") for n in (1, 2)]
+            assert up.seen == [("/backend-api/codex/responses", f"Bearer synthetic-access-fresh-{n}") for n in (1, 2)]
             assert up.accounts == ["synthetic-account-0007"] * 2
             [row] = inside["logins"]
             assert row["integration"] == "openai" and row["access"].startswith("aew-relay-"), row
@@ -275,6 +343,60 @@ def test_the_chatgpt_login_is_relayed_as_stored_and_an_expired_one_says_what_ref
             lab.cleanup()
     finally:
         up.close()
+
+
+def test_an_api_key_session_after_a_chatgpt_login_session_sends_its_own_key_and_no_earlier_row_is_active(tmp_path):
+    """The operator's sequence, in one project: a session on the ChatGPT login (its relay's sentinel goes into the
+    Lead's own login store, as AEW's row), then a session fed an API key (`--provider-env OPENAI_API_KEY`), which has
+    no login of its own to seed. The fake TUI prefers an active stored login over the variable, as OpenCode does. The
+    second session's Lead has no active login row left from the first, so its request carries its own sentinel, which
+    its relay swaps for the key: the upstream sees the key, never a placeholder. Each session's relay recorded its
+    requests, by route, login kind, swap outcome and upstream status, and never a credential."""
+    from aew.harness import runlog
+
+    login_up, key_up = Upstream(path="/backend-api/codex"), Upstream(path="/v1")
+    try:
+        lab, tui = make_lab(tmp_path)
+        try:
+            home = synthetic_home(tmp_path, oauth={"openai": chatgpt("synthetic-access-first", time.time() + 3600)})
+            for name, text in (("mode", "providers"), ("variables.json", "{}"), ("look.json", "[]"),
+                               ("oauth.json", '["openai"]')):
+                (tui / name).write_text(text)
+            first = at_the_terminal(lab, home, refreshing_upstream=login_up.url)
+            assert first["code"] == 0, first["stderr"][-3000:]
+            [row] = json.loads((tui / "inside.json").read_text())["logins"]
+            assert row["access"].startswith("aew-relay-")  # the first session's own row, with its sentinel
+            assert login_up.seen == [("/backend-api/codex/responses", "Bearer synthetic-access-first")]
+
+            (tui / "variables.json").write_text('{"openai": "OPENAI_API_KEY"}')
+            second = at_the_terminal(lab, home, "--provider-env", "OPENAI_API_KEY", key_upstream=key_up.url)
+            assert second["code"] == 0, second["stderr"][-3000:]
+            assert "openai (oauth): fed by --provider-env instead" in second["stderr"]
+            inside = json.loads((tui / "inside.json").read_text())
+            assert inside["logins"] == []  # no active login row: the first session's is gone
+            assert inside["calls"]["openai"][0] == 200, inside["calls"]
+            assert key_up.seen == [("/v1/responses", f"Bearer {SECRET}")]  # the key, by its own sentinel
+            assert len(login_up.seen) == 1  # nothing more went the login's way
+
+            runs = lab.aew_root / runlog.RUNS_REL
+            records = [[json.loads(line) for line in (d / runlog.RELAY_REQUESTS).read_text().splitlines()]
+                       for d in sorted(runs.glob("lead-*"), key=lambda d: d.stat().st_mtime)]
+            assert [[(e["route"], e["login"], e["swap"], e["outcome"], e["status"]) for e in r] for r in records] == [
+                [("openai", "oauth", "swapped", "forwarded", 200)],
+                [("openai", "key", "swapped", "forwarded", 200)]]
+            views = lab.ok("credentials", "--json")["credentials"]
+            assert {v["source"] for v in views} == {"saved_oauth", "environment:OPENAI_API_KEY"}
+            for view in views:
+                assert view["last_launch"]["env_matches"] == 0 and view["last_launch"]["config_match"] is False
+                [dest] = view["destinations"].values()
+                assert dest["confirmed_sends"] == 1
+            blob = json.dumps(records) + json.dumps(views)
+            assert SECRET not in blob and "synthetic-access-" not in blob and "aew-relay-" not in blob
+        finally:
+            lab.cleanup()
+    finally:
+        login_up.close()
+        key_up.close()
 
 
 # --------------------------------------------------------------------------------------------- outcomes 1 and 6

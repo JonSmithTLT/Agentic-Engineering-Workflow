@@ -19,6 +19,12 @@ PLAN_LOGIN_QUALIFIED_VERSIONS: tuple[str, ...] = ()
 LEAD_PROBE_LINUX_X64_SHA256 = {
     "2.2.6": "50503d24577fa4117a7c95ee85b2cd679606a87eacf20ca54ed5db5c9e1cf895",
 }
+# The switches every OpenCode AEW starts gets, set last in its environment so nothing merged before them changes them:
+# project configuration off, by both of the names OpenCode reads for it (2.2.6 reads
+# ``OPENCODE_CONFIG_PROJECT_DISABLE`` first, then ``OPENCODE_DISABLE_PROJECT_CONFIG``; register E35), and no
+# self-update. The one owner of these names: the adapter, the Lead and the projection's report derive them from here.
+PROJECT_CONFIG_SWITCHES = ("OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG")
+FIXED_SWITCHES = {**dict.fromkeys(PROJECT_CONFIG_SWITCHES, "1"), "OPENCODE_DISABLE_AUTOUPDATE": "1"}
 
 
 def cli_version(stdout: str) -> str:
@@ -224,13 +230,14 @@ def _enum(spec: dict[str, Any], schema: Any) -> set[str]:
     return values
 
 
-def problems(spec: Any, extra: tuple[Op, ...] = ()) -> list[str]:
+def problems(spec: Any, extra: tuple[Op, ...] = (), *, messaging: bool = False) -> list[str]:
     """Everything the adapter needs that the served API does not declare (empty when compatible)."""
     if not isinstance(spec, dict) or not isinstance(spec.get("paths"), dict):
         return ["the server's /openapi.json is not an OpenAPI document"]
     out: list[str] = []
     paths = spec["paths"]
-    for op in (*REQUIRED_OPERATIONS, *extra):
+    messaging_ops = (_op("POST", "/api/session/{sessionID}/prompt", body=("resume", "metadata")),) if messaging else ()
+    for op in (*REQUIRED_OPERATIONS, *extra, *messaging_ops):
         entry = (paths.get(op.path) or {}).get(op.method.lower())
         if not isinstance(entry, dict):
             out.append(f"operation {op} is missing")
@@ -246,7 +253,15 @@ def problems(spec: Any, extra: tuple[Op, ...] = ()) -> list[str]:
             if missing:
                 out.append(f"{op} does not accept query {sorted(missing)}")
     schemas = (spec.get("components") or {}).get("schemas") or {}
-    for name, fields in REQUIRED_FIELDS.items():
+    fields_by_schema = REQUIRED_FIELDS
+    enums = REQUIRED_ENUMS
+    if messaging:
+        fields_by_schema = REQUIRED_FIELDS | {
+            "Session.Message.User": REQUIRED_FIELDS["Session.Message.User"] | {"text": S},
+            "Session.Inbox.User": {"id": S, "payload": O, "payload.text": S},
+        }
+        enums = REQUIRED_ENUMS | {"Session.Inbox.Delivery": REQUIRED_ENUMS["Session.Inbox.Delivery"] | {"steer"}}
+    for name, fields in fields_by_schema.items():
         if name not in schemas:
             out.append(f"schema {name} is missing")
             continue
@@ -256,7 +271,7 @@ def problems(spec: Any, extra: tuple[Op, ...] = ()) -> list[str]:
             out.append(f"schema {name} lacks {missing}")
         out += [f"schema {name} field {f} is {problem}" for f, problem in found.items()
                 if problem and problem != "missing"]
-    for name, values in REQUIRED_ENUMS.items():
+    for name, values in enums.items():
         if name not in schemas:
             out.append(f"schema {name} is missing")
             continue

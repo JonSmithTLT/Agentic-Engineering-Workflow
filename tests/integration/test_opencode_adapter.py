@@ -14,7 +14,6 @@ import json
 import os
 import sqlite3
 import sys
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -30,19 +29,20 @@ from lead_session import KEYS
 from notifier import Console, raise_to, recorder
 from proxy_env import RecordingProxy, proxy_env
 
+from aew import roles
 from aew.capability import consent
 from aew.engine.api import Engine
 from aew.harness import contract as K
 from aew.harness import operator_endpoint, runlog, steering_loop, weaker_register
-from aew.harness.containment import netns
+from aew.harness.containment import netns, probe
 from aew.harness.opencode import adapter as opencode_adapter
 from aew.harness.opencode import projection
-from aew.harness.opencode.capabilities import TESTED_VERSIONS
+from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VERSIONS
 from aew.util import dump_yaml, load_yaml
 
 RUN = "R-INV-0001-1"
 # The relaunch command the adapter's refusals print for the lab's invocation (#313 review, N1).
-RELAUNCH = "`aew harness launch INV-0001 --expect-rev <revision from aew status>`"
+RELAUNCH = "`aew harness launch INV-0001 --prior-value R-INV-0001-1`"
 
 
 @pytest.fixture
@@ -153,30 +153,27 @@ def test_renewing_and_relaunching_the_printed_invocation_clears_the_steering_sto
     inv = lab.lead("work", "assign", wid)["invocation"]
     lab.project.lead("work", "transition", wid, "--to", "RUNNING")
     engine = Engine.discover(lab.root)
-    first = engine.harness_launch(token=lab.project.token, expect_rev=lab.project.rev(), invocation=inv)
+    first = engine.harness_launch(token=lab.project.token, invocation=inv, prior_value="none")
     directory = runlog.run_dir(lab.aew_root, first["run"])
     directory.mkdir(parents=True, exist_ok=True)
     runlog.write_record(directory, {"status": K.CRASHED, "cause": "plan_login_expired", "reason": "worker failed"})
     with sqlite3.connect(db) as con:
         con.execute("UPDATE credential SET value = ?", (json.dumps(oauth(0)),))
-    loop = SimpleNamespace(aew_root=lab.aew_root, engine=engine, _closed=threading.Event(),
-                           _snapshot=lambda: None, _authority_lost=lambda: None)
+    lead = engine.store.current()["lead"]
+    loop = steering_loop.SteeringLoop(engine, generation=lead["generation"], session_label=lead["session_label"],
+                                      token=lambda: lab.project.token, poll_s=1, projector=lambda *_: ({}, []))
     monkeypatch.setattr(steering_loop.S, "effective", lambda _: {"mode": "run"})
-    stopped = steering_loop.SteeringLoop.tick(loop, SimpleNamespace())
+    stopped = loop.activate()
     assert stopped.code == steering_loop.PLAN_LOGIN_FAILED
     assert "opencode auth login openai" in stopped.message
     command = next(line for line in stopped.message.split("`") if line.startswith("aew harness launch "))
-    _, _, _, target, *_ = command.split()
+    _, _, _, target, flag, prior = command.split()
+    assert flag == "--prior-value" and prior == first["run"]
     with sqlite3.connect(db) as con:
         con.execute("UPDATE credential SET value = ?", (json.dumps(oauth(120)),))
-    relaunched = engine.harness_launch(token=lab.project.token, expect_rev=lab.project.rev(), invocation=target)
+    relaunched = engine.harness_launch(token=lab.project.token, invocation=target, prior_value=prior)
     assert target == inv and relaunched["superseded"] == first["run"]
-    monkeypatch.setattr(loop.engine, "policy_digests", lambda: {})
-    loop._ctx = lambda: None
-    loop._clock = lambda: 0
-    loop._project = lambda *_: ({}, [])
-    resumed = steering_loop.SteeringLoop.tick(loop, SimpleNamespace(last_own_rev=None, actions=0, started=0))
-    assert resumed.code != steering_loop.PLAN_LOGIN_FAILED
+    assert loop.activate().code == steering_loop.IDLE
 
 
 def events(lab: HarnessLab, run: str = RUN) -> list[dict[str, Any]]:
@@ -248,7 +245,7 @@ def test_the_projection_reaches_the_server_and_the_session(lab, tmp_path):
     assert not [n for n in started["env_names"] if n.upper().startswith("AEW_") and n != weaker_register.MARKER]
     marker = Path(started["flags"][weaker_register.MARKER])
     assert marker.name == runlog.RECORD and marker.parent.name == run
-    assert started["flags"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+    assert [started["flags"][n] for n in PROJECT_CONFIG_SWITCHES] == ["1", "1"]  # both names (E35)
     for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "TEMP"):
         assert Path(started["flags"][name]).resolve().is_relative_to(hdir.resolve())
     workspace = os.path.realpath(lab.ok("invoke", "show", inv)["workspace"])
@@ -455,12 +452,12 @@ def test_fresh_shell_workers_start_from_the_named_stored_login(lab, tmp_path, mo
                 {"do": "wait_file", "path": str(removed_gate), "timeout": 60},
                 broker_command("harness", "launch", inv, "--replace"),
             ])
-            lab.until(lambda: len(lab.provider.seen) == 1, what="first relayed request")
+            lab.until(lambda: len(lab.provider.seen) == 1, "wait.condition", what="first relayed request")
             with sqlite3.connect(db) as con:
                 con.execute("UPDATE credential SET value = ?, time_updated = 2 WHERE integration_id = 'openai'",
                             (json.dumps({"type": "key", "key": rotated}),))
             rotated_gate.touch()
-            lab.until(lambda: len(lab.provider.seen) == 2, what="second relayed request")
+            lab.until(lambda: len(lab.provider.seen) == 2, "wait.condition", what="second relayed request")
             with sqlite3.connect(db) as con:
                 con.execute("DELETE FROM credential WHERE integration_id = 'openai'")
             removed_gate.touch()
@@ -822,9 +819,10 @@ def test_a_queue_input_at_the_turn_boundary_is_answered_before_the_run_ends(lab,
     script(lab, [{"do": "touch", "path": str(sync / "ready")}, {"do": "wait_file", "path": str(sync / "go")}],
            idle_before_queue_s=3)
     _, _, run = launch(lab, tmp_path)
-    lab.until(lambda: (sync / "ready").exists(), what="the turn is under way")
+    lab.until(lambda: (sync / "ready").exists(), "wait.condition", what="the turn is under way")
     lab.ok("harness", "send", run, "--text", "Also note the changed files.", env={"AEW_LEAD_TOKEN": lab.project.token})
     lab.until(lambda: any(e["event"] == "opencode.prompt" and e["delivery"] == "queue" for e in events(lab)),
+              "wait.condition",
               what="the message queued")
     (sync / "go").write_text("x")
     assert lab.wait(run)["status"] == "ended_without_evidence"
@@ -839,9 +837,10 @@ def test_a_lead_interrupt_holds_the_session_until_send(lab, tmp_path):
     sync = sync_dir(tmp_path)
     script(lab, [{"do": "touch", "path": str(sync / "ready")}, {"do": "hang"}])
     _, _, run = launch(lab, tmp_path)
-    lab.until(lambda: (sync / "ready").exists(), what="the turn is under way")
+    lab.until(lambda: (sync / "ready").exists(), "wait.condition", what="the turn is under way")
     lab.ok("harness", "interrupt", run, env={"AEW_LEAD_TOKEN": lab.project.token})
-    lab.until(lambda: any(e["event"] == "opencode.held" for e in events(lab)), what="the session held")
+    lab.until(lambda: any(e["event"] == "opencode.held" for e in events(lab)), "wait.condition",
+              what="the session held")
     assert lab.ok("harness", "status")["runs"][0]["status"] == "running"
     lab.ok("harness", "send", run, "--text", "Continue and finish.", env={"AEW_LEAD_TOKEN": lab.project.token})
     assert lab.wait(run)["status"] == "ended_without_evidence"
@@ -888,7 +887,7 @@ def test_the_server_dying_mid_run_is_a_crash(lab, tmp_path):
     script(lab, [{"do": "touch", "path": str(sync / "ready")}, {"do": "wait_file", "path": str(sync / "go")},
                  {"do": "exit", "code": 9}])
     _, inv, run = launch(lab, tmp_path)
-    lab.until(lambda: (sync / "ready").exists(), what="the turn is under way")
+    lab.until(lambda: (sync / "ready").exists(), "wait.condition", what="the turn is under way")
     rev = lab.project.rev()
     (sync / "go").write_text("x")
     done = lab.wait(run)
@@ -945,9 +944,15 @@ def test_a_rejected_provider_key_is_its_own_ending_and_a_relaunch_reads_the_key_
         assert list(dict.fromkeys(lab.provider.seen)) == [hashlib.sha256(k.encode()).hexdigest()
                                                          for k in (expired, fresh)]
         assert record["containment"]["network"]["decisions"]["relay"].get("allowed", 0) >= 1
-    # Neither key, nor the provider's message quoting part of one, is in anything AEW wrote, its server log (the
-    # harness's stderr) included: only the variable's name. OpenCode's own private state (its XDG directories, with
-    # its database) keeps what the provider said.
+        assert record["containment"]["network"]["decisions"]["relay"].get("upstream_status:401", 0) >= 1
+        # the relay recorded the refused request with the provider's status and what the provider answered
+        refused = [e for e in map(json.loads, (runlog.run_dir(lab.aew_root, run) / runlog.RELAY_REQUESTS)
+                                  .read_text(encoding="utf-8").splitlines()) if e["status"] == 401]
+        assert refused and all(e["swap"] == "swapped" and e["login"] == "key" for e in refused), refused
+        assert all(e["excerpt"] == '{"error": {"message": "rejected"}}' for e in refused), refused
+    # Neither key, nor the harness's message quoting part of one, is in anything AEW wrote, its server log (the
+    # harness's stderr) and the relay's record included: only the variable's name. OpenCode's own private state (its
+    # XDG directories, with its database) keeps what it said.
     for directory in (runlog.run_dir(lab.aew_root, run), runlog.run_dir(lab.aew_root, "R-INV-0001-2")):
         for path in directory.rglob("*"):
             parts = path.relative_to(directory).parts
@@ -1115,10 +1120,13 @@ def test_harness_config_prints_the_projection_without_secrets(lab, tmp_path):
     ran = lab.record("R-INV-0001-1")["launch"]["skills"]  # one plan: what the run got is what config shows
     assert ran["copy"] in ("read_only_bind", "rules_only") and {k: v for k, v in ran.items() if k != "copy"} == shown[
         "skills"]
-    assert shown["skills"]["exposed"] == ["c-development", "python-development"] == sorted(
+    engineer = roles.builtin_cards()["engineer"].meta  # the card owns its lists
+    exposed = sorted(engineer["skills"] + engineer["optional_skills"])
+    assert shown["skills"]["exposed"] == exposed == sorted(
         p.name for p in (harness_dir(lab) / "skills").iterdir())
     assert shown["session"]["model"] == {"providerID": "fakeprov", "id": "fake-model", "variant": "high"}
     assert shown["server_env"]["provider_variables"] == ["OPENAI_API_KEY"]
+    assert set(PROJECT_CONFIG_SWITCHES) <= set(shown["server_env"]["private"])  # what the server gets (E35)
     lead = lab.ok("harness", "config", "opencode", "--lead")
     from aew.engine.api import Engine
     from aew.harness.opencode import lead as opencode_lead
@@ -1127,8 +1135,12 @@ def test_harness_config_prints_the_projection_without_secrets(lab, tmp_path):
     # where the Lead runs as it is, what its TUI gets: the line that no tool of AEW's is placed (review of #356, n1)
     placed = None if opencode_lead.contained_here() else {"placed": False, "tools": []}
     engine = Engine.discover(lab.root)  # wakes on, as a project that names no key has them, where they reach the Lead
+    # and the Lead's skills a start would copy, into the folder each start makes (E161): the same plan and folder
+    at = opencode_lead.lead_skills_at(engine)
     assert lead["config"] == projection.lead_config(lead_text.guide_for(engine), tools=placed,
-                                                    push_wake=opencode_lead.pushes_wakes(engine))
+                                                    push_wake=opencode_lead.pushes_wakes(engine), skills_dir=at,
+                                                    powershell=placed is not None and sys.platform == "win32")
+    assert lead["config"]["skills"] == [at.folder] and not os.path.lexists(at.folder)  # nothing copied
     assert "OPENAI_API_KEY" not in lead["env_names"] and "AEW_LEAD_TOKEN" not in lead["env_names"]
 
 
@@ -1266,7 +1278,7 @@ def test_no_route_closing_control_is_a_harness_permission_rule(lab, tmp_path):
     finally:
         host.close()
     for seen, rows_seen in ((from_run, rows), ([steps[i] for i in range(3)], lead_rows)):
-        assert sorted(rows_seen) == list("123456") and all(r["ok"] for r in rows_seen.values()), rows_seen
+        assert sorted(rows_seen) == list(probe.ROWS) and all(r["ok"] for r in rows_seen.values()), rows_seen
         write, reach, parent = seen
         assert write["wrote"] == [] and set(write["refused"].values()) == {"EROFS"}, write
         assert reach == {"connected": False, "error": "ECONNREFUSED"}, reach

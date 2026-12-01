@@ -35,6 +35,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 
 from aew.errors import AEWError, ContainmentUnavailable, HarnessIncompatible
@@ -42,6 +43,7 @@ from aew.harness import agentenv
 from aew.harness.containment import client_cert, egress, relay
 from aew.harness.containment.layout import ISOLATED, NET_SHIM, NETWORK_MODES, PROXY_ONLY, SHARED, Layout
 from aew.harness.opencode import login
+from aew.http_close import REFUSAL_DRAIN_S
 
 NOT_PROVIDED = "not_provided"  # AEW cannot characterize a run's network on this platform
 # Loopback ports inside the sandbox. A fresh network namespace holds nothing else, so any port is free there; they are
@@ -367,6 +369,40 @@ def upstream(provider: str | None, policy: Mapping[str, Any] | None,
                                      reason="bad_upstream") from None
 
 
+def relay_operations(provider: str | None, policy: Mapping[str, Any] | None, *,
+                     resolved: bool = False) -> tuple[str, ...]:
+    """The operations the policy's ``relay_operations.<provider>`` adds to those every relay forwards (a model call and
+    the model list: ``relay.DEFAULT_OPERATIONS``), for whichever upstream the provider's relay uses: its API key's or,
+    ``resolved``, its stored login's. Only the operator's adopted execution policy, read here on the host at the
+    relay's start, can name one (register STG-05). Raises ``ContainmentUnavailable`` on an entry the relay cannot
+    use."""
+    configured = settings(policy).get("relay_operations") or {}
+    entries = configured.get(provider or "") if isinstance(configured, dict) else None
+    entries = tuple(entries) if isinstance(entries, list) else ()
+    try:
+        relay.listed_operations(entries, resolved=resolved)
+    except AEWError as exc:
+        raise ContainmentUnavailable(f"containment.network.relay_operations.{provider}: {exc.message}",
+                                     provider=provider, reason="bad_relay_operation") from None
+    return entries
+
+
+def relay_body_fields(provider: str | None, policy: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """The model-call body fields the policy's ``relay_body_fields.<provider>`` opts in for the provider's relay, which
+    refuses a model call whose body uses any other the relay holds bodies to (``relay.body_fields``; register E361).
+    Only the operator's adopted execution policy, read here on the host at the relay's start, can opt one in: never a
+    request or the sandbox. Raises ``ContainmentUnavailable`` on an entry the relay does not know."""
+    configured = settings(policy).get("relay_body_fields") or {}
+    entries = configured.get(provider or "") if isinstance(configured, dict) else None
+    entries = tuple(entries) if isinstance(entries, list) else ()
+    try:
+        relay.opted_body_fields(entries)
+    except AEWError as exc:
+        raise ContainmentUnavailable(f"containment.network.relay_body_fields.{provider}: {exc.message}",
+                                     provider=provider, reason="bad_relay_body_field") from None
+    return entries
+
+
 def relay_tls(provider: str | None,
               policy: Mapping[str, Any] | None) -> tuple[ssl.SSLContext | None, client_cert.ClientCert | None]:
     """The relay's upstream TLS context for ``provider``: its client certificate's, read now, at the relay's start
@@ -379,13 +415,21 @@ def relay_tls(provider: str | None,
 def shim_spec(directory: str, *, server: str | None = SERVER, relay_sock: str | None = None,
               egress_sock: str | None = None, server_port: int = SERVER_PORT) -> dict[str, Any]:
     """The shim's legs for a run whose network sockets are in ``directory``: the server in, and the relay and the
-    egress proxy out where the run has them."""
+    egress proxy out where the run has them. A relay leg carries the answer the shim gives when its relay takes no
+    connection (:func:`relay_leg`)."""
     out = []
     if relay_sock:
-        out.append({"port": PROVIDER_PORT, "unix": os.path.join(directory, relay_sock)})
+        out.append(relay_leg(PROVIDER_PORT, os.path.join(directory, relay_sock)))
     if egress_sock:
         out.append({"port": EGRESS_PORT, "unix": os.path.join(directory, egress_sock)})
     return {"in": [{"unix": os.path.join(directory, server), "port": server_port}] if server else [], "out": out}
+
+
+def relay_leg(port: int, path: str) -> dict[str, Any]:
+    """A shim out-leg to a provider relay's socket file, with the relay's fixed answer for when it takes no connection
+    (``relay.unreachable_answer``) and how long the shim then waits for the request it did not read
+    (``http_close.REFUSAL_DRAIN_S``), so the answer is not lost to a reset."""
+    return {"port": port, "unix": path, "unreachable": relay.unreachable_answer(), "drain_s": REFUSAL_DRAIN_S}
 
 
 def _relay_sock(provider: str) -> str:
@@ -438,6 +482,14 @@ def operator_proxy(target: relay.Upstream, names: Iterable[str], env: Mapping[st
     return relay.Proxy(url)
 
 
+def export_source(name: str) -> str:
+    from aew.harness import defects
+
+    if name.isascii() and name.isidentifier() and len(name) <= 128 and defects.redact_text(name) == name:
+        return f"environment:{name}"
+    return "unknown"
+
+
 class RunNetwork:
     """One contained run's network, outside its sandbox: its directory, its relay and egress proxy, and the sentinels
     its harness gets for the provider's variables. The run's process tree owns it: killing the tree closes it."""
@@ -455,7 +507,7 @@ class RunNetwork:
         self.login_sentinels: dict[str, str] = {}  # the Lead's refreshing logins: provider -> its sentinel inside
         self.server_leg = True    # the harness server is reached through the shim: a worker's, and the Lead's (E210)
         self.lead = False         # the Lead's network: its relays are per provider
-        self.http_proxy = False   # the Lead's HTTP_PROXY names the egress proxy too, for its refusal's https form
+        self.http_proxy = False   # the Lead's HTTP_PROXY names the egress proxy too, which forwards plain http (E92)
         self.provider: str | None = None  # a worker's provider, and whether its key reached its relay: kept from the
         self.key_relayed = False          # start for the record's note (:meth:`refused`), as close() clears the values
         self.key_source: str | None = None
@@ -466,12 +518,15 @@ class RunNetwork:
     def start(cls, layout: Layout, *, provider: str | None, provider_env: Iterable[str],
               policy: Mapping[str, Any] | None, env: Mapping[str, str], relay_needed: bool,
               allow: egress.Allowlist | None = None, stored: login.WorkerKey | None = None,
-              plan: tuple[login.StoredLogin, login.Login] | None = None) -> RunNetwork:
+              plan: tuple[login.StoredLogin, login.Login] | None = None,
+              record: Callable[[dict[str, Any]], None] | None = None,
+              policy_sha256: str | None = None) -> RunNetwork:
         """Start what ``layout``'s network needs: under ``proxy_only``, the relay (when the harness calls a provider,
         ``relay_needed``) and the egress proxy with ``allow``, the run's allowlist (``egress_policy``), when there is
         one. The caller builds that allowlist once and gives the same one to the run's self-test, so the self-test
         checks the proxy the run gets (register E143). Raises ``ContainmentUnavailable`` when the relay has no
-        upstream, or a socket cannot be made."""
+        upstream, or a socket cannot be made. ``record`` takes each relayed request's entry (``relay.RequestLog``),
+        which names ``policy_sha256``, the sha256 of the execution policy file ``policy`` was read from."""
         names = [str(n) for n in provider_env]
         secret = [n for n in names if n.upper() not in PROXY_NAMES]
         values = {n: agentenv.lookup(env, n) or "" for n in secret}
@@ -488,6 +543,8 @@ class RunNetwork:
             if plan is not None:
                 resolver, initial = plan
                 target = relay.Upstream(REFRESHING_UPSTREAMS[resolver.integration])
+                allowed = relay_operations(resolver.integration, policy, resolved=True)
+                fields = relay_body_fields(resolver.integration, policy)
                 token = relay.sentinel()
                 net._values[f"{resolver.integration} login"] = initial.secret
                 net.login_sentinels[resolver.integration] = token
@@ -498,9 +555,14 @@ class RunNetwork:
                     raise ContainmentUnavailable(exc.message, reason="bad_proxy") from None
                 net.relay = relay.ProviderRelay(
                     target, {}, proxy=proxy, resolve=functools.partial(_grant, token, resolver.worker_grant),
-                    listener=listen(os.path.join(layout.net_dir, RELAY))).start()
+                    listener=listen(os.path.join(layout.net_dir, RELAY)), record=record,
+                    route=resolver.integration, login="oauth", issued=(token,), sources={token: "saved_oauth"},
+                    login_headers=tuple(login.LOGIN_HEADERS.get(resolver.integration, {})),
+                    operations=allowed, body_fields=fields, policy_sha256=policy_sha256).start()
             elif relay_needed:
                 target = upstream(provider, policy)
+                allowed = relay_operations(provider, policy)
+                fields = relay_body_fields(provider, policy)
                 if stored is not None and stored_key_candidate(provider, names, env, policy, on_relay_route=True):
                     variable = PROVIDER_KEY_ENV[provider or ""]
                     net._values[variable] = values[variable] = stored.secret
@@ -511,15 +573,20 @@ class RunNetwork:
                     raise ContainmentUnavailable(exc.message, reason="bad_proxy") from None
                 tls, client = relay_tls(provider, policy)
                 relayed_names = worker_provider_names(provider, values)
+                keyed = {sentinels[n]: values[n] for n in relayed_names if values[n]}
                 net.relay = relay.ProviderRelay(
-                    target, {sentinels[n]: values[n] for n in relayed_names if values[n]},
-                    proxy=proxy, tls=tls, client=client,
-                    listener=listen(os.path.join(layout.net_dir, RELAY))).start()
+                    target, keyed, proxy=proxy, tls=tls, client=client,
+                    listener=listen(os.path.join(layout.net_dir, RELAY)), record=record, route=provider,
+                    login="key" if keyed else "none",
+                    sources={sentinels[n]: "saved_key" if n == net.stored_key_variable else export_source(n)
+                             for n in relayed_names if values[n]}, operations=allowed, body_fields=fields,
+                    policy_sha256=policy_sha256).start()
                 net.key_relayed = bool(values.get(PROVIDER_KEY_ENV.get(provider or "", "")))
                 if net.key_relayed:
                     net.key_source = "stored OpenCode login" if net.stored_key_variable else "environment"
             if allow is not None:
                 net.egress = egress.EgressProxy(allow, listener=listen(os.path.join(layout.net_dir, EGRESS))).start()
+            net.tell_foreign()
         except OSError as exc:
             net.close()
             raise ContainmentUnavailable(f"the run's network could not be set up: {exc}", reason="network") from None
@@ -532,7 +599,8 @@ class RunNetwork:
     def start_lead(cls, layout: Layout, *, keys: Mapping[str, str], provider_env: Iterable[str],
                    policy: Mapping[str, Any] | None, env: Mapping[str, str],
                    refreshing: Mapping[str, Callable[[], tuple[str, Mapping[str, str]]]] | None = None,
-                   keyless: Iterable[str] = ()) -> RunNetwork:
+                   keyless: Iterable[str] = (), record: Callable[[dict[str, Any]], None] | None = None,
+                   policy_sha256: str | None = None) -> RunNetwork:
         """The contained Lead's network (STG-05 CS-4, outcome 3). Under ``proxy_only``: a relay for each provider in
         ``keys`` (provider id -> its key, from the operator's stored login or a ``--provider-env`` variable), on its
         own loopback port inside from :data:`LEAD_RELAY_PORT`, with its sentinel in the provider's variable
@@ -543,7 +611,8 @@ class RunNetwork:
         2026-10-21), which ``HTTPS_PROXY`` and ``HTTP_PROXY`` both name inside. ``provider_env``'s proxy variables are
         the relays' own route to their upstreams, as a worker's are. ``keyless`` names providers of their own id whose
         relay presents a client certificate and carries no key (register E123): their upstream is the policy's
-        ``containment.network.upstreams``. Raises ``ContainmentUnavailable`` as :meth:`start` does."""
+        ``containment.network.upstreams``. ``record`` takes each relayed request's entry, with ``policy_sha256`` in
+        it, as :meth:`start`'s does. Raises ``ContainmentUnavailable`` as :meth:`start` does."""
         names = [str(n) for n in provider_env]
         net = cls(layout)
         net.lead, net.http_proxy = True, True
@@ -555,6 +624,8 @@ class RunNetwork:
             for i, provider in enumerate(sorted({*keys, *resolvers, *keyless})):
                 resolve = resolvers.get(provider)
                 target = relay.Upstream(REFRESHING_UPSTREAMS[provider]) if resolve else upstream(provider, policy)
+                allowed = relay_operations(provider, policy, resolved=resolve is not None)
+                fields = relay_body_fields(provider, policy)
                 try:
                     proxy = operator_proxy(target, names, env)
                 except AEWError as exc:
@@ -563,12 +634,18 @@ class RunNetwork:
                 tls, client = relay_tls(provider, policy)
                 listener = listen(os.path.join(layout.net_dir, _relay_sock(provider)))
                 if resolve is None and provider not in keys:  # a client certificate alone: nothing to swap in
-                    served = relay.ProviderRelay(target, {}, proxy=proxy, listener=listener, tls=tls, client=client)
+                    served = relay.ProviderRelay(target, {}, proxy=proxy, listener=listener, tls=tls, client=client,
+                                                 record=record, route=provider, login="none", operations=allowed,
+                                                 body_fields=fields, policy_sha256=policy_sha256)
                 elif resolve is None:
                     net.sentinels[PROVIDER_KEY_ENV[provider]] = token
                     net._values[PROVIDER_KEY_ENV[provider]] = keys[provider]
                     served = relay.ProviderRelay(target, {token: keys[provider]}, proxy=proxy, listener=listener,
-                                                 tls=tls, client=client)
+                                                 tls=tls, client=client, record=record, route=provider, login="key",
+                                                 sources={token: export_source(PROVIDER_KEY_ENV[provider])
+                                                          if PROVIDER_KEY_ENV[provider] in names else "saved_key"},
+                                                 operations=allowed, body_fields=fields,
+                                                 policy_sha256=policy_sha256)
                 else:
                     net.login_sentinels[provider] = token
                     try:  # what the login holds now, for the leak check; one already expired has nothing to leak
@@ -576,10 +653,16 @@ class RunNetwork:
                     except relay.Unavailable:
                         pass
                     served = relay.ProviderRelay(target, {}, proxy=proxy, listener=listener, tls=tls, client=client,
-                                                 resolve=functools.partial(_grant, token, resolve))
+                                                 resolve=functools.partial(_grant, token, resolve), record=record,
+                                                 route=provider, login="oauth", issued=(token,),
+                                                 sources={token: "saved_oauth"},
+                                                 login_headers=tuple(login.LOGIN_HEADERS.get(provider, {})),
+                                                 operations=allowed, body_fields=fields,
+                                                 policy_sha256=policy_sha256)
                 net.relays[provider] = (LEAD_RELAY_PORT + i, served.start())
             net.egress = egress.EgressProxy(egress.AnyPublic(),
                                             listener=listen(os.path.join(layout.net_dir, EGRESS))).start()
+            net.tell_foreign()
         except OSError as exc:
             net.close()
             raise ContainmentUnavailable(f"the Lead's network could not be set up: {exc}", reason="network") from None
@@ -587,6 +670,14 @@ class RunNetwork:
             net.close()
             raise
         return net
+
+    def tell_foreign(self) -> None:
+        """Tell each relay the sentinels the run issued to its other relays and variables, so that one of them in a
+        request is refused as another provider's placeholder (``relay.OTHER_PLACEHOLDER``), not a stale one."""
+        relays = [service for _, service in self._services() if hasattr(service, "own")]
+        issued = {*self.sentinels.values(), *self.login_sentinels.values(), *(t for r in relays for t in r.own)}
+        for served in relays:
+            served.foreign = frozenset(issued - served.own)
 
     def lead_bases(self) -> dict[str, str]:
         """The Lead's provider ``baseURL`` for each relayed provider: its relay's loopback port inside, with the
@@ -602,8 +693,7 @@ class RunNetwork:
         assert self.dir is not None
         spec = shim_spec(self.dir, server=SERVER if self.server_leg else None, relay_sock=RELAY if self.relay else None,
                          egress_sock=EGRESS if self.egress else None)
-        spec["out"] += [{"port": port, "unix": os.path.join(self.dir, _relay_sock(p))}
-                        for p, (port, _) in self.relays.items()]
+        spec["out"] += [relay_leg(port, os.path.join(self.dir, _relay_sock(p))) for p, (port, _) in self.relays.items()]
         return spec
 
     def shim_argv(self, argv: list[str]) -> list[str]:
@@ -614,9 +704,10 @@ class RunNetwork:
     def harness_env(self, env: dict[str, str]) -> dict[str, str]:
         """The harness's environment with each provider variable's value replaced by its sentinel, the operator's
         proxy variables (the relay's) removed, and, with an egress proxy, ``HTTPS_PROXY`` set to the shim's egress
-        port, loopback excepted. Only the HTTPS one: the egress proxy serves CONNECT only (CS-3a), and the provider's
-        ``baseURL`` is plain HTTP to loopback, which must never be sent to it. The values are never in what is
-        returned."""
+        port, loopback excepted. Only the HTTPS one for a worker: the provider's ``baseURL`` is plain HTTP to loopback,
+        which must never be sent to the egress proxy, and a worker's allowlist names what it needs by ``host:port``.
+        The Lead's ``HTTP_PROXY`` names it too (:attr:`http_proxy`), which forwards plain http (register E92). The
+        values are never in what is returned."""
         out = {k: v for k, v in env.items() if k.upper() not in PROXY_NAMES}
         for name, value in self.sentinels.items():
             for key in [k for k in out if k == name or (sys.platform == "win32" and k.upper() == name.upper())]:
@@ -635,6 +726,36 @@ class RunNetwork:
         say): F28 §3.6, row 6. Names only."""
         return sorted(n for n, v in self._values.items() if v and any(v in t for t in texts))
 
+    def record_credential_check(self, directory: Path, env: Mapping[str, str], config: str, *,
+                                gate_matches: list[str]) -> None:
+        """Snapshot each selected source and its known value's matches before launching the sandboxed process."""
+        from aew.harness import runlog
+        from aew.util import atomic_write, utc_now
+
+        variables = {sentinel: name for name, sentinel in self.sentinels.items()}
+        variables.update({sentinel: f"{provider} login" for provider, sentinel in self.login_sentinels.items()})
+        providers = []
+        services = [service for _, service in self.relays.values()]
+        if self.relay is not None:
+            services.append(self.relay)
+        for service in services:
+            sources = []
+            for sentinel, source in service.sources.items():
+                value = self._values.get(variables.get(sentinel, ""))
+                matches = sum(value in v for v in env.values()) if value else None
+                sources.append({"source": source, "env_matches": matches,
+                                "config_match": (value in config) if value else None})
+            destination = f"{service.upstream.host}:{service.upstream.port}"
+            providers.append({"provider": service.route, "destination": destination,
+                              "sources": sources, "certificate": client_cert.public_snapshot(service.client)
+                              if service.client is not None else None})
+        if providers:
+            record = {"at": utc_now(), "providers": providers, "launch_check": "failed" if gate_matches else "passed"}
+            try:
+                atomic_write(directory / runlog.RELAY_CREDENTIAL_CHECK, json.dumps(record) + "\n")
+            except OSError:
+                pass  # telemetry: a missing check is unknown to the reader; the launch gate still decides
+
     def provider_base(self, upstream_path: str | None = None) -> str | None:
         """The harness's provider ``baseURL``: the relay's loopback port inside, with the upstream's path."""
         if self.relay is None:
@@ -650,7 +771,7 @@ class RunNetwork:
             if self.key_source:
                 out["provider_key_source"] = self.key_source
         else:  # the Lead's: each relayed provider's fixed upstream
-            out["provider_relay"] = "configured" if self.relays else "none"
+            out["provider_relay"] = relay.RELAY_CONFIGURED if self.relays else relay.RELAY_NONE
             out["provider_relays"] = {p: r.upstream.url for p, (_, r) in self.relays.items()}
         if self.egress is not None:
             policy = self.egress.policy.describe()

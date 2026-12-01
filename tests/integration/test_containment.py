@@ -27,6 +27,7 @@ from typing import Any
 
 import pytest
 from host_env import GUARDED, launching_names
+from unprivileged_scandir import listing_as_unprivileged
 
 from aew.harness import containment as C
 from aew.harness import procs
@@ -97,7 +98,7 @@ class Lab:
         return C.for_run(role=role, scope=kw.pop("scope", "ticket"), workspace=str(self.ws), run_dir=self.run,
                          scratch=str(self.run / "scratch"), bridge_dir=None, policy=kw.pop("policy", None),
                          home=str(self.home), project=str(self.repo), runs=str(self.run.parent),
-                         env=self.launching_env())
+                         env=self.launching_env(), pack=kw.pop("pack", None))
 
     def sh(self, layout: C.Layout, script: str, *, cwd: Path | None = None,
            env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -187,6 +188,165 @@ def test_secrets_are_hidden_and_a_secret_file_is_left_out_of_its_directory(lab):
     assert done.returncode == 0, done.stderr
     assert "SECRET" not in done.stdout and "id_key" not in done.stdout
     assert done.stdout.strip() == "ABSENT"
+
+
+@pytest.mark.parametrize("role", ["implementer", "reviewer"])
+def test_containment_hides_the_projects_env_files_from_a_worker_that_sees_the_project(lab, role):
+    """Every worker's sandbox shows the project read-only, so containment hides the project's `.env` files there too,
+    at any depth: a read by absolute path, a search of the project and a read from another program find each empty,
+    while `.env.example` reads as it is, nested too. The worker's worktree holds no `.env`: it has only what is
+    committed. Synthetic values only."""
+    (lab.repo / ".gitignore").write_text(".env\n")
+    (lab.repo / "apps" / "web").mkdir(parents=True)
+    for name in (".env", ".env.production", "apps/web/.env"):
+        (lab.repo / name).write_text("SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n")
+    for name in (".env.example", "apps/web/.env.example"):
+        (lab.repo / name).write_text("SYNTHETIC-DOC=\n")
+    nested = lab.repo / "apps" / "web" / ".env"
+    done = lab.sh(lab.layout(role), f"cat {lab.repo}/.env {lab.repo}/.env.production {nested} 2>/dev/null; "
+                                    f"grep -rh SYNTHETIC {lab.repo} 2>/dev/null; "
+                                    f"{sys.executable} -I -c \"print(open({str(nested)!r}).read())\" 2>/dev/null; "
+                                    "ls -A; echo end")
+    assert done.stdout.rstrip().endswith("end"), done.stdout + done.stderr
+    assert "SYNTHETIC-ENV-VALUE" not in done.stdout, done.stdout
+    assert done.stdout.count("SYNTHETIC-DOC=") == 2, done.stdout
+    assert not [n for n in os.listdir(lab.ws) if n.startswith(".env")]
+    assert nested.read_text() == "SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n"
+
+
+# A nested repository, a submodule and names that begin or end with a space: each `.env` there is the project's too
+HARD_ENV = ("nested/.env", "nested/deep/.env.local", "sm/.env", " .env", ".env.local ")
+
+
+def test_containment_hides_env_files_in_a_nested_repository_a_submodule_and_spaced_names_from_a_worker(lab):
+    """Containment hides the project's `.env` files at any depth from a worker too, wherever git would not list them:
+    in a repository nested in the project, in a submodule's checkout, and under a name with a leading or trailing
+    space. A read by absolute path, a search of the project and another program's read find each empty. Synthetic
+    values only."""
+    repo = lab.repo
+    (repo / "nested" / "deep").mkdir(parents=True)
+    assert git("init", "-q", cwd=repo / "nested").returncode == 0
+    source = lab.root / "sm-source"
+    source.mkdir()
+    assert git("init", "-q", cwd=source).returncode == 0
+    (source / "m.txt").write_text("m\n")
+    git("add", "m.txt", cwd=source)
+    assert git("commit", "-q", "-m", "m", cwd=source).returncode == 0
+    added = git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(source), "sm", cwd=repo)
+    assert added.returncode == 0, added.stderr
+    for name in HARD_ENV:
+        (repo / name).write_text("SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n")
+    paths = " ".join(shlex.quote(str(repo / n)) for n in HARD_ENV)
+    first = repo / HARD_ENV[0]
+    done = lab.sh(lab.layout("implementer"), f"cat {paths}; grep -rh SYNTHETIC {repo} 2>/dev/null; "
+                                             f"{sys.executable} -I -c \"print(open({str(first)!r}).read())\"; "
+                                             "echo end")
+    assert done.stdout.rstrip().endswith("end"), done.stdout + done.stderr
+    assert "SYNTHETIC-ENV-VALUE" not in done.stdout, done.stdout
+    assert (repo / "sm" / ".env").read_text() == "SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n"
+
+
+def test_containment_hides_env_files_under_a_directory_named_git_from_a_worker(lab):
+    """The scan leaves no directory out by its name, so a `.env` file under a directory named `.git` below the
+    project's top reads as empty from a worker's sandbox too, by absolute path and to a search of the project. Only the
+    project's own git directory is left out, a read-only mount of its own in every layout. Synthetic values only."""
+    names = ("vendor/.git/.env", "vendor/.git/web/.env.local", "src/.git/moved/.env")
+    for name in names:
+        (lab.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (lab.repo / name).write_text("SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n")
+    paths = " ".join(shlex.quote(str(lab.repo / n)) for n in names)
+    layout = lab.layout("implementer")
+    assert {str((lab.repo / n).resolve()) for n in names} <= set(layout.env_masks)
+    done = lab.sh(layout, f"cat {paths}; grep -rh SYNTHETIC {lab.repo} 2>/dev/null; git status --short; echo end")
+    assert done.stdout.rstrip().endswith("end"), done.stdout + done.stderr
+    assert "SYNTHETIC-ENV-VALUE" not in done.stdout, done.stdout
+
+
+@pytest.mark.parametrize("scan", ["namespace", "fallback"])
+def test_a_directory_a_workers_env_scan_cannot_read_is_empty_in_its_sandbox(lab, monkeypatch, scan):
+    """The scan fails closed for a worker too: a project directory it cannot list as the launching account (searchable
+    but not readable, 0311), or can list but not search (0400), is read through a user namespace of the account and
+    its `.env` file masked on its own, or, where that cannot run, masked whole, so a `.env` file there cannot be read
+    by absolute path. The layout is built as an unprivileged account lists (``listing_as_unprivileged``), as these tests
+    may run as root. Synthetic values only."""
+    if scan == "fallback":
+        monkeypatch.setattr(L, "_walk_in_namespace", lambda starts, root, rules: (None, "no namespace in this test"))
+    locked, listed = lab.repo / "locked", lab.repo / "listed"
+    for d in (locked, listed):
+        d.mkdir()
+        (d / ".env").write_text("SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n")
+    try:
+        locked.chmod(0o311)
+        listed.chmod(0o400)  # listed, but nothing in it can be checked
+        with listing_as_unprivileged(monkeypatch):
+            layout = lab.layout("implementer")
+        done = lab.sh(layout, f"cat {locked}/.env {listed}/.env; grep -rh SYNTHETIC {lab.repo} 2>/dev/null; echo end")
+    finally:
+        locked.chmod(0o700)
+        listed.chmod(0o700)
+    where = layout.env_read_through if scan == "namespace" else layout.env_dirs
+    assert {str(locked.resolve()), str(listed.resolve())} <= set(where), (scan, layout.env_dirs)
+    assert done.stdout.rstrip().endswith("end"), done.stdout + done.stderr
+    assert "SYNTHETIC-ENV-VALUE" not in done.stdout, done.stdout
+
+
+def test_a_checks_sandbox_masks_the_projects_env_files_where_they_are_when_the_check_starts(lab):
+    """Each check's sandbox scans the project again (``for_check``): a session that writes the project and moves a
+    directory holding a `.env` file after a run's layout is made, leaving an empty decoy at the old path, finds the
+    file empty from a check of that run by its new path, by its old one and to a search of the tree, through the same
+    choke point a check uses (``checks.run``). Synthetic values only."""
+    from aew.policy import checks
+
+    (lab.repo / "apps" / "web").mkdir(parents=True)
+    (lab.repo / "apps" / "web" / ".env").write_text("SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n")
+    layout = lab.layout("implementer")
+    # the rearrangement a Lead's live session can make after the worker's layout is made
+    (lab.repo / "apps" / "web").rename(lab.repo / "apps" / "old")
+    (lab.repo / "apps" / "web").mkdir()
+    (lab.repo / "apps" / "web" / ".env").write_text("")
+    script = (f"cat {lab.repo}/apps/old/.env {lab.repo}/apps/web/.env; grep -rh SYNTHETIC {lab.repo} 2>/dev/null; "
+              "echo end")
+    result = checks.run({"command": ["sh", "-c", script], "timeout_s": 60}, lab.ws, policy=None,
+                        env={"PATH": os.environ["PATH"], **layout.env}, layout=layout)
+    assert "--- stdout ---\nend\n" in result["log"], result["log"]  # it ran, and read nothing
+    assert "SYNTHETIC-ENV-VALUE" not in result["log"], result["log"]
+    assert str((lab.repo / "apps" / "old" / ".env").resolve()) in L.for_check(layout).env_masks
+
+
+def test_a_env_named_link_that_masks_nothing_neither_refuses_a_launch_nor_empties_a_file_or_directory(lab):
+    """A `.env`-named link whose target cannot be followed (a loop, or a path through a file), at the project's top or
+    below, and one to a file outside the project under another name, mask nothing and refuse nothing: a worker's
+    sandbox starts, the directory holding the link reads as it is, and the outside file reads as it is by its own path
+    and through the link. A `.env` file beside them stays masked. Synthetic values only."""
+    (lab.repo / "src").mkdir()
+    (lab.repo / "src" / "main.py").write_text("SYNTHETIC-SOURCE\n")
+    (lab.repo / "src" / ".env").write_text("SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n")
+    (lab.repo / "loop.env").symlink_to("loop.env")
+    (lab.repo / "through.env").symlink_to("f.txt/x")
+    (lab.repo / "src" / "loop.env").symlink_to("loop.env")
+    host = lab.outside / "host-file.txt"
+    host.write_text("SYNTHETIC-HOST-FILE\n")
+    (lab.repo / "host.env").symlink_to(host)
+    layout = lab.layout("implementer")
+    assert not layout.env_dirs and str(host.resolve()) not in layout.env_masks
+    done = lab.sh(layout, f"cat {lab.repo}/src/main.py {host} {lab.repo}/host.env {lab.repo}/src/.env; echo end")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == ["SYNTHETIC-SOURCE", "SYNTHETIC-HOST-FILE", "SYNTHETIC-HOST-FILE", "end"], done.stdout
+
+
+def test_a_env_named_link_to_a_credentials_file_in_the_home_directory_reads_as_empty_in_a_workers_sandbox(lab):
+    """The operator's ruling of 2026-11-27: a `.env`-named link in the project to a plain file in the operator's home
+    under another name masks that file, so a worker reads it as empty through the link and by its own path, and the
+    layout names the link with its target. Synthetic values only."""
+    creds = lab.home / ".config" / "app" / "credentials"
+    creds.parent.mkdir(parents=True)
+    creds.write_text("SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n")
+    (lab.repo / "app.env").symlink_to(creds)
+    layout = lab.layout("implementer")
+    assert (str(lab.repo.resolve() / "app.env"), str(creds.resolve())) in layout.env_outside
+    done = lab.sh(layout, f"cat {lab.repo}/app.env {creds}; echo end")
+    assert done.returncode == 0 and done.stdout.split() == ["end"], done.stdout + done.stderr
+    assert creds.read_text() == "SYNTHETIC_TOKEN=SYNTHETIC-ENV-VALUE\n"
 
 
 def test_provider_config_locations_read_empty_from_inside(lab):
@@ -279,6 +439,24 @@ def test_the_role_packs_git_commands_work_on_the_private_index_and_store(lab):
     C.retire_private_git(lab.run)
     assert not (lab.run / "git").exists()
     assert git("status", "--porcelain", cwd=lab.ws).returncode == 0
+
+
+def test_git_diff_from_the_merge_base_works_inside_a_contained_observation(lab):
+    """Register E168: a branch reviewer reads its change with `git diff <merge-base> <pinned commit>` in its read-only
+    observation, inside the investigator's sandbox; the shared git metadata stays read-only there, so the ref it
+    reviews cannot be moved from inside."""
+    base = git("rev-parse", "HEAD", cwd=lab.ws).stdout.strip()
+    (lab.ws / "f.txt").write_text("base\nreviewed line\n")
+    assert git("commit", "-q", "-am", "the reviewed change", cwd=lab.ws).returncode == 0
+    pinned = git("rev-parse", "HEAD", cwd=lab.ws).stdout.strip()
+    layout = lab.layout("investigator", scope="observation")
+    before = lab.fingerprint()
+    done = lab.sh(layout, f"git diff --no-ext-diff --no-textconv {base} {pinned}")
+    assert done.returncode == 0, done.stderr
+    assert "+reviewed line" in done.stdout
+    moved = lab.sh(layout, f"git update-ref refs/heads/w {base}")
+    assert moved.returncode != 0
+    assert git("rev-parse", "w", cwd=lab.repo).stdout.strip() == pinned and lab.fingerprint() == before
 
 
 # ------------------------------------------------------------------ the launch self-test
@@ -620,6 +798,47 @@ def test_from_a_worker_sandbox_the_control_lock_is_not_there_and_none_can_be_mad
         pass
 
 
+def test_a_runs_sandbox_shows_its_own_pack_alone_and_read_only(lab):
+    """Register E368: the run's pinned pack is bound back, read-only, over the `.aew/local` mask, and no other
+    invocation's is there; the self-test passes the layout, whose runs mask now holds the pack's directory."""
+    aew = aew_project(lab)
+    packs = aew / "local" / "packs"
+    for inv in ("INV-0001", "INV-0002"):
+        (packs / inv).mkdir(parents=True)
+        (packs / inv / "pack.md").write_text(f"# AEW launch contract {inv}\n")
+    lab.run = aew / "local" / "harness" / "runs" / "R-1"
+    layout = lab.layout("reviewer", pack=str(packs / "INV-0001" / "pack.md"))
+    res = lab.sh(layout, f"ls {packs}; cat {packs / 'INV-0001' / 'pack.md'}; "
+                         f"(echo x >> {packs / 'INV-0001' / 'pack.md'}) 2>/dev/null || echo read-only; "
+                         f"test -e {packs / 'INV-0002'} && echo other || echo no-other")
+    assert res.stdout.splitlines() == ["INV-0001", "# AEW launch contract INV-0001", "read-only", "no-other"], (
+        res.stdout + res.stderr)
+    assert (packs / "INV-0001" / "pack.md").read_text() == "# AEW launch contract INV-0001\n"
+    assert probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)["ok"] is True
+
+
+def test_the_self_test_fails_a_sandbox_that_shows_another_pack_beside_the_runs_own(lab, monkeypatch):
+    """Review of #668 (n3): the runs-mask row lists each level the run's own binds make under a mask, so a second
+    pack under `packs/` fails it, not only an extra entry at the mask's top."""
+    aew = aew_project(lab)
+    packs = aew / "local" / "packs"
+    for inv in ("INV-0001", "INV-0002"):
+        (packs / inv).mkdir(parents=True)
+        (packs / inv / "pack.md").write_text(f"# AEW launch contract {inv}\n")
+    lab.run = aew / "local" / "harness" / "runs" / "R-1"
+    layout = lab.layout("reviewer", pack=str(packs / "INV-0001" / "pack.md"))
+    real = probe.bwrap_argv
+
+    def leaking(layout, cmd, **kw):
+        out = real(layout, cmd, **kw)
+        own = out.index(str(packs / "INV-0001" / "pack.md")) + 2  # beside the run's own, before the remounts
+        return [*out[:own], "--ro-bind", str(packs / "INV-0002"), str(packs / "INV-0002"), *out[own:]]
+
+    monkeypatch.setattr(probe, "bwrap_argv", leaking)
+    result = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert result["ok"] is False and "['INV-0002']" in result["reason"] and str(packs) in result["reason"], result
+
+
 _NON_WRITER_READS = """
 import json, os, sys
 from aew import process_kind
@@ -721,7 +940,11 @@ def test_every_command_a_worker_can_run_works_in_its_sandbox_or_is_refused_for_i
             return None
 
     refused = {worker_surface.words(a) for a, r in results if reason(r.stderr) == "non_writer_process"}
-    assert refused == set(worker_surface.WRITER_ONLY), sorted(refused)
+    acquire = ("lead", "acquire")
+    assert refused == set(worker_surface.WRITER_ONLY) - {acquire}, sorted(refused)
+    [own_terminal] = [r for a, r in results if worker_surface.words(a) == acquire]
+    denied = json.loads(own_terminal.stderr)["error"]
+    assert denied["code"] == "USAGE" and "writes credentials only to your terminal" in denied["message"]
 
 
 # ------------------------------------------------------------------ STG-05 CS-2: a workspace fingerprint is a read
@@ -821,17 +1044,18 @@ def without(monkeypatch, *steps: tuple[str, ...]) -> None:
     monkeypatch.setattr(probe, "bwrap_argv", argv)
 
 
-def test_the_self_test_records_rows_1_to_6_on_the_label_of_a_passing_run(lab, monkeypatch):
-    """CB-12's rows 1 to 6 pass on the real layout and are on the label with their facts: the run's own network (row
-    1, F28 §3.6), /run a read-only tmpfs holding nothing the layout did not put there, the kernel's socket table read
-    with the probe's own listener in it and no reachable socket of a failing class (D-CS2-2), no abstract socket of the
-    host's listed inside (D-CS2-5), what the table cannot show named (D-CS2-3), no display credential or variable, no
-    controlling terminal, every bind and mask holding, and the store's path shielded (row 6, STG-05 CS-4). The table's
-    size and the check's time are printed: its cost, on CI and on the Rocky VM (`-s`)."""
+def test_the_self_test_records_every_row_on_the_label_of_a_passing_run(lab, monkeypatch):
+    """Every row (``probe.ROWS``) passes on the real layout and is on the label with its facts: the run's own network
+    (row 1, F28 §3.6), /run a read-only tmpfs holding nothing the layout did not put there, the kernel's socket table
+    read with the probe's own listener in it and no reachable socket of a failing class (D-CS2-2), no abstract socket
+    of the host's listed inside (D-CS2-5), what the table cannot show named (D-CS2-3), no display credential or
+    variable, no controlling terminal, every bind and mask holding, the store's path shielded (row 6, STG-05 CS-4),
+    and row 7 claiming nothing for an implementer, which withholds no evidence (register F35). The table's size and
+    the check's time are printed: its cost, on CI and on the Rocky VM (`-s`)."""
     layout, label = establish(lab, monkeypatch)
     assert layout is not None and label["filesystem"] == "os_readonly_roots"
     rows = label["self_test"]["rows"]
-    assert sorted(rows) == ["1", "2", "3", "4", "5", "6"]
+    assert sorted(rows) == list(probe.ROWS)
     assert {n: r["reason"] for n, r in rows.items() if not r["ok"]} == {}
     assert rows["2"]["host_masks"][L.RUN] == {"type": "tmpfs", "readonly": True, "extra": []}
     assert rows["2"]["table"] > 0 and rows["2"]["not_covered"] == list(sockets.NOT_COVERED)
@@ -1159,3 +1383,115 @@ def test_a_socket_inside_a_bound_back_project_is_still_in_the_inventory(media_la
             establish(lab, monkeypatch, env={"SSH_AUTH_SOCK": str(path)})
     row = refused.value.details["self_test"]["rows"]["2"]
     assert (str(path), sockets.CREDENTIAL) in [(s["path"], s["class"]) for s in row["sockets"]]
+
+
+# ------------------------------------------------------------------ an independent role's read scope (register F35)
+
+UNIT = "T-0007"
+REPORT = "INV-0001-impl-1"
+
+
+def independent_lab(lab: Lab) -> Path:
+    """The lab's project as an AEW root whose unit holds an implementer's report, another evaluator's verdict, a check
+    log AEW wrote and the implementer's coordination thread, beside another unit's record; returns the unit's evidence
+    directory."""
+    thread = threads_dir(lab) / "INV-0001.jsonl"
+    thread.parent.mkdir(parents=True)
+    thread.write_text('{"kind": "status", "body": "the implementer\'s own account"}\n')
+    unit = lab.repo / ".aew" / "evidence" / UNIT
+    (unit / "logs").mkdir(parents=True)
+    (unit / f"{REPORT}.md").write_text("---\nclaim: done as planned\n---\nWhy I chose this design.\n")
+    (unit / "INV-0002-review-2.md").write_text("---\nclaim: an earlier verdict\n---\nFindings.\n")
+    (unit / "logs" / "INV-0001-check-unit-3.log").write_text("1 passed\n")
+    (lab.repo / ".aew" / "evidence" / "T-0001").mkdir()
+    (lab.repo / ".aew" / "evidence" / "T-0001" / "INV-0009-discovery-1.md").write_text("another unit's record\n")
+    return unit
+
+
+def threads_dir(lab: Lab) -> Path:
+    from aew.coordination import layout as coordination
+
+    return lab.repo / ".aew" / coordination.threads_rel(UNIT)
+
+
+def independent_layout(lab: Lab, role: str, *, scope: str = "ticket", work_unit: str | None = UNIT) -> C.Layout:
+    lab.run.mkdir(parents=True, exist_ok=True)
+    return C.for_run(role=role, scope=scope, workspace=str(lab.ws), run_dir=lab.run, scratch=str(lab.run / "scratch"),
+                     bridge_dir=None, policy=None, home=str(lab.home), project=str(lab.repo), runs=str(lab.run.parent),
+                     env=lab.launching_env(), work_unit=work_unit, aew_root=str(lab.repo / ".aew"))
+
+
+@pytest.mark.parametrize("role, scope", [("reviewer", "ticket"), ("reviewer", "plan_assessment"),
+                                         ("verifier", "ticket"), ("verifier", "integration")])
+def test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs(lab, role, scope):
+    """A reviewer's, a plan assessor's and a verifier's sandbox lists none of its unit's records, the implementer's
+    report and another evaluator's verdict among them, nor its unit's coordination threads, and a record written there
+    after the launch is not seen either; the unit's check logs (AEW's own output) are there, read-only, and the
+    workspace with the change is read. The self-test's row 7 passes the layout."""
+    unit = independent_lab(lab)
+    layout = independent_layout(lab, role, scope=scope)
+    threads = threads_dir(lab)
+    assert layout.withheld == (str(unit.resolve()), str(threads.resolve()))
+    assert lab.sh(layout, f"ls -A {threads}; cat {threads / 'INV-0001.jsonl'} 2>/dev/null || echo no-thread").stdout \
+        == "no-thread\n"
+    (unit / "INV-0003-verify-4.md").write_text("---\nclaim: a verdict recorded during the run\n---\n")
+    log = unit / "logs" / "INV-0001-check-unit-3.log"
+    res = lab.sh(layout, f"ls {unit}; cat {unit / (REPORT + '.md')} 2>/dev/null || echo no-report; "
+                         f"cat {unit / 'INV-0003-verify-4.md'} 2>/dev/null || echo no-verdict; cat {log}; "
+                         f"(echo x >> {log}) 2>/dev/null || echo log-read-only; cat f.txt")
+    assert res.stdout.splitlines() == ["logs", "no-report", "no-verdict", "1 passed", "log-read-only", "base"], (
+        res.stdout + res.stderr)
+    later = unit / "logs" / "INV-0004-check-unit-5.log"  # a check the run asks for writes its log during the run
+    later.write_text("2 passed\n")
+    assert lab.sh(layout, f"cat {later}").stdout == "2 passed\n"
+    other = lab.repo / ".aew" / "evidence" / "T-0001" / "INV-0009-discovery-1.md"
+    assert lab.sh(layout, f"cat {other}").stdout == "another unit's record\n"  # not the same work: not withheld
+    assert log.read_text() == "1 passed\n"
+    test = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert test["ok"] is True, test["reason"]
+    row = test["rows"]["7"]
+    assert row["ok"] and row["withheld"] == {
+        str(unit.resolve()): {"listing": ["logs"], "type": "tmpfs", "readonly": True},
+        str(threads.resolve()): {"listing": [], "type": "tmpfs", "readonly": True}}
+
+
+def test_an_independent_roles_mask_is_made_for_a_unit_with_no_evidence_yet(lab):
+    """A verifier dispatched before its unit has any record still has the mask: the directory is made at the launch,
+    so a record written later lands behind it."""
+    (lab.repo / ".aew").mkdir()
+    layout = independent_layout(lab, "verifier")
+    unit = lab.repo / ".aew" / "evidence" / UNIT
+    assert (unit / "logs").is_dir() and threads_dir(lab).is_dir()
+    assert layout.withheld == (str(unit.resolve()), str(threads_dir(lab).resolve()))
+    (unit / f"{REPORT}.md").write_text("written after the launch\n")
+    assert lab.sh(layout, f"ls -A {unit}").stdout.split() == ["logs"]
+
+
+def test_an_implementer_and_a_sandbox_with_no_unit_withhold_nothing_and_row_7_says_so(lab):
+    """The implementer reads its own unit's records, and a sandbox no dispatched run is in (a check's own, `aew
+    doctor`'s) has no unit to withhold; row 7 records that it claims nothing."""
+    unit = independent_lab(lab)
+    for layout in (independent_layout(lab, "implementer"), independent_layout(lab, "reviewer", work_unit=None)):
+        assert layout.withheld == ()
+        assert lab.sh(layout, f"cat {unit / (REPORT + '.md')}").stdout.endswith("Why I chose this design.\n")
+        row = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)["rows"]["7"]
+        assert row["ok"] and row["claim"] == f"none: the {layout.role}'s run withholds no evidence"
+
+
+def test_row_7_fails_a_reviewers_layout_that_shows_its_units_records(lab):
+    """The row reads the sandbox, not the layout's word: a reviewer's layout that lost its mask (the directory still
+    named as withheld) shows the unit's records inside, and row 7 fails the launch's self-test."""
+    unit = independent_lab(lab)
+    layout = independent_layout(lab, "reviewer")
+    lost = dataclasses.replace(layout, hide_runs=tuple(h for h in layout.hide_runs if h not in layout.withheld))
+    test = probe.self_test(lost, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert test["ok"] is False and "row 7 (independent_reads)" in test["reason"]
+    assert f"{REPORT}.md" in test["rows"]["7"]["reason"] and "not a read-only tmpfs" in test["rows"]["7"]["reason"]
+    assert str(unit.resolve()) in test["rows"]["7"]["reason"]
+
+
+def test_a_work_unit_that_is_not_an_id_refuses_the_independent_roles_launch(lab):
+    (lab.repo / ".aew").mkdir()
+    with pytest.raises(C.ContainmentUnavailable, match="is not a unit's id") as refused:
+        independent_layout(lab, "reviewer", work_unit="../T-0001")
+    assert refused.value.details["reason"] == "not_a_work_unit"

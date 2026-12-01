@@ -9,6 +9,7 @@ flowchart LR
         proc_aew_worker_run["aew (worker run)"]
         proc_aew_dashboard_serve["aew dashboard serve"]
         proc_aew_lead_mcp["aew lead mcp"]
+        proc_aew_read["aew read"]
         proc_aew_stg02_server["aew.stg02.server"]
     end
     subgraph kind_store_writer["kind: store_writer"]
@@ -34,6 +35,7 @@ flowchart LR
             path_pricing["pricing"]
             path_project_yaml["project.yaml"]
             path_records["records"]
+            path_reports["reports"]
             path_roles["roles"]
             path_work["work"]
         end
@@ -54,7 +56,9 @@ flowchart LR
     proc_aew --> path_state
     proc_aew --> path_work
     proc_aew_dashboard_serve --> path_local
+    proc_aew_harness_supervisor --> path_evidence
     proc_aew_harness_supervisor --> path_local
+    proc_aew_harness_supervisor --> path_work
     proc_aew_kit_main --> path_gitignore
     proc_aew_kit_main --> path_knowledge
     proc_aew_kit_main --> path_local
@@ -67,6 +71,7 @@ flowchart LR
     no_writer --> path_local
     no_writer --> path_pricing
     no_writer --> path_records
+    no_writer --> path_reports
     no_writer --> path_state
     no_writer --> path_work
     path_coordination -.-> proc_aew
@@ -77,6 +82,7 @@ flowchart LR
     path_records -.-> proc_aew
     path_roles -.-> proc_aew
     path_state -.-> proc_aew
+    path_work -.-> proc_aew
     path_local -.-> proc_aew_dashboard_serve
     path_local -.-> proc_aew_harness_supervisor
     path_knowledge -.-> proc_aew_kit_main
@@ -93,6 +99,7 @@ flowchart LR
     path_pricing -.-> no_reader
     path_project_yaml -.-> no_reader
     path_records -.-> no_reader
+    path_reports -.-> no_reader
     path_state -.-> no_reader
     path_work -.-> no_reader
 ```
@@ -102,10 +109,11 @@ flowchart LR
 | Entry point | Kind | Why |
 |---|---|---|
 | `aew` | store_writer | the CLI the operator, the Lead and AEW's own workers (the custody worker) run: engine commands take the control lock |
-| `aew (contained Lead)` | non_writer | the CLI inside the contained Lead's sandbox (AEW_LEAD_CONTAINED set): its Lead-authenticated commands go through the Lead broker, which holds the credential and the lock, and it reads lock-free, since the sandbox holds no control lock (`.aew/local` is masked) and `.aew` is read-only there; and the reads that broker relays to the host for it (lead_broker.RELAYED_READS), which read lock-free there too and write nothing |
+| `aew (contained Lead)` | non_writer | the CLI inside the contained Lead's sandbox (AEW_LEAD_CONTAINED set): its Lead-authenticated commands go through the Lead broker, which holds the credential and the lock, and it reads lock-free, since the sandbox holds no control lock (`.aew/local` is masked) and `.aew` is read-only there; and the reads that broker relays to the host for it (lead_broker.RELAYED_READS), which read lock-free there too and write nothing but `history search`'s catch-up of the derived history index |
 | `aew (worker run)` | non_writer | the CLI inside a worker's harness run (AEW_AGENT_ENDPOINT set): `whoami`, `check run` and `submit` go through the run's bridge, whose supervisor holds the credential and the lock; nothing else in that process may take the lock |
 | `aew dashboard serve` | non_writer | the dashboard server, long-running and read-only: it reads the store lock-free (dashboard.reader) and serializes its own publication with its endpoint lock, never the control lock |
 | `aew lead mcp` | non_writer | the Lead's MCP transport: it constructs no engine and forwards every call to the Lead broker, which holds the credential |
+| `aew read` | non_writer | the operator's outage reader uses the committed store without a lock, recovery or a running service |
 | `aew.harness.supervisor` | store_writer | a run's supervisor: holds the run's credential and commits through the engine |
 | `aew.kit.__main__` | store_writer | the operator's seeded kit initializes and maps its own repository |
 | `aew.stg02.server` | non_writer | the STG-02 slice's producer: it reads a project's committed state lock-free (dashboard.reader) and writes only its own state directory, never the store |
@@ -117,7 +125,7 @@ flowchart LR
 | `.gitignore` | other entries of .aew | `aew`, `aew.kit.__main__` | - | - | - |
 | `coordination` | other entries of .aew | `aew` | `aew` | yes | yes |
 | `decisions` | other entries of .aew | `aew` | - | - | yes |
-| `evidence` | other entries of .aew | `aew` | `aew` | - | yes |
+| `evidence` | other entries of .aew | `aew`, `aew.harness.supervisor` | `aew` | - | yes |
 | `history` | other entries of .aew | `aew` | - | yes | yes |
 | `knowledge` | other entries of .aew | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | - | - |
 | `local` | masked from a contained run | `aew`, `aew dashboard serve`, `aew.harness.supervisor`, `aew.kit.__main__` | `aew`, `aew dashboard serve`, `aew.harness.supervisor`, `aew.kit.__main__` | yes | yes |
@@ -125,9 +133,10 @@ flowchart LR
 | `pricing` | other entries of .aew | - | - | yes | yes |
 | `project.yaml` | other entries of .aew | `aew`, `aew.kit.__main__` | - | - | yes |
 | `records` | other entries of .aew | `aew` | `aew` | yes | yes |
+| `reports` | other entries of .aew | - | - | yes | yes |
 | `roles` | other entries of .aew | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | - | - |
 | `state` | the control store | `aew`, `aew.kit.__main__` | `aew`, `aew.kit.__main__` | yes | yes |
-| `work` | other entries of .aew | `aew` | - | yes | yes |
+| `work` | other entries of .aew | `aew`, `aew.harness.supervisor` | `aew` | yes | yes |
 
 ## Not drawn
 
@@ -146,14 +155,17 @@ The `writers` fact of the `writers` records.
 - `aew.engine.disposition_ops:_unlink`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.gate_ops:GateRepair._write`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.hierarchy_ops:Hierarchy.work_close`: no static call chain from any entry point's declaring function reaches this writer
-- `aew.engine.integration_ops:Integration._finish_publish`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.nonmutating_ops:NonMutating.work_accept`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.queue_ops:Queue._checkout_sync_lock`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.engine.reports:Reports.write`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.engine.requirement_ops:RequirementIntake.propose`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.engine.scope_ops:ScopeCorrections._write`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.stage_intents:StageIntents._end`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.store:ControlStore._commit_unprofiled`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.usage_ops:write_pricing_snapshot`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.work_ops:WorkUnits.propose`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.broker_liveness:write`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.harness.containment.relay:RequestLog.__call__`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.event_spool:Reader.retire`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.lead_broker:lead_run_dir`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.lead_broker:record_label`: no static call chain from any entry point's declaring function reaches this writer
@@ -161,7 +173,9 @@ The `writers` fact of the `writers` records.
 - `aew.harness.notify:Watcher._write_state`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.lead:ContainedLead._seed_logins`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.lead:ContainedLead._seed_models`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.harness.opencode.lead:deliver_lead_skills`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.lead:serve_spec`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.harness.opencode.login:clear_aew_logins`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.login:clear_saved_permissions`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.operator_client:withdraw_locator`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.runlog:_open_append`: no static call chain from any entry point's declaring function reaches this writer

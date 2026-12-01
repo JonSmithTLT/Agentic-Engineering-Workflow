@@ -68,6 +68,15 @@ def archetype(name: str) -> dict[str, Any]:
     return data
 
 
+def granted_capabilities(archetype_def: dict[str, Any], card: dict[str, Any] | None) -> list[str]:
+    """The capabilities a run of ``archetype_def`` with ``card`` (its content, or None) holds: the card's required and
+    optional ones, then the archetype's the card does not name, each once. The one owner, which a run's contract
+    (``harness_ops``) and its pack's card section (``knowledge.context``) both take (register E368)."""
+    card = card or {}
+    return list(dict.fromkeys([*(card.get("required_capabilities") or []), *(card.get("optional_capabilities") or []),
+                               *(archetype_def.get("capabilities") or [])]))
+
+
 def validate_card(meta: dict[str, Any], *, source: str) -> None:
     """Schema + authority-escalation checks for one card."""
     validate("role", meta, source=source)

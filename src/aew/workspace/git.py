@@ -16,12 +16,12 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from aew import profile
-from aew.errors import GitError
+from aew.errors import GitError, IllegalTransition, NotFound, UsageError
 from aew.harness.contract import scrub_credentials
 
 AEW_IDENTITY = {"name": "AEW Engine", "email": "aew-engine@invalid"}
@@ -265,10 +265,37 @@ def identity_env(cwd: Path) -> dict[str, str]:
 ATTR_FILTER = re.compile(r"(?:^|\s)filter=([^\s]+)")
 
 
+def _attribute_files(cwd: Path) -> list[Path]:
+    global_var = git("var", "GIT_ATTR_GLOBAL", cwd=cwd, check=False)
+    if global_var.returncode == 0:
+        global_path = cwd / os.fsdecode(global_var.stdout.rstrip(b"\r\n"))
+    else:
+        configured = git("config", "--type=path", "--null", "--get", "core.attributesFile", cwd=cwd, check=False)
+        if configured.returncode == 0:
+            global_path = cwd / os.fsdecode(configured.stdout.removesuffix(b"\0"))
+        else:
+            home = Path(os.environ.get("HOME") or Path.home())
+            xdg = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+            global_path = cwd / xdg / "git" / "attributes"
+    system = git("var", "GIT_ATTR_SYSTEM", cwd=cwd, check=False)
+    files = [global_path]
+    if system.returncode == 0:
+        files.append(Path(os.fsdecode(system.stdout.rstrip(b"\r\n"))))
+    elif (system.returncode == 129
+          and os.environ.get("GIT_ATTR_NOSYSTEM", "").lower() in {"", "0", "false", "no", "off"}):
+        # Git before 2.42 has no variable for the installation's system attributes path.
+        files.append(Path("/etc/gitattributes"))
+        exec_path = Path(out("--exec-path", cwd=cwd))
+        files.extend(prefix / "etc" / "gitattributes" for prefix in exec_path.parents[1:4])
+    return files
+
+
 def untrusted_filters(cwd: Path, commit: str) -> list[dict[str, Any]]:
-    """The filter drivers ``commit``'s committed ``.gitattributes`` (or the repository's ``info/attributes``) assign to
-    files, that configuration defines and the operator does not trust. AEW switches those off, so it would read and
-    commit those files differently from the project's own git: a dispatch on that base is refused."""
+    """Find configured, untrusted filters assigned by committed or external attributes.
+
+    AEW switches these filters off, so it refuses a dispatch that would read or commit files
+    differently from the project's own git.
+    """
     effective: dict[str, dict[str, str]] = {}
     for d in configured_drivers(cwd):  # in precedence order: the last definition of a key is the one git uses
         effective[d["config"]] = d
@@ -280,15 +307,16 @@ def untrusted_filters(cwd: Path, commit: str) -> list[dict[str, Any]]:
     if not needed:
         return []
     sources: list[tuple[str, str]] = []
+    # Count case variants on every platform, even when Git would only use lowercase.
     for path in out("ls-tree", "-r", "--name-only", "-z", commit, cwd=cwd).split("\0"):
-        if path == ".gitattributes" or path.endswith("/.gitattributes"):
+        if path.rsplit("/", 1)[-1].lower() == ".gitattributes":
             sources.append((path, out("cat-file", "-p", f"{commit}:{path}", cwd=cwd)))
     info = git_dir(cwd) / "info" / "attributes"
     common_info = common_dir(cwd) / "info" / "attributes"
-    for f in dict.fromkeys([info, common_info]):
+    for f in dict.fromkeys([info, common_info, *_attribute_files(cwd)]):
         if f.is_file():
             sources.append((str(f), f.read_text(encoding="utf-8", errors="replace")))
-    uses: dict[str, list[str]] = {}
+    uses: dict[str, dict[str, list[str]]] = {}
     for where, text in sources:
         for line in text.splitlines():
             line = line.strip()
@@ -296,8 +324,8 @@ def untrusted_filters(cwd: Path, commit: str) -> list[dict[str, Any]]:
                 continue
             for name in ATTR_FILTER.findall(line):
                 if name in needed:
-                    uses.setdefault(name, []).append(f"{line.split()[0]} ({where})")
-    return [{"driver": name, "patterns": uses[name],
+                    uses.setdefault(name, {}).setdefault(where, []).append(line.split()[0])
+    return [{"driver": name, "patterns_by_file": uses[name],
              "commands": [{"config": d["config"], "value": d["value"], "origin": d["origin"]} for d in needed[name]]}
             for name in sorted(uses)]
 
@@ -306,12 +334,16 @@ def untrusted_filters_message(found: list[dict[str, Any]], policy_file: str, *, 
     """The refusal for ``untrusted_filters``: what is needed and why it is refused, then exactly how to proceed."""
     parts = []
     for f in found:
-        pats = [p.rsplit(" (", 1)[0] for p in f["patterns"]]
-        shown = ", ".join(pats[:5]) + (f" and {len(pats) - 5} more" if len(pats) > 5 else "")
+        groups = []
+        for path, patterns in f["patterns_by_file"].items():
+            shown = ", ".join(patterns[:5])
+            if len(patterns) > 5:
+                shown += f" and {len(patterns) - 5} more"
+            groups.append(f"{shown} ({path})")
         origins = sorted({c["origin"] for c in f["commands"]})
         cmds = ", ".join(f"{c['config']} = `{c['value']}`" for c in f["commands"])
         where = f"defined in {origins[0]}" if len(origins) == 1 else "defined in " + ", ".join(origins)
-        parts.append(f"filter '{f['driver']}' (applied to {shown} by .gitattributes; {cmds}; {where})")
+        parts.append(f"filter '{f['driver']}' (assigned by {'; '.join(groups)}; {cmds}; {where})")
     names = ", ".join(f["driver"] for f in found)
     return (
         f"Refused: this repository's files need git {'filters' if len(found) > 1 else 'filter'} {names} and AEW "
@@ -323,7 +355,7 @@ def untrusted_filters_message(found: list[dict[str, Any]], policy_file: str, *, 
         f"`trusted_git_drivers: [{names}]` under `containment:` in {policy_file}, then retry. "
         "2. If the command runs a script from this repository: move the script outside the repository and outside "
         "every containment.writable root, update the filter's git configuration to the new path, then trust it as "
-        "in 1; or remove the filter from .gitattributes."
+        "in 1; or remove the filter assignment from each attributes file listed above."
         + ("" if from_doctor else " `aew doctor` lists every configured git driver and whether AEW trusts it.")
     )
 
@@ -390,6 +422,20 @@ def is_partial_clone(cwd: Path, *, timeout: float = OBJECT_TIMEOUT_S) -> bool:
     return False
 
 
+def lazy_fetch_possible(cwd: Path, *, timeout: float | Callable[[], float | None] | None = None) -> bool:
+    """Whether a read of this repository's objects could fetch a missing one lazily whatever AEW asks: a partial clone
+    on a git older than 2.44 (``NO_LAZY_FETCH_FROM``), which ignores ``GIT_NO_LAZY_FETCH``. The one owner of the
+    predicate: the maps refuse generation on it, and a ref review's pin refuses dispatch on it (register E168).
+    ``timeout`` bounds each git process (``object_git``'s default without it); a callable is asked again for each, so
+    a caller with one deadline gives each process only the time left."""
+
+    def bound() -> dict[str, float]:
+        left = timeout() if callable(timeout) else timeout
+        return {} if left is None else {"timeout": left}
+
+    return is_partial_clone(cwd, **bound()) and version(cwd, **bound()) < NO_LAZY_FETCH_FROM
+
+
 class CatFileBatch:
     """One ``git cat-file --batch`` process serving every blob of a generation: one process, not one per file.
 
@@ -454,3 +500,146 @@ class CatFileBatch:
         finally:
             if proc.stdout is not None:
                 proc.stdout.close()
+
+
+# --------------------------------------------------------------------------- a named ref to review (register E168)
+#
+# A non-mutating Ticket may name a local ref for review (the designer's decision of 2026-11-06, (d)). What a ref name
+# means to AEW is owned here: the namespaces it accepts, how a given name becomes one full ref name at creation, and
+# what that ref points at when it is pinned. Every call reads through ``object_git``: replace refs off, no lazy fetch,
+# no window. AEW fetches nothing: a ref is what the operator's repository holds now.
+
+REVIEWABLE_REF_PREFIXES = ("refs/heads/", "refs/tags/", "refs/remotes/")
+# What makes a name a revision expression rather than a ref's name (gitrevisions(7)), or not a ref name at all.
+_REVISION_SYNTAX = re.compile(r"[~^:\\?*\[\s]|@\{|\.\.|\A-|\A@\Z")
+_HEX = re.compile(r"\A[0-9a-fA-F]{4,64}\Z")
+
+
+def _refs(cwd: Path) -> list[str]:
+    """Every ref the repository holds, by its full name (one ``for-each-ref``)."""
+    proc = object_git("for-each-ref", "--format=%(refname)", cwd=cwd)
+    return proc.stdout.decode("utf-8", "replace").splitlines()
+
+
+def full_ref_name(name: str, *, cwd: Path) -> str:
+    """The full name of the ref ``name`` gives, in an accepted namespace (``REVIEWABLE_REF_PREFIXES``): a full name as
+    it is, a short one as the one ref it names there, and ``HEAD`` as the branch the checkout at ``cwd`` is on. Never a
+    commit: what the ref points at is read when it is pinned. Refused, with ``reason`` in the details: a revision
+    expression, a commit id or an invalid name (``not_a_ref``), a ref outside the namespaces (``ref_namespace``), a
+    short name two refs share (``ambiguous_ref``, with the ``candidates``), ``HEAD`` detached (``detached_head``) or on
+    a branch with no commit yet (``unborn_ref``), and a name no ref has (``unknown_ref``)."""
+    accepted = ", ".join(f"`{p}`" for p in REVIEWABLE_REF_PREFIXES)
+    if name == "HEAD":
+        proc = object_git("symbolic-ref", "--quiet", "HEAD", cwd=cwd, check=False)
+        branch = proc.stdout.decode("utf-8", "replace").strip()
+        if proc.returncode != 0 or not branch:
+            raise UsageError("HEAD is detached, so it names no branch to review: name the branch (or tag) instead",
+                             reason="detached_head", ref=name)
+        if branch not in _refs(cwd):
+            raise IllegalTransition(f"HEAD is on {branch}, which has no commit yet: commit first, then name it",
+                                    reason="unborn_ref", ref=branch)
+        name = branch
+    if not name or _REVISION_SYNTAX.search(name):
+        raise UsageError(f"{name!r} is not the name of a ref: name a branch, tag or remote-tracking ref (in "
+                         f"{accepted}); to review a bare commit, create a branch at it", reason="not_a_ref", ref=name)
+    refs = _refs(cwd)
+    if name.startswith("refs/"):
+        if not name.startswith(REVIEWABLE_REF_PREFIXES):
+            raise UsageError(f"{name} is outside the refs AEW reviews: name one in {accepted}", reason="ref_namespace",
+                             ref=name, accepted=list(REVIEWABLE_REF_PREFIXES))
+        if name in refs:
+            return name
+        raise NotFound(f"no ref {name} in this repository; AEW fetches nothing: create or fetch it yourself, then "
+                       "name it again", reason="unknown_ref", ref=name)
+    candidates = [prefix + name for prefix in REVIEWABLE_REF_PREFIXES if prefix + name in refs]
+    # git's own short forms (`heads/<b>`, `tags/<t>`, `remotes/<r>/<b>`) are candidates too, so a name both forms give,
+    # which git calls ambiguous, is refused here rather than read one way (#661's quick check, m6)
+    if f"refs/{name}" in refs and f"refs/{name}".startswith(REVIEWABLE_REF_PREFIXES):
+        candidates.append(f"refs/{name}")
+    if len(candidates) == 1:
+        return candidates[0]
+    if candidates:
+        raise UsageError(f"{name!r} names {len(candidates)} refs ({', '.join(candidates)}): give the full name",
+                         reason="ambiguous_ref", ref=name, candidates=candidates)
+    if f"refs/{name}" in refs:
+        raise UsageError(f"refs/{name} is outside the refs AEW reviews: name one in {accepted}",
+                         reason="ref_namespace", ref=f"refs/{name}", accepted=list(REVIEWABLE_REF_PREFIXES))
+    if _HEX.match(name) and object_git("cat-file", "-e", f"{name}^{{commit}}", cwd=cwd, check=False).returncode == 0:
+        raise UsageError(f"{name!r} is a commit, not a ref: a review names a branch, tag or remote-tracking ref; to "
+                         "review a bare commit, create a branch at it", reason="not_a_ref", ref=name)
+    raise NotFound(f"no branch, tag or remote-tracking ref named {name!r} in this repository; AEW fetches nothing: "
+                   "create or fetch it yourself, then name it again", reason="unknown_ref", ref=name)
+
+
+def ref_target(name: str, *, cwd: Path, timeout: float = OBJECT_TIMEOUT_S) -> str | None:
+    """The object the full ref ``name`` holds now, or None when the repository has no such ref (it was deleted). The
+    ref is read, never its object, so a missing object does not hide the ref."""
+    proc = object_git("for-each-ref", "--format=%(refname)%00%(objectname)", name, cwd=cwd, timeout=timeout)
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        ref, _, oid = line.partition("\0")
+        if ref == name:
+            return oid
+    return None
+
+
+def ref_commit(name: str, *, cwd: Path, timeout: float = OBJECT_TIMEOUT_S) -> str | None:
+    """The commit the full ref ``name`` points at now, a tag peeled; None when there is no such ref. Refused: a ref that
+    does not peel to a commit (``USAGE``, ``not_a_commit``), and one whose objects the repository lacks (``GIT_ERROR``,
+    ``object_missing``: AEW fetches nothing)."""
+    oid = ref_target(name, cwd=cwd, timeout=timeout)
+    if oid is None:
+        return None
+    proc = object_git("rev-parse", "--verify", "--quiet", f"{oid}^{{commit}}", cwd=cwd, check=False, timeout=timeout)
+    commit = proc.stdout.decode("ascii", "replace").strip()
+    if proc.returncode == 0 and commit:
+        return commit
+    if object_git("cat-file", "-e", oid, cwd=cwd, check=False, timeout=timeout).returncode != 0:
+        raise GitError(f"{name} points at {oid[:12]}, which this repository does not hold; AEW fetches nothing: fetch "
+                       "it yourself, then dispatch again", reason="object_missing", ref=name, object=oid)
+    raise UsageError(f"{name} points at {oid[:12]}, which is not a commit: name a ref to a commit",
+                     reason="not_a_commit", ref=name, object=oid)
+
+
+def has_commit(commit: str, *, cwd: Path, timeout: float = OBJECT_TIMEOUT_S) -> bool:
+    """Whether the repository holds ``commit`` as a commit object (a rewritten ref's old commit is dropped by gc)."""
+    return object_git("cat-file", "-e", f"{commit}^{{commit}}", cwd=cwd, check=False, timeout=timeout).returncode == 0
+
+
+def merge_bases(one: str, other: str, *, cwd: Path) -> list[str]:
+    """Every best common ancestor of two commits, in the order ``git merge-base --all`` prints them; empty when they
+    share no history. More than one is a criss-cross history."""
+    proc = object_git("merge-base", "--all", one, other, cwd=cwd, check=False)
+    if proc.returncode not in (0, 1):
+        raise GitError(f"git merge-base {one[:12]} {other[:12]} failed: a commit's objects are missing? AEW fetches "
+                       "nothing", reason="object_missing", stderr=proc.stderr.decode("utf-8", "replace").strip())
+    return proc.stdout.decode("ascii", "replace").split()
+
+
+def is_ancestor_object(ancestor: str, descendant: str, *, cwd: Path, timeout: float = OBJECT_TIMEOUT_S) -> bool:
+    """``is_ancestor`` through ``object_git``: no lazy fetch, bounded."""
+    proc = object_git("merge-base", "--is-ancestor", ancestor, descendant, cwd=cwd, check=False, timeout=timeout)
+    if proc.returncode not in (0, 1):
+        raise GitError("merge-base --is-ancestor failed", stderr=proc.stderr.decode("utf-8", "replace").strip())
+    return proc.returncode == 0
+
+
+def uncommitted_on(branch: str, *, cwd: Path) -> dict[str, Any] | None:
+    """Where the full branch name ``branch`` is checked out with uncommitted changes to tracked files: the worktree
+    and how many paths, or None. Read with ``--no-optional-locks``, so the worktree's index is not refreshed: nothing
+    is written. A tag or a remote-tracking ref is never checked out, so it has none."""
+    if not branch.startswith("refs/heads/"):
+        return None
+    listing = object_git("worktree", "list", "--porcelain", cwd=cwd).stdout.decode("utf-8", "replace")
+    for block in listing.split("\n\n"):  # git 2.31 has no `-z` here; a path holding a newline is not matched
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            key, _, value = line.partition(" ")
+            fields[key] = value
+        if fields.get("branch") != branch or not fields.get("worktree") or not Path(fields["worktree"]).is_dir():
+            continue
+        proc = object_git("--no-optional-locks", "status", "--porcelain", "-z", "--no-renames",
+                          "--untracked-files=no", cwd=Path(fields["worktree"]), check=False)
+        paths = [p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p]
+        # in this platform's own form (git prints `C:/...` on Windows), as every other workspace path AEW records
+        return {"worktree": str(Path(fields["worktree"])), "paths": len(paths)} if paths else None
+    return None

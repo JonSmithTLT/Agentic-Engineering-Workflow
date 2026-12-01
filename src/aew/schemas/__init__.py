@@ -29,6 +29,8 @@ SCHEMAS = {
     "plan": "plan.schema.json",
     "decision": "decision.schema.json",
     "evidence": "evidence.schema.json",
+    "report": "report.schema.json",
+    "selection": "selection.schema.json",
     "guardrails": "guardrails.schema.json",
     "checks": "checks.schema.json",
     "gates": "gates.schema.json",
@@ -48,6 +50,7 @@ SCHEMAS = {
     "stage-intent": "stage-intent.schema.json",  # the StageIntent journal
     "disposition": "disposition.schema.json",  # a disposition of a finding, claim or anomaly
     "gate-correction": "gate-correction.schema.json",  # a parent's mandatory gate replaced on the record
+    "scope-correction": "scope-correction.schema.json",  # a test path added to a Ticket's scope
     "ticket-field-registry": "ticket-field-registry.schema.json",  # Ticket field groups
     "coordination-message": "coordination-message.schema.json",  # a Lead-worker message
     "coordination-marker": "coordination-marker.schema.json",  # "a thread exists"

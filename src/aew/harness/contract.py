@@ -31,6 +31,7 @@ CONTAINMENT_NOTE = ("workdir separation only: each run has its own workspace or 
 
 # Run status, as recorded in the local run record (telemetry, never read by a gate).
 STARTING, RUNNING = "starting", "running"
+LIVE_RUNS = (STARTING, RUNNING)  # a run that still works: the only one `harness send` takes
 LAUNCH_FAILED = "launch_failed"            # custody or harness start failed; the harness never worked
 ENDED_WITH_EVIDENCE = "ended_with_evidence"        # exited after recording its expected output (not yet ingested)
 ENDED_WITHOUT_EVIDENCE = "ended_without_evidence"  # exited without its expected output; AEW state did not move
@@ -39,6 +40,7 @@ TERMINATED = "terminated"                  # stopped by AEW: authority ended, su
 TERMINAL = frozenset({LAUNCH_FAILED, ENDED_WITH_EVIDENCE, ENDED_WITHOUT_EVIDENCE, CRASHED, TERMINATED})
 # Derived from local observation only (never written by a supervisor):
 UNCONFIRMED = "unconfirmed"  # recorded in control state, but no supervisor ever took custody
+UNREADABLE = "unreadable"   # the record could not be opened; its last reported status is unknown
 LOST = "lost"                # a supervisor took custody and stopped reporting (killed, crashed, machine lost)
 # Why a run ended, where an adapter can tell more than its status says: the record's `reason_code`, beside `status`
 # and `reason`. Telemetry like the rest of the record, so it never decides anything.
@@ -55,19 +57,20 @@ PLAN_LOGIN_FAILURES = {
 }
 
 
-def plan_login_recovery(provider: str, invocation: str, *, retryable: bool = False) -> str:
+def plan_login_recovery(provider: str, invocation: str, run: str, *, retryable: bool = False) -> str:
     step = ("Wait until the store is available" if retryable else
             f"AEW never refreshes this login. Renew it at the operator's terminal (`opencode auth login {provider}`)")
-    cancel = fields_command(f"aew invoke cancel {invocation} {EXPECT_REV}", "reason", "plan login unavailable")
-    return f"{step}, then relaunch with `aew harness launch {invocation} {EXPECT_REV}`, or cancel it with:\n\n{cancel}"
+    cancel = fields_command(f"aew invoke cancel {invocation}", "reason", "plan login unavailable")
+    return (f"{step}, then relaunch with `aew harness launch {invocation} --prior-value {run}`, "
+            f"or cancel it with:\n\n{cancel}")
 
 
-def plan_login_failure(cause: Any, provider: str, invocation: str) -> str | None:
+def plan_login_failure(cause: Any, provider: str, invocation: str, run: str) -> str | None:
     detail = PLAN_LOGIN_FAILURES.get(cause) if isinstance(cause, str) else None
     if detail is None:
         return None
     return (f"the operator's {provider} plan login {detail}. "
-            + plan_login_recovery(provider, invocation, retryable=cause == "plan_login_unreadable_retryable"))
+            + plan_login_recovery(provider, invocation, run, retryable=cause == "plan_login_unreadable_retryable"))
 
 
 # Why a launch failed (M4-E E8a; plan v3 n8 and its amendment 1, R2-m2): the `reason_code` of every `launch_failed`
@@ -218,10 +221,8 @@ def invocation_of_run(run: str) -> str | None:
     return head if run.startswith("R-") and sep and n.isdigit() and head else None
 
 
-# What a printed command puts where the current revision goes: it names where the reader finds it (ITEMS 56; a bare
-# `N` named nothing). Every printed `--expect-rev` is `EXPECT_REV`; tests/helpers/printed_commands.py fills it.
-REVISION = "<revision from aew status>"
-EXPECT_REV = f"--expect-rev {REVISION}"
+# A steering step for several runs names one of them: the reader picks the run the step lists (#547 review m1).
+NAMED_RUN = "<run named here>"
 
 
 def fields_command(command: str, key: str, value: str) -> str:
@@ -247,26 +248,19 @@ def fields_block(command: str, values: dict[str, str | list[str]]) -> str:
 def _scalar(value: str) -> str:
     if value.isprintable():
         return "'" + value.replace("'", "''") + "'"  # a single-quoted YAML scalar doubles its own quote
-    return '"' + "".join(_ESCAPES.get(c) or (c if c.isprintable() else _escape(c)) for c in value) + '"'
+    from aew.harness.desktop_notifier import clean
 
+    return '"' + clean(value, escape="yaml") + '"'
 
-_ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 # The credential route onto the Lead seat and the `--acquire` route don't mix, and this is the way back (E119; review of
 # #329, F2 and F3). Each text that names `aew lead acquire` carries this sentence: test_first_configuration's guard.
 _HELD_SEAT = "The acquire or takeover holds the seat, and a held seat refuses `aew opencode --acquire` until "
-HELD_SEAT = f"{_HELD_SEAT}`aew lead release {EXPECT_REV}` gives it up"
-# D2's ratchet refuses a guide a new revision to supply (O-IDS), so a guide names the command, and says so in its prose.
-HELD_SEAT_IN_A_GUIDE = f"{_HELD_SEAT}`aew lead release` gives it up"
-
-
-def _escape(c: str) -> str:
-    """YAML's double-quoted escape for one character (``\\uXXXX``, or ``\\UXXXXXXXX`` beyond the first plane)."""
-    return f"\\u{ord(c):04x}" if ord(c) < 0x10000 else f"\\U{ord(c):08x}"
+HELD_SEAT = f"{_HELD_SEAT}`aew lead release` gives it up"
 
 
 # A Ticket's creation as the guide and the Lead's instructions show it: its text as data, in the frame above.
-CREATE_TICKET = fields_block(f"aew work create ticket --class <0-4> {EXPECT_REV}", {
+CREATE_TICKET = fields_block("aew work create ticket --class <0-4>", {
     "title": "<title>", "goal": ["<goal>"], "contract": ["<clause>"], "scope": ["<path glob>"]})
 
 
@@ -285,6 +279,35 @@ UNAVAILABLE_TOOLS = "unavailable_tools"
 # ruling on card-capability resolution, 2026-11-07). ``placed`` is false for a run AEW could not contain, which gets
 # none of AEW's tools.
 AVAILABLE_TOOLS = "available_tools"
+
+
+# A run's launch snapshot of the worker map-reads switch (register F15.8, ``maps.reads``): on its run entry in control
+# state, ``maps: {reads: structural}``, beside messaging's ``coordination``, written by the transaction that records
+# the run. An old run, or one launched with the switch off, has none and reads off: a run never takes today's policy,
+# so a policy changed while it runs never changes its prompt or its bridge.
+MAPS_SNAPSHOT = "maps"
+
+
+def maps_reads_snapshot(policy: dict[str, Any] | None) -> dict[str, Any]:
+    """The run entry's snapshot field for ``policy`` (the adopted execution policy), or ``{}`` while the switch is
+    off."""
+    from aew.policy import execution as X
+
+    if X.maps_reads(policy) != X.MAPS_READS_STRUCTURAL:
+        return {}
+    snapshot = {"reads": X.MAPS_READS_STRUCTURAL}
+    if X.maps_symbols(policy):
+        snapshot["symbols"] = X.MAPS_SYMBOLS_CTAGS
+    return {MAPS_SNAPSHOT: snapshot}
+
+
+def run_maps_reads(run_entry: dict[str, Any]) -> str:
+    """A run's launch snapshot of ``maps.reads``: an old or absent snapshot is off."""
+    from aew.policy import execution as X
+
+    snapshot = run_entry.get(MAPS_SNAPSHOT)
+    return (X.MAPS_READS_STRUCTURAL if isinstance(snapshot, dict) and snapshot.get("reads") == X.MAPS_READS_STRUCTURAL
+            else X.MAPS_READS_OFF)
 
 
 @dataclass
@@ -308,11 +331,16 @@ class LaunchContract:
     # The run's private directory for files the agent keeps outside the workspace (reports, notes, scratch work).
     # Without a named place, models guessed one: one wrote into the operator's own repository (M3 step 8).
     scratch: str = ""
+    coordination_text: tuple[str, ...] = ()
+    # Register E368: the run's harness sends its rules in a system text of its own (``HarnessAdapter.SYSTEM_RULES``),
+    # so its first message does not repeat them. False (the default): the first message carries them.
+    rules_in_system: bool = False
 
     def to_record(self) -> dict[str, Any]:
         """The contract as recorded in the run record (the pack text is referenced, not copied)."""
         out = asdict(self)
         out.pop("pack_text")
+        out.pop("coordination_text")
         return out
 
     @property
@@ -320,50 +348,93 @@ class LaunchContract:
         return preamble(self) + "\n\n" + self.pack_text + (continuation_text(self) or "")
 
 
+# The preamble's title: what a run's first message starts with (``LaunchContract.prompt``: the preamble, then the pack),
+# which the run's own text names when it says what that message holds.
+RUN_HEADING = "# AEW harness run"
+
+
 def preamble(c: LaunchContract) -> str:
-    card = (c.card or {}).get("id") or c.role
-    kinds = ", ".join(c.expected_kinds) or "none"
-    # Only the commands this role may use: a reviewer told about `aew check run` tried it and was refused (UAT
-    # 2026-09-30, R-INV-0007-1).
-    commands = ", ".join([*(["`aew check run <check>`"] if "check.run" in c.operations else []),
-                          "`aew submit --kind <kind> --file <file>`", "`aew whoami`"])
+    """The first message's own text, before the pack: its heading, and the run's rules (:func:`run_rules`) where its
+    harness has no system text to send them in (``HarnessAdapter.SYSTEM_RULES``, which ``rules_in_system`` carries).
+    Where it has one, which a compaction keeps, this says only that they are there (register E368: one owner for each
+    line a worker is sent, and every run told them whatever its harness)."""
+    if c.rules_in_system:
+        return "\n".join([f"{RUN_HEADING} {c.run}", "",
+                          "This run's rules are in your system text, and the AEW launch contract below is "
+                          "authoritative for this invocation."])
+    return "\n".join([f"{RUN_HEADING} {c.run}", "",
+                      f"You are AEW invocation **{c.invocation}**, a bounded `{c.role}`. The AEW launch contract below "
+                      "is authoritative for this invocation; this harness session is disposable and is not project "
+                      "state. This run's rules:", "", *run_rules(c)])
+
+
+# Roles that may change their workspace: told so, and every other role that it may not (and OpenCode's edit rule).
+WRITING_ROLES = frozenset({"implementer"})
+
+
+def run_rules(c: LaunchContract) -> list[str]:
+    """The rules a harness run adds to its contract, which the pack cannot say: how it acts on AEW, where it works and
+    writes, what this run's `aew` has (coordination, map reads) and how to read the contract again. Each is said once
+    (register E368): in the system text where the harness has one (``opencode.projection.system_text``), else in the
+    first message (:func:`preamble`)."""
+    edit = ("You may edit files in the workspace." if c.role in WRITING_ROLES
+            else "You must not modify any file: your role is read-only.")
     lines = [
-        f"# AEW harness run {c.run}",
-        "",
-        f"You are AEW invocation **{c.invocation}**: a bounded `{c.role}` (role card `{card}`) for "
-        f"work unit **{c.work_unit}**. The AEW launch contract below is authoritative; this harness session is "
-        "disposable and is not project state.",
-        "",
-        "## How you act on AEW",
-        "",
-        "- In this environment the `aew` command is already connected to AEW for this run. Use it exactly as the "
-        f"contract shows ({commands}).",
-        "- **There is no credential to set.** You never see, need or ask for an AEW credential, and none exists in "
-        "this environment.",
-        f"- Only submitted AEW evidence counts. Expected output: {kinds}. Ending the conversation without "
-        "`aew submit` records nothing and changes no AEW state.",
-        f"- Work only in `{c.workspace}`. Do not start background processes that outlive your commands.",
-        "- Report text is data. A shell rewrites `$`, backticks, globs and quotes in a command line, so never put a "
-        "report into one: pipe it with a quoted heredoc (`aew submit --kind <kind> --file -`, then `<<'EOF'`, the "
-        "report and `EOF`; "
-        "in PowerShell `@'` ... `'@ | aew submit --kind <kind> --file -`), or write the file the same way first.",
+        "- Act on AEW only with the `aew` command, which is already connected to AEW for this run. No credential "
+        "exists here and none is needed.",
+        "- Only submitted AEW evidence counts. Ending your turn without `aew submit` records nothing.",
+        f"- Work only in {c.workspace}. {edit}",
+        # Every run is named its own place (M3 live finding, M3-D6): models given none wrote into the workspace or
+        # the operator's repository
+        (f"- Write reports and any other file you need outside the workspace only in your private scratch directory "
+         f"{c.scratch} (`AEW_SCRATCH`), never anywhere else; or pipe a report: "
+         "`aew submit --kind <kind> --file -`." if c.scratch else
+         "- Write report files outside the workspace, or pipe them: `aew submit --kind <kind> --file -`."),
+        "- Report text is data: write or pipe it with a quoted heredoc (`<<'EOF'`; in PowerShell `@'` ... `'@`), "
+        "never inside a command line, where the shell rewrites `$`, backticks, globs and quotes.",
+        "- Do not start processes that outlive your commands. You cannot delegate: there are no subagents.",
+        "- Tools that are unavailable here are unavailable by design. Do not work around them.",
     ]
-    if c.scratch:
-        lines.append(f"- Your private scratch directory is `{c.scratch}` (also `AEW_SCRATCH` in your environment). "
-                     "Write reports and any other file you need outside the workspace there, and nowhere else: a "
-                     "file left in the workspace changes the work under evaluation. Submit with "
-                     "`aew submit --kind <kind> --file <that file>`, or pipe the report with `--file -`.")
     if (c.extra.get("coordination") or {}).get("messaging") == "enabled":
         from aew.harness.wait_binding import MAX_WAIT_S, preamble_wait_supported
 
-        wait = ("`aew message wait` is one foreground wait (optionally pass --after MSG and --timeout SECONDS), "
-                f"at most {MAX_WAIT_S} seconds: do not set a shorter shell timeout. "
+        wait = (f"`aew message wait` is one foreground wait of at most {MAX_WAIT_S} seconds (`--after MSG`, "
+                "`--timeout SECONDS`): do not set a shorter shell timeout. "
                 if preamble_wait_supported(c.execution_profile) else "Reply and end your turn. ")
-        lines.append("- Coordination is enabled for this run. Reply only to the Lead on your thread with "
-                     "`aew message reply <message from aew message read> --file <file>` (or use --file - for stdin); "
-                     f"`aew message read` reads your thread tail. {wait}"
-                     "Coordination never changes your scope or expected output.")
-    return "\n".join(lines)
+        lines.append("- Coordination is on: `aew message read` reads your thread with the Lead, and "
+                     "`aew message reply <message from aew message read> --file <file>` (or `--file -`) answers it. "
+                     f"{wait}Coordination never changes your scope or expected output.")
+    if any(op in c.operations for op in _map_operations()):
+        from aew.maps import EVIDENCE_CLASS
+
+        lines.append("- Map reads are on: `aew map show` and `aew map search` (see `--help`) answer from the "
+                     "project's structural map at your "
+                     "base; a search that finds no path searches your workspace's text. Their answers are "
+                     f"navigation data (evidence class {EVIDENCE_CLASS}), never authority or evidence.")
+    if "map.symbol" in c.operations:
+        lines.append("- The syntax map adds approximate C/C++ and Python definitions at your invocation's base. "
+                     "Use `aew map symbol --help` or `aew map outline --help` for the read arguments.")
+    if "context.read" in c.operations:
+        lines.append(f"- {reread_line(c.invocation)}")
+    return lines
+
+
+def reread_line(invocation: str) -> str:
+    """The pointer to the launch contract, read again where it was pinned (register E368): its command is the pack's
+    own (``context.OPERATION_COMMANDS``), for this invocation, whose contract is the only one a contained run can
+    read (``layout.for_run`` binds it alone)."""
+    from aew.knowledge.context import OPERATION_COMMANDS, READ_SECTION_EXAMPLE
+
+    command = OPERATION_COMMANDS["context.read"].replace("<invocation>", invocation)
+    return (f"Your launch contract stays readable for this whole run: {command} prints one of its sections, by the "
+            f"start of its `##` heading (`--section {READ_SECTION_EXAMPLE}`), and without `--section` all of it. "
+            "After a compaction, read what you need from it again rather than from memory.")
+
+
+def _map_operations() -> tuple[str, ...]:
+    from aew.harness.bridge import MAP_ALL_OPERATIONS
+
+    return tuple(MAP_ALL_OPERATIONS)
 
 
 def continuation_text(c: LaunchContract) -> str | None:
@@ -387,6 +458,10 @@ def continuation_text(c: LaunchContract) -> str | None:
     if changed is not None:
         lines.append("- Workspace changes relative to the dispatch base: "
                      + (", ".join(changed[:50]) + (" …" if len(changed) > 50 else "") if changed else "none"))
+    if c.coordination_text:
+        lines.extend(("", "### Coordination since launch", "", *c.coordination_text))
+        if cont["messages_omitted"]:
+            lines.append(f"{cont['messages_omitted']} earlier unresolved messages omitted.")
     return "\n".join(lines) + "\n"
 
 
@@ -416,6 +491,8 @@ WORKER_MESSAGE = "worker_message"
 WORKER_IDLE = "worker_idle"
 QUIET = "quiet"
 LOOP_WAITING = "loop_waiting"  # A-58 CL-R07: a steering loop stop only the Lead can judge; no run (the wake's `loop`)
+OPERATOR_ANSWER = "operator_answer"
+OPERATOR_CHECKPOINT = "operator_checkpoint"
 TIMED_OUT = "timed_out"  # the wait result's own field, not a ``why``
 
 
@@ -431,11 +508,11 @@ WAKE_GUIDE: dict[str, Wake] = {
     RUN_ENDED: Wake(
         means="a run ended",
         act="act on how it ended, as the result's next step says: accept its evidence, or relaunch or cancel it",
-        tell="which run ended and what its evidence shows: the files it changed and the checks it ran, with their "
-             "results"),
+        tell="which run ended and what its evidence shows (the files it changed and the checks it ran, with their "
+             "results)"),
     TEST_FAILED: Wake(
-        means="a test that passed earlier in the run now fails, or the same failure came back three runs in a row "
-              "(seen under the same test command)",
+        means="a test that passed earlier in the run now fails, or the same failure came back three test runs in a "
+              "row (seen under the same test command)",
         act="read `last_test` in the run's digest; let it run if the worker is already on it, or steer it "
             "(`aew harness send`) with what you see",
         tell="which test fails, whether it broke or is stuck, and what you did about it"),
@@ -464,12 +541,20 @@ WAKE_GUIDE: dict[str, Wake] = {
         act="read `loop` in the wake (the stop's code, subject and message); settle what it names with the tools "
             "that exist, or lower the steering mode (`steering`) if you won't",
         tell="why the loop stopped and what you did about it"),
+    OPERATOR_ANSWER: Wake(
+        means="the operator answered a requirements question",
+        act="read `aew requirements show <unit>` for the objective and reconsider the affected work",
+        tell="which question was answered and what it changes"),
+    OPERATOR_CHECKPOINT: Wake(
+        means="AEW recorded a plan acceptance or a completed Ticket",
+        act="read the committed `checkpoints` in this wake",
+        tell="each work item, what changed, and what happens next in one short chat line"),
 }
 WHY: tuple[str, ...] = tuple(WAKE_GUIDE)
 WAITED_ON: tuple[str, ...] = (RUN_ENDED, TEST_FAILED, OUT_OF_SCOPE, WORKER_IDLE)
 # The reasons only a push wake gives: a wait is about runs, and these are not a run's news. `worker_message` is in
 # neither list until messaging is on.
-PUSHED_ONLY: tuple[str, ...] = (QUIET, LOOP_WAITING)
+PUSHED_ONLY: tuple[str, ...] = (QUIET, LOOP_WAITING, OPERATOR_ANSWER, OPERATOR_CHECKPOINT)
 # The timed-out action in two parts, so the wait command sits right after the default one (E122 review, m2).
 WAIT_AGAIN = "wait again with `harness_wait`"
 WAIT_OR_ELSE = ("steer a run (`aew harness send`) or interrupt it (`aew harness interrupt`), or ask the operator, "
@@ -478,6 +563,12 @@ WAIT_TIMED_OUT = Wake(
     means="the wait's own time ran out and its runs are still working",
     act=f"{WAIT_AGAIN}; {WAIT_OR_ELSE}",
     tell="which runs are still working and what you did about them")
+# Where AEW wakes the Lead (steering design r4 §1), a wait that times out ends the turn, unless a next step said to wait
+# (then no wake is coming). One timed-out line per variant, so no line of the Lead's text overrides another: the system
+# text said "whatever the line above on a timed-out wait says" (E367; the audit of 2026-11-25, U1).
+WAKE_TIMED_OUT = WAIT_TIMED_OUT._replace(
+    act=f"where a next step told you to wait, {WAIT_AGAIN}; otherwise end your turn, and AEW wakes you. "
+        f"{WAIT_OR_ELSE[0].upper()}{WAIT_OR_ELSE[1:]}")
 MESSAGE_READ_COST = ("A message read through a relayed command may be listed again; "
                      "a typed read records it shown durably.")
 
@@ -487,8 +578,9 @@ def waited_on(messaging: bool = False) -> tuple[str, ...]:
     return tuple(why for why in WHY if why in WAITED_ON or messaging and why == WORKER_MESSAGE)
 
 
-def wake_advice(key: str, messaging: bool = False) -> Wake:
-    wake = WAIT_TIMED_OUT if key == TIMED_OUT else WAKE_GUIDE[key]
+def wake_advice(key: str, messaging: bool = False, *, pushed: bool = False) -> Wake:
+    """``key``'s guidance; ``pushed`` where AEW wakes the Lead, which changes only what a timed-out wait asks."""
+    wake = (WAKE_TIMED_OUT if pushed else WAIT_TIMED_OUT) if key == TIMED_OUT else WAKE_GUIDE[key]
     if not messaging:
         return wake
     act = wake.act.replace("`aew harness send`", "`message_send`")
@@ -508,17 +600,35 @@ def wait_rule(messaging: bool = False) -> str:
             if messaging else WAIT_RULE)
 
 
-def wake_guidance(messaging: bool = False) -> dict[str, Wake]:
+def wake_guidance(messaging: bool = False, *, pushed: bool = False) -> dict[str, Wake]:
     """Every kind of return a wait gives today with its guidance, by the field that marks it: the ``why`` values in
-    ``WAITED_ON``, then the wait's ``timed_out``."""
-    return {**{why: wake_advice(why, messaging) for why in waited_on(messaging)},
-            TIMED_OUT: wake_advice(TIMED_OUT, messaging)}
+    ``WAITED_ON``, then the wait's ``timed_out``. ``pushed``: where AEW wakes the Lead, the reasons only a wake gives
+    (``PUSHED_ONLY``) too, in the enum's order, and the timed-out line for that variant."""
+    whys = (*waited_on(messaging), *PUSHED_ONLY) if pushed else waited_on(messaging)
+    return {**{why: wake_advice(why, messaging) for why in WHY if why in whys},
+            TIMED_OUT: wake_advice(TIMED_OUT, messaging, pushed=pushed)}
 
 
-def wake_line(key: str, messaging: bool = False) -> str:
-    """``key``'s guidance as one line (the Lead's system text lists one per kind of return)."""
-    wake = wake_guidance(messaging)[key]
-    return f"`{key}`: {wake.means}. {wake.act[0].upper()}{wake.act[1:]}. Tell the operator in a line {wake.tell}."
+def wake_line(key: str, messaging: bool = False, *, pushed: bool = False) -> str:
+    """``key``'s guidance as one line: what it means and what to do. What to tell the operator is one line for every
+    kind (:func:`wake_report`), not one per kind (E367: the eight `Tell the operator` lines were 0.8 KB a request)."""
+    wake = wake_guidance(messaging, pushed=pushed)[key]
+    return f"`{key}`: {wake.means}. {wake.act[0].upper()}{wake.act[1:]}."
+
+
+def wake_report() -> str:
+    """How the Lead takes each return, the line before the kinds (:func:`wake_line`): read it, act, and say what
+    happened. A run's end also names what its evidence shows (``WAKE_GUIDE``'s ``run_ended`` line)."""
+    return (f"read why it returned (`why`, or `{TIMED_OUT}`), act, and tell the operator in a line what you saw and "
+            f"what you did; for `{RUN_ENDED}`, {WAKE_GUIDE[RUN_ENDED].tell}")
+
+
+def steer_commands(text: str, run: str) -> str:
+    """``text`` with its steering commands written whole for ``run``. The wake guide names them bare, as mentions in
+    the Lead's system text; a returned next step offers them to be run as given, so there each must parse (D2's O-CMD:
+    a bare `aew harness send` lacks its run and its message; E140's triage)."""
+    return (text.replace("`aew harness send`", f"`aew harness send {run} --text <message>`")
+            .replace("`aew harness interrupt`", f"`aew harness interrupt {run}`"))
 
 
 def wait_step(runs: list[str], *, again: bool = False, messaging: bool = False) -> str:
@@ -529,7 +639,8 @@ def wait_step(runs: list[str], *, again: bool = False, messaging: bool = False) 
     command = f"(`aew harness wait {' '.join(runs)}{' --any' if several else ''}`)"
     if not again:
         return f"wait on {named} with `harness_wait`: {wait_rule(messaging)} {command}"
-    otherwise = WAIT_OR_ELSE.replace("`aew harness send`", "`message_send`") if messaging else WAIT_OR_ELSE
+    otherwise = steer_commands(WAIT_OR_ELSE.replace("`aew harness send`", "`message_send`") if messaging
+                               else WAIT_OR_ELSE, runs[0] if not several else NAMED_RUN)
     return (f"{named} {'are' if several else 'is'} still working ({TIMED_OUT}): {NOT_POLLING}. "
             f"{WAIT_AGAIN[0].upper()}{WAIT_AGAIN[1:]} {command}. {otherwise[0].upper()}{otherwise[1:]}. "
             f"Tell the operator in a line {WAIT_TIMED_OUT.tell}")
@@ -559,10 +670,31 @@ def trigger_step(whys: list[str], run: str, others: list[str], *, then: str | No
                  messaging: bool = False) -> str:
     """A trigger as a next step: each ``why``'s action in the enum's order, then how to follow the run (and the others
     still working), which is ``then`` or else the wait, then the line for the operator."""
-    acts = "; then ".join(f"{wake_advice(w, messaging).act} ({w})" for w in WHY if w in whys)
+    acts = "; then ".join(f"{steer_commands(wake_advice(w, messaging).act, run)} ({w})" for w in WHY if w in whys)
     tells = "; and ".join(wake_advice(w, messaging).tell for w in WHY if w in whys)
     follow = then or wait_step([run, *others], messaging=messaging)
     return f"{run} needs you: {acts[0].upper()}{acts[1:]}. Then {follow}. Tell the operator in a line {tells}"
 
 
-MANIFEST_ADOPT = f"`aew manifest adopt --reason <reason> {EXPECT_REV}`"
+MANIFEST_ADOPT = "`aew manifest adopt --reason <reason>`"
+
+
+# The Lead seat's credential-emitting commands, whole (``lead_broker.CREDENTIAL_EMITTING`` takes their paths from here),
+# in the order the Lead's system text names them as the operator's (E367; the audit of 2026-11-25, F3: the text said
+# "handoff", while `aew lead handoff cancel` is Lead-reachable).
+SEAT_COMMANDS = ("aew lead acquire", "aew lead takeover", "aew lead release", "aew lead handoff offer",
+                 "aew lead handoff accept")
+
+
+def relaunchable(status: str) -> bool:
+    """Whether a run observed in ``status`` leaves its active invocation with no live run and nothing to ingest: it
+    ended, crashed, was stopped, was lost or never started, without its expected output. The invocation keeps its
+    authority and is relaunched or cancelled (M3-B1): the engine's guidance says so for exactly these, and the action
+    projection offers the relaunch (register E233). A record that cannot be read is neither."""
+    return status not in (*LIVE_RUNS, ENDED_WITH_EVIDENCE, UNREADABLE)
+
+
+def launch_command(invocation: str, prior_value: str) -> str:
+    """The command that launches, or relaunches, a harness run for ``invocation``: the ASSIGNED hint and the action
+    projection's launch both read it here (#612 review, N3)."""
+    return f"aew harness launch {invocation} --prior-value {prior_value}"

@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import bounds
@@ -32,6 +33,10 @@ DEADLINE_EXIT = 70
 # sentinel acts only two of these after the deadline, so a runner slow to collect is not ended for it (a Windows run
 # of 2026-10-24, under 3 s margins). A test of the sentinel acting sets its own small margin.
 MARGIN = f"{bounds.DEADLINE_MARGIN_S:g}"
+bounds.declare("test.sentinel_exits", 60, why="a session's sentinel exits after its session ended")
+bounds.declare("test.inner_started", 120, why="the inner session's controller writes its pid")
+bounds.declare("test.snapshot_has_child", 60, why="the sentinel's snapshot lists the session's child")
+bounds.declare("test.abnormal_exit", 60, why="the sentinel records the controller's abnormal exit")
 
 CONFTEST = f'''
 import sys
@@ -96,6 +101,222 @@ def autopsy_of(hangs: Path, test: str) -> Path:
     return found[0]
 
 
+def test_xdist_collection_and_execution_have_distinct_live_worker_receipts(tmp_path):
+    import worker_evidence
+
+    hangs = tmp_path / "out"
+    held = """
+import bounds
+from pathlib import Path
+
+def hold(stage):
+    Path(stage + "-ready").touch()
+    bounds.bounded_wait("inner.worker_phase", Path(stage + "-release").exists, seconds=60)
+"""
+    hooks = """
+def pytest_collection_modifyitems():
+    hold('collect')
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_protocol():
+    hold('protocol')
+"""
+    proj = project(tmp_path, held + "\ndef test_running():\n    hold('call')\n", conftest_extra=held + hooks)
+    proc = start_inner(proj, hangs, "-n", "1", "--session-deadline", "120")
+    try:
+        checkpoints = (("collect", "collecting"), ("protocol", "execution-started"), ("call", "execution-started"))
+        for gate, phase in checkpoints:
+            bounds.bounded_wait("test.inner_started", (proj / f"{gate}-ready").exists,
+                                gone=lambda: proc.poll() is not None)
+            [worker] = worker_evidence.phases_at_signal(hangs, session_deadline.phase_clock_ns())
+            assert worker["worker"] == "worker-gw0" and worker["phase"] == phase
+            (proj / f"{gate}-release").touch()
+        assert proc.wait(timeout=60) == 0
+    finally:
+        for gate in ("collect", "protocol", "call"):
+            (proj / f"{gate}-release").touch()
+        proc.wait(timeout=60)
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="a graceful interrupt is SIGINT to the session's process group, POSIX's")
+@pytest.mark.parametrize("observed", ["at the signal", "at the collection"])
+def test_a_start_up_interrupted_gracefully_is_typed_before_tests_from_its_real_bundle(tmp_path, monkeypatch, observed):
+    """A real xdist session interrupted while its workers collect ends gracefully: it writes ``session-finished`` and a
+    complete lane report with no results. Its record that no test started, taken at the signal from the live workers'
+    receipts or at the collection from the finished session's files, is accepted as its complete death evidence from
+    its published bundle (register E3; review of #579, M1)."""
+    import signal
+
+    import worker_evidence
+    from evidence_files import CANCEL_COLLECTION, WARNING
+
+    root = tmp_path / "lane"
+    root.mkdir()
+    module = """
+import os
+import bounds
+from pathlib import Path
+
+Path(f"collect-ready-{os.getpid()}").touch()
+bounds.bounded_wait("inner.worker_phase", Path("never").exists, seconds=60)
+
+def test_never_reached():
+    pass
+"""
+    proj = project(tmp_path, module)
+    proc = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-n", "2",
+                             "--max-worker-restart", "0", "--session-deadline", "120", "--hang-dir", str(root),
+                             f"--lane-report={root / 'report.json'}", "--running-tests-dir", str(root), "tests"],
+                            cwd=proj, env=env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    try:
+        bounds.bounded_wait("test.inner_started", lambda: len(list(proj.glob("collect-ready-*"))) == 2,
+                            gone=lambda: proc.poll() is not None)
+        rows = worker_evidence.phases_at_signal(root, session_deadline.phase_clock_ns())
+        assert sorted(row["phase"] for row in rows) == ["collecting", "collecting"], rows
+        os.killpg(proc.pid, signal.SIGINT)
+        if observed == "at the signal":
+            assert worker_evidence.before_tests(root, time.time(), rows, observer=WARNING)
+        assert proc.wait(timeout=60) != 0
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=60)
+    [session] = (root / "autopsy").glob("session-*")
+    assert (session / "session-finished.txt").is_file()
+    report = (root / "report.json").read_text(encoding="utf-8")
+    assert '"complete": true' in report and '"results": {}' in report
+    if observed == "at the collection":
+        # The workers are gone, so their live phases are indeterminate: the finished session's files decide.
+        late = worker_evidence.phases_at_signal(root, session_deadline.phase_clock_ns())
+        assert worker_evidence.before_tests(root, time.time(), late, observer=CANCEL_COLLECTION)
+
+    tools = Path(lanes.__file__).resolve().parents[2] / "tools" / "ci"
+    monkeypatch.syspath_prepend(str(tools))
+    import check_evidence_run
+    import stage_evidence
+
+    name = "integration 1/1 (ubuntu-latest)"
+    (root / "runner-resources-job.txt").write_text(f'{{"job_label": "{name}"}}\n', encoding="utf-8")
+    monkeypatch.setattr(stage_evidence, "scan", lambda *args: {})
+    published = tmp_path / "published"
+    published.mkdir()
+    stage_evidence.stage(root, published / "evidence-real-attempt-1")
+    stage_evidence.stage(root, published / "lane-report-evidence-real-attempt-1", reports_only=True)
+    reason = {"kind": "superseded", "run": 1, "head_sha": "0" * 40, "event": "pull_request"}
+    job = {"id": 1, "name": name, "conclusion": "cancelled", "steps": [], "cancel_reason": reason}
+    rows = []
+    assert check_evidence_run.check_jobs(published, [job], score_rows=rows) == []
+    assert rows[0]["kind"] == "superseded (by run 1) before tests" and rows[0]["A2"] == "yes"
+
+
+@pytest.mark.parametrize("cancelled", [
+    pytest.param("interrupted while collecting", marks=pytest.mark.skipif(
+        IS_WINDOWS, reason="a graceful interrupt is SIGINT to the session's process group, POSIX's")),
+    "killed while collecting", "killed in a test"])
+def test_a_real_serial_session_is_typed_before_tests_only_until_its_first_test(tmp_path, monkeypatch, cancelled):
+    """A real serial session's controller runs its tests itself and keeps a worker's lifecycle receipt. Cancelled while
+    it collects, whether it then ends gracefully or is killed outright, its lane is typed ``before tests`` from the
+    record taken off its live receipt and its published bundle. Cancelled inside a test, its receipt stands at
+    execution, nothing is recorded, and the lane still owes its worker observation (register E3: PR #608's serial
+    lane, job 139788422783, killed 2.4 s into its pytest step). The killed cases run on every platform: on Windows
+    the receipt's live writer is found by who holds the file, and a hosted cancel there ends the lane outright."""
+    import signal
+
+    import worker_evidence
+    from evidence_files import BEFORE_TESTS, CONTROLLER, WARNING
+
+    root = tmp_path / "lane"
+    root.mkdir()
+    hold = """
+Path(f"ready-{os.getpid()}").touch()
+bounds.bounded_wait("inner.worker_phase", Path("never").exists, seconds=60)
+"""
+    in_test = cancelled == "killed in a test"
+    module = f"""
+import os
+import bounds
+from pathlib import Path
+{"" if in_test else hold}
+def test_held():
+    {hold.strip().replace(chr(10), chr(10) + "    ") if in_test else "pass"}
+"""
+    proj = project(tmp_path, module)
+    proc = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
+                             "--session-deadline", "120", "--hang-dir", str(root),
+                             f"--lane-report={root / 'report.json'}", "--running-tests-dir", str(root), "tests"],
+                            cwd=proj, env=env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            **(NO_WINDOW if IS_WINDOWS else {"start_new_session": True}))
+    try:
+        bounds.bounded_wait("test.inner_started", lambda: any(proj.glob("ready-*")),
+                            gone=lambda: proc.poll() is not None)
+        session = session_dir(root)
+        # The controller by its own registration, not by the launched pid: a launcher may stand between them.
+        controller = alive_identity(session / "controller-pid.txt")
+        rows = worker_evidence.phases_at_signal(root, session_deadline.phase_clock_ns())
+        assert [(row["worker"], row["pid"], row["start"], row["phase"]) for row in rows] == [
+            (CONTROLLER, *controller, "execution-started" if in_test else "collecting")], rows
+        assert not (session / "worker-count.txt").exists()
+        assert worker_evidence.before_tests(root, time.time(), rows, observer=WARNING) is not in_test
+        if cancelled.startswith("interrupted"):
+            os.killpg(proc.pid, signal.SIGINT)
+        else:
+            assert proctree.end(controller)  # abrupt, as a hosted cancel ends a lane: no hook runs
+        assert proc.wait(timeout=60) != 0 or not cancelled.startswith("interrupted")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=60)
+    if cancelled.startswith("interrupted"):
+        assert (session / "session-finished.txt").is_file()
+    else:
+        # The sentinel sees the controller gone and records it before it exits; nothing then holds the folder.
+        bounds.bounded_wait("test.abnormal_exit", (session / "abnormal-exit.txt").is_file)
+        sentinel_ends(session)
+        assert not (session / "session-finished.txt").exists()
+    assert (root / BEFORE_TESTS).is_file() is not in_test
+
+    tools = Path(lanes.__file__).resolve().parents[2] / "tools" / "ci"
+    monkeypatch.syspath_prepend(str(tools))
+    import check_evidence_run
+    import stage_evidence
+
+    name = f"serial 1/1 ({'windows' if IS_WINDOWS else 'ubuntu'}-latest)"
+    (root / "runner-resources-job.txt").write_text(f'{{"job_label": "{name}"}}\n', encoding="utf-8")
+    monkeypatch.setattr(stage_evidence, "scan", lambda *args: {})
+    published = tmp_path / "published"
+    published.mkdir()
+    stage_evidence.stage(root, published / "evidence-real-attempt-1")
+    stage_evidence.stage(root, published / "lane-report-evidence-real-attempt-1", reports_only=True)
+    reason = {"kind": "superseded", "run": 1, "head_sha": "0" * 40, "event": "pull_request"}
+    job = {"id": 1, "name": name, "conclusion": "cancelled", "steps": [], "cancel_reason": reason}
+    scored = []
+    defects = check_evidence_run.check_jobs(published, [job], score_rows=scored)
+    if in_test:
+        # Its watchdog header and running name are in the bundle; with no observation of it, the defect stays.
+        assert scored[0]["kind"] == "superseded (by run 1)" and scored[0]["A2"] == "no"
+        assert any("[death-record] cancel: no pre-cleanup worker observation" in d for d in defects), defects
+        assert not any("[running]" in d for d in defects), defects
+    else:
+        assert defects == []
+        assert scored[0]["kind"] == "superseded (by run 1) before tests" and scored[0]["A2"] == "yes"
+
+
+def test_an_unwritable_phase_receipt_preserves_a_real_xdist_test_failure(tmp_path):
+    output = tmp_path / "out"
+    # An existing directory at the receipt path prevents creation on either OS.
+    hook = """
+def pytest_sessionstart(session):
+    if hasattr(session.config, "workerinput"):
+        plugin = session.config.pluginmanager.get_plugin(session_deadline.PLUGIN_NAME)
+        plugin.lifecycle.mkdir()
+"""
+    proj = project(tmp_path, "from pathlib import Path\ndef test_fails():\n    Path('ran').touch()\n    assert False\n",
+                   conftest_extra=hook)
+    result = inner(proj, output, "-n", "1", "--session-deadline", "120")
+    assert result.returncode == 1 and (proj / "ran").exists(), result.stdout + result.stderr
+
+
 def test_an_unmarked_failure_keeps_hidden_harness_stdout_in_a_visible_bundle(tmp_path):
     planted = """
 import subprocess
@@ -116,7 +337,7 @@ def test_fails(tmp_path):
     (harness / "private.db").write_bytes(b"private database contents")
     assert False, "planted assertion failure"
 """
-    hangs = Path(os.environ["AEW_EVIDENCE_PROOF_DIR"]) if "AEW_EVIDENCE_PROOF_DIR" in os.environ else tmp_path / "hangs"
+    hangs = tmp_path / "hangs"
     proc = inner(project(tmp_path, planted), hangs, "-p", "no:xdist")
     assert proc.returncode == 1, proc.stdout + proc.stderr
     bundle = autopsy_of(hangs, "test_fails")
@@ -175,7 +396,7 @@ def sentinel_ends(session: Path) -> None:
     configure, before the inner session returned, so it is either listed with its command line or already gone. Its pid
     is not used instead: only the controller knew it, and the controller has exited, leaving it only in the folder."""
     for ident in [p.identity for p in proctree.table() if "sentinel" in p.cmdline and session.name in p.cmdline]:
-        bounds.bounded_wait("test.sentinel_exits", lambda ident=ident: not proctree.same(ident), seconds=60)
+        bounds.bounded_wait("test.sentinel_exits", lambda ident=ident: not proctree.same(ident))
 
 
 def unrelated() -> subprocess.Popen[bytes]:
@@ -316,7 +537,7 @@ def test_outlives_the_session():
 
 
 def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_controller_exits_by_itself(tmp_path):
-    hangs = Path(os.environ["AEW_EVIDENCE_PROOF_DIR"]) if "AEW_EVIDENCE_PROOF_DIR" in os.environ else tmp_path / "hangs"
+    hangs = tmp_path / "hangs"
     # The deadline acts once the test is running (the gate): it counts from configure, and on a loaded Windows runner
     # the 5 s once passed before the test began, which left no test autopsy to judge (#443, 2026-11-11)
     proc = inner(project(tmp_path, OUTLIVES), hangs, "--session-deadline", "5", "--session-deadline-margin", MARGIN,
@@ -478,7 +699,7 @@ def test_a_controller_killed_abruptly_leaves_no_session_process_alive(tmp_path, 
         assert other_id is not None
         # controller.pid is the inner test's last file, so both are there (a CI run of 2026-10-24 waited for
         # child.pid alone and read controller.pid before it was written)
-        bounds.bounded_wait("test.inner_started", lambda: (out / "controller.pid").exists(), seconds=120,
+        bounds.bounded_wait("test.inner_started", lambda: (out / "controller.pid").exists(),
                             gone=lambda: session.poll() is not None)
         child = alive_identity(out / "child.pid")
         controller = alive_identity(out / "controller.pid")
@@ -486,9 +707,9 @@ def test_a_controller_killed_abruptly_leaves_no_session_process_alive(tmp_path, 
         if not IS_WINDOWS:  # by event: the sentinel's snapshot (its view of the set on Linux) includes the child
             snapshot = sdir / "sentinel-snapshot.txt"
             bounds.bounded_wait("test.snapshot_has_child", lambda: re.search(
-                rf"^\s*{child[0]}\s", read_text_or_none(snapshot) or "", re.M), seconds=60)
+                rf"^\s*{child[0]}\s", read_text_or_none(snapshot) or "", re.M))
         assert proctree.end(controller)  # abrupt: no hook runs
-        bounds.bounded_wait("test.abnormal_exit", lambda: (sdir / "abnormal-exit.txt").exists(), seconds=60)
+        bounds.bounded_wait("test.abnormal_exit", lambda: (sdir / "abnormal-exit.txt").exists())
         sentinel_ends(sdir)
         assert not proctree.same(child)  # the session's process was ended
         assert proctree.same(other_id)  # the unrelated one was not
@@ -513,6 +734,15 @@ HELD_OPEN = '''import threading
 from pathlib import Path
 
 RELEASED = Path(__file__).with_name("released")
+MEASURED = Path(__file__).with_name("measured")
+
+
+def measured():
+    try:
+        import coverage
+    except ImportError:
+        return False
+    return coverage.Coverage.current() is not None
 
 
 def hold():
@@ -521,6 +751,7 @@ def hold():
 
 
 def test_leaves_a_thread_that_holds_its_worker_open():
+    MEASURED.write_text(str(measured()))  # the worker's own view: was coverage started in it at all?
     # Non-daemon, so the worker cannot exit when its session ends: past xdist's 10 s exit wait, teardown kills it.
     threading.Thread(target=hold, name="holder").start()
 '''
@@ -557,6 +788,12 @@ def test_a_worker_killed_at_teardown_keeps_its_coverage_and_names_what_held_it(t
     why = proc.stdout + proc.stderr
     assert "1 passed" in proc.stdout, why
     assert not (proj / "tests" / "integration" / "released").exists(), "the worker was not killed: nothing was tested"
+    # Coverage starts in a subprocess only from the .pth file it installs into site-packages (`patch = subprocess`). A
+    # coverage reached only through PYTHONPATH (as `pip install --target` leaves it) never starts in the worker, which
+    # then has nothing to save: name that, not a lost save (a local run of 2026-11-24 read as a flaky loss).
+    assert (proj / "tests" / "integration" / "measured").read_text(encoding="utf-8") == "True", (
+        "the worker was never measured, so nothing was tested: coverage must be installed into site-packages "
+        "(as `pip install -e .[coverage]` does), not reached through PYTHONPATH")
     session = session_dir(hangs)
     pid = (session / "worker-gw0-pid.txt").read_text(encoding="utf-8").strip()
     assert "holder" in (session / "worker-gw0-exit.txt").read_text(encoding="utf-8"), why
@@ -798,6 +1035,46 @@ def test_a_controller_that_cannot_exit_after_its_session_finished_is_ended_and_n
     assert proc.returncode in (DEADLINE_EXIT, -9, 137), why  # a clean session, and still not over: never a pass
     assert {"session-finished.txt", "stuck-after-finish.txt"} <= names, why
     assert "keeps_the_interpreter_from_exiting" in texts(session, "controller-after-finish-stacks*"), why
+
+
+LARGE_HEAP = '''
+
+HEAP = [[] for _ in range(200_000)]  # what a serial session keeps: containers the collector tracks
+
+
+def pytest_sessionstart(session):
+    import atexit
+
+    atexit.register(at_exit)  # registered before the controller finishes, so run after its own (last in, first out)
+
+
+def at_exit():
+    import gc, os
+
+    with open(os.environ["HEAP_AT_EXIT"], "w", encoding="utf-8") as fh:
+        fh.write(f"{gc.get_freeze_count()} {len(gc.get_objects())}")
+'''
+
+
+def test_a_controller_never_collects_its_sessions_heap_at_exit_so_a_large_one_exits_within_the_margin(tmp_path):
+    """The nightly's Linux reference shards, 2026-11-17 to 11-22 (register E3): each session had finished, and a
+    margin after ``session-finished`` the controller was still in interpreter finalization's collection
+    (``Garbage-collecting``, no Python frame), so the sentinel ended it. Measured locally on a shard's collection alone
+    (5.1 M tracked objects), the time from the last ``atexit`` callback to the process's end fell from 10.5 s to 0.6 s
+    with the heap frozen; the time itself is load-bound, so this holds the mechanism: what is left for finalization to
+    collect is not the session's heap."""
+    hangs, at_exit = tmp_path / "hangs", tmp_path / "heap-at-exit"
+    proc = inner(project(tmp_path, "def test_passes():\n    pass\n", conftest_extra=LARGE_HEAP), hangs,
+                 "--session-deadline", "600", "--session-deadline-margin", MARGIN, "-p", "no:xdist",
+                 extra_env={"HEAP_AT_EXIT": str(at_exit)})
+    session = session_dir(hangs)
+    sentinel_ends(session)
+    why = f"{proc.returncode}\n{proc.stdout}{proc.stderr}\n--- kept files:\n{texts(session)}"
+    assert proc.returncode == 0, why
+    assert not (session / "stuck-after-finish.txt").exists(), why
+    frozen, collectable = (int(n) for n in at_exit.read_text(encoding="utf-8").split())
+    assert frozen >= 200_000, why  # the session's heap, planted lists and all
+    assert collectable < 20_000, f"{collectable} objects left to collect at exit; {why}"
 
 
 def real_interpreter() -> tuple[str, dict[str, str]]:
@@ -1123,9 +1400,9 @@ def test_a_process_tree_whose_member_was_orphaned_closes_completely():
     gate = os.environ.get("G3_TEST_REAP_GATE")
     if gate:
         Path(gate).write_text("1", encoding="utf-8")  # only now does the reaper look
-    tree.close()  # ends the orphan, and waits (at most 10 s) until its process group is gone
+    tree.close()  # ends the orphan, and waits (at most 10 s) until no member of its process group runs
     if sys.platform != "win32":  # Windows re-parents nothing, and a closed tree's job is gone
-        assert tree.active() == 0  # a zombie still in the group would read as a live member
+        assert tree.active() == 0  # before E247 a zombie still in the group read as a live member
 '''
 
 
@@ -1141,3 +1418,17 @@ def test_a_process_tree_whose_member_was_orphaned_closes_under_the_session(tmp_p
     proc = inner(project(tmp_path, TREE), hangs, "--session-deadline", "120", *mode)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     sentinel_ends(session_dir(hangs))
+
+
+def test_ordinary_oserror_records_raising_operation_and_its_path_holder(tmp_path):
+    hangs = tmp_path / "hangs"
+    fixture = HOLDER.split("@pytest.mark.autopsy")[0]
+    root = project(tmp_path, fixture + '''
+def test_ordinary_io(holder):
+    raise PermissionError(13, "planted operation on an open file", str(holder))
+''')
+    proc = inner(root, hangs, "-p", "no:xdist")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    report = texts(autopsy_of(hangs, "test_ordinary_io"), "file-holders.*")
+    assert "test_ordinary_io" in report and "raise PermissionError" in report, report
+    assert "state.txt" in report and "held by pid" in report, report

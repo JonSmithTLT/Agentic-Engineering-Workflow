@@ -18,6 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import bounds
+
 from aew.engine import steering
 from aew.engine.api import Engine
 from aew.engine.steering import OperatorPrincipal
@@ -119,24 +121,11 @@ def dead_pid() -> int:
     return proc.pid
 
 
-def until(predicate: Any, timeout: float = 30.0, what: str = "the condition", *,
+def until(predicate: Any, bound: str | float, what: str = "the condition", *,
           describe: Callable[[], str] | None = None) -> Any:
-    """``predicate``'s first truthy result within ``timeout`` seconds, or AssertionError. On a timeout, ``describe``
-    (when given) says what the chain being waited on was doing at that moment, so a rare failure names the link that
-    broke; a describer that raises is reported in the message, never in place of the timeout."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        result = predicate()
-        if result:
-            return result
-        time.sleep(0.05)
-    message = f"timed out waiting for {what}"
-    if describe is not None:
-        try:
-            message += f"; at the timeout:\n{describe()}"
-        except Exception as exc:  # the timeout is the failure: a broken describer must not hide it  # noqa: BLE001
-            message += f"; the describer failed: {type(exc).__name__}: {exc}"
-    raise AssertionError(message)
+    """``bounds.until``: on a timeout, ``describe`` says what the chain being waited on was doing at that moment, so a
+    rare failure names the link that broke."""
+    return bounds.until(predicate, bound, what, describe=describe)
 
 
 def thread_stack(thread: threading.Thread) -> str:
@@ -146,6 +135,14 @@ def thread_stack(thread: threading.Thread) -> str:
     if frame is None:
         return "(no stack: the thread is not running)"
     return "".join(traceback.format_stack(frame))
+
+
+def liveness_record(root: Path, *, closed: bool = False) -> dict[str, Any] | None:
+    """A readable beat for polling, optionally one that already records the close."""
+    record = broker_liveness.read(root)
+    if isinstance(record, dict) and (not closed or record.get("closed_at") is not None):
+        return record
+    return None
 
 
 def watchdog_wait_s(record: dict[str, Any], poll_s: float) -> float:
@@ -176,7 +173,9 @@ def broker_chain(broker: Any, aew_root: Path) -> Callable[[], str]:
         now, record, watch = time.time(), broker_liveness.read(aew_root), broker._watch
         lines = [f"broker.superseded: {broker.superseded!r}",
                  f"the watchdog thread: {'alive' if watch.is_alive() else 'ended'}; its stack:\n{thread_stack(watch)}"]
-        if record is None:
+        if isinstance(record, broker_liveness.Unreadable):
+            lines.append("the liveness record: unreadable at this moment")
+        elif record is None:
             lines.append("the liveness record: none at this moment (absent, or racing its rewrite)")
         else:
             lines.append(f"the liveness record: beat_at {now - record['beat_at']:.2f}s ago, watchdog_tick_at "
@@ -322,7 +321,7 @@ class Stepped:
         steps = self._steps(beat._stop)
         steps.finish(steps.release(), beat._thread)
         record = broker_liveness.read(self.root)
-        assert record is not None, "the beat wrote no record broker_liveness.read takes"
+        assert isinstance(record, dict), "the beat wrote no readable liveness record"
         return record
 
     def in_lock_wait(self) -> bool:
@@ -344,13 +343,13 @@ def takeover(project: Any, monkeypatch: Any) -> None:
     import aew.operator
 
     monkeypatch.setattr(aew.operator, "authorize", lambda challenge, **_: {"authorized_by": "operator-tty (test)"})
-    project.token = Engine.discover(project.root).lead_takeover(expect_rev=project.rev(), reason="the test takes over",
+    project.token = Engine.discover(project.root).lead_takeover(reason="the test takes over",
                                                                 session_label="operator")["token"]
 
 
 def request(project: Any, kind: str) -> None:
     engine = Engine.discover(project.root)
-    engine.steering_request(token=project.token, expect_rev=project.rev(), kind=kind, rationale="the test asks",
+    engine.steering_request(token=project.token, kind=kind, rationale="the test asks",
                             **({"mode": "walk"} if kind == "raise" else {"action_ref": "ticket_start:T-0001"}))
 
 

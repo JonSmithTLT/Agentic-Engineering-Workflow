@@ -70,7 +70,7 @@ WITH_CASE = ("aew.dashboard.service", "Service.start", ("local/dashboard/endpoin
 # tests: every first entry a write resolves to is in it (else the write is unresolved: a new directory is a decision),
 # and every entry is the first entry of a record. The layout family reuses this table.
 TOP_LEVEL: tuple[str, ...] = (".gitignore", "coordination", "decisions", "evidence", "history", "knowledge", "local",
-                              "policy", "pricing", "project.yaml", "records", "roles", "state", "work")
+                              "policy", "pricing", "project.yaml", "records", "reports", "roles", "state", "work")
 
 # `aew.util` is the write mechanism: its callers are the writers, so a path written inside it is its caller's. So is the
 # store's own `write_file` (every write into the store goes through it: its docstring says so). So is the store's apply
@@ -90,6 +90,7 @@ CALL_PRIMITIVES: dict[str, tuple[str, int]] = {
     f"{UTIL}.create_exclusive": ("create_exclusive", 0),
     f"{UTIL}.write_temp": ("write_temp", 0),
     f"{UTIL}.replace_with_retry": ("replace_with_retry", 1),
+    f"{UTIL}.unlink_with_retry": ("unlink_with_retry", 0),
     "os.replace": ("os.replace", 1), "os.rename": ("os.rename", 1), "os.link": ("os.link", 1),
     "os.symlink": ("os.symlink", 1), "os.remove": ("os.remove", 0), "os.unlink": ("os.unlink", 0),
     "os.rmdir": ("os.rmdir", 0), "os.mkdir": ("os.mkdir", 0), "os.makedirs": ("os.makedirs", 0),
@@ -710,6 +711,14 @@ def role_reach(analysis: Analysis, records: list[C.Record]
     return store, {key: found - store[key] for key, found in local.items()}
 
 
+def parser_counts(cut: ROLES.Cut, roles: ROLES.Roles) -> dict[str, Any]:
+    """Count handler registrations and distinct handlers reached by each parser role."""
+    return {
+        "registrations": len(cut.registrations),
+        "handlers_by_role": {role: len(cut.handlers.get(role, ())) for role in sorted(roles.all - {roles.worker})},
+    }
+
+
 def reach_lines(analysis: Analysis, records: list[C.Record]) -> list[str]:
     store, local = role_reach(analysis, records)
     non_writers = [key for key in sorted(analysis.kinds) if analysis.kinds[key] == NON_WRITER]
@@ -737,16 +746,14 @@ def reach_lines(analysis: Analysis, records: list[C.Record]) -> list[str]:
              "lock files list the supervisor, which takes only the capability register's lock, outside `.aew`.", ""]
     cut = analysis.cut
     if cut is not None and analysis.roles is not None:
-        roles = analysis.roles
-        named = ", ".join(f"`{role}`: {len(cut.handlers.get(role, ()))}" for role in sorted(roles.all - {roles.worker}))
         undecided = sorted(cut.undecided)
         nameless = sorted({r.registrar for r in cut.registrations if not r.handlers})
 
         def where(found: list[tuple[str, str]]) -> str:
             return ", ".join(_anchor(m, s or None) for m, s in found) if found else "none"
 
-        lines += [f"The parser cut: {len(cut.registrations)} registrations of a command handler; handlers by role "
-                  f"({named}; `{roles.worker}`: none, by the environment). Registrations of a command this reading "
+        lines += ["Use `python tools/reference.py counts` for the parser's registration and handler totals.", "",
+                  "The parser cut reports registrations of a command this reading "
                   f"cannot read: {where(undecided)}"
                   + (" (their handlers count as run by every role, and the writers behind them say so)"
                      if undecided else "")
@@ -821,9 +828,9 @@ def page(analysis: Analysis, records: list[C.Record], top_level: tuple[str, ...]
         for r in items:
             fact = r.fact or {}
             named = ", ".join(_anchor(n["module"], n["symbol"]) for n in fact["named_by"])
-            who = "; ".join(f"{_anchor(w['module'], w['symbol'])} ({w['mechanism']}: {', '.join(w['via'])})"
-                            for w in fact["writers"])
-            lines.append(f"- `{r.key}`" + (f", named by {named}" if named else "") + f": written or removed by {who}")
+            lines.append(f"- `{r.key}`" + (f", named by {named}" if named else ""))
+            lines.extend(f"  - {_anchor(w['module'], w['symbol'])} ({w['mechanism']}: {', '.join(w['via'])})"
+                         for w in fact["writers"])
         lines.append("")
     lines += reach_lines(analysis, records)
     lines += cap_lines((*F.caps(), *ROLES.caps()) if caps is None else caps)
@@ -860,4 +867,6 @@ def build(ctx: C.Context) -> C.Built:
     def written() -> str:  # the figures are the whole render's when `reference.py` runs every family under one block
         return page(analysis, records, TOP_LEVEL, (*F.caps(peaks), *ROLES.caps()))
 
-    return C.Built(records=records, pages={"writers.md": written()}, late={"writers.md": written})
+    cut, roles = analysis.cut, analysis.roles
+    counts = {"parser_cut": parser_counts(cut, roles)} if cut is not None and roles is not None else {}
+    return C.Built(records=records, pages={"writers.md": written()}, late={"writers.md": written}, counts=counts)

@@ -1,4 +1,4 @@
-"""Stage availability, composed per step from queryable guards.
+"""Stage availability, composed per step from queryable guards (M4-E E4; plan v3 E4; typed surface §3.3, §3.6).
 
 A stage is legal now when each of its steps would be, in order. The composition asks the engine's guards
 (:meth:`aew.engine.api.Engine.guard_query`, the same functions the steps' own commits evaluate) and never models
@@ -8,18 +8,18 @@ legality itself:
 - **a later step** is queried on the current state, with the inputs that earlier steps of the same stage produce
   (declared ``produced_by`` on the catalog row, ``aew.surface.contract``) taken as satisfied: the query sees them as
   the earlier step would leave them (:func:`_overlay`). A step whose only input is an earlier step's dispatch decision
-  (``dispatch.launch``) is covered by that decision and not queried;
-- **any other unmigrated input** (a guard with no query form) makes the step, and so the stage, ``UNKNOWN``,
-  never ``BLOCKED``. A step whose producer found nothing to produce (it is blocked) is ``UNKNOWN`` too;
-- **a request stage's dispatch** (``CARDS``) is asked once per card the stage launches, each with its card,
+  (``dispatch.launch``) is covered by that decision and not queried (plan v3 §1);
+- **any other unmigrated input** (a guard with no query form) makes the step, and so the stage, ``UNKNOWN`` (frozen
+  decision 3), never ``BLOCKED``. A step whose producer found nothing to produce (it is blocked) is ``UNKNOWN`` too;
+- **a request stage's dispatch** (M4-E E5b, ``CARDS``) is asked once per card the stage launches, each with its card,
   and answers for all of them.
 
-The stage is ``BLOCKED`` when any step is, or when an unfinished stage holds its subject
+The stage is ``BLOCKED`` when any step is (it would stop there, rule 3), or when an unfinished stage holds its subject
 (the unit, or the project for a stage that creates its unit): opening refuses another stage there until the Lead
-resolves that one (``RESOLVE_STAGE``, pointing at ``resolve``). Else it is ``UNKNOWN`` when
+resolves that one (``RESOLVE_STAGE``, pointing at ``resolve``; PR #177 review, finding 2). Else it is ``UNKNOWN`` when
 any step is, else ``AVAILABLE``. ``STAGES`` is the migrated stage table: each row's steps and how the call's arguments
 become each step's guard arguments. A stage outside it is ``UNKNOWN``. Availability is legality only:
-``auto_runnable`` stays the classifier's (a judgment-bearing stage never is).
+``auto_runnable`` stays the classifier's (a judgment-bearing stage never is, m2).
 """
 
 from __future__ import annotations
@@ -43,13 +43,27 @@ def _same_unit(**fixed: Any) -> StepArgs:
     return lambda a: {"work_id": a.get("work_id"), **fixed}
 
 
+def _transition(to: str) -> StepArgs:
+    def args(a: dict[str, Any]) -> dict[str, Any]:
+        return {"work_id": a.get("work_id"), "to": to,
+                **({"prior_value": a["prior_value"]} if "prior_value" in a else {})}
+
+    return args
+
+
+def _publish(a: dict[str, Any]) -> dict[str, Any]:
+    return {"work_id": a.get("work_id"),
+            **({"candidate": a["prepared_candidate"]} if "prepared_candidate" in a else {})}
+
+
 def _create(a: dict[str, Any]) -> dict[str, Any]:
     """``ticket_draft``'s call as ``work.create``'s request (the CLI's names)."""
     return {"kind": "ticket", "title": a.get("title"), "risk_class": a.get("risk_class"),
             "mutating": not a.get("non_mutating", False), "parent": a.get("parent"),
             "depends_on": a.get("depends_on"), "scope_paths": a.get("scope"), "goal_backwards": a.get("goal"),
             "contract": a.get("contract"), "rationale": a.get("rationale"), "body": a.get("body") or "",
-            "card": a.get("card"), "priority": a.get("priority"), "priority_reason": a.get("priority_reason")}
+            "card": a.get("card"), "priority": a.get("priority"), "priority_reason": a.get("priority_reason"),
+            **({"review_ref": a["review_ref"]} if "review_ref" in a else {})}
 
 
 def _propose(a: dict[str, Any]) -> dict[str, Any] | None:
@@ -75,7 +89,7 @@ def _verification_ingest(a: dict[str, Any]) -> dict[str, Any]:
 
 
 def _verifier_mode(engine: Any, state: dict[str, Any], a: dict[str, Any]) -> bool:
-    """Whether the Ticket's post-integration validation resolves to a verifier: only then does
+    """Whether the Ticket's post-integration validation resolves to a verifier (plan v3 §2.3): only then does
     `ticket_prepare` launch the integration verifier; in checks mode the custodian validates, outside the stage."""
     return engine.validation_mode(a.get("work_id"), state=state) == "verifier"
 
@@ -87,7 +101,7 @@ def _integration_ingest(a: dict[str, Any]) -> dict[str, Any] | None:
     return {"work_id": a.get("work_id"), "evidence": a.get("verification_evidence")}
 
 
-# Where a stage starts for a Ticket already past its first steps (a stage stopped there, or a move made in the
+# Where a stage starts for a Ticket already past its first steps (E133; a stage stopped there, or a move made in the
 # shell): by stage, the state and the step that takes it on. A judgment already made is never asked again, and the steps
 # before this one are not planned. Any other state starts at step 1.
 STARTS_AT: dict[str, dict[str, int]] = {"ticket_request_verification": {"REVIEW_PASSED": 2},
@@ -111,7 +125,7 @@ def _starts_by(stage: str, n: int) -> Callable[[Any, dict[str, Any], dict[str, A
 
 def report_problem(engine: Any, stage: str, a: dict[str, Any],
                    state: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """The refusal of a call whose report does not fit where the Ticket stands, or None: a stage that accepts a
+    """The refusal of a call whose report does not fit where the Ticket stands (E133), or None: a stage that accepts a
     report needs it named, and one started past that step accepts none. Naming one there would record a judgment no
     step makes. The stage's planner raises this, and availability answers it."""
     argument = REPORT_ARGUMENT.get(stage)
@@ -139,7 +153,7 @@ PUBLISH, REBUILD, RELAUNCH = "publish", "rebuild", "relaunch"
 
 
 def publish_case(engine: Any, state: dict[str, Any], a: dict[str, Any]) -> str:
-    """What `integration_publish` does for its Ticket now: ``rebuild`` when the
+    """What `integration_publish` does for its Ticket now (M4-E E6a; plan v3 §2.3, T3): ``rebuild`` when the
     authoritative head moved under the open candidate (the publish commits the one rebuild; in verifier mode the
     rebuilt candidate's verifier is launched); ``relaunch`` in verifier mode when the Ticket's lease holds a candidate
     with no verification and no verifier (a rebuild the stage stopped after: only the verifier is launched); else
@@ -166,18 +180,21 @@ def _publish_applies(*cases: str, verifier: bool = False) -> Callable[[Any, dict
         not verifier or _verifier_mode(engine, state, a))
 
 
-# The migrated stage table: per stage, each step's guard arguments, in ``expands_to`` order. Its
-# ``produced_by`` comes from the catalog. The integration and acceptance stages can also use the
-# integration verification and the rebuilt candidate's verifier.
+# The migrated stage table (plan v3 E4, M4): per stage, each step's guard arguments, in ``expands_to`` order. Its
+# ``produced_by`` is the catalog row's. E4b adds `ticket_prepare` and `integration_publish`; E6a the acceptance of the
+# integration verification and the rebuilt candidate's verifier (plan v3 §2.3, B2.5 and T3).
 STAGES: dict[str, tuple[StepArgs, ...]] = {
     "ticket_draft": (_create, _propose),
-    "ticket_start": (_same_unit(launch=True), _same_unit(), _same_unit(to="RUNNING")),
-    "ticket_request_review": (_same_unit(to="REVIEW_PENDING"), _same_unit(role="reviewer"), _same_unit()),
-    "ticket_request_verification": (_review_ingest, _same_unit(to="VERIFY_PENDING"), _same_unit(role="verifier"),
-                                    _same_unit()),
-    "ticket_prepare": (_verification_ingest, _same_unit(to="COMMIT_READY"), _same_unit(),
+    "ticket_start": (_same_unit(launch=True), _same_unit(), _transition("RUNNING")),
+    "ticket_request_review": (_transition("REVIEW_PENDING"), _same_unit(role="reviewer"), _same_unit()),
+    "ticket_request_verification": (_review_ingest,
+                                    _transition("VERIFY_PENDING"),
+                                    _same_unit(role="verifier"), _same_unit()),
+    "ticket_prepare": (_verification_ingest,
+                       _transition("COMMIT_READY"),
+                       _same_unit(),
                        _same_unit(role="verifier", scope="integration"), _same_unit()),
-    "integration_publish": (_integration_ingest, _same_unit(), _same_unit(role="verifier", scope="integration"),
+    "integration_publish": (_integration_ingest, _publish, _same_unit(role="verifier", scope="integration"),
                             _same_unit()),
 }
 # Steps planned only when a condition on the current state holds (else ``planned: False``), by stage and step. A
@@ -200,7 +217,7 @@ def planned_shape(engine: Any, stage: str, arguments: dict[str, Any], *,
     return {n: bool(applies(engine, current, arguments)) for n, applies in APPLIES.get(stage, {}).items()}
 
 
-# The request stages launch every card the effective gates require: their dispatch step (and the launch
+# The request stages launch every card the effective gates require (plan v3 E5): their dispatch step (and the launch
 # after it) repeats once per card, by stage: (that step, the role slot). The cards are the policy's now
 # (:func:`stage_cards`); each card's dispatch is asked its own decision, and the step answers for all of them.
 CARDS: dict[str, tuple[int, str]] = {"ticket_request_review": (2, "review"),
@@ -234,28 +251,6 @@ def stage_cards(engine: Any, stage: str, arguments: dict[str, Any], *,
     return {"cards": list(found["cards"]) or [None], "unresolved": list(found["unresolved"])}
 
 
-def way_on(stage: str, arguments: dict[str, Any], unit: dict[str, Any], *, committed: bool) -> dict[str, Any] | None:
-    """The call that takes a Ticket on after ``stage`` stopped stale, as what a refusal may name:
-    the tool and what to say about it. None where no call does: only a state a stage starts from, or a stop that
-    committed nothing, or a prepared candidate's relaunch by `integration_publish`, is known to go on."""
-    argument = REPORT_ARGUMENT.get(stage)
-    state, integration = unit.get("state"), unit.get("integration") or {}
-    if not committed:
-        named = argument is not None and arguments.get(argument) is not None
-        return {"tool": stage, "say": f"Nothing of this call was committed. Call {stage} again on the current revision"
-                                      + (f", naming `{argument}` again" if named else "")}
-    if stage == "ticket_prepare" and state == "COMMIT_READY" and integration.get("status") == "prepared":
-        return {"tool": "integration_publish",
-                "say": f"The steps committed stand, and the candidate is prepared. Call integration_publish with "
-                       f"{integration.get('candidate')} as `prepared_candidate` on the current revision, which "
-                       "launches its verifier"}
-    has_candidate = state == "COMMIT_READY" and integration.get("status") in HAS_CANDIDATE
-    if state not in STARTS_AT.get(stage, {}) or has_candidate:
-        return None
-    return {"tool": stage, "say": f"The steps committed stand. Call {stage} again on the current revision, without "
-                                  f"`{argument}`, and it goes on from where this one stopped"}
-
-
 # ---------------------------------------------------------------------------------------------- produced inputs
 
 def _product(name: str, primitive: str, args: dict[str, Any]) -> Any:
@@ -275,9 +270,9 @@ def _product(name: str, primitive: str, args: dict[str, Any]) -> Any:
         if primitive != "work.transition" or args.get("to") != "COMMIT_READY" or not gc:
             return None
         return {"snapshot": gc["snapshot"], "gates": {g: v["status"] for g, v in gc["gates"].items()}}
-    if name == contract.CANDIDATE:  # a prepare's, or a publish's one rebuild on a moved head
+    if name == contract.CANDIDATE:  # a prepare's, or a publish's one rebuild on a moved head (M4-E E6a)
         return (primitive == "integrate.prepare" or found.get("outcome") == "moved_head") or None
-    if name == contract.VALIDATION:  # the integration verification an earlier ingest accepts
+    if name == contract.VALIDATION:  # the integration verification an earlier ingest accepts (M4-E E6a)
         return (found.get("ref") or {}).get("id") if found.get("integration_status") == "validated" else None
     return None
 
@@ -350,7 +345,7 @@ def _per_card(engine: Any, stage: str, arguments: dict[str, Any], current: dict[
         found = stage_cards(engine, stage, arguments, state=current)
     except AEWError as err:  # not a guard's answer (an integrity failure): the stage is UNKNOWN, never BLOCKED
         return {"availability": UNKNOWN, "reason_codes": [err.code], "blocking_conditions": [], "cards": []}
-    if found["unresolved"]:  # the planner's own refusal, as its blocker
+    if found["unresolved"]:  # the planner's own refusal, as its blocker (one code on both paths: PR 182 review, n4)
         err = card_choice_refusal(stage, found["unresolved"])
         return {"availability": BLOCKED, "reason_codes": [err.code], "cards": [],
                 "blocking_conditions": [{"code": err.code, "message": err.message, "details": dict(err.details)}]}
@@ -396,7 +391,7 @@ def _compose(engine: Any, stage: str, arguments: dict[str, Any], state: dict[str
             done[n] = (primitive, args)
             continue
         # An input whose producing step is not planned for this call is not produced by it: the current state answers
-        # (`integration_publish` accepts a report only when it names one).
+        # (M4-E E6a: `integration_publish` accepts a report only when it names one).
         unplanned = {s["n"] for s in steps if s.get("planned") is False}
         inputs = [(name, m, _product(name, *done[m])) if m in done else (name, m, None)
                   for name, m in produced.items() if m not in unplanned]
@@ -416,13 +411,18 @@ def _compose(engine: Any, stage: str, arguments: dict[str, Any], state: dict[str
                           "blocking_conditions": [], "not_produced": [contract.CANDIDATE]})
             done[n] = (primitive, args)
             continue
-        if stage in CARDS and n == CARDS[stage][0]:  # one decision per card the stage launches
+        if stage in CARDS and n == CARDS[stage][0]:  # one decision per card the stage launches (M4-E E5b)
             steps.append({**entry, **_per_card(engine, stage, arguments, current, scratch, primitive, work_id, args)})
             done[n] = (primitive, args)
             continue
+        if primitive == "work.transition":
+            produced_state = next((value for name, _, value in inputs if name == contract.STATE), None)
+            if produced_state is not None:
+                args["prior_value"] = produced_state
         answer = engine.guard_query(primitive, work_id, args, state=scratch)
         steps.append({**entry, **{k: answer[k] for k in ("availability", "reason_codes", "blocking_conditions")},
-                      **{k: answer[k] for k in ("not_queryable", "unanswered", "disposition") if k in answer}})
+                      **{k: answer[k] for k in ("not_queryable", "unanswered", "disposition",
+                                                "post_report_message_pending") if k in answer}})
         done[n] = (primitive, args)
     answers = [s["availability"] for s in steps if s.get("planned", True)]
     held = _held(t, arguments, current)
@@ -431,4 +431,6 @@ def _compose(engine: Any, stage: str, arguments: dict[str, Any], state: dict[str
     reasons = sorted({c for s in steps for c in s.get("reason_codes") or []} | ({RESOLVE_STAGE} if held else set())
                      | ({report["code"]} if report else set()))
     blockers = [*held, *([report] if report else []), *(b for s in steps for b in s.get("blocking_conditions") or [])]
-    return {"stage": stage, "availability": overall, "reason_codes": reasons, "blockers": blockers, "steps": steps}
+    pending = [m for s in steps for m in s.get("post_report_message_pending", ())]
+    return {"stage": stage, "availability": overall, "reason_codes": reasons, "blockers": blockers, "steps": steps,
+            **({"post_report_message_pending": pending} if pending else {})}

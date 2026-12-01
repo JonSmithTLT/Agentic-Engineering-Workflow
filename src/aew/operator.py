@@ -26,6 +26,7 @@ from aew.errors import OperatorAuthorizationRequired, PermissionDenied
 from aew.util import IS_WINDOWS
 
 DEFAULT_TIMEOUT_S = 300.0
+REQUESTER_LIMIT = 400
 
 # Where a credential this authorization releases will go; the CLI sets it from `--print-credential`.
 TERMINAL_ONLY = "this terminal only"
@@ -41,32 +42,54 @@ def new_code() -> str:
     return _code()
 
 
-def challenge(code: str, text: str, *, requested_by: str | None = None, destination: str | None = None,
-              instruction: str | None = None, purpose: str | None = None) -> str:
-    """The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types
-    back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session,
-    naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
-    that releases no credential: it names what changes, in place of the credential's destination."""
+def render_requester(requested_by: str | None = None) -> str:
+    """Render the requester as one terminal line."""
+    from aew.harness.desktop_notifier import clean
     from aew.harness.procs import process_chain
 
     who = requested_by if requested_by is not None else (" <- ".join(process_chain()) or "unknown")
+    rendered = clean(who, escape="visible")
+    cut = " (cut)"
+    return rendered if len(rendered) <= REQUESTER_LIMIT else rendered[:REQUESTER_LIMIT - len(cut)] + cut
+
+
+def challenge(code: str, text: str | list[str], *, requested_by: str | None = None, destination: str | None = None,
+              instruction: str | None = None, purpose: str | None = None, requester_reported: bool = False,
+              warning: str | None = None) -> str:
+    """The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types
+    back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session
+    (F20.3), naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
+    that releases no credential: it names what changes, in place of the credential's destination. ``warning`` replaces
+    :data:`RELAY_WARNING` for a prompt that asks no code (:data:`PLAIN_WARNING`). Pass preview lines separately when a
+    field within a line can itself contain a newline."""
+    from aew.harness.desktop_notifier import clean
+
+    lines = text.split("\n") if isinstance(text, str) else text
+    body = "\n".join(clean(line, escape="visible") for line in lines)
+    who = render_requester(requested_by)
+    if requester_reported:
+        who += " (as reported by the requester; the code below is the authorization)"
+    label = "changes      " if purpose is not None else "credential to"
     where = destination if destination is not None else credential_destination.get()
+    target = clean(purpose if purpose is not None else where, escape="visible")
     typed = instruction or f"Type the confirmation code {code} and press Enter to authorize; anything else refuses."
-    target = f"  changes        : {purpose}\n" if purpose is not None else f"  credential to  : {where}\n"
     return (
         "\n==== AEW OPERATOR AUTHORIZATION REQUIRED ====\n"
-        f"{text}\n"
+        f"{body}\n"
         f"  requested by   : {who}\n"
-        f"{target}"
+        f"  {label}  : {target}\n"
         "If you did not start this command yourself (for example, it came from an agent's shell), refuse.\n"
-        f"{typed}\n"
-        f"{RELAY_WARNING}\n"
+        f"{clean(typed, escape='visible')}\n"
+        f"{warning if warning is not None else RELAY_WARNING}\n"
     )
 
 
 # The code is the authorization; a model that can run `aew dashboard open` from a shell with a terminal could ask the
 # human for it in chat. The prompt says so, every time.
 RELAY_WARNING = "Type it only into a terminal you opened yourself. Never give it to an agent or paste it into a chat."
+# The plain confirmation's form of it (register E331; review of #641, point 7): no code to give away, but the answer is
+# the authorization all the same.
+PLAIN_WARNING = "Answer only in a terminal you opened yourself. Never let an agent answer it for you."
 
 
 def has_terminal() -> bool:
@@ -139,6 +162,36 @@ def authorize(text: str, *, timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, str
     if got.authorization is None:
         raise PermissionDenied("operator refused or mistyped the confirmation code")
     return got.authorization
+
+
+PLAIN_YES = "yes"
+
+
+def confirm(text: list[str], *, purpose: str, code_because: str | None,
+            timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, str]:
+    """The operator's confirmation at their own terminal where the caller decides whether a code is asked (register
+    E331: the register of weaker contexts decides it). With ``code_because`` None the operator confirms plainly, by
+    typing ``yes``; otherwise they type back a one-time code, and the prompt says why (``code_because`` names the weaker
+    run). Input already queued is dropped first, so nothing typed before the prompt answers it. Raises
+    ``PermissionDenied`` on any other answer, a timeout or a closed terminal, and ``OperatorAuthorizationRequired``
+    with no terminal. Either way the authorization is the operator's terminal (``authorized_by: operator-tty``), and
+    ``confirmation`` says which form it took."""
+    discard_typed_ahead()
+    if code_because is None:
+        instruction = f"Type {PLAIN_YES} and press Enter to confirm; anything else refuses."
+        reply = ask(challenge("", text, instruction=instruction, purpose=purpose, warning=PLAIN_WARNING) + "> ",
+                    timeout=timeout).strip()
+        if reply.lower() != PLAIN_YES:
+            raise PermissionDenied("the operator did not confirm (they did not type yes): nothing is changed. Run the "
+                                   f"command again and type {PLAIN_YES} to confirm", reason="not_confirmed")
+        return {"authorized_by": "operator-tty", "confirmation": "plain"}
+    code = _code()
+    lines = [*text, f"A typed-back code is asked because {code_because}."]
+    reply = ask(challenge(code, lines, purpose=purpose) + "> ", timeout=timeout).strip()
+    if reply.upper() != code:
+        raise PermissionDenied("the operator refused or mistyped the confirmation code: nothing is changed. Run the "
+                               "command again and type back the code it shows", reason="not_confirmed")
+    return {"authorized_by": "operator-tty", "challenge_code": code, "confirmation": "code"}
 
 
 def discard_typed_ahead() -> None:

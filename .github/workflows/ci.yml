@@ -3,26 +3,21 @@ name: ci
 # Implements docs/implementation/testing-and-ci-strategy.md. A change to lanes, shards, platforms or the
 # merge gate updates that document in the same pull request.
 #
-#   changes              the change's tier (tools/ci/tier.py, CI redesign P1, CI plan v7): docs, fast, web or full,
-#                        from the merge commit's diff against its first parent; fail closed to full. `decision` is
-#                        the tier the paths give; `tier` the one the run takes (in shadow mode, full for fast). It
-#                        also sizes the lanes (tools/ci/shard_plan.py, register E44): each lane's shard count, and
+#   changes              the change's tier (docs, web or full), from the merge commit's diff against its first parent.
+#                        It also sizes the lanes (tools/ci/shard_plan.py, register E44): each lane's shard count and
 #                        the durations its shards balance on, from the rolling history of main's green push runs
 #   core (per OS)        fast lane (unit + frozen-spec pin, xdist) and serial lane (no xdist), every tier unless a
 #                        pin-only head reuses them (tools/ci/pin_shortcut.py): one job per shard of each, in as many
 #                        shards as the tier job computed
 #   lanes (per OS)       integration | acceptance | regression | adversarial, xdist inside each job (full tier only),
 #                        in as many shards as the tier job computed; never written by hand
-#   fastbase             the whole fast lane at the base tip under coverage, when the decision is fast (plan v7 §5)
 #   web                  the dashboard's checks (web.yml): when web/, the contract or web.yml changed
 #   static               Ruff, Pyright (as Linux and as Windows) and pip-audit on the Python side; it also prints the
 #                        generated reference's counts (reported, never gating)
 #   assurance            every collected test of the tier's lanes ran exactly once and passed on every OS, in each
 #                        shard's latest run attempt, and web and static passed (the merge gate). It recomputes the
 #                        tier, and refuses a reduced tier on any event but a pull request: a push to main and a merge
-#                        group always run in full. With a changed fast-lane test module in a reduced tier it also
-#                        requires the runtime lane check and the coverage premise; in shadow mode it reports both
-#                        without gating. On a green push to main it adds the run's lane reports to the
+#                        group always run in full. On a green push to main it adds the lane reports to the
 #                        shard-durations history.
 
 on:
@@ -41,6 +36,9 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read  # match a cancellation to the run and attempt after test processes end
+  checks: read   # read the runner's cancellation annotation
+  pull-requests: read  # recover a candidate's group when Actions omits its PR number
 
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -50,7 +48,7 @@ env:
 jobs:
   changes:
     # Reduced tiers are for pull requests only, and are backed by main's always-full push run: a personal-account
-    # repository has no merge queue (strategy §3, "Tiers"). Anything not provably docs, fast or web is full; a
+    # repository has no merge queue (strategy §3, "Tiers"). Anything not provably docs or web is full; a
     # `full-ci` label or a `CI-Full: yes` trailer on the head commit forces full (plan v7 §1.2).
     name: tier
     runs-on: ubuntu-24.04
@@ -60,9 +58,7 @@ jobs:
       pull-requests: read  # the `full-ci` label, read live
       actions: read  # an earlier run's jobs and reports, for the pin-only shortcut
     outputs:
-      decision: ${{ steps.tier.outputs.decision }}
       tier: ${{ steps.tier.outputs.tier }}
-      modules: ${{ steps.tier.outputs.modules }}
       reuse_run: ${{ steps.reuse.outputs.reuse_run }}
       core_matrix: ${{ steps.shards.outputs.core_matrix }}
       lanes_matrix: ${{ steps.shards.outputs.lanes_matrix }}
@@ -74,11 +70,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Dependencies for the lane and flake register checks (without them the tier is full)
+      - name: Dependencies for a verified flake register edit (without them the tier is full)
         continue-on-error: true
-        run: python -m pip install "pytest>=8" "PyYAML>=6.0"
+        run: python -m pip install "PyYAML>=6.0" "pytest>=8"
       - id: tier
         env:
+          PYTHONPATH: src  # harmless: the lane policy and flake-register validation load without AEW since #550
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           REPO: ${{ github.repository }}
@@ -133,10 +130,15 @@ jobs:
       # AppStream and SPT wheelhouse target), Windows on 3.13 (the developer workstation).
       - id: shards
         name: Each lane's shard count, and the durations its shards balance on (tools/ci/shard_plan.py)
+        env:
+          PYTHONPATH: src
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.reuse.outputs.reuse_run == '' && github.event.pull_request.number || '' }}
+          TIER: ${{ steps.tier.outputs.tier }}
         run: >-
           python tools/ci/shard_plan.py --history shard-history/history.json
           --seed tests/durations.json --durations-out "$RUNNER_TEMP/shard-durations/durations.json"
-          --runner ubuntu-latest:3.11 --runner windows-latest:3.13
+          --runner ubuntu-latest:3.11 --runner windows-latest:3.13 --windows-pr "$PR" --tier "$TIER"
           --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       # One table for the whole run: every shard of a lane must cut the same partition (assurance proves it ran each
       # test once).
@@ -159,11 +161,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.core_matrix) }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # its timeout before G3a plus the session deadline's clearance (test_ci_tools: PRE_G3A_TIMEOUT_MIN)
-    timeout-minutes: 24
+    # The original test budget plus the declared collection and publication bounds.
+    timeout-minutes: 43
     steps:
-      # Its start plus timeout-minutes, less bounds.JOB_MARGIN_S + 2 x DEADLINE_MARGIN_S: the number is checked
-      # against this job's timeout-minutes by bounds.job_deadline_problems (test_ci_tools), never set by hand.
+      # The original test deadline is preserved. The bounds checker reserves collection and publication.
       - name: The job's deadline for its pytest sessions (G3 H3; tests/helpers/session_deadline.py)
         shell: bash
         run: echo "AEW_JOB_DEADLINE=$(( $(date +%s) + 1200 ))" >> "$GITHUB_ENV"
@@ -196,46 +197,53 @@ jobs:
       # as in the lanes job.
       - name: fast lane (unit, schemas, store model, frozen-spec pin)
         if: matrix.lane == 'fast'
-        run: >-
-          ${{ runner.os == 'Linux' && 'python -m coverage run -m pytest' || 'python -m pytest' }}
-          -q -p no:cacheprovider -n auto --dist worksteal --max-worker-restart 0 --durations=20 --lane fast
-          --shard ${{ matrix.shard }}/${{ matrix.of }}
-          "--durations-file=${{ runner.temp }}/shard-durations/durations.json"
-          --test-timeout 600 --session-deadline 1200
-          "--lane-report=${{ runner.temp }}/lane-reports/${{ runner.os }}-fast-${{ matrix.shard }}.json"
+        timeout-minutes: 31
+        uses: ./.github/actions/lane
+        id: lane_7
+        with:
+          job-label: ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.of }} (${{ matrix.os }})
+          source: ${{ runner.temp }}/lane-reports/
+          artifact: evidence-lane-report-${{ runner.os }}-core-${{ matrix.lane }}-${{ matrix.shard }}-step-7-attempt-${{ github.run_attempt }}
+          command: |
+            python -m pytest ${{ runner.os == 'Linux' && '--cov --cov-report=' || '' }} -q -p no:cacheprovider -n auto --dist worksteal --max-worker-restart 0 --durations=20 --lane fast --shard ${{ matrix.shard }}/${{ matrix.of }} "--durations-file=${{ runner.temp }}/shard-durations/durations.json" --test-timeout 600 --session-deadline 1200 "--lane-report=${{ runner.temp }}/lane-reports/${{ runner.os }}-fast-${{ matrix.shard }}.json"
+      - name: Recover evidence if the lane action was interrupted
+        if: always() && contains(fromJSON('["failure","cancelled"]'), steps.lane_7.outcome) && steps.lane_7.outputs.finished != 'success'
+        timeout-minutes: 11
+        uses: ./.github/actions/recover-lane
+        with:
+          job-label: ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.of }} (${{ matrix.os }})
+          source: ${{ runner.temp }}/lane-reports/
+          artifact: evidence-lane-report-${{ runner.os }}-core-${{ matrix.lane }}-${{ matrix.shard }}-step-7-attempt-${{ github.run_attempt }}
+          outcome: ${{ steps.lane_7.outcome }}
       - name: serial lane (racing writers, real process kills, pty takeover) — never parallel
         if: matrix.lane == 'serial'
-        run: >-
-          python -m pytest -q -p no:cacheprovider -p no:xdist --durations=20 --lane serial
-          --shard ${{ matrix.shard }}/${{ matrix.of }}
-          "--durations-file=${{ runner.temp }}/shard-durations/durations.json"
-          --test-timeout 600 --session-deadline 1200
-          "--lane-report=${{ runner.temp }}/lane-reports/${{ runner.os }}-serial-${{ matrix.shard }}.json"
-      # Named per run attempt: `download-artifact` keeps one artifact of a name, not always the newest, so a re-run's
-      # report must not share its earlier attempt's name (assurance keeps each shard's latest attempt).
-      - uses: actions/upload-artifact@v7
-        if: always()
+        timeout-minutes: 31
+        uses: ./.github/actions/lane
+        id: lane_8
         with:
-          name: lane-report-${{ runner.os }}-core-${{ matrix.lane }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/lane-reports/*.json
-          retention-days: 14
-
-      - uses: ./.github/actions/publish-evidence
-        if: failure() || cancelled()
-        with:
+          job-label: ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.of }} (${{ matrix.os }})
           source: ${{ runner.temp }}/lane-reports/
-          artifact: evidence-lane-report-${{ runner.os }}-core-${{ matrix.lane }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-      - uses: ./.github/actions/prove-evidence
-        if: needs.changes.outputs.tier == 'full' && matrix.lane == 'serial' && matrix.shard == 1
+          artifact: evidence-lane-report-${{ runner.os }}-core-${{ matrix.lane }}-${{ matrix.shard }}-step-8-attempt-${{ github.run_attempt }}
+          command: |
+            python -m pytest -q -p no:cacheprovider -p no:xdist --durations=20 --lane serial --shard ${{ matrix.shard }}/${{ matrix.of }} "--durations-file=${{ runner.temp }}/shard-durations/durations.json" --test-timeout 600 --session-deadline 1200 "--lane-report=${{ runner.temp }}/lane-reports/${{ runner.os }}-serial-${{ matrix.shard }}.json"
+      - name: Recover evidence if the lane action was interrupted
+        if: always() && contains(fromJSON('["failure","cancelled"]'), steps.lane_8.outcome) && steps.lane_8.outputs.finished != 'success'
+        timeout-minutes: 11
+        uses: ./.github/actions/recover-lane
+        with:
+          job-label: ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.of }} (${{ matrix.os }})
+          source: ${{ runner.temp }}/lane-reports/
+          artifact: evidence-lane-report-${{ runner.os }}-core-${{ matrix.lane }}-${{ matrix.shard }}-step-8-attempt-${{ github.run_attempt }}
+          outcome: ${{ steps.lane_8.outcome }}
       # Only from a passing job: the gate reads coverage only when every shard's latest attempt passed, and a failed
       # attempt's data, under the same name as its re-run's, could be the one `download-artifact` keeps. The serial
       # lane runs without coverage, as it always has.
       - uses: actions/upload-artifact@v7
+        timeout-minutes: 1
         if: success() && runner.os == 'Linux' && matrix.lane == 'fast'
         with:
           name: coverage-core-fast-${{ matrix.shard }}-${{ runner.os }}
-          path: ${{ runner.temp }}/coverage/
+          path: ${{ runner.temp }}/coverage/.coverage
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
@@ -250,11 +258,10 @@ jobs:
       # and lane, shards 1..N of N, N the fewest that fit the session deadline on a runner twice as slow.
       matrix: ${{ fromJSON(needs.changes.outputs.lanes_matrix) }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # its timeout before G3a plus the session deadline's clearance (test_ci_tools: PRE_G3A_TIMEOUT_MIN)
-    timeout-minutes: 34
+    # The original test budget plus the declared collection and publication bounds.
+    timeout-minutes: 53
     steps:
-      # Its start plus timeout-minutes, less bounds.JOB_MARGIN_S + 2 x DEADLINE_MARGIN_S: the number is checked
-      # against this job's timeout-minutes by bounds.job_deadline_problems (test_ci_tools), never set by hand.
+      # The original test deadline is preserved. The bounds checker reserves collection and publication.
       - name: The job's deadline for its pytest sessions (G3 H3; tests/helpers/session_deadline.py)
         shell: bash
         run: echo "AEW_JOB_DEADLINE=$(( $(date +%s) + 1800 ))" >> "$GITHUB_ENV"
@@ -278,90 +285,33 @@ jobs:
       # an existing file given as a separate word counts as a test path, and the rootdir becomes its common ancestor
       # with the checkout, outside the repository (#235's first run: every lane job a usage error).
       - name: pytest --lane ${{ matrix.lane }} --shard ${{ matrix.shard }}/${{ matrix.of }} -n auto
-        run: >-
-          ${{ runner.os == 'Linux' && 'python -m coverage run -m pytest' || 'python -m pytest' }}
-          -q -p no:cacheprovider --durations=20
-          --lane ${{ matrix.lane }} --shard ${{ matrix.shard }}/${{ matrix.of }} -n auto --dist worksteal
-          "--durations-file=${{ runner.temp }}/shard-durations/durations.json"
-          --test-timeout 600 --session-deadline 1800 --max-worker-restart 0
-          "--lane-report=${{ runner.temp }}/lane-reports/${{ runner.os }}-${{ matrix.lane }}-${{ matrix.shard }}.json"
-      - uses: actions/upload-artifact@v7
-        if: always()
+        timeout-minutes: 41
+        uses: ./.github/actions/lane
+        id: lane_5
         with:
-          name: lane-report-${{ runner.os }}-${{ matrix.lane }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/lane-reports/*.json
-          retention-days: 14
-
-      - uses: ./.github/actions/publish-evidence
-        if: failure() || cancelled()
-        with:
+          job-label: ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.of }} (${{ matrix.os }})
           source: ${{ runner.temp }}/lane-reports/
-          artifact: evidence-lane-report-${{ runner.os }}-${{ matrix.lane }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          artifact: evidence-lane-report-${{ runner.os }}-${{ matrix.lane }}-${{ matrix.shard }}-step-5-attempt-${{ github.run_attempt }}
+          command: |
+            python -m pytest ${{ runner.os == 'Linux' && '--cov --cov-report=' || '' }} -q -p no:cacheprovider --durations=20 --lane ${{ matrix.lane }} --shard ${{ matrix.shard }}/${{ matrix.of }} -n auto --dist worksteal "--durations-file=${{ runner.temp }}/shard-durations/durations.json" --test-timeout 600 --session-deadline 1800 --max-worker-restart 0 "--lane-report=${{ runner.temp }}/lane-reports/${{ runner.os }}-${{ matrix.lane }}-${{ matrix.shard }}.json"
+      - name: Recover evidence if the lane action was interrupted
+        if: always() && contains(fromJSON('["failure","cancelled"]'), steps.lane_5.outcome) && steps.lane_5.outputs.finished != 'success'
+        timeout-minutes: 11
+        uses: ./.github/actions/recover-lane
+        with:
+          job-label: ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.of }} (${{ matrix.os }})
+          source: ${{ runner.temp }}/lane-reports/
+          artifact: evidence-lane-report-${{ runner.os }}-${{ matrix.lane }}-${{ matrix.shard }}-step-5-attempt-${{ github.run_attempt }}
+          outcome: ${{ steps.lane_5.outcome }}
       - uses: actions/upload-artifact@v7
+        timeout-minutes: 1
         if: success() && runner.os == 'Linux'  # only from a passing job, as core's
         with:
           name: coverage-${{ matrix.lane }}-${{ matrix.shard }}-${{ runner.os }}
-          path: ${{ runner.temp }}/coverage/
+          path: ${{ runner.temp }}/coverage/.coverage
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
-
-  fastbase:
-    # The coverage premise's base (CI plan v7 §5, V5-1): the whole fast lane at the base tip (GITHUB_SHA^1), under
-    # coverage, in the same run, with exactly the fast step's flags, xdist included (both sides measured the same way:
-    # review of #232, F1 and F6; test_ci_tools compares the two steps' flags), so `assurance` can prove that a
-    # fast-tier change did not lower the fast lane's footprint. Keyed on the mode-independent decision, so a shadow
-    # run (which stays full) runs it too (V6-1), and only when a fast-lane test module changed: with only docs and
-    # durations there is no premise to check (PR #163 review, V7-2). Not a required check: `assurance` is, and requires its success only
-    # in the fast tier with a changed module. During shadow a red fastbase is evidence for PR 1b, never a merge blocker.
-    name: fastbase
-    needs: changes
-    if: needs.changes.outputs.decision == 'fast' && needs.changes.outputs.modules == 'true'
-    runs-on: ubuntu-24.04
-    # At least 2x the slowest measured fast-lane step plus setup (strategy §8: 7.4 and 0.8 minutes), and
-    # its timeout before G3a plus the session deadline's clearance (test_ci_tools: PRE_G3A_TIMEOUT_MIN)
-    timeout-minutes: 20
-    steps:
-      # Its start plus timeout-minutes, less bounds.JOB_MARGIN_S + 2 x DEADLINE_MARGIN_S: the number is checked
-      # against this job's timeout-minutes by bounds.job_deadline_problems (test_ci_tools), never set by hand.
-      - name: The job's deadline for its pytest sessions (G3 H3; tests/helpers/session_deadline.py)
-        shell: bash
-        run: echo "AEW_JOB_DEADLINE=$(( $(date +%s) + 960 ))" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0     # the base tip, and the spec-pin test verifies the frozen tag
-      - run: git fetch --tags --force
-      - uses: ./.github/actions/setup-aew
-        with:
-          python-version: "3.11"
-      - name: The base tip in its own worktree
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/base" "$GITHUB_SHA^1"
-          mkdir -p "$RUNNER_TEMP/fastbase"
-      - name: fast lane at the base tip, under coverage
-        working-directory: ${{ runner.temp }}/base
-        env:
-          PYTHONPATH: ${{ runner.temp }}/base/src
-          COVERAGE_FILE: ${{ runner.temp }}/fastbase/.coverage
-        run: >-
-          python -m coverage run -m pytest -q -p no:cacheprovider -n auto --dist worksteal --max-worker-restart 0
-          --lane fast --test-timeout 600 --session-deadline 960 "--hang-dir=${{ runner.temp }}/fastbase/hangs"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: fastbase-coverage  # outside the `coverage-*` pattern the ratchet combines
-          path: ${{ runner.temp }}/fastbase/.coverage
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - uses: ./.github/actions/publish-evidence
-        if: failure() || cancelled()
-        with:
-          source: ${{ runner.temp }}/fastbase/hangs
-          artifact: evidence-fastbase-coverage-attempt-${{ github.run_attempt }}
 
   web:
     # The dashboard (F20.1). Its `result` job decides: checks passed, or nothing it covers changed.
@@ -376,6 +326,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0     # the register guard reads the pull request's own commits and its base's register
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -385,6 +336,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,parallel,coverage,lint,eval,g3]"
+      # A pull request whose title or own commits name an open register row closes it, edits it or notes on it
+      # (tools/register.py, "Rows a change names"; the operator, 2026-11-26). The title is the event's.
+      - name: The open register rows a pull request names are closed, edited or noted (tools/register.py cited)
+        if: github.event_name == 'pull_request' && (success() || failure())
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python tools/register.py cited --base "$BASE" --event "$GITHUB_EVENT_PATH"
       - name: Ruff (pycodestyle, pyflakes, bugbear, Bandit security rules, pyupgrade, import order)
         if: success() || failure()
         run: ruff check --output-format github .
@@ -432,13 +390,14 @@ jobs:
 
   assurance:
     # The merge gate: mark this check as required on `main`.
-    needs: [changes, core, lanes, web, static, fastbase]
+    needs: [changes, core, lanes, web, static]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read  # the run's jobs, for the cost record's queue and runner times; an earlier run's reports
+      checks: write  # report evidence defects on the PR head
       pull-requests: read  # the recompute reads the `full-ci` label live
     steps:
       - uses: actions/checkout@v7
@@ -449,9 +408,23 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install "PyYAML>=6.0" "coverage[toml]>=7.10" "pytest>=8"
+      - uses: actions/download-artifact@v8
+        if: always()
+        continue-on-error: true
+        with:
+          pattern: '*evidence-*-attempt-${{ github.run_attempt }}*'
+          path: evidence-artifacts
+      - name: Report evidence defects
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python tools/ci/check_evidence_run.py evidence-artifacts
       - id: tier
         name: The tier, recomputed from the same merge commit with the label read live, is not narrower than the one the jobs ran under
         env:
+          PYTHONPATH: src
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           REPO: ${{ github.repository }}
@@ -462,7 +435,7 @@ jobs:
         run: |
           test "$CHANGES_RESULT" = success
           python tools/ci/tier.py --event "$EVENT" --base-ref "$BASE_REF" --merge-ref "$GITHUB_SHA" \
-            --repo "$REPO" --pr "$PR" --ran "$RAN" --modules-out "$RUNNER_TEMP/changed-modules.txt" \
+            --repo "$REPO" --pr "$PR" --ran "$RAN" \
             --github-output "$GITHUB_OUTPUT"
       # The jobs were skipped on the tier job's word, so that's worked out again here, from this commit, as the tier is:
       # a label added meanwhile, or a run that can't be read now, fails with what to do. `assure` below then judges the
@@ -506,22 +479,21 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
-          pattern: fastbase-coverage
-          path: fastbase-data
-      - uses: actions/download-artifact@v8
-        with:
           pattern: shard-durations
           path: shard-durations
           merge-multiple: true
       - id: assure
-        name: Every collected test of the tier's lanes ran exactly once and passed (pinned platform skips excepted); in a reduced tier, every test of a changed test module is fast or serial
+        name: Every required test ran exactly once and passed (pinned platform skips excepted)
         env:
+          PYTHONPATH: src
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.changes.outputs.reuse_run == '' && github.event.pull_request.number || '' }}
           TIER: ${{ steps.tier.outputs.tier }}
           EVENT: ${{ github.event_name }}
         run: >-
           python tools/ci/check_assurance.py lane-reports --skips tests/platform-skips.yaml
-          --require linux,win32 --tier "$TIER" --event "$EVENT"
-          --changed-modules "$RUNNER_TEMP/changed-modules.txt" --summary "$GITHUB_STEP_SUMMARY"
+          --require linux,win32 --tier "$TIER" --event "$EVENT" --windows-pr "$PR" --github-output "$GITHUB_OUTPUT"
+          --summary "$GITHUB_STEP_SUMMARY"
       # The shard-durations history (register E44; tools/ci/shard_plan.py sizes every run's lanes from it). Only a
       # push to main whose envelope is complete adds to it: every test ran once and passed, so a killed or failed
       # session never moves a duration. How long the run took plays no part: a slow green run is recorded too, so a
@@ -554,54 +526,6 @@ jobs:
         with:
           path: shard-history/history.json
           key: shard-durations-${{ github.run_id }}-${{ github.run_attempt }}
-      - id: premise
-        name: The coverage premise (a changed fast-lane test module in a reduced tier; plan v7 §5)
-        if: (success() || failure()) && steps.tier.outputs.tier != 'full' && steps.tier.outputs.modules == 'true'
-        env:
-          BASE_RESULT: ${{ needs.fastbase.result }}
-        run: >-
-          python tools/ci/coverage_premise.py --base fastbase-data --head coverage-data
-          --head-name "coverage-core-fast-*-Linux" --base-result "$BASE_RESULT" --summary "$GITHUB_STEP_SUMMARY"
-      - id: shadow
-        name: "Shadow: the fast tier's checks, computed and reported, never gating (plan v7 §7; PR 1b enforces)"
-        if: always() && steps.tier.outputs.decision == 'fast' && steps.tier.outputs.tier != 'fast'
-        continue-on-error: true
-        timeout-minutes: 5  # continue-on-error does not cover the job's timeout: a hang must not cancel the gate
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_RESULT: ${{ needs.fastbase.result }}
-        run: |
-          set +e
-          mkdir -p tier-shadow
-          python tools/ci/check_assurance.py lane-reports --skips tests/platform-skips.yaml \
-            --require linux,win32 --tier fast --event "$EVENT" \
-            --changed-modules "$RUNNER_TEMP/changed-modules.txt" > tier-shadow/lane-check.txt
-          lanecheck=$?
-          python tools/ci/coverage_premise.py --base fastbase-data --head coverage-data \
-            --head-name "coverage-core-fast-*-Linux" --base-result "$BASE_RESULT" --out tier-shadow/premise.json > tier-shadow/premise.txt
-          premise=$?
-          cp "$RUNNER_TEMP/changed-modules.txt" tier-shadow/
-          printf '{"schema": "aew/tier-shadow/v1", "fastbase": "%s", "lanecheck_exit": %d, "premise_exit": %d}\n' \
-            "$BASE_RESULT" "$lanecheck" "$premise" > tier-shadow/shadow.json
-          {
-            echo "## Shadow: the fast tier (reported, never gating; plan v7 §7)"
-            echo ""
-            echo "This run would have taken the fast tier. fastbase: $BASE_RESULT; runtime lane check: exit" \
-              "$lanecheck; coverage premise: exit $premise (0 means it passed)."
-            echo ""
-            cat tier-shadow/premise.txt
-            grep -E "lane: a changed module|no lane reports" tier-shadow/lane-check.txt
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 0
-      - uses: actions/upload-artifact@v7
-        if: always() && steps.tier.outputs.decision == 'fast' && steps.tier.outputs.tier != 'fast'
-        continue-on-error: true
-        timeout-minutes: 3
-        with:
-          name: tier-shadow
-          path: tier-shadow/
-          if-no-files-found: ignore
-          retention-days: 90
       - name: The cost record (reported, never gated; CI redesign P4, register E43 and E45)
         if: always()
         continue-on-error: true
@@ -657,11 +581,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TIER: ${{ steps.tier.outputs.tier }}
           ASSURANCE: ${{ steps.assure.outcome }}
+          WINDOWS_PARTIAL: ${{ steps.assure.outputs.windows_partial }}
         run: |
           base=()
+          if [ "$WINDOWS_PARTIAL" = true ]; then base+=(--windows-partial); fi
           if [ "$EVENT" = pull_request ]; then
             if git show "$GITHUB_SHA^1:tests/helpers/discovery/allowed.yaml" > "$RUNNER_TEMP/allowed-base.yaml"; then
-              base=(--base-allowlist "$RUNNER_TEMP/allowed-base.yaml")
+              base+=(--base-allowlist "$RUNNER_TEMP/allowed-base.yaml")
             fi
             git show "$GITHUB_SHA^1:tests/helpers/discovery/modes.py" > "$RUNNER_TEMP/modes-base.py" \
               || rm -f "$RUNNER_TEMP/modes-base.py"  # the ratchet fails on a base it cannot read
@@ -678,11 +604,6 @@ jobs:
           LANES: ${{ needs.lanes.result }}
           WEB: ${{ needs.web.result }}
           STATIC: ${{ needs.static.result }}
-          FASTBASE: ${{ needs.fastbase.result }}
-          MODULES: ${{ steps.tier.outputs.modules }}
-          LANECHECK: ${{ steps.assure.outcome }}
-          PREMISE: ${{ steps.premise.outcome }}
         run: >-
           python3 tools/ci/tier.py --jobs-for "$TIER"
-          --jobs "changes=$CHANGES,core=$CORE,lanes=$LANES,web=$WEB,static=$STATIC,fastbase=$FASTBASE"
-          --modules-changed "$MODULES" --checks "lanecheck=$LANECHECK,premise=$PREMISE"
+          --jobs "changes=$CHANGES,core=$CORE,lanes=$LANES,web=$WEB,static=$STATIC"

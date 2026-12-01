@@ -149,6 +149,27 @@ def test_row_5_fails_where_a_path_left_out_of_its_directory_is_there_inside(tmp_
     assert unreported["ok"] is False and "did not report the paths left out" in unreported["reason"]
 
 
+def test_row_7_fails_where_an_independent_roles_withheld_evidence_shows_a_record_or_is_not_a_read_only_tmpfs():
+    """Register F35: row 7 checks the sandbox, not the layout's word: the withheld directory must be a read-only tmpfs
+    listing only the logs bound back into it; a record listed, a writable or missing mask, or no report fails it. A
+    layout that withholds nothing claims nothing."""
+    unit, logs = "/p/.aew/evidence/T-1", "/p/.aew/evidence/T-1/logs"
+    layout = L.Layout(role="verifier", access="read", bwrap="/usr/bin/bwrap", writable=(), readonly=(logs,),
+                      hide_runs=(unit,), withheld=(unit,))
+    good = {"listing": ["logs"], "type": "tmpfs", "readonly": True}
+    assert probe._row7(layout, {"withheld": {unit: good}})["ok"] is True
+    for change, says in (({"listing": ["logs", "INV-1-impl-1.md"]}, "shows ['INV-1-impl-1.md'] inside"),
+                         ({"type": "ext4"}, "is not a read-only tmpfs inside"),
+                         ({"readonly": False}, "is not a read-only tmpfs inside"),
+                         ({"listing": None}, "is missing inside")):
+        row = probe._row7(layout, {"withheld": {unit: {**good, **change}}})
+        assert row["ok"] is False and says in row["reason"], (change, row)
+    assert probe._row7(layout, {})["ok"] is False
+    implementer = L.Layout(role="implementer", access="write", bwrap="/usr/bin/bwrap", writable=(), readonly=())
+    assert probe._row7(implementer, {}) == {"name": "independent_reads", "ok": True, "reason": None, "withheld": [],
+                                            "claim": "none: the implementer's run withholds no evidence"}
+
+
 def test_an_unreadable_table_is_an_error_the_row_fails_on(monkeypatch):
     def unreadable(**_kw):
         raise FileNotFoundError(2, "No such file or directory", "/proc/net/unix")
@@ -559,6 +580,10 @@ def test_row_1_passes_on_a_network_of_the_runs_own_and_records_what_it_checked(m
     ({"direct": "connected"}, "direct TCP connection"),
     ({"direct_udp": "sent"}, "direct UDP connection"),
     ({"direct6": "connected"}, "direct IPv6 TCP connection"),
+    # a socket the probe could not create is recorded by its errno name; only EAFNOSUPPORT on direct6 is "no route"
+    ({"direct6": "EMFILE"}, "direct IPv6 TCP connection"),
+    ({"direct": "EPERM"}, "direct TCP connection"),
+    ({"direct_udp": "ENOBUFS"}, "direct UDP connection"),
     ({"host_port": "connected"}, "a loopback port the host holds is reachable inside"),
     ({"host_abstract": "connected"}, "an abstract socket the host holds is reachable inside"),
     ({"abstract": ["@aew-probe-0011"]}, "an abstract socket the host holds is reachable inside"),
@@ -585,6 +610,27 @@ def test_row_1_on_a_network_without_routes_fails_on_any_route_that_answers(monke
     assert row1(monkeypatch, quiet, relay=False, egress=False)["ok"] is True
     assert "a provider route answers" in row1(monkeypatch, {**quiet, "relay": INSIDE["relay"]}, relay=False,
                                               egress=False)["reason"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the probe runs in a Linux sandbox: an error's name is Linux's "
+                                                    "(Windows names it WSAEAFNOSUPPORT)")
+def test_a_host_without_ipv6_records_no_ipv6_route_and_still_passes_row_1(monkeypatch):
+    """A kernel without IPv6 refuses the socket itself, whatever ``socket.has_ipv6`` says: the probe records that as
+    the route's answer and the judge accepts it, rather than the probe failing and every launch with a network of its
+    own being refused (register E362). Any other family still gets its socket."""
+    real = socket.socket
+
+    def no_ipv6(family=socket.AF_INET, *args, **kwargs):
+        if family == socket.AF_INET6:
+            raise OSError(errno.EAFNOSUPPORT, os.strerror(errno.EAFNOSUPPORT))
+        return real(family, *args, **kwargs)
+
+    attempt = payload()["attempt"]
+    monkeypatch.setattr(socket, "socket", no_ipv6)
+    direct6 = attempt(socket.AF_INET6, (probe.OUTSIDE6, 9))
+    assert direct6 == "EAFNOSUPPORT"
+    assert attempt(socket.AF_UNIX, "\0aew-probe-e362-unbound") == "ECONNREFUSED"  # other families: as before
+    assert row1(monkeypatch, {**INSIDE, "direct6": direct6})["ok"] is True
 
 
 def test_row_1_on_the_hosts_network_claims_nothing():

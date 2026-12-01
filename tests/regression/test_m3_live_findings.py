@@ -216,8 +216,12 @@ def test_every_run_is_told_where_to_write_outside_its_workspace(tmp_path):
         scratch = Path(env["AEW_SCRATCH"])
         assert scratch.is_dir() and scratch.resolve().is_relative_to(runlog.run_dir(lab.aew_root, run).resolve())
         assert lab.record(run)["contract"]["scratch"] == str(scratch)
+        # The fake harness has no system text (``HarnessAdapter.SYSTEM_RULES``), so the run's rules, the scratch
+        # directory among them, are in its first message (register E368); OpenCode's run gets them in its system text,
+        # held by tests/unit/test_pack_truth.py::test_every_run_is_told_its_rules_once_whatever_its_harness.
+        assert lab.record(run)["contract"]["rules_in_system"] is False
         prompt = (runlog.run_dir(lab.aew_root, run) / "prompt.md").read_text(encoding="utf-8")
-        assert f"Your private scratch directory is `{scratch}`" in prompt
+        assert f"only in your private scratch directory {scratch} (`AEW_SCRATCH`)" in prompt
     finally:
         lab.cleanup()
 

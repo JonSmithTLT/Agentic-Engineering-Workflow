@@ -32,11 +32,12 @@ import hashlib
 import os
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from aew.engine.approval import promotion_value, role_plan_digest
 from aew.errors import IntegrityError, ValidationFailed
 from aew.history.manifest import canonical_json
 from aew.schemas import validate
@@ -59,11 +60,14 @@ SEGMENT_SCHEMA = "aew/transition-segment/v1"
 
 # Event kinds (ADR-0012 D2). Derived kinds come from the committed states; declared kinds only from the operation.
 DERIVED_KINDS = ("lead.generation", "work.state", "invocation.status", "run.added", "credential.revoked",
-                 "history.appended", "unit.archived", "queue.entry", "queue.lease")
+                 "history.appended", "unit.archived", "queue.entry", "queue.lease", "work.binding")
 # `coordination.seal_fallback` is declared by the store on the operation's behalf: the commit sealed a thread the
-# operation's path missed (F9-A plan D-16, R3; ADR-0017 D7).
+# operation's path missed (F9-A plan D-16, R3; ADR-0017 D7). `confirmation.used`: the operator's confirmation a Lead
+# session's plan acceptance or publish used, and its provenance (``operator_decisions.consume``; ADR-0012's note of
+# 2026-11-26).
+CONFIRMATION_USED = "confirmation.used"
 DECLARED_KINDS = ("decision.recorded", "handoff.recorded", "evidence.ingested", "audit.recorded",
-                  "coordination.seal_fallback")
+                  "coordination.seal_fallback", CONFIRMATION_USED)
 
 
 # ---------------------------------------------------------------------------------------------- derivation (D2)
@@ -85,6 +89,12 @@ def derive_events(before: dict[str, Any], working: dict[str, Any], committed: di
         now = new_work[wid].get("state")
         if was != now:
             events.append({"kind": "work.state", "id": wid, "unit": new_work[wid].get("kind"), "from": was, "to": now})
+        if wid in old_work:
+            old, new = old_work[wid], new_work[wid]
+            if promotion_value(old) != promotion_value(new):
+                events.append({"kind": "work.binding", "id": wid, "field": "parent"})
+            if old.get("role_plan") != new.get("role_plan") and role_plan_digest(old) != role_plan_digest(new):
+                events.append({"kind": "work.binding", "id": wid, "field": "role_plan"})
     old_inv, new_inv = before.get("invocations") or {}, working.get("invocations") or {}
     for iid in sorted(new_inv):
         inv, was = new_inv[iid], (old_inv.get(iid) or {})
@@ -121,7 +131,8 @@ def _queue_events(before: dict[str, Any], after: dict[str, Any]) -> list[dict[st
     for qid in sorted(set(old) | set(new)):
         was, now = (old.get(qid) or {}).get("state"), (new.get(qid) or {}).get("state")
         if was != now:
-            events.append({"kind": "queue.entry", "id": qid, "from": was, "to": now})
+            entry = new[qid] if qid in new else old[qid]
+            events.append({"kind": "queue.entry", "id": qid, "work": entry["work"], "from": was, "to": now})
     old_lease, new_lease = before.get("lease") or {}, after.get("lease") or {}
     if (old_lease.get("entry"), old_lease.get("custodian")) != (new_lease.get("entry"), new_lease.get("custodian")):
         events.append({"kind": "queue.lease", "entry": new_lease.get("entry"), "custodian": new_lease.get("custodian")})
@@ -466,6 +477,51 @@ def read_transitions(aew_root: Path, since: int, through: int, *, outbox: dict[s
         out = dict(record)
         out["events"] = view.events(record)
         yield out
+
+
+def operator_checkpoints(aew_root: Path, state: Mapping[str, Any], after: int) -> tuple[int, list[dict[str, Any]]]:
+    """A bounded page of operator-visible workflow milestones from the committed transition chain."""
+    if state.get("outbox") is None:
+        return state["revision"], []
+    through = min(state["revision"], after + 64)
+    records = read_transitions(aew_root, after, through, outbox=state.get("outbox"))
+    found = []
+    for record in records:
+        for event in record.get("events") or []:
+            if event["kind"] == "work.binding" and event.get("field") == "accepted_plan":
+                change, next_step = "Plan accepted", "Check admission and start ready work."
+            elif event["kind"] == "work.state" and event.get("unit") == "ticket" and event.get("to") == "DONE":
+                change, next_step = "Ticket completed", "Continue with ready work or close the parent."
+            else:
+                continue
+            found.append({"work_id": event["id"], "change": change, "next": next_step,
+                          "revision": record["revision"]})
+        if len(found) >= 16:
+            return record["revision"], found
+    return through, found
+
+
+def newest_transitions(aew_root: Path, state: dict[str, Any], *, events: bool = True) -> Iterator[dict[str, Any]]:
+    """Walk backward from the committed head, resolving sealed copies and checking each link as it is read. With
+    ``events`` false, each record is yielded without resolving its complete events (an overflow's sidecar is not
+    read): for a reader that needs only the chain and what a record itself holds, so a sidecar it never uses cannot
+    refuse it (the review of #650, F5)."""
+    start = (state.get("outbox") or {}).get("since")
+    revision: int = state["revision"]
+    if start is None or revision < start:
+        return
+    view = LogView(aew_root, start)
+    record = view.record(revision)
+    if record["h"] != state["last_transition"]["h"]:
+        raise IntegrityError(f"revision {revision}: the transition log does not match the committed head",
+                             revision=revision)
+    for rev in range(revision, start - 1, -1):
+        parent = view.record(rev - 1) if rev > start else None
+        if record["h"] != transition_hash(parent["h"] if parent else GENESIS_H, record):
+            raise IntegrityError(f"revision {rev}: the transition hash chain is broken", revision=rev)
+        yield dict(record, events=view.events(record)) if events else dict(record)
+        if parent is not None:
+            record = parent
 
 
 def matches(record: dict[str, Any], kinds: set[str] | None) -> dict[str, Any] | None:

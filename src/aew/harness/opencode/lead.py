@@ -99,8 +99,65 @@ def refuse_unusable(provider_env: list[str], base: Mapping[str, str]) -> None:
         raise UsageError(f"--provider-env {name}: {why}", variable=name)
 
 
+LEAD_SKILLS_DIR = "local/harness/lead-skills"  # under the AEW root: a folder for each start's copy (E161)
+EACH_START = "<start>"  # the per-start folder's name in what `--print-config` shows: each start names its own
+
+
+def lead_skills_at(engine: Any, start: str = EACH_START) -> projection.SkillsAt:
+    """Where a Lead start's skills are copied (register E161): ``skills`` in that start's own folder under
+    :data:`LEAD_SKILLS_DIR`, by real path (the configuration's ``skills`` entry is absolute, and the contained Lead's
+    layout binds that path read-only). The folder is made by the host for each start, beside the Lead's state and
+    never in it. Without a ``start``, the folder a start would make, as ``--print-config`` shows it."""
+    return projection.skills_at(os.sep.join([os.path.realpath(engine.aew_root / LEAD_SKILLS_DIR), start]), os.sep)
+
+
+def undelivered(planned: Mapping[str, Any]) -> dict[str, Any]:
+    """``planned`` with nothing delivered: each exposed skill ``copy_failed``, as ``aew.skills.deliver`` reports one."""
+    from aew import skills
+
+    failed = {str(n): skills.COPY_FAILED for n in planned.get("exposed") or []}
+    requested = list(planned.get("requested") or [])
+    return {**planned, "exposed": [], "unavailable": requested,
+            "reasons": dict(sorted({**(planned.get("reasons") or {}), **failed}.items())), "delivered": []}
+
+
+def deliver_lead_skills(engine: Any) -> tuple[dict[str, Any], projection.SkillsAt]:
+    """Copy the Lead's exposed skills into a folder made for this start (:func:`lead_skills_at`;
+    ``aew.skills.deliver``, as a run's supervisor does), and return the plan as delivered and where. Earlier starts'
+    copies are removed, each only once ``lstat`` shows it a directory of its own. A copy that fails reports
+    ``copy_failed`` and the session goes on: a missing skill never fails a start (the 2026-11-03 ruling, §3)."""
+    from aew import skills
+
+    planned = projection.lead_skills()
+    start = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(4)}"
+    at = lead_skills_at(engine, start)
+    here = engine.aew_root / LEAD_SKILLS_DIR  # at.folder's grandparent, before its real path
+    try:
+        here.mkdir(parents=True, exist_ok=True)
+        if not skills.real_dir(here):
+            raise OSError("the Lead's skills folder is not a directory of its own")  # a link is never followed
+        for old in here.iterdir():  # earlier starts' copies
+            if skills.real_dir(old):
+                shutil.rmtree(old, ignore_errors=True)
+        (here / start).mkdir()  # this start's own, never one that exists
+        delivered = skills.deliver(planned, here / start / projection.SKILLS_DIR)
+    except Exception:  # noqa: BLE001 - a missing skill never fails a start (the 2026-11-03 ruling, §3)
+        delivered = undelivered(planned)
+    if not delivered.get("exposed") and skills.real_dir(here / start):
+        shutil.rmtree(here / start, ignore_errors=True)  # this start's own, and nothing in it is delivered
+    return delivered, at
+
+
+def skills_label(planned: Mapping[str, Any], bound: bool) -> dict[str, Any]:
+    """The Lead session's record of its skills, for its ``label.json`` (register E161): the plan as delivered, and how
+    the copy was kept from being written, as a run's record says (``read_only_bind`` or ``rules_only``)."""
+    return {**planned, "copy": "read_only_bind" if bound else "rules_only"} if planned.get("exposed") else dict(planned)
+
+
 def tui_env(base: Mapping[str, str], *, provider_env: list[str], guide: str = "",
-             push_wake: bool = False, switches: frozenset[str] = frozenset()) -> dict[str, str]:
+             push_wake: bool = False, switches: frozenset[str] = frozenset(),
+             skills_dir: projection.SkillsAt | None = None,
+             skills_planned: Mapping[str, Any] | None = None) -> dict[str, str]:
     keep = agentenv.WINDOWS_KEEP if sys.platform == "win32" else agentenv.POSIX_KEEP
     env = {k: v for k, v in base.items() if k.upper() in keep or k.upper().startswith("XDG_")
            or (sys.platform != "win32" and k.startswith("LC_")) or k.upper() in PASSED_THROUGH}
@@ -117,21 +174,30 @@ def tui_env(base: Mapping[str, str], *, provider_env: list[str], guide: str = ""
     # A Lead that runs here is not contained (the contained Lead's start replaces this configuration): it is told no
     # tool of AEW's is placed, as an uncontained worker is (review of #353, n3)
     config = projection.lead_config(guide, tools=capability.placed(None, contained=False), push_wake=push_wake,
-                                    switches=switches)
-    env.update({"OPENCODE_CONFIG_CONTENT": json.dumps(config, sort_keys=True),
-                "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"})
+                                    switches=switches, skills_dir=skills_dir, skills_planned=skills_planned,
+                                    powershell=sys.platform == "win32")
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config, sort_keys=True)
+    env.update(capabilities.FIXED_SWITCHES)  # last, after the provider variables (register E35)
     return env
 
 
-def session_presentation(engine: Any, *, provider_env: list[str], contained: ContainedLead | None = None
+def session_presentation(engine: Any, *, provider_env: list[str], contained: ContainedLead | None = None,
+                         weaker: lead_broker.WeakerLead | None = None
                          ) -> Callable[[dict[str, str], frozenset[str]], dict[str, str]]:
-    """Refresh guide/system only after offer.apply, from the exact snapshot the broker and catalog already took."""
+    """Refresh guide/system only after offer.apply, from the exact snapshot the broker and catalog already took. The
+    Lead's skills are copied here too, once the seat is held and before the harness is built, and the plan as
+    delivered goes to whichever builds it, for its configuration and its record (register E161)."""
     def prepare(env: dict[str, str], switches: frozenset[str]) -> dict[str, str]:
         guide = guide_of(engine, switches=switches)
+        planned, at = deliver_lead_skills(engine)
         if contained is not None:
             contained.guide, contained.surface_switches = guide, switches
+            contained.skills_planned, contained.skills_at = planned, at
+        if weaker is not None:
+            weaker.label_extra = {"skills": skills_label(planned, bound=False)}
         return {**env, **tui_env(env, provider_env=provider_env, guide=guide, switches=switches,
-                               push_wake=pushes_wakes(engine))}
+                               push_wake=pushes_wakes(engine), skills_dir=at,
+                               skills_planned=planned)}
 
     return prepare
 
@@ -215,7 +281,7 @@ def check_version() -> str:
     """The CLI's version, refusing a non-V2 OpenCode before anything starts."""
     kwargs: dict[str, Any] = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     out = subprocess.run([*binary_command(), "--version"], capture_output=True, text=True, timeout=60,
-                         stdin=subprocess.DEVNULL, **kwargs)
+                         stdin=subprocess.DEVNULL, env={**os.environ, **capabilities.FIXED_SWITCHES}, **kwargs)
     version = capabilities.cli_version(out.stdout)
     gaps = capabilities.version_problems(version)
     if out.returncode != 0 or gaps:
@@ -238,8 +304,9 @@ def describe(engine: Any, *, provider_env: list[str], extra_args: list[str] | No
     guide = guide_of(engine, switches=switches)
     refuse_unusable(provider_env, os.environ)  # contained, the variables feed relays and stay out of the TUI's env
     wakes = pushes_wakes(engine)
+    at = lead_skills_at(engine)  # the folder and the plan a start would copy there; nothing is copied here
     env = tui_env(os.environ, provider_env=[] if contained_here() else provider_env, guide=guide, push_wake=wakes,
-                  switches=switches)
+                  switches=switches, skills_dir=at)
     try:
         argv: list[str] | str = command(engine, extra_args or [])
     except HarnessIncompatible as exc:
@@ -260,7 +327,7 @@ def describe(engine: Any, *, provider_env: list[str], extra_args: list[str] | No
                  f"session without a typed-back code; {dashboard_autostart.OFF_ENV}=off turns that off. A running "
                  "dashboard is reused without issuing; later opens against an auto-started server refuse.")
     # what the TUI is given where it runs as it is: an uncontained Lead's line included (review of #356, n1)
-    config = (projection.lead_config(guide, push_wake=wakes, switches=switches) if contained_here()
+    config = (projection.lead_config(guide, push_wake=wakes, switches=switches, skills_dir=at) if contained_here()
               else json.loads(env["OPENCODE_CONFIG_CONTENT"]))
     return {"command": argv, "config": config,
             "env_names": sorted([*env, *lead_broker.ENV_NAMES]), "provider_env": provider_env, "notes": notes}
@@ -398,7 +465,8 @@ def run(engine: Any, *, acquire: bool, session_label: str | None, keep_seat: boo
         out = lead_broker.run_session(engine, argv, acquire=acquire, session_label=session_label, keep_seat=keep_seat,
                                       env=env, contained=weaker, with_token=offer.apply, on_ready=on_ready,
                                       opencode_kind=opencode_kind, prompt_token=prompt_token,
-                                      prepare_env=session_presentation(engine, provider_env=provider_env))
+                                      prepare_env=session_presentation(engine, provider_env=provider_env,
+                                                                       weaker=weaker))
     return _outcome(out, version)
 
 
@@ -582,29 +650,27 @@ class StartStages:
         log.debug("aew opencode: start stage %s took %.3f s", stage, self.seconds[stage])
 
 
-class ContainedLead:
-    """The contained Lead's session (STG-05 CS-4), made before the seat is taken: the operator's terminal, the
-    providers to relay (their keys in this process's memory only), and what the session leaves out. Called by the
-    broker once it serves (``lead_broker.run_session``'s ``contained``), it builds the sandbox and returns what runs.
+def establish_layout(engine: Any, policy: dict[str, Any] | None, run_dir: Path, *,
+                     terminal: list[int] | None, bridge_dir: str | None = None,
+                     bridge: str | None = None, skills_dir: str | None = None) -> tuple[Any, dict[str, Any]]:
+    """Build and self-test the contained Lead's layout, including the relayed-terminal check. ``skills_dir`` is the
+    copy of the Lead's skills, bound read-only and protected, as a run's (register E161)."""
+    from aew.harness import containment
+    from aew.harness.containment import egress
 
-    Raises ``UsageError`` before anything starts: without a terminal (the TUI runs on a relayed one), or for a
-    ``--provider-env`` variable that cannot be passed or that no relayed provider reads."""
+    project = str(engine.repo_root)
+    return containment.establish(
+        role="lead", scope="project", workspace=project, run_dir=run_dir, scratch=str(run_dir / "scratch"),
+        bridge_dir=bridge_dir, policy=policy, project=project, bridge=bridge, egress_policy=egress.AnyPublic(),
+        state_dir=str(engine.aew_root / LEAD_DIR), relayed_terminal={"forbid": terminal}, skills_dir=skills_dir)
 
-    def __init__(self, engine: Any, *, argv: list[str], provider_env: list[str], guide: str,
-                 base: Mapping[str, str], stages: StartStages | None = None) -> None:
+
+class LeadProviders:
+    """The provider routes of a contained Lead. Doctor checks the default start (no explicit provider variables)."""
+
+    def __init__(self, policy: dict[str, Any] | None, provider_env: list[str], base: Mapping[str, str]) -> None:
         from aew.harness.containment import client_cert, netns
 
-        self.stages = stages or StartStages()
-
-        if not os.isatty(0):
-            raise UsageError("the contained Lead's TUI runs on a terminal AEW relays (STG-05 CS-4): run `aew opencode` "
-                             "at a terminal")
-        refuse_unusable(provider_env, base)
-        self.terminal = _launching_terminal()
-        self.engine, self.argv, self.guide, self.base = engine, list(argv), guide, base
-        self.surface_switches: frozenset[str] = frozenset()  # set by the broker's post-offer presentation callback
-        policy = engine.execution_policy()[0]
-        self.warning_h = login_warning_h(policy)
         self.provider_env = [str(n) for n in provider_env]
         by_variable = {v: p for p, v in netns.PROVIDER_KEY_ENV.items() if p not in netns.CATALOG_ADDRESSED}
         self.keys: dict[str, str] = {}
@@ -673,6 +739,32 @@ class ContainedLead:
                         if v not in self.fed and agentenv.lookup(base, v)}.items())
         self.unfed = [v for v, p in unfed if v in by_variable]
         self.unserved = [(v, p) for v, p in unfed if v not in by_variable]
+
+
+class ContainedLead(LeadProviders):
+    """The contained Lead's session (STG-05 CS-4), made before the seat is taken: the operator's terminal, the
+    providers to relay (their keys in this process's memory only), and what the session leaves out. Called by the
+    broker once it serves (``lead_broker.run_session``'s ``contained``), it builds the sandbox and returns what runs.
+
+    Raises ``UsageError`` before anything starts: without a terminal (the TUI runs on a relayed one), or for a
+    ``--provider-env`` variable that cannot be passed or that no relayed provider reads."""
+
+    def __init__(self, engine: Any, *, argv: list[str], provider_env: list[str], guide: str,
+                 base: Mapping[str, str], stages: StartStages | None = None) -> None:
+        self.stages = stages or StartStages()
+
+        if not os.isatty(0):
+            raise UsageError("the contained Lead's TUI runs on a terminal AEW relays (STG-05 CS-4): run `aew opencode` "
+                             "at a terminal")
+        refuse_unusable(provider_env, base)
+        self.terminal = _launching_terminal()
+        self.engine, self.argv, self.guide, self.base = engine, list(argv), guide, base
+        self.surface_switches: frozenset[str] = frozenset()  # set by the broker's post-offer presentation callback
+        self.skills_planned: dict[str, Any] = {}  # the Lead's skills as copied, set by the same callback (E161)
+        self.skills_at: projection.SkillsAt | None = None  # and where this start copied them
+        policy = engine.execution_policy()[0]
+        self.warning_h = login_warning_h(policy)
+        super().__init__(policy, provider_env, base)
         self.mcp, self.unread = operator_mcp_servers(base)
         self.preferences, self.plugins, self.unread_preferences = operator_preferences(base)
 
@@ -751,8 +843,9 @@ class ContainedLead:
             reason=netns.PROVIDER_KEY_MISSING)
 
     def __call__(self, bridge_dir: str | None, child_env: dict[str, str]) -> lead_broker.Harness:
-        from aew.harness import containment, weaker_register
-        from aew.harness.containment import client_cert, egress, netns
+        from aew import skills
+        from aew.harness import containment, runlog, weaker_register
+        from aew.harness.containment import client_cert, netns, relay
 
         engine = self.engine
         self.stages.mark("seat")
@@ -762,14 +855,19 @@ class ContainedLead:
         # scan, G3 addendum 7, ruling 2), and its entry there when its label is weaker.
         where = {"kind": "lead_opencode", "ownership": lead_broker.session_ownership(), "project": engine.repo_root,
                  "aew_root": engine.aew_root, "directory": run_dir, "marker": run_dir / "label.json"}
-        policy, _ = engine.execution_policy()
+        policy, policy_sha256 = engine.execution_policy()
         project = str(engine.repo_root)
-        layout, label = containment.establish(
-            role="lead", scope="project", workspace=project, run_dir=run_dir, scratch=str(run_dir / "scratch"),
-            bridge_dir=bridge_dir, policy=policy, project=project, bridge=child_env.get(lead_broker.ENV_ENDPOINT),
-            egress_policy=egress.AnyPublic(), state_dir=str(state), relayed_terminal={"forbid": self.terminal})
+        at = self.skills_at or lead_skills_at(engine)
+        planned = self.skills_planned
+        if planned.get("exposed") and not skills.verify(planned, Path(at.folder)):
+            planned = undelivered(planned)  # checked again just before it is bound: what is bound is what was copied
+        layout, label = establish_layout(engine, policy, run_dir, terminal=self.terminal,
+                                         bridge_dir=bridge_dir, bridge=child_env.get(lead_broker.ENV_ENDPOINT),
+                                         skills_dir=at.folder if planned.get("exposed") else None)
         self.stages.mark("sandbox")
         label["session"] = run_dir.name
+        label["skills"] = skills_label(planned, bound=bool(planned.get("exposed")) and layout is not None
+                                       and at.folder in layout.skills_binds)
         label["start_s"] = self.stages.seconds  # the stages to come are added in place, before the label is recorded
         if layout is None:  # allowed weaker by the policy: the TUI runs as it does elsewhere, labelled so
             # No relay runs, so a Lead whose only provider takes the certificate would have none: refused, as a
@@ -785,7 +883,8 @@ class ContainedLead:
                 _unrelayed(engine)
             self._record(run_dir, label)
             entry = weaker_register.enter(label=label, **where)
-            env = entry.mark({**child_env, **{n: str(agentenv.lookup(self.base, n)) for n in self.provider_env}})
+            env = entry.mark({**child_env, **{n: str(agentenv.lookup(self.base, n)) for n in self.provider_env},
+                              **capabilities.FIXED_SWITCHES})
             password = secrets.token_urlsafe(32)
             spec = serve_spec(state / "server")
             return lead_broker.Harness(argv=netns.shim_argv({"in": [], "out": [], "serve": spec}, self.argv),
@@ -797,7 +896,7 @@ class ContainedLead:
             sys.stderr.write(f"aew opencode: {line}.\n")
         network: netns.RunNetwork | None = None
         try:
-            store = state / "xdg-data" / "opencode" / login.DB
+            store = state / login.STORE_REL
             try:  # every contained session starts with no saved permission, or does not start (E118)
                 login.clear_saved_permissions(store, state)
             except (OSError, sqlite3.Error) as exc:
@@ -805,11 +904,19 @@ class ContainedLead:
                     f"the contained Lead starts with no saved permissions, and its store's could not be cleared "
                     f"({type(exc).__name__}: {exc}); {login.clear_failure_step(store, exc)}",
                     reason="saved_permissions", path=str(store)) from None
+            try:  # and with no login row an earlier session wrote, whatever its own logins, or does not start
+                login.clear_aew_logins(store, state)
+            except (OSError, sqlite3.Error) as exc:
+                raise ContainmentUnavailable(
+                    f"the contained Lead starts with none of the login rows earlier sessions gave it, and its store's "
+                    f"could not be removed ({type(exc).__name__}: {exc}); {login.clear_failure_step(store, exc)}",
+                    reason="stale_logins", path=str(store)) from None
             if layout.private_network:
                 network = netns.RunNetwork.start_lead(
                     layout, keys=self.keys, provider_env=self.provider_env, policy=policy, env=self.base,
                     refreshing={p: login.StoredLogin(p, self.base) for p in self.refreshing},
-                    keyless=list(self.certified))
+                    keyless=list(self.certified), record=relay.RequestLog(run_dir / runlog.RELAY_REQUESTS),
+                    policy_sha256=policy_sha256)
                 label["network"].update(network.describe())
                 self.stages.mark("network")
             from aew.capability import ops as capability
@@ -820,9 +927,16 @@ class ContainedLead:
                                             models={p: m for p, m in self.models.items()
                                                     if network is not None and p in network.relays},
                                             tools=capability.placed(label, contained=True),
-                                             push_wake=pushes_wakes(engine), switches=self.surface_switches)
+                                             push_wake=pushes_wakes(engine), switches=self.surface_switches,
+                                            skills_dir=at, skills_planned=planned)
             inside = self._inside(child_env, layout, run_dir, state, config, network)
-            leaked = network.leaks(json.dumps(inside), json.dumps(config)) if network else []
+            password = secrets.token_urlsafe(32)
+            launch_env = {**inside, "OPENCODE_PASSWORD": password, weaker_register.MARKER: str(where["marker"])}
+            leaked = []
+            if network is not None:
+                serialized = json.dumps(config)
+                leaked = network.leaks(*launch_env.values(), json.dumps(launch_env), serialized)
+                network.record_credential_check(run_dir, launch_env, serialized, gate_matches=leaked)
             if leaked:  # F28 §3.6, row 6: names only
                 raise ContainmentUnavailable(f"a provider key would be inside the Lead's sandbox: {', '.join(leaked)}",
                                              reason="credential_inside")
@@ -839,8 +953,6 @@ class ContainedLead:
             # The server in the sandbox with the TUI, in the same environment, which is what every Lead shell gets: the
             # TUI sends a --server none of its own (ADR-0009, amendment 2026-11-08). In a network of its own the broker
             # reaches it by the shim's server leg, as a worker's supervisor does.
-            password = secrets.token_urlsafe(32)
-            inside["OPENCODE_PASSWORD"] = password
             served = serve_spec(run_dir / "harness" / "xdg-runtime", port=netns.SERVER_PORT if own_network else 0)
             poster = lead_poster(policy, password, url_file=Path(served["url_file"]),
                                  unix=own_network.server_socket if own_network else None)
@@ -852,8 +964,7 @@ class ContainedLead:
         except BaseException:
             self._retire(run_dir, layout, network)
             raise
-        inside[weaker_register.MARKER] = str(where["marker"])
-        return lead_broker.Harness(argv=argv, env=inside, relay=True, label=label,
+        return lead_broker.Harness(argv=argv, env=launch_env, relay=True, label=label,
                                    close=lambda: self._retire(run_dir, layout, network), entry=entry, poster=poster)
 
     def _inside(self, child_env: Mapping[str, str], layout: Any, run_dir: Path, state: Path,
@@ -880,7 +991,8 @@ class ContainedLead:
             env[process_kind.LEAD_MASKS_ENV] = json.dumps([list(m) for m in layout.tree_masks])
         if self.preferences is not None:  # merged over the session's own cli.json by OpenCode (addendum 1, item 2)
             env["OPENCODE_CLI_CONFIG_CONTENT"] = json.dumps(self.preferences, sort_keys=True)
-        return network.harness_env(env) if network is not None else env
+        env = network.harness_env(env) if network is not None else env
+        return {**env, **capabilities.FIXED_SWITCHES}  # last, after the sentinels (register E35)
 
     def _seed_models(self, state_home: Path) -> None:
         """The Lead's recent and favourite models, once, as its state is created: a copy of the operator's
@@ -908,7 +1020,7 @@ class ContainedLead:
         in the sandbox with no route out (``session list``), so its schema is always its own."""
         from aew.harness import containment
 
-        db = state / "xdg-data" / "opencode" / login.DB
+        db = state / login.STORE_REL
         login.own_store(db, state)
         if not db.is_file():
             subprocess.run(containment.bwrap_argv(layout, [*binary_command(), "session", "list"], cwd=project,

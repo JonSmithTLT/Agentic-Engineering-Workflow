@@ -26,6 +26,7 @@ from invariants import load_control
 
 from aew.engine import configuration as C
 from aew.engine import steering as S
+from aew.engine import store
 from aew.engine.api import Engine
 from aew.engine.base import POLICY_PINS
 from aew.engine.store import serialize_control
@@ -249,8 +250,8 @@ def test_digest_ignores_unrelated_commits(engine):
     """A Lead commit moves the control revision; no document's digest moves (the ETag half is F1c's)."""
     e = configured(engine)
     before = index(e)
-    token = e.lead_acquire(expect_rev=0)["token"]
-    e.checkpoint(token=token, expect_rev=e.store.read_committed()["revision"], note="unrelated")
+    token = e.lead_acquire()["token"]
+    e.checkpoint(token=token, note="unrelated")
     assert e.store.read_committed()["revision"] >= 2
     after = index(e)
     assert [d["digest"] for d in after["documents"]] == [d["digest"] for d in before["documents"]]
@@ -335,7 +336,7 @@ def test_digest_distinct_per_input_case(tmp_path):
 
 
 def lead(e: Engine) -> tuple[str, Any]:
-    token = e.lead_acquire(expect_rev=e.store.read_committed()["revision"])["token"]
+    token = e.lead_acquire()["token"]
     return token, lambda: e.store.read_committed()["revision"]
 
 
@@ -345,7 +346,8 @@ def test_digest_ignores_authority_decision(engine):
     before = {d["document"]: d["digest"] for d in index(e)["documents"]}
     token, rev = lead(e)
     candidate = e.authority_list()["candidates"][0]["id"]
-    e.authority_accept(token=token, expect_rev=rev(), candidate_id=candidate, klass="decisions", decided_by="lead")
+    e.authority_accept(token=token, candidate_id=candidate, klass="decisions", decided_by="lead",
+                       binding=e.authority_candidate(candidate)["digest"])
     after = {d["document"]: d["digest"] for d in index(e)["documents"]}
     assert after["execution"] == before["execution"] and doc(e, "execution")["state"] == C.ADOPTED
     assert after["project"] != before["project"]
@@ -359,7 +361,8 @@ def test_digest_changes_on_adopt_on_hand_edit_and_per_document(engine):
     assert d1["execution"] != d0["execution"]  # on a hand edit
     assert {k: v for k, v in d1.items() if k != "execution"} == {k: v for k, v in d0.items() if k != "execution"}
     token, rev = lead(e)
-    e.manifest_adopt(token=token, expect_rev=rev(), reason="reviewed", authorization={"authorized_by": "operator-tty"})
+    e.manifest_adopt(token=token, reason="reviewed", authorization={"authorized_by": "operator-tty"},
+                     binding=e.manifest_approval())
     d2 = {d["document"]: d["digest"] for d in index(e)["documents"]}
     assert d2["execution"] not in (d0["execution"], d1["execution"]) and doc(e, "execution")["state"] == C.ADOPTED
     _append(aew(e) / "policy/gates.yaml")
@@ -669,7 +672,11 @@ def test_field_metadata(engine):
     for (block, key), allowed in X.STRING_SWITCHES.items():
         switch = switches[f"/{block}/{key}"]
         assert switch["value"]["allowed"] == list(allowed) and switch["default"] == allowed[0]
+        assert switch["new_project_default"] == X.new_project_switches().get((block, key))
         assert switch["value"]["class"] == props[block]["properties"][key]["x-aew-class"]
+    # maps: off when absent, on for a new project (ADR-0015), so the view says both, never one for the other
+    maps = switches["/maps/pack_slices"]
+    assert maps["default"] == "off" and maps["new_project_default"] == X.NEW_PROJECT_PACK_SLICES == "structural"
     model = by_name(out)["standard"]["fields"]["model"]
     assert model["path"] == "/profiles/standard/model" and "allowed" not in model
     assert model["class"] == root["$defs"]["profile"]["properties"]["model"]["x-aew-class"]
@@ -917,8 +924,8 @@ def test_withheld_key_path_not_editable(engine):
     c = C.read_committed(k)
     document = load_yaml((aew(e) / X.REL_PATH).read_text(encoding="utf-8"))
     proj = C._Projector(k, c, document, C.AVAILABLE)
-    masked = proj.fv(("profiles", SECRET, "model"), C._model_id, C.F46_2)
-    shown = proj.fv(("profiles", "standard", "model"), C._model_id, C.F46_2)
+    masked = proj.fv(("profiles", SECRET, "model"), C.model_id_problem, C.F46_2)
+    shown = proj.fv(("profiles", "standard", "model"), C.model_id_problem, C.F46_2)
     later = proj.fv(("steering", "mode"), C._text, C.LATER)
     assert masked["path"] == "/profiles/@3/model" and masked["editable"] is False
     assert shown["editable"] is True and later["editable"] is False
@@ -1003,6 +1010,7 @@ def test_a_read_racing_a_replace_retries_and_never_misreads(engine, monkeypatch,
     monkeypatch.setattr(Path, "is_file", is_file)
     thread = threading.Thread(target=writer, daemon=True)
     thread.start()
+    monkeypatch.setattr(store, "IS_WINDOWS", True)  # the injected open errors model Windows
     out = fresh.configuration("execution")
     thread.join(30)
     assert collided.is_set() and replaced.is_set() and not thread.is_alive()

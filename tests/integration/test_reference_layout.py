@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import reference_render
 from conftest import git, make_git_repo
 from host_env import GUARDED
 
@@ -47,8 +48,8 @@ def _tools():
 
 
 C, LY, L, LT, W, F = _tools()
-CTX = C.Context(ROOT)
-PROGRAM = F.Program.of({n: (s.tree, s.is_package) for n, s in CTX.sources().items() if s.tree is not None})
+CTX = reference_render.context()
+PROGRAM = F.program_of(CTX)
 TOP = frozenset(W.TOP_LEVEL)
 BUILT = LY.build(CTX)
 RECORDS = {r.key: r for r in BUILT.records}
@@ -185,10 +186,10 @@ KNOWN_READERS = {
     ("history", "aew.history.store", "History._read"),
     ("policy", "aew.policy.execution", "load"),
     ("state/log", "aew.engine.outbox", "load_segment"),
-    ("local/steering", "aew.engine.steering", "loop_state"),
+    ("local/steering", "aew.engine.steering", "loop_state.read"),
     ("records/dispositions", "aew.engine.disposition_ops", "Dispositions.read"),
     ("pricing", "aew.engine.usage_ops", "read_pricing_snapshot"),
-    ("local/lead", "aew.harness.broker_liveness", "read"),
+    ("local/lead", "aew.harness.broker_liveness", "read.read_bytes"),
     ("local/dashboard", "aew.dashboard.service", "locate"),
 }
 KNOWN_WRITERS = {

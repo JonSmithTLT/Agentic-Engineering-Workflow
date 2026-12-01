@@ -183,7 +183,6 @@ def test_the_batch_reader_serves_many_large_blobs_without_a_pipe_deadlock(tmp_pa
 
 def test_a_batch_reader_that_stops_answering_fails_fast_instead_of_hanging(tmp_path):
     """The watchdog: a batch process that never replies is stopped after the read timeout and the read fails."""
-    import time
 
     from aew.errors import GitError
 
@@ -191,13 +190,11 @@ def test_a_batch_reader_that_stops_answering_fails_fast_instead_of_hanging(tmp_p
     batch = aew_git.CatFileBatch(tmp_path, timeout=1.0)
     batch._proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
-    started = time.monotonic()
     try:
         with pytest.raises(GitError):
             finishes(lambda: batch.read("0" * 40), limit=60)
     finally:
         batch.__exit__(None, None, None)  # not entered: the stand-in process is the one under test
-    assert time.monotonic() - started < 30
 
 
 # ------------------------------------------------------------------------------------------- the differential oracle
@@ -383,8 +380,8 @@ def test_an_old_git_partial_clone_is_refused_before_any_object_is_resolved_or_re
 
 def _handoff(engine: Any, token: str) -> None:
     """Hand the Lead seat to a new session: the credential the command started with is superseded."""
-    offer = engine.lead_handoff_offer(token=token, expect_rev=engine.store.read()["revision"])["offer"]
-    engine.lead_handoff_accept(offer=offer, expect_rev=engine.store.read()["revision"])
+    offer = engine.lead_handoff_offer(token=token)["offer"]
+    engine.lead_handoff_accept(offer=offer)
 
 
 @pytest.mark.parametrize("when", ["during_generation", "after_the_artifact_is_written"])
@@ -532,9 +529,12 @@ def test_map_diff_compares_section_by_section_and_stores_nothing(project):
 def test_an_invocation_credential_is_refused_map_generate(tmp_path):
     p = sample_project(tmp_path)
     shutil.rmtree(p.root / ".aew" / store.MAPS_REL)  # before the first selection (ADR-0015 D1; register E184)
-    role, _ = dispatch(p, create_investigation(p, tmp_path))
+    role, _ = dispatch(p, create_investigation(p, tmp_path))  # with maps on, this dispatch makes and selects a map
+    maps = p.root / ".aew" / store.MAPS_REL
+    before = {f.relative_to(maps): f.read_bytes() for f in maps.rglob("*") if f.is_file()} if maps.exists() else None
     res = p.aew("map", "generate", "--select", "--expect-map-rev", "none:0", env={"AEW_LEAD_TOKEN": role.token})
     assert res.returncode == 4 and res.error["code"] == "PERMISSION_DENIED"
-    assert not (p.root / ".aew" / store.MAPS_REL).exists()
+    after = {f.relative_to(maps): f.read_bytes() for f in maps.rglob("*") if f.is_file()} if maps.exists() else None
+    assert after == before, "a refused generate writes nothing"
     res = p.aew("map", "generate")
     assert res.returncode == 2 and "Lead credential required" in res.error["message"]

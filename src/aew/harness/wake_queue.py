@@ -26,8 +26,8 @@ module owns everything about that except the post itself, which is a harness's (
 - **`quiet` is the backstop.** A live run with no wake for ``quiet_s`` wakes the Lead, and the digest shows whether it
   still moves. A wake of any kind for that run restarts its clock.
 - **The steering loop's stop, `loop_waiting`** (A-58 ``CL-R07``). A stop the loop recorded (``loop.json``: anything
-  but idle, and until E7c anything but ``CONFIRMATION_UNAVAILABLE``: ``steering_loop.HELD_UNTIL_E7C``) waits on the
-  Lead's judgment, and belongs to no run, so it rides in the wake's own ``loop`` slot beside ``runs``. It **still
+  but idle, and but the Lead's own step, ``CONFIRMATION_UNAVAILABLE``: ``steering_loop.LEADS_OWN_STEP``) waits on
+  the Lead's judgment, and belongs to no run, so it rides in the wake's own ``loop`` slot beside ``runs``. It **still
   holds** while ``loop.json`` shows the same occurrence of the stop for the current Lead generation. A Lead call does
   not clear it: only ``status`` and the steering view show the loop's stop, so a stop that arose during the Lead's
   turn would otherwise be lost after its next call (review of E228's PR, M1). It is **told once** per occurrence,
@@ -46,10 +46,11 @@ Verified coordination bodies additionally have escaped readable data frames; per
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, nullcontext, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -57,7 +58,7 @@ from typing import Any, NamedTuple, Protocol
 from aew.harness import contract as K
 from aew.harness import progress as P
 from aew.harness import runlog
-from aew.util import atomic_write
+from aew.util import atomic_write, unlink_with_retry
 
 WAKES_REL = "local/lead-wakes.json"
 SERVING_REL = "local/lead-wakes.serving"  # the generation whose broker posts wakes (the Lead's fallback reads it)
@@ -147,34 +148,55 @@ def mark_serving(aew_root: Path, generation: int) -> None:
 
 def clear_serving(aew_root: Path, generation: int) -> None:
     """This generation's broker no longer posts. A later generation's mark is that broker's, and stays."""
-    if serving(aew_root) == generation:
-        (Path(aew_root) / SERVING_REL).unlink(missing_ok=True)
+    try:
+        marked = serving(aew_root)
+    except PermissionError:
+        return  # an unreadable mark could belong to a newer broker
+    if marked == generation:  # a reader holding the mark refuses a removal on Windows: wait it out, as a replace does
+        unlink_with_retry(Path(aew_root) / SERVING_REL)
 
 
 def serving(aew_root: Path) -> int | None:
-    """The generation whose broker posts wakes, or None."""
+    """The generation whose broker posts wakes, or None if there is no valid mark."""
+    from aew.engine.store import read_replaced
+
+    path = Path(aew_root) / SERVING_REL
     try:
-        return int((Path(aew_root) / SERVING_REL).read_text(encoding="utf-8"))
+        return int(read_replaced(path))
+    except PermissionError as exc:
+        logging.getLogger(__name__).warning("broker_serving_unreadable: errno=%s winerror=%s",
+                                           exc.errno, getattr(exc, "winerror", None))
+        raise
     except (OSError, ValueError):
         return None
 
 
-def broker_posts(aew_root: Path, generation: int) -> bool:
+def broker_posts(aew_root: Path, generation: int) -> bool | None:
     """Whether this generation's broker is live and posts wakes: its mark, and its liveness record's verdict at the
     observation's start. A slow file/process check must not age the snapshot it just sampled."""
     from aew.harness import broker_liveness
     from aew.harness.lead_broker import POLL_S
 
     observed_at = time.time()  # judge this snapshot at observation, not after potentially slow file/process checks
+    try:
+        if serving(aew_root) != generation:
+            return False
+    except PermissionError:
+        return None
     record = broker_liveness.read(aew_root)
-    return (serving(aew_root) == generation and record is not None and record.get("generation") == generation
+    if isinstance(record, broker_liveness.Unreadable):
+        return None
+    return (record is not None and record.get("generation") == generation
             and broker_liveness.judge(record, generation=generation, poll_s=POLL_S, now=observed_at) is None)
 
 
-def some_broker_posts(aew_root: Path) -> bool:
+def some_broker_posts(aew_root: Path) -> bool | None:
     """Whether the generation that marked itself is live and posts wakes, from files alone: a wait's own results read no
     state, since the broker's wait calls that code on every observation."""
-    generation = serving(aew_root)
+    try:
+        generation = serving(aew_root)
+    except PermissionError:
+        return None
     return generation is not None and broker_posts(aew_root, generation)
 
 
@@ -186,8 +208,12 @@ def _empty() -> dict[str, Any]:
 def read(aew_root: Path) -> dict[str, Any] | None:
     """The queue's file, or None: missing, unreadable, or not this module's. The queue then starts empty: the runs'
     returned marks stop it repeating what the Lead has seen, and the worst case is one more wake."""
+    from aew.engine.store import MISSING_MID_REPLACE, replace_pending, retry_lock_free
+
+    path = Path(aew_root) / WAKES_REL
     try:
-        doc = json.loads((Path(aew_root) / WAKES_REL).read_text(encoding="utf-8"))
+        doc = json.loads(retry_lock_free(path.read_bytes, also=MISSING_MID_REPLACE,
+                                        missing_when=lambda: replace_pending(path)))
     except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
@@ -235,8 +261,9 @@ def render(status_: Mapping[str, Any]) -> list[str]:
         said = (f"last {'delivered' if status_.get('last_delivered') else 'posted'} {last['id']} at {_when(last['at'])}"
                 + (f" to session {last['session']}" if last.get("session") else ""))
     watching = status_.get("watching") or []
-    posting = f"the broker posts them ({OFF_SWITCH} stops them)" if status_.get("broker_posting") else (
-        f"{K.NO_BROKER} them")
+    posting = status_.get("broker_posting", False)
+    posting = ("broker posting could not be checked" if posting is None else
+               f"the broker posts them ({OFF_SWITCH} stops them)" if posting else f"{K.NO_BROKER} them")
     lines = [f"Lead wakes: watching {', '.join(watching) or 'no run'}; {said}; {posting}"]
     wake = status_.get("outstanding")
     if wake:
@@ -267,6 +294,8 @@ def wake_text(wake_id: str, shape: Mapping[str, Any]) -> str:
     loop = clean.get("loop")
     if loop:  # its code and subject are the loop's own values; its message stays in the JSON
         lines.append(f"- steering loop: stopped, {loop.get('code')} on {loop.get('subject')}")
+    for item in clean.get("checkpoints") or []:
+        lines.append(f"- {item['work_id']} — {item['change']}. {item['next']}")
     return "\n".join(lines)
 
 
@@ -282,7 +311,8 @@ class WakeQueue:
                   serial: Callable[[], AbstractContextManager[Any]] = nullcontext,
                   ended_result: Callable[[str], dict[str, Any]] | None = None,
                   verify: Callable[[dict[str, Any]], list[str]] | None = None,
-                  loop_ingests: Callable[[Mapping[str, Any], str | None], bool] = lambda state, work_id: False) -> None:
+                  loop_ingests: Callable[[Mapping[str, Any], str | None], bool] = lambda state, work_id: False,
+                  checkpoint_start: int | None = None) -> None:
         """``loop_ingests``: whether the steering loop will take in a Ticket's ended run itself
         (``SteeringLoop.will_ingest``): such a ``run_ended`` isn't the Lead's (A-58 ``CL-R07``)."""
         self.aew_root = Path(aew_root)
@@ -292,12 +322,31 @@ class WakeQueue:
         self.generation, self.message_source, self.available = generation, messages, available
         self.current, self.serial, self.ended_result = current, serial, ended_result
         self.verify = verify
+        self.checkpoint_start = checkpoint_start
+        self._initialize_checkpoint_cursor()
+
+    def _initialize_checkpoint_cursor(self) -> bool:
+        """A failed write leaves the initial revision pending for the next tick."""
+        if self.checkpoint_start is None or "checkpoint_revision" in self.doc:
+            return True
+        with self.serial():
+            self.doc = read(self.aew_root) or _empty()
+            if "checkpoint_revision" not in self.doc:
+                self.doc["checkpoint_revision"] = self.checkpoint_start
+                try:
+                    self._save()
+                except OSError:
+                    self.doc.pop("checkpoint_revision")
+                    return False
+        return True
 
     # ---- one pass
 
     def tick(self) -> None:
         """Settle what was posted, gather what is new, and post when the Lead is idle."""
         if self.current is not None and not self.current():
+            return
+        if not self._initialize_checkpoint_cursor():
             return
         before = json.dumps(self.doc, sort_keys=True)  # ahead of the clear: a failure's going is a change to save
         self.doc["last_failure"] = None
@@ -315,6 +364,8 @@ class WakeQueue:
             self._gather(news)
             self._gather_messages(view)
             self._gather_loop(state)
+            self._gather_operator_answers(state)
+            self._gather_checkpoints(state)
         if json.dumps(self.doc, sort_keys=True) != before:
             self._save()
         if settled and self.doc["wake"] is not None and not self.poster.busy():
@@ -342,6 +393,7 @@ class WakeQueue:
         if landed == DELIVERED:
             if wake["phase"] == POSTING:
                 self._posted(wake)
+            self._record_delivered_intake(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                           "session": wake.get("session")}
             self.doc["wake"] = None
@@ -382,7 +434,7 @@ class WakeQueue:
 
     def _settle_messages(self, wake: dict[str, Any]) -> bool:
         landed = self.poster.landed_in(wake["session"], wake["id"])
-        if landed == SESSION_GONE or (wake["phase"] == POSTING and
+        if landed == SESSION_GONE or (landed != DELIVERED and wake["phase"] == POSTING and
                 self.clock() >= float(wake.get("posting_at", wake["at"])) + UNCERTAIN_HOLD_S):
             self.doc["wake"] = None  # bounded recovery; never mark the abandoned selection posted
             self._save()
@@ -420,15 +472,24 @@ class WakeQueue:
         if wake["phase"] == POSTING:
             self._posted(wake)
         if landed == DELIVERED:
+            self._record_delivered_intake(wake)
             self.doc["last_delivered"] = {"id": wake["id"], "at": self.clock(), "why": wake["why"],
                                            "session": wake["session"]}
             self.doc["wake"] = None
         self._save()
         return landed == DELIVERED
 
+    def _record_delivered_intake(self, wake: Mapping[str, Any]) -> None:
+        if wake.get("operator_answers"):
+            delivered = {answer["decision"] for answer in wake["operator_answers"]}
+            self.doc["posted_operator_answers"] = sorted(set(self.doc.get("posted_operator_answers") or []) | delivered)
+        if "checkpoint_through" in wake:
+            self.doc["checkpoint_revision"] = wake["checkpoint_through"]
+
     @staticmethod
     def _selection(wake: Mapping[str, Any]) -> str:
-        return json.dumps({k: wake.get(k) for k in ("runs", "message_triggers", "loop", "loop_key")}, sort_keys=True)
+        keys = ("runs", "message_triggers", "loop", "loop_key", "operator_answers", "checkpoints", "checkpoint_through")
+        return json.dumps({key: wake.get(key) for key in keys}, sort_keys=True)
 
     # ---- gathering
 
@@ -447,7 +508,10 @@ class WakeQueue:
 
     def _shown(self, run: str, mark: Mapping[str, Any]) -> int:
         """The newest trigger the Lead has been shown for ``run``, by a wake or by a wait."""
-        return max(int(mark["seq"]), runlog.read_returned(self._dir(run)))
+        seq = int(mark["seq"])
+        with suppress(PermissionError):
+            return max(seq, runlog.read_returned(self._dir(run)))
+        return seq
 
     def _ended(self, run: str, mark: Mapping[str, Any]) -> bool:
         status_, _record = runlog.observed_status(self._dir(run))
@@ -501,15 +565,15 @@ class WakeQueue:
     def _loop_stop(self, state: Mapping[str, Any]) -> dict[str, Any] | None:
         """The steering loop's recorded stop, when the current Lead generation's loop is stopped (A-58 ``CL-R07``):
         its code, subject, message and occurrence key. An idle loop, another generation's record, or none, is None; so
-        is a stop held from the Lead's wake until M4-E E7c lifts the hold (``steering_loop.HELD_UNTIL_E7C``)."""
+        is the Lead's own step, which nothing but the Lead acts on (``steering_loop.LEADS_OWN_STEP``)."""
         from aew.engine import steering as S
-        from aew.harness.steering_loop import HELD_UNTIL_E7C
+        from aew.harness.steering_loop import LEADS_OWN_STEP
 
         generation = (state.get("lead") or {}).get("generation")
         loop = S.loop_state(self.aew_root, generation=generation) if generation is not None else None
         stop = (loop or {}).get("stop")
         if (not loop or loop.get("status") != "stopped" or not stop or not stop.get("condition")
-                or not stop.get("occurrence") or stop.get("code") in HELD_UNTIL_E7C):
+                or not stop.get("occurrence") or stop.get("code") in LEADS_OWN_STEP):
             return None
         return {"code": stop.get("code"), "subject": stop.get("subject"), "message": stop.get("message"),
                 "key": f"{generation}:{stop['condition']}:{stop['occurrence']}"}
@@ -531,6 +595,56 @@ class WakeQueue:
             wake["loop"] = {k: stop[k] for k in ("code", "subject", "message")}
             wake["loop_key"] = stop["key"]
             wake["why"] = _ordered(wake)
+
+    def _gather_operator_answers(self, state: Mapping[str, Any]) -> None:
+        """Use committed decisions as stable occurrence identities. Answer text stays on the requirements record."""
+        answered = [
+            {"objective": objective, "question": question["id"], "decision": question["answer"]["decision"]}
+            for objective, unit in (state.get("work") or {}).items()
+            for question in (unit.get("requirements_intake") or {}).get("questions", [])
+            if question.get("answer") is not None
+        ]
+        delivered = set(self.doc.get("posted_operator_answers") or [])
+        if delivered:
+            delivered &= {answer["decision"] for answer in answered}
+            self.doc["posted_operator_answers"] = sorted(delivered)
+        pending = [answer for answer in answered if answer["decision"] not in delivered][:16]
+        if pending:
+            wake = self._wake()
+            wake["operator_answers"] = pending
+            wake["why"] = _ordered(wake)
+        elif self.doc["wake"] is not None:
+            wake = self.doc["wake"]
+            wake.pop("operator_answers", None)
+            wake["why"] = _ordered(wake)
+
+    def _gather_checkpoints(self, state: Mapping[str, Any]) -> None:
+        from aew.engine import outbox
+        from aew.errors import IntegrityError
+
+        if self.checkpoint_start is None:
+            if self.doc["wake"] and "checkpoints" in self.doc["wake"]:
+                wake = self.doc["wake"]
+                wake.pop("checkpoints", None)
+                wake.pop("checkpoint_through", None)
+                wake["why"] = _ordered(wake)
+            return
+        after = min(state["revision"], self.doc.get("checkpoint_revision", self.checkpoint_start))
+        self.doc["checkpoint_revision"] = after
+        if after == state["revision"]:
+            return
+        try:
+            through, checkpoints = outbox.operator_checkpoints(self.aew_root, state, after)
+        except IntegrityError:
+            self.doc["last_failure"] = {"at": self.clock(), "why": "committed checkpoints could not be read"}
+            return
+        if not checkpoints:
+            self.doc["checkpoint_revision"] = through
+            return
+        wake = self._wake()
+        wake["checkpoints"] = checkpoints
+        wake["checkpoint_through"] = through
+        wake["why"] = _ordered(wake)
 
     def _merge(self, run: str, found: list[dict[str, Any]], newest: int) -> None:
         wake = self._wake()
@@ -657,6 +771,10 @@ class WakeQueue:
             runs[run] = None if digest is None else {**digest, "since_last_wake": self._since(run, digest, mark)}
         view = wake.get("message_view")
         shape = P.wake(list(wake["why"]), runs, messages=(view or {}).get("awaiting_lead"), loop=wake.get("loop"))
+        if wake.get("operator_answers"):
+            shape["operator_answers"] = list(wake["operator_answers"])
+        if wake.get("checkpoints"):
+            shape["checkpoints"] = list(wake["checkpoints"])
         if view is not None:
             shape["coordination"] = view
             if self.ended_result is not None:
@@ -705,7 +823,8 @@ class WakeQueue:
             if mark is None:
                 continue
             mark["seq"] = max(int(mark["seq"]), int(entry["newest"]))
-            runlog.write_returned(self._dir(run), int(mark["seq"]))
+            with suppress(PermissionError):
+                runlog.write_returned(self._dir(run), int(mark["seq"]))
             mark["last_wake_at"] = now
             digest = runlog.read_progress(self._dir(run)) or {}
             counts = digest.get("counts") or {}
@@ -731,4 +850,8 @@ def _ordered(wake: Mapping[str, Any]) -> list[str]:
     held.update(t["why"] for t in wake.get("message_triggers", []))
     if wake.get("loop") is not None:
         held.add(K.LOOP_WAITING)
+    if wake.get("operator_answers"):
+        held.add(K.OPERATOR_ANSWER)
+    if wake.get("checkpoints"):
+        held.add(K.OPERATOR_CHECKPOINT)
     return [w for w in K.WHY if w in held]

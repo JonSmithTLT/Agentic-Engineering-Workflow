@@ -120,8 +120,8 @@ def test_no_engine_operation_changes_the_shared_parse(tmp_path, monkeypatch):
 
     original = ST.ControlStore._load
 
-    def checked(self):
-        state = original(self)
+    def checked(self, *, lock_free=False):
+        state = original(self, lock_free=lock_free)
         assert state == ST.deserialize_control(self.control_path.read_bytes(), source="check"), \
             "the store's shared parse was changed in place"
         return state
@@ -129,6 +129,7 @@ def test_no_engine_operation_changes_the_shared_parse(tmp_path, monkeypatch):
     monkeypatch.setattr(ST.ControlStore, "_load", checked)
     t = CP.make_template(tmp_path / "repo")
     eng = t.eng
+    revision = eng.store.read_committed()["revision"]
     for read in (eng.status, eng.resume, eng.work_tree, eng.harness_status, lambda: eng.gate_show("T-0003")):
         read()
-    assert eng.store.read()["revision"] == t.rev()
+    assert eng.store.read()["revision"] == revision

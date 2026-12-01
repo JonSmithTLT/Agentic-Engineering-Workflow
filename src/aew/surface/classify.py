@@ -39,7 +39,7 @@ def effective_class(t: Tool | None, arguments: dict[str, Any] | None = None) -> 
     return out
 
 
-# The shipped stages a stage runner may auto-run, each
+# Register E83 (R01-38; the operator's R-DEC-04, 2026-10-25): the only shipped stages a stage runner may auto-run, each
 # called without ``execution`` (its ``promotes``: with it, a call is judgment-bearing and never auto-runnable).
 # ``auto_run_set`` derives the set from the contract by ``auto_runnable``'s own rule; a test holds the two equal, so a
 # stage joining or leaving it is a decision, never a side effect of a contract edit. Which steering mode lets them run
@@ -48,8 +48,8 @@ AUTO_RUN = frozenset({"ticket_start", "ticket_request_review"})
 
 
 def auto_run_set(tools: Mapping[str, Tool]) -> frozenset[str]:
-    """The tools of ``tools`` that ``auto_runnable`` can ever admit, by its own rule: each legal now and called
-    with no promoting argument (``execution`` for the two
+    """The tools of ``tools`` that ``auto_runnable`` can ever admit, by its own rule (called, never restated: the
+    review of E228's fourth PR, n2): each legal now and called with no promoting argument (``execution`` for the two
     shipped steps). A promoting argument only raises a class, never lowers it, so a call with one is never
     auto-runnable."""
     return frozenset(name for name, t in tools.items() if auto_runnable(t, AVAILABLE, effective_class(t)))

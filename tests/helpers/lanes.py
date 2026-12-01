@@ -20,6 +20,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from evidence_files import LANE_REPORT_SCHEMA
+
+
+def _atomic_write(path: Path, data: str | bytes) -> None:
+    """``aew.util.atomic_write``, imported when a report is written, not when this module loads: the nightly's planning
+    jobs (``tools/ci/shard_plan.py --reference``, the flake queue) import this module with PyYAML and pytest alone, and
+    AEW is not installed there (nightly runs 2026-11-23, ``ModuleNotFoundError: No module named 'aew'``)."""
+    from aew.util import atomic_write
+
+    atomic_write(path, data)
+
 
 LANES = ("fast", "integration", "acceptance", "regression", "adversarial", "serial", "live", "vertical", "discovery")
 LIVE_DIR = "tests/live/"
@@ -31,7 +42,7 @@ VERTICAL_PATH = "tests/acceptance/test_vertical_path.py"
 # lane's collection the same way, collected only by `--lane discovery` or when named on the command line.
 DISCOVERY_DIR = "tests/discovery/"
 LANE_KEY = pytest.StashKey[str]()
-REPORT_SCHEMA = "aew/lane-report/v1"
+REPORT_SCHEMA = LANE_REPORT_SCHEMA  # owned by evidence_files, which the evidence check reads without pytest
 DURATIONS_SCHEMA = "aew/test-durations/v1"
 # `aew` processes each test started through the test helper (`conftest.run_aew`), by node id: the cost record's
 # "CLI calls per test" (CI redesign P4, register E43). Counted in the process that runs the test, carried to the
@@ -224,6 +235,7 @@ class LanePlugin:
         self.collected: list[str] = []
         self.lanes: dict[str, str] = {}  # every collected test's lane: assurance requires only the tier's lanes (P1)
         self.phases: dict[str, dict[str, str]] = {}
+        self.failures: dict[str, list[dict[str, str]]] = {}
         self.durations: dict[str, float] = {}
         self.cli_calls: dict[str, int] = {}
         self.started = time.perf_counter()
@@ -237,14 +249,21 @@ class LanePlugin:
 
     # ------------------------------------------------------------------ selection
 
-    def _load_durations(self) -> dict[str, float]:
+    def _shard_table(self) -> dict[str, Any]:
         path = Path(self.config.getoption("aew_durations_file") or self.root / "tests" / "durations.json")
         if not path.exists():
             return {}
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("schema") != DURATIONS_SCHEMA:
             raise pytest.UsageError(f"{path}: expected schema {DURATIONS_SCHEMA}")
-        return durations_for(sys.platform, data)
+        return data
+
+    def _windows_omitted(self, table: Mapping[str, Any]) -> set[str]:
+        if (sys.platform == "win32" and self.lane in {"integration", "regression"}
+                and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+                and self.config.getoption("aew_durations_file")):
+            return set(table.get("windows_omitted", []))
+        return set()
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_collection_modifyitems(self, config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -265,7 +284,11 @@ class LanePlugin:
         keep = [i for i in items if self.lane is None or lanes[i.nodeid] == self.lane]
         if self.shard:
             k, n = self.shard
-            mine = set(partition([i.nodeid for i in keep], self._load_durations(), n)[k - 1])
+            table = self._shard_table()
+            omitted = self._windows_omitted(table)
+            if omitted:
+                keep = [item for item in keep if item.nodeid.split("::", 1)[0] not in omitted]
+            mine = set(partition([i.nodeid for i in keep], durations_for(sys.platform, table), n)[k - 1])
             keep = [i for i in keep if i.nodeid in mine]
         for item in items:
             item.stash[LANE_KEY] = lanes[item.nodeid]
@@ -300,6 +323,46 @@ class LanePlugin:
         for name, value in report.user_properties:
             if name == CLI_CALLS_PROPERTY and report.when == "teardown":
                 self.cli_calls[report.nodeid] = int(value)
+        if report.failed:
+            self._record_failure(report, report.when)
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        if report.failed:
+            self._record_failure(report, "collect")
+
+    def _record_failure(self, report: pytest.TestReport | pytest.CollectReport, phase: str) -> None:
+        if not self.report_path or _is_worker(self.config):
+            return
+        # Reuse pytest's rendered representation. xdist forwards failed collection and test reports to this controller.
+        from bounds import CHEAP_FILE
+
+        node = report.nodeid
+        text = str(report.longrepr) if report.longrepr is not None else ""
+        location = getattr(report.longrepr, "reprcrash", None)
+        if location:
+            crash = f"{location.path}:{location.lineno}: {location.message.splitlines()[0] if location.message else ''}"
+        else:
+            # Collection and native-worker reports sometimes carry just a rendered message.
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            crash = next((line.removeprefix("E   ").strip() for line in reversed(lines) if line.startswith("E   ")),
+                         lines[0] if lines else "")
+        failure = {"phase": phase, "crash": crash[:CHEAP_FILE], "longrepr": text}
+        raw = text.encode("utf-8", "replace")
+        if len(raw) > CHEAP_FILE:  # the ordinary autopsy's per-file allowance also bounds inline lane evidence
+            digest = hashlib.sha256((node + "\0" + phase).encode() + raw).hexdigest()
+            overflow = Path("failures", f"{digest}.txt")
+            target = Path(self.report_path).parent / overflow
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(target, raw)
+            cut = "\n[full failure in " + overflow.as_posix() + "]\n"
+            half = (CHEAP_FILE - len(cut)) // 2
+            failure.update(longrepr=raw[:half].decode("utf-8", "ignore") + cut + raw[-half:].decode("utf-8", "ignore"),
+                           overflow=overflow.as_posix())
+        failures = self.failures.setdefault(node, [])
+        if phase == "collect" and failure in failures:
+            return  # xdist can forward equivalent rendered collection errors from several workers
+        failures.append(failure)
+        self._write_report(None)
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_testnodedown(self, node: Any, error: Any) -> None:
@@ -316,6 +379,8 @@ class LanePlugin:
         """What the session itself writes, and may write inside the checkout: the reports, and the directory a failed
         harness test's evidence is copied to (everything under it; #136 review, F4)."""
         outs = [self.report_path, getattr(self.config.option, "xmlpath", None)]
+        if self.report_path:
+            outs.append(Path(self.report_path).parent / "failures")
         import harness_diagnostics
 
         outs.append(harness_diagnostics.evidence_dir(self.config))  # None when there is nowhere to copy to
@@ -330,6 +395,12 @@ class LanePlugin:
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
         if _is_worker(self.config):
             return
+        if (session.exitstatus == pytest.ExitCode.NO_TESTS_COLLECTED and sys.platform == "win32"
+                and self.shard and self.lane in {"integration", "regression"} and self.collected):
+            # A selected subset can leave an empty shard. Assurance checks all required node IDs across the run.
+            omitted = self._windows_omitted(self._shard_table())
+            if any(lane == self.lane and nid.split("::", 1)[0] in omitted for nid, lane in self.lanes.items()):
+                session.exitstatus = pytest.ExitCode.OK
         if self.guard_before is not None:
             changes = describe_change(self.guard_before, _checkout_state(self.root, self._own_outputs()))
             if changes:
@@ -344,7 +415,9 @@ class LanePlugin:
         if self.report_path:
             self._write_report(int(session.exitstatus))
 
-    def _write_report(self, exitstatus: int) -> None:
+    def _write_report(self, exitstatus: int | None) -> None:
+        from session_deadline import DEADLINE_EXIT
+
         xdist = self.config.getoption("numprocesses", None) if self.config.pluginmanager.hasplugin("xdist") else None
         report = {
             "schema": REPORT_SCHEMA,
@@ -356,17 +429,21 @@ class LanePlugin:
             "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1),
             "xdist_workers": xdist,
             "exitstatus": exitstatus,
+            # The deadline can kill a worker while leaving the controller alive to run sessionfinish.
+            "complete": exitstatus not in (None, DEADLINE_EXIT),
             "wall_s": round(time.perf_counter() - self.started, 2),
             "job_remaining_s": self.job_remaining_s,
             "collected": sorted(self.collected),
             "lanes": dict(sorted(self.lanes.items())),
-            "results": {nid: {"outcome": outcome_of(ph), "duration": round(self.durations.get(nid, 0.0), 3)}
-                        for nid, ph in sorted(self.phases.items())},
+            "results": {nid: {"outcome": outcome_of(self.phases[nid]) if nid in self.phases else "error",
+                              "duration": round(self.durations.get(nid, 0.0), 3),
+                              **({"failures": self.failures[nid]} if nid in self.failures else {})}
+                        for nid in sorted(self.phases.keys() | self.failures.keys())},
             "cli_calls": dict(sorted(self.cli_calls.items())),
         }
         path = Path(self.report_path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+        _atomic_write(path, json.dumps(report, indent=1) + "\n")
 
 
 @pytest.fixture(autouse=True)

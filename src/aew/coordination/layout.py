@@ -33,10 +33,16 @@ IDEMPOTENCY_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")  # an explicit id; a 
 DERIVED_ID_PREFIX = "sha256:"
 
 
+def threads_rel(work_id: str) -> str:
+    """The directory of a unit's threads, one per invocation (:func:`thread_rel`): an independent role's sandbox
+    withholds it whole (``layout.for_run``), as each thread holds another party's account of the same work."""
+    return f"work/{work_id}/{COORDINATION_DIR}"
+
+
 def thread_rel(work_id: str, invocation: str) -> str:
     """One append-only thread per invocation, under its unit: outside control state and every run
     directory, so a contained worker cannot write it."""
-    return f"work/{work_id}/{COORDINATION_DIR}/{invocation}.jsonl"
+    return f"{threads_rel(work_id)}/{invocation}.jsonl"
 
 
 def message_id(invocation: str, seq: int) -> str:

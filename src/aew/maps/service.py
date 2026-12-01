@@ -1,7 +1,7 @@
 """What the ``aew map`` commands do (plan §4.4; ADR-0015). The CLI only parses and renders.
 
 * ``generate`` is Lead-authenticated (it writes under ``.aew/``): the current Lead's credential, checked against the
-  control state it only reads. It never takes ``--expect-rev`` and never commits a control transition: selection is
+  control state it only reads. It never commits a control transition: selection is
   a compare-and-set on the map registry's own revision (T5-INV-11).
 * ``select-architecture`` (Lead-authenticated, register F22.1 plan §5.2) records an existing discovery-evidence id
   as the architecture navigation reference. Selection asserts nothing about the record's content (design v0.5 §10),
@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -29,11 +31,12 @@ from aew.errors import (
     UsageError,
     ValidationFailed,
 )
+from aew.maps import EVIDENCE_CLASS, gitobjects, query, rules, store, structural
 from aew.maps import freshness as F
-from aew.maps import gitobjects, rules, store, structural
 from aew.maps.canonical import seal
+from aew.util import atomic_write, utc_now
 
-ENVELOPE = ("schema", "source_revision", "source_tree", "object_format", "generator", "artifact_sha256")
+ENVELOPE = query.ENVELOPE
 
 
 def identity() -> dict[str, Any]:
@@ -65,6 +68,20 @@ def _default_commit(engine: Any) -> str:
     if not commit:
         raise UsageError(f"the authoritative branch {engine.authoritative_branch!r} has no commit; pass --commit")
     return commit
+
+
+def read_context(engine: Any, *, commit: str | None = None, work: str | None = None,
+                 recipient: dict[str, Any] | None = None, arguments: str = query.FLAGS,
+                 symbols: bool = False) -> query.Context:
+    """The Lead's and the operator's map read context (register F15.8): ``commit``, else the authoritative head, and
+    with ``work`` that Ticket's scope paths. ``aew map show --scope ticket``, ``aew map search`` and the Lead's typed
+    ``map`` tool (PR A2) all read here, so they answer at the same basis; a worker's basis is its invocation's
+    (``harness_ops.map_read_basis``). ``arguments``: how its refusals name an argument (``query.argument``)."""
+    scope_paths = tuple(engine.work_scope_paths(work)) if work else ()
+    return query.Context(repo_root=engine.repo_root, aew_root=engine.aew_root, commit=commit or _default_commit(engine),
+                         chosen_by=query.EXPLICIT if commit else query.AUTHORITATIVE_HEAD,
+                         recipient=recipient or query.CLI_RECIPIENT, workspace=engine.repo_root,
+                         scope_paths=scope_paths, arguments=arguments, symbols=symbols)
 
 
 def _entry(record: dict[str, Any], sha: str, root: str) -> dict[str, Any]:
@@ -102,7 +119,9 @@ def generate(engine: Any, *, token: str, commit: str | None = None, select: bool
     # handoff or takeover committed during generation refuses the write and the selection (ADR-0015 D4).
     _lead_actor(engine, token, committed=True)
     sha, root = store.write_artifact(engine.aew_root, record)
-    result: dict[str, Any] = {"ok": True, "root": sha, "path": f"{engine.aew_root.name}/{root}",
+    forget_failure(engine.aew_root)  # a dispatch at the failed base tries again
+    result: dict[str, Any] = {"ok": True, "root": sha, "evidence_class": EVIDENCE_CLASS,
+                              "path": f"{engine.aew_root.name}/{root}",
                               "source_revision": record["source_revision"], "source_tree": record["source_tree"],
                               "generator": record["generator"], "limits": record["limits"], "selected": False}
     try:
@@ -181,6 +200,35 @@ def _select_step(engine: Any) -> str:
 # control lock while it builds the pack, so a repository past it keeps its STALE map with the line that says why,
 # instead of holding every other writer for longer.
 REFRESH_S = 10.0
+# The last refresh at dispatch that failed: its base, the generator it ran, why and how long it took. A later dispatch
+# at the same base, by the same generator, reads it here and does not try again, so a repository the bound can't cover
+# (or a failure that recurs the same way) costs one dispatch REFRESH_S, not every one. A refresh that succeeds, at
+# dispatch or by `aew map generate`, removes it; a new base never matches it. Local, like the rest of local/maps/.
+REFRESH_FAILED_REL = f"{store.MAPS_REL}/refresh-failed.json"
+
+
+def _failed_before(aew_root: Path, base: str, generator: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        doc = json.loads((aew_root / REFRESH_FAILED_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (isinstance(doc, dict) and doc.get("base") == base and doc.get("generator") == generator
+            and isinstance(doc.get("failed"), str) and isinstance(doc.get("seconds"), int | float)):
+        return doc
+    return None
+
+
+def _remember_failure(aew_root: Path, base: str, generator: dict[str, Any], failed: str, seconds: float) -> None:
+    path = aew_root / REFRESH_FAILED_REL
+    with contextlib.suppress(OSError):  # a record that can't be written only means the next dispatch tries again
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, json.dumps({"base": base, "generator": generator, "failed": failed, "seconds": seconds,
+                                       "at": utc_now()}, sort_keys=True) + "\n")
+
+
+def forget_failure(aew_root: Path) -> None:
+    with contextlib.suppress(OSError):
+        (aew_root / REFRESH_FAILED_REL).unlink(missing_ok=True)
 
 
 def refresh_at_dispatch(aew_root: Path, repo_root: Path, base: str, *, actor: dict[str, Any], select: bool,
@@ -193,7 +241,9 @@ def refresh_at_dispatch(aew_root: Path, repo_root: Path, base: str, *, actor: di
     stored for ``base`` by this generator is used as it is (``store.find_structural``): a base that is not the head is
     never selected, so the next dispatch at it, in any process, finds its map there instead of making it again.
 
-    Returns ``{"record", "sha256", "root", "selected", "seconds"}``, or ``{"failed": <reason>, "seconds"}``. Never
+    Returns ``{"record", "sha256", "root", "selected", "seconds"}``, or ``{"failed": <reason>, "seconds"}``, with
+    ``"remembered": True`` when an earlier dispatch's failure at this base by this generator was read instead of trying
+    again (``REFRESH_FAILED_REL``). Never
     raises: a map never refuses or breaks the dispatch it would have helped (T5-INV-01). ``limit`` bounds the whole
     call: the scan, the generation's git processes and the wait for the registry lock. Two dispatches cannot race
     here (the control lock serialises them, and the second finds the first's map); an ``aew map generate --select``
@@ -202,10 +252,15 @@ def refresh_at_dispatch(aew_root: Path, repo_root: Path, base: str, *, actor: di
     limit = REFRESH_S if limit is None else limit
     start = time.monotonic()
     deadline = start + limit
+    generator = None
     try:
+        generator = identity()
+        before = _failed_before(aew_root, base, generator)
+        if before is not None:
+            return {"failed": before["failed"], "seconds": before["seconds"], "remembered": True}
         registry = store.read_registry(aew_root) if select else None
         expect = store.revision_of(registry)
-        found = store.find_structural(aew_root, source_revision=base, generator=identity(), deadline=deadline)
+        found = store.find_structural(aew_root, source_revision=base, generator=generator, deadline=deadline)
         if found is not None:
             sha, record = found
             root = store.artifact_rel(sha)
@@ -222,6 +277,7 @@ def refresh_at_dispatch(aew_root: Path, repo_root: Path, base: str, *, actor: di
                 selected = True
             except (StaleRevision, LockTimeout):  # another selection landed, or holds the lock past the time left:
                 pass  # it stands, and this pack pins the map it has, which is correct for its base
+        forget_failure(aew_root)
         return {"record": record, "sha256": sha, "root": root, "selected": selected, "reused": found is not None,
                 "seconds": round(time.monotonic() - start, 2)}
     except Exception as exc:  # the pack keeps the map it had, with the line that says why
@@ -229,7 +285,10 @@ def refresh_at_dispatch(aew_root: Path, repo_root: Path, base: str, *, actor: di
         # a blob read the deadline's watchdog stopped fails as a broken pipe, not as a timeout: the clock says which
         over = details.get("reason") == "timeout" or time.monotonic() - start >= limit
         reason = "timeout" if over else str(getattr(exc, "code", type(exc).__name__))
-        return {"failed": reason, "seconds": round(time.monotonic() - start, 2)}
+        seconds = round(time.monotonic() - start, 2)
+        if generator is not None:
+            _remember_failure(aew_root, base, generator, reason, seconds)
+        return {"failed": reason, "seconds": seconds}
 
 
 DISCOVERY = "discovery_record"
@@ -308,14 +367,6 @@ def _registry_revision(aew_root: Path) -> tuple[dict[str, Any] | None, str]:
     return registry, store.revision_of(registry)
 
 
-def _section(record: dict[str, Any], name: str | None) -> dict[str, Any]:
-    if name is None:
-        return record
-    if name not in structural.SECTIONS:
-        raise UsageError(f"no section {name!r}; the sections are {', '.join(structural.SECTIONS)}")
-    return {**{k: record[k] for k in ENVELOPE}, "sections": {name: record["sections"][name]}}
-
-
 def show(engine: Any, *, commit: str | None = None, root: str | None = None,
          section: str | None = None) -> dict[str, Any]:
     against = commit or _default_commit(engine)
@@ -329,10 +380,13 @@ def show(engine: Any, *, commit: str | None = None, root: str | None = None,
             return {"ok": True, "status": found.status, "reason": found.reason, "map_revision": revision,
                     **_architecture_field(engine, registry)}
         record = found.record
-    return {"ok": True, "status": "AVAILABLE", "root": record["artifact_sha256"],
+    # ``commit`` is what the map's freshness is compared against, never a map of it: a map of another commit is
+    # `aew map generate --commit` (stored) or `aew map diff --commit` (in memory). The class is the reader's label,
+    # the same selected or not (A-14 P01-37, P01-38; register E293).
+    return {"ok": True, "status": "AVAILABLE", "root": record["artifact_sha256"], "evidence_class": EVIDENCE_CLASS,
             "selected": record["artifact_sha256"] == selected_sha, "map_revision": revision,
             "freshness": F.freshness(engine.repo_root, record, against, identity()),
-            **_architecture_field(engine, registry), "record": _section(record, section)}
+            **_architecture_field(engine, registry), "record": query.record_section(record, section)}
 
 
 def _architecture_field(engine: Any, registry: dict[str, Any] | None) -> dict[str, Any]:
@@ -370,6 +424,8 @@ def diff(engine: Any, operands: list[tuple[str, str]]) -> dict[str, Any]:
             continue
         fields = {k: _diff_value(x.get(k), y.get(k)) for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k)}
         sections[name] = {"changed": True, "fields": fields}
-    return {"ok": True, "a": {k: a[k] for k in ("artifact_sha256", "source_revision", "source_tree")},
+    # Every map read is labelled with its class, a diff of generated-in-memory records included (the review of #567, m1)
+    return {"ok": True, "evidence_class": EVIDENCE_CLASS,
+            "a": {k: a[k] for k in ("artifact_sha256", "source_revision", "source_tree")},
             "b": {k: b[k] for k in ("artifact_sha256", "source_revision", "source_tree")},
             "identical": a["artifact_sha256"] == b["artifact_sha256"], "envelope": envelope, "sections": sections}

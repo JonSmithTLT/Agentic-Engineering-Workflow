@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from aew.errors import HarnessIncompatible, UsageError
+from aew.harness import agentenv
 from aew.harness.contract import LaunchContract
 from aew.harness.opencode import adapter, capabilities, lead, projection
 
@@ -101,13 +102,13 @@ def test_lead_projection_messaging_golden():
     ("linux", "opencode", True), ("win32", "opencode", False), ("linux", "codex", False)])
 def test_worker_preamble_offers_wait_only_on_the_qualified_harness_platform(monkeypatch, platform, harness, supported):
     from aew.harness import wait_binding
-    from aew.harness.contract import preamble
+    from aew.harness.contract import run_rules
 
     monkeypatch.setattr(wait_binding.sys, "platform", platform)
     c = contract()
     c.extra["coordination"] = {"messaging": "enabled"}
     c.execution_profile["harness"] = harness
-    text = preamble(c)
+    text = "\n".join(run_rules(c))
     assert ("`aew message wait`" in text) == supported
     if not supported:
         assert "Reply and end your turn." in text and "--timeout" not in text and "WAIT_UNSUPPORTED" not in text
@@ -320,6 +321,65 @@ def test_something_that_is_not_openapi_is_refused():
     assert capabilities.problems("<html>") and capabilities.problems({"paths": None})
 
 
+# ---------------------------------------------------------------------------------------------- the binary
+
+
+@pytest.fixture
+def desktop(tmp_path, monkeypatch):
+    """A Windows machine with OpenCode Desktop and no OpenCode on PATH: its ``cli`` folder, to fill."""
+    monkeypatch.setattr(adapter.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(adapter.shutil, "which", lambda _name: None)
+    monkeypatch.delenv(adapter.BIN_ENV, raising=False)
+    return tmp_path / "ai.opencode.desktop" / "cli"
+
+
+def cli_in(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    binary = folder / "opencode-cli.exe"
+    binary.write_bytes(b"")
+    return binary
+
+
+PINNED = capabilities.TESTED_VERSIONS[0]
+
+
+def test_the_desktops_cli_is_found_in_the_folder_2_2_6_names_for_its_version_and_architecture(desktop):
+    """Register E235: Desktop 2.2.6 keeps its CLI in ``cli\\2.2.6-x64``, the real folder name, and with neither name
+    on PATH ``aew opencode`` said there was no OpenCode binary."""
+    assert PINNED == "2.2.6"  # the folder below is that version's own; a new pin brings its own folder name here
+    binary = cli_in(desktop / "2.2.6-x64")
+    assert adapter.default_binary() == binary
+    assert adapter.binary_command() == [str(binary)]  # what every launch and `aew opencode` start
+
+
+def test_the_desktops_cli_in_a_folder_named_for_the_version_alone_is_still_found_and_comes_first(desktop):
+    suffixed = cli_in(desktop / f"{PINNED}-{adapter.DESKTOP_CLI_ARCHITECTURES[0]}")
+    assert adapter.default_binary() == suffixed
+    plain = cli_in(desktop / PINNED)  # the layout before 2.2.6
+    assert adapter.default_binary() == plain
+
+
+@pytest.mark.parametrize("other", [
+    f"{PINNED}0-x64", f"1{PINNED}-x64", "2.2.7-x64", f"{PINNED}x64", "9.9.9",  # another version
+    f"{PINNED}-rc.1-x64", f"{PINNED}-beta", f"{PINNED}-evil", f"{PINNED}-x64-old", f"{PINNED}-",  # another suffix
+    f"{PINNED}-arm64",  # an architecture name nobody has seen the Desktop use
+])
+def test_a_folder_of_another_version_a_pre_release_or_an_unseen_suffix_is_never_taken_for_the_pin(desktop, other):
+    assert adapter.DESKTOP_CLI_ARCHITECTURES == ("x64",)  # a name added there has its folder planted above first
+    cli_in(desktop / other)
+    assert adapter.default_binary() is None
+    with pytest.raises(HarnessIncompatible, match="no OpenCode binary"):
+        adapter.binary_command()
+
+
+def test_a_machine_with_no_desktop_folder_falls_back_to_path(desktop, monkeypatch, tmp_path):
+    on_path = tmp_path / "opencode-cli.exe"
+    monkeypatch.setattr(adapter.shutil, "which", lambda name: str(on_path) if name == "opencode-cli" else None)
+    assert not desktop.exists()
+    assert adapter.default_binary() == on_path
+
+
 # ---------------------------------------------------------------------------------------------- environments
 
 
@@ -338,7 +398,7 @@ def test_the_server_gets_basics_named_provider_variables_and_private_state(tmp_p
     assert adapter.server_env({**base_env(), "SHELL": "/bin/bash"}, tmp_path, provider_env=[], config={},
                               password="p")["SHELL"] == "/bin/bash"  # OpenCode picks the agent's shell from it
     assert not {"OPENAI_API_KEY", "GITHUB_TOKEN", "AEW_HARNESS_ADAPTERS", "AEW_LEAD_TOKEN"} & set(env)
-    assert env["OPENCODE_PASSWORD"] == "pw2" and env["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+    assert env["OPENCODE_PASSWORD"] == "pw2" and [env[n] for n in capabilities.PROJECT_CONFIG_SWITCHES] == ["1", "1"]
     assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == {"a": 1}
     for kind in ("CONFIG", "DATA", "STATE", "CACHE"):
         assert Path(env[f"XDG_{kind}_HOME"]).parent == tmp_path
@@ -362,13 +422,28 @@ def test_the_lead_tui_environment_has_no_credential_and_no_provider_key():
     assert not {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "AEW_LEAD_TOKEN", "AEW_HARNESS_ADAPTERS",
                 "OPENCODE_PASSWORD"} & set(env)
     assert env["XDG_CONFIG_HOME"] == "/c" and env["OPENCODE_CONFIG"] == "/cfg/opencode.json"
-    assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == projection.lead_config(tools={"placed": False, "tools": []})
+    # The host's own Lead: on Windows, its shell is PowerShell (E367)
+    assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == projection.lead_config(tools={"placed": False, "tools": []},
+                                                                                powershell=sys.platform == "win32")
     assert json.loads(env["OPENCODE_CONFIG_CONTENT"])["experimental"]["policies"] == [
         {"action": "provider.use", "resource": "opencode", "effect": "deny"},
         {"action": "provider.use", "resource": "opencode-go", "effect": "deny"}]  # the designer's ruling, 2026-11-06
     assert "opencode" not in json.loads(env["OPENCODE_CONFIG_CONTENT"]).get("providers", {})  # never switched on
     assert env["PATH"].split(os.pathsep)[0] == os.path.dirname(sys.executable)
     assert lead.tui_env(base_env(), provider_env=["ANTHROPIC_API_KEY"])["ANTHROPIC_API_KEY"] == "sk-ant-secret"
+
+
+def test_only_a_lead_whose_shell_is_powershell_is_told_its_form_and_a_contained_one_never_is():
+    """E367: the quoted heredoc the guide's core names is POSIX shell's. A Lead on Windows is told PowerShell's form,
+    and no other Lead pays for the line; a contained Lead runs on Linux, so it never gets it, whatever is asked."""
+    def system(**kw: Any) -> str:
+        return projection.lead_config("GUIDE", **kw)["agents"][projection.LEAD_AGENT]["system"]
+
+    assert projection.POWERSHELL in system(powershell=True).splitlines()
+    assert projection.POWERSHELL not in system() and projection.POWERSHELL not in projection.LEAD_SYSTEM
+    label = {"filesystem": "os_readonly_roots", "network": {"mode": "isolated"}}
+    assert system(contained=label, powershell=True) == system(contained=label)
+    assert "`@'` ... `'@ | aew ...`" in projection.POWERSHELL  # the here-string, piped in
 
 
 def no_proxy_of(env: dict[str, str]) -> list[str]:
@@ -417,6 +492,49 @@ def test_without_a_proxy_the_harness_environment_gains_no_no_proxy(tmp_path):
 def test_the_lead_refuses_to_pass_aew_variables_missing_ones_or_credentials(name):
     with pytest.raises(UsageError):
         lead.tui_env({**base_env(), "SNEAKY": CREDENTIAL}, provider_env=[name])
+
+
+# Both of the names OpenCode 2.2.6 reads for its project-config switch (register E35): the first, when set at all, is
+# the one it reads, so either left to the operator's environment would decide what loads.
+OVERRIDES = {name: "0" for name in (*capabilities.PROJECT_CONFIG_SWITCHES, "OPENCODE_DISABLE_AUTOUPDATE")}
+
+
+def test_both_project_config_switches_are_1_in_every_opencode_environment_whatever_provider_env_holds(
+        tmp_path, monkeypatch):
+    """The switches are set last: even were the refusal of a harness variable in provider_env gone, a provider
+    variable passed through could not change them. Nor can the operator's environment, which never reaches OpenCode
+    by name."""
+    base = {**base_env(), **OVERRIDES}
+    built = [adapter.server_env(base, tmp_path, provider_env=["ANTHROPIC_API_KEY"], config={}, password="p"),
+             lead.tui_env(base, provider_env=["ANTHROPIC_API_KEY"])]
+    monkeypatch.setattr(agentenv, "provider_env_problem", lambda name, env: None)  # the refusal, bypassed
+    built += [adapter.server_env(base, tmp_path, provider_env=[*OVERRIDES], config={}, password="p"),
+              lead.tui_env(base, provider_env=[*OVERRIDES])]
+    for env in built:
+        assert {n: env[n] for n in OVERRIDES} == capabilities.FIXED_SWITCHES == {n: "1" for n in OVERRIDES}
+
+
+@pytest.mark.parametrize("name", [*capabilities.PROJECT_CONFIG_SWITCHES, "OPENCODE_CONFIG", "opencode_config_dir"])
+def test_an_opencode_variable_in_provider_env_is_refused_naming_it_and_what_to_do(tmp_path, name):
+    base = {**base_env(), name: "0"}
+    assert agentenv.provider_env_problem(name, base) == agentenv.HARNESS_VARIABLE
+    [(named, why)] = agentenv.provider_env_problems([name], base)
+    assert named == name and "remove it from provider_env" in why
+    with pytest.raises(HarnessIncompatible) as refused:
+        adapter.server_env(base, tmp_path, provider_env=[name], config={}, password="p")
+    assert refused.value.details["reason"] == adapter.PROVIDER_ENV_UNUSABLE
+    assert refused.value.details["variables"] == [name]
+    with pytest.raises(UsageError) as usage:
+        lead.tui_env(base, provider_env=[name])
+    assert usage.value.details["variable"] == name
+
+
+def test_a_built_in_providers_opencode_key_is_still_a_provider_variable(tmp_path):
+    # OpenCode's own provider reads its key by an OPENCODE_ name (netns.PROVIDER_KEY_ENV): that one is passed
+    base = {**base_env(), "OPENCODE_API_KEY": "synthetic-not-a-key"}
+    assert agentenv.provider_env_problem("OPENCODE_API_KEY", base) is None
+    env = adapter.server_env(base, tmp_path, provider_env=["OPENCODE_API_KEY"], config={}, password="p")
+    assert env["OPENCODE_API_KEY"] == "synthetic-not-a-key"
 
 
 def test_the_lead_tui_never_attaches_to_another_server(tmp_path):

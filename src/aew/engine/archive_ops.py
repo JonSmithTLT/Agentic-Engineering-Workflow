@@ -39,6 +39,7 @@ from aew.history.store import History, annotation_rel, bundle_rel
 from aew.history.store import prewrite as prewrite_record
 from aew.knowledge import evidence as E
 from aew.knowledge.records import format_id
+from aew.maps import slices
 from aew.schemas import validate
 from aew.util import dump_yaml, load_yaml, parse_frontmatter, sha256_bytes, sha256_file, utc_now
 from aew.workspace import git, worktrees
@@ -75,6 +76,23 @@ def redact(value: Any) -> Any:
     return value
 
 
+def for_display(record: Any) -> Any:
+    """A historical record as the Lead's read views give it (`aew history show`, the history search index):
+    :func:`redact`, and every pinned pack as :func:`slices.for_lead` gives it, an invocation's ``pack`` and an archived
+    unit's ``invocations[*].pack``. The map slice's body is the worker's navigation, not the Lead's."""
+    shown = redact(record)
+    if not isinstance(shown, dict):
+        return shown
+    if "pack" in shown:
+        shown["pack"] = slices.for_lead(shown["pack"])
+    invocations = shown.get("invocations")
+    if isinstance(invocations, dict):
+        shown["invocations"] = {inv_id: {**inv, "pack": slices.for_lead(inv["pack"])}
+                                if isinstance(inv, dict) and "pack" in inv else inv
+                                for inv_id, inv in invocations.items()}
+    return shown
+
+
 def pinned_records(entry: dict[str, Any], raw: bytes,
                    closure: dict[str, dict[str, int]] | None = None) -> list[tuple[str, str]]:
     """The records an archived unit's bundle pins by path and hash, which a verification checks with the bundle
@@ -97,18 +115,22 @@ def pinned_records(entry: dict[str, Any], raw: bytes,
     doc = _yaml(entry, raw)
     if closure is not None and doc.get("schema") == LEGACY_ARCHIVE_SCHEMA:
         closure["legacy"][entry["id"]] = entry["seq"]
-    unit = doc["unit"]
+    return sorted(set(unit_pins(doc["unit"]) + [(e["path"], e["sha256"]) for e in doc.get("cited_evidence") or []]))
+
+
+def unit_pins(unit: dict[str, Any]) -> list[tuple[str, str]]:
+    """Files pinned directly by a committed work unit, whether hot or archived."""
     pins = []
     if unit.get("record") and unit.get("record_sha256"):
         pins.append((unit["record"], unit["record_sha256"]))
     pins += [(p["path"], p["sha256"]) for p in unit.get("plans") or [] if p.get("path") and p.get("sha256")]
     pins += [(e["path"], e["sha256"]) for e in unit.get("evidence") or [] if e.get("path") and e.get("sha256")]
-    pins += [(e["path"], e["sha256"]) for e in doc.get("cited_evidence") or []]
     if unit.get("completion_record") and unit.get("completion_sha256"):
         pins.append((unit["completion_record"], unit["completion_sha256"]))
     pins += [(s["path"], s["sha256"]) for s in unit.get("stage_intents") or []]  # its ended stages (M4-E E3)
     pins += [(d["path"], d["sha256"]) for d in unit.get("dispositions") or []]  # its dispositions (M4-E E5b)
     pins += [(c["path"], c["sha256"]) for c in (unit.get("policy") or {}).get("corrections") or []]  # ITEMS 55
+    pins += [(c["record"], c["sha256"]) for c in unit.get("scope_corrections") or []]  # its scope adds (E126)
     pins += [(p["seal"], p["sha256"]) for p in unit.get(coordination.UNIT_KEY) or []]  # its sealed threads (F9-A)
     return sorted(set(pins))
 

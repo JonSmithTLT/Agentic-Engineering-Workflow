@@ -12,6 +12,8 @@ from aew.cli import fields
 from aew.cli.commands import (
     _add_json,
     _add_lead,
+    _add_prior,
+    _approval_terminal,
     _engine,
     _lead_token,
     _read_text_arg,
@@ -65,10 +67,20 @@ def _dispose(a: argparse.Namespace) -> Any:
     from aew.surface.context import SurfaceContext
     from aew.surface.errors import AdapterInputError
 
-    arguments = {"expect_rev": a.expect_rev, "subject": a.subject, "choice": a.choice, "rationale": a.rationale,
+    arguments = {"subject": a.subject, "choice": a.choice, "rationale": a.rationale,
                  **({"follow_up": a.follow_up} if a.follow_up else {})}
+    engine = _engine(a)
+    binding = a.approval_digest
+    if _approval_terminal(a):
+        shown = engine.disposition_approval(a.subject)
+        print(f"Dispose of {a.subject}: {shown['subject']}\nShown SHA-256 {shown['digest']}",
+              file=sys.stderr, flush=True)
+        if binding is None:
+            binding = shown["digest"]
+    if binding is not None:
+        arguments["approval_digest"] = binding
     try:
-        return run.run_tool(_engine(a), SurfaceContext.outside_session(), "resolve", arguments, token=_lead_token(a))
+        return run.run_tool(engine, SurfaceContext.outside_session(), "resolve", arguments, token=_lead_token(a))
     except AdapterInputError as exc:
         err = UsageError(exc.message, **exc.details)
         err.code = exc.code  # the adapter's own code: an input error, never an engine refusal
@@ -83,8 +95,7 @@ def _add_launch(q: argparse.ArgumentParser) -> None:
 
 def _dispatch(args: argparse.Namespace, op: str, **kwargs: Any) -> Any:
     engine = _engine(args)
-    out = getattr(engine, op)(token=_lead_token(args), expect_rev=args.expect_rev,
-                              execution_profile=_execution(args), launch=args.launch, **kwargs)
+    out = getattr(engine, op)(token=_lead_token(args), execution_profile=_execution(args), launch=args.launch, **kwargs)
     return engine.launch_dispatched(out) if args.launch else out
 
 
@@ -121,9 +132,13 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("kind", choices=["ticket", "story", "epic"])
     q.add_argument("--title", required=True)
     q.add_argument("--class", dest="risk_class", type=int, required=True, choices=range(0, 5))
-    q.add_argument("--parent")
-    q.add_argument("--depends-on", action="append", default=[], metavar="ID[:mutating|evidence]")
+    q.add_argument("--parent", metavar="WORK-ID")
+    q.add_argument("--depends-on", action="append", default=[], metavar="WORK-ID[:mutating|evidence]")
     q.add_argument("--non-mutating", action="store_true", help="Ticket changes no source (evidence only)")
+    q.add_argument("--review-ref", metavar="REF",
+                   help="with --non-mutating: the deliverable is a review of this local branch, tag or remote-tracking "
+                        "ref (its full name is recorded now; its commit is pinned at each dispatch; AEW fetches "
+                        "nothing)")
     q.add_argument("--scope", action="append", default=[], metavar="GLOB",
                    help="an allowed change path glob, no wider than the change needs: Tickets run at once only "
                         "when their scopes cannot name the same file; repeat --scope for each "
@@ -154,13 +169,13 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--priority-reason", help="why this priority: `status` shows it beside the level")
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).work_create(
-        token=_lead_token(a), expect_rev=a.expect_rev, kind=a.kind, title=a.title, risk_class=a.risk_class,
+        token=_lead_token(a), kind=a.kind, title=a.title, risk_class=a.risk_class,
         mutating=not a.non_mutating, parent=a.parent, depends_on=a.depends_on, scope_paths=a.scope,
         goal_backwards=a.goal, contract=a.contract, mandatory_gates=a.mandatory_gate,
         min_descendant_class=a.min_descendant_class, rationale=a.rationale, external_refs=a.external_ref,
         body=_read_text_arg(a.body_file), card=a.card, acceptance_checks=a.acceptance_check,
         acceptance_inputs=a.acceptance_input, class0_assertions=a.class0_assert,
-        priority=a.priority, priority_reason=a.priority_reason))
+        priority=a.priority, priority_reason=a.priority_reason, review_ref=a.review_ref))
 
     q = wsub.add_parser("show")
     q.add_argument("work_id")
@@ -196,9 +211,9 @@ def register(sub: argparse._SubParsersAction) -> None:
                         "(a code typed back), and a Lead session is refused it")
     q.add_argument("--pin", action="store_true", help="pin the selection (Lead may replace only with --reason)")
     q.add_argument("--reason")
-    _add_lead(q)
-    q.set_defaults(handler=lambda a: _engine(a).work_staff(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, execute=a.execute, review=a.review,
+    _add_prior(q, "stored role-plan digest")
+    q.set_defaults(handler=lambda a: _bound_prior(a, "work_staff",
+        work_id=a.work_id, execute=a.execute, review=a.review,
         verify=a.verify, forbid=a.forbid, remove=a.remove, selected_by=a.by, pin=a.pin, reason=a.reason,
         authorization=operator_attribution(a.by, f"RECORD as YOUR selection: {_staffing(a)}")))
 
@@ -206,9 +221,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("work_id")
     q.add_argument("--to", required=True)
     q.add_argument("--reason")
-    _add_lead(q)
-    q.set_defaults(handler=lambda a: _engine(a).work_transition(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, to=a.to, reason=a.reason))
+    _add_prior(q, "from-state")
+    q.set_defaults(handler=lambda a: _bound_prior(a, "work_transition",
+        work_id=a.work_id, to=a.to, reason=a.reason))
 
     # ---- M2: non-mutating Tickets (ADR-0008) and the Story/Epic lifecycle (ADR-0007)
     q = wsub.add_parser("dispatch", help="READY -> ASSIGNED for a non-mutating Ticket: executor + observation (Lead)")
@@ -247,11 +262,11 @@ def register(sub: argparse._SubParsersAction) -> None:
                                                reason=a.reason))
     q = wsub.add_parser("move", help="move a unit under another parent (or none); recorded decision (Lead)")
     q.add_argument("work_id")
-    q.add_argument("--parent", required=True, help="new parent id, or `none`")
+    q.add_argument("--parent", required=True, metavar="WORK-ID", help="new parent id, or `none`")
     q.add_argument("--reason", required=True)
-    _add_lead(q)
-    q.set_defaults(handler=lambda a: _engine(a).work_move(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id,
+    _add_prior(q, "parent ID or none")
+    q.set_defaults(handler=lambda a: _bound_prior(a, "work_move",
+        work_id=a.work_id,
         parent=None if a.parent.lower() == "none" else a.parent, reason=a.reason))
     q = wsub.add_parser("promote", help="promote a Ticket to a Story (or to an Epic), preserving identity (Lead)")
     q.add_argument("work_id")
@@ -259,30 +274,28 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--title", required=True)
     q.add_argument("--reason", required=True)
     q.add_argument("--class", dest="risk_class", type=int, choices=range(0, 5))
-    _add_lead(q)
-    q.set_defaults(handler=lambda a: _engine(a).work_promote(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, to=a.to, title=a.title,
-        reason=a.reason, risk_class=a.risk_class))
+    _add_prior(q, "kind:parent (for example ticket:S-0001 or ticket:none)")
+    q.set_defaults(handler=_promote)
     q = wsub.add_parser("reclassify", help="raise a unit's risk class; recorded decision (Lead)")
     q.add_argument("work_id")
     q.add_argument("--class", dest="risk_class", type=int, required=True, choices=range(0, 5))
     q.add_argument("--reason", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).work_reclassify(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, risk_class=a.risk_class, reason=a.reason))
+        token=_lead_token(a), work_id=a.work_id, risk_class=a.risk_class, reason=a.reason))
     q = wsub.add_parser("depend", help="add/remove dependency edges; recorded decision (Lead)")
     q.add_argument("work_id")
-    q.add_argument("--add", action="append", default=[], metavar="ID[:mutating|evidence]")
-    q.add_argument("--remove", action="append", default=[], metavar="ID")
+    q.add_argument("--add", action="append", default=[], metavar="WORK-ID[:mutating|evidence]")
+    q.add_argument("--remove", action="append", default=[], metavar="WORK-ID")
     q.add_argument("--reason", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).work_depend(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, add=a.add, remove=a.remove,
+        token=_lead_token(a), work_id=a.work_id, add=a.add, remove=a.remove,
         reason=a.reason))
     q = wsub.add_parser("acknowledge-input", help="accept a stale source-bound input for the current commit (Lead)")
     q.add_argument("work_id")
     q.add_argument("--input", dest="evidence", required=True, help="the consumed record's evidence id")
-    q.add_argument("--from", dest="source", required=True, help="the Ticket that produced it")
+    q.add_argument("--from", dest="source", required=True, metavar="WORK-ID", help="the Ticket that produced it")
     q.add_argument("--reason", required=True, help="what was rechecked against the current source")
     _add_approval(q)
     q.set_defaults(handler=lambda a: _approved(a, "input.acknowledge", "work_acknowledge_input",
@@ -297,16 +310,17 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--reason", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).work_reconcile(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, to=a.to, reason=a.reason))
+        token=_lead_token(a), work_id=a.work_id, to=a.to, reason=a.reason))
 
     q = wsub.add_parser("dispose", help="dispose of a finding or claim policy marks requires_disposition, or of an "
                                         "anomaly (Lead; the typed `resolve` tool's CLI form)")
     q.add_argument("subject",
                    help="a finding <evidence>#<finding>, a claim <evidence>#claim-<n>, or an anomaly ANM-<n>")
     q.add_argument("--choice", required=True, choices=["accept_risk", "follow_up", "not_applicable"])
-    q.add_argument("--follow-up", dest="follow_up", help="with --choice follow_up: the Ticket that follows it up")
+    q.add_argument("--follow-up", dest="follow_up", metavar="WORK-ID",
+                   help="with --choice follow_up: the Ticket that follows it up")
     q.add_argument("--rationale", required=True, help="why (recorded with the disposition)")
-    _add_lead(q)
+    _add_approval(q)
     q.set_defaults(handler=_dispose)
 
     p = sub.add_parser("dispatch", help="the dispatch predicate (M4-A): what a dispatch would be decided now")
@@ -357,7 +371,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     _add_assurance(q)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).plan_propose(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, body=_read_text_arg(a.file),
+        token=_lead_token(a), work_id=a.work_id, body=_read_text_arg(a.file),
         reason=a.reason, affected_paths=a.affected, **_assurance(a)))
     q = psub.add_parser("lint", help="deterministic plan lint of a Ticket's accepted (or named) plan (read-only)")
     q.add_argument("work_id")
@@ -367,18 +381,35 @@ def register(sub: argparse._SubParsersAction) -> None:
     q = psub.add_parser("accept")
     q.add_argument("work_id")
     q.add_argument("--revision", type=int, required=True)
-    _add_lead(q)
+    _add_approval(q)
     q.set_defaults(handler=_plan_accept)
     q = psub.add_parser("adopt", help="propose a plan revision from an accepted Planner plan_proposal (Lead)")
     q.add_argument("work_id", help="the unit whose plan it becomes")
     q.add_argument("--evidence", required=True)
-    q.add_argument("--from", dest="source", required=True, help="the DONE planning Ticket that produced it")
+    q.add_argument("--from", dest="source", required=True, metavar="WORK-ID",
+                   help="the DONE planning Ticket that produced it")
     q.add_argument("--reason")
     _add_assurance(q)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).plan_adopt(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, evidence_id=a.evidence,
+        token=_lead_token(a), work_id=a.work_id, evidence_id=a.evidence,
         source=a.source, reason=a.reason, **_assurance(a)))
+    q = psub.add_parser("assess", help="dispatch an independent assessor of a unit's accepted plan revision (Lead; "
+                                      "once a revision's assessment counts, it is not assessed again)")
+    q.add_argument("work_id", help="the Ticket, Story or Epic whose accepted plan is assessed")
+    q.add_argument("--card", help="an assessor card (default: plan_assessor)")
+    _add_execution(q)
+    _add_launch(q)
+    _add_lead(q)
+    q.set_defaults(handler=lambda a: _dispatch(a, "plan_assess", work_id=a.work_id, card=a.card))
+    q = psub.add_parser("decide-assessment", help="settle a class dispute or dismiss a material finding (operator)")
+    q.add_argument("work_id")
+    q.add_argument("assessment")
+    q.add_argument("--reason", required=True)
+    choice = q.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--class", dest="risk_class", type=int, choices=range(1, 5))
+    choice.add_argument("--dismiss", metavar="FINDING")
+    q.set_defaults(handler=_decide_assessment)
     q = psub.add_parser("reconfirm", help="rebind an accepted plan after an ancestor's plan changed (Lead)")
     q.add_argument("work_id")
     q.add_argument("--reason", required=True)
@@ -387,6 +418,46 @@ def register(sub: argparse._SubParsersAction) -> None:
                                                reason=a.reason))
 
     _register_later_steps(sub)
+    _register_requirement_decisions(sub)
+
+
+def _register_requirement_decisions(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("requirements", help="review and decide the objective's recorded requirements")
+    rsub = p.add_subparsers(dest="requirements_cmd", required=True)
+    q = rsub.add_parser("show", help="show requirements, questions, and the Ticket's trace")
+    q.add_argument("work_id")
+    _add_json(q)
+    q.set_defaults(handler=lambda a: _engine(a).requirements_show(a.work_id))
+    q = rsub.add_parser("approve", help="approve this exact Class 2 requirements digest (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    _add_json(q)
+    q.set_defaults(handler=_requirements_approve)
+    q = rsub.add_parser("answer", help="answer a recorded requirements question (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    q.add_argument("question")
+    q.add_argument("--answer-file", required=True, action=fields.FileInput)
+    _add_json(q)
+    q.set_defaults(handler=_requirements_answer)
+
+
+def _requirements_approve(a: argparse.Namespace) -> Any:
+    engine = _engine(a)
+    current = engine.requirements_show(a.objective)
+    draft = current["draft"]
+    if draft is None or draft["digest"] != a.digest:
+        raise UsageError(f"{a.objective} has no current requirements baseline with that digest")
+    text = "\n".join(f"{item['id']} {item['text']}" for item in current["requirements"])
+    authorization = operator_attribution("operator", f"Approve {a.objective} requirements {a.digest}\n{text}")
+    return engine.requirements_approve(objective=a.objective, digest=a.digest, authorization=authorization)
+
+
+def _requirements_answer(a: argparse.Namespace) -> Any:
+    answer = _read_text_arg(a.answer_file)
+    authorization = operator_attribution("operator", f"Answer {a.objective} {a.question} for {a.digest}\n{answer}")
+    return _engine(a).requirements_answer(objective=a.objective, digest=a.digest, question_id=a.question,
+                                          answer=answer, authorization=authorization)
 
 
 def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
@@ -408,7 +479,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q.add_argument("--reason", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).invoke_cancel(
-        token=_lead_token(a), expect_rev=a.expect_rev, invocation=a.invocation, reason=a.reason))
+        token=_lead_token(a), invocation=a.invocation, reason=a.reason))
     q = isub.add_parser("show")
     q.add_argument("invocation")
     q.set_defaults(handler=lambda a: _engine(a).invoke_show(a.invocation))
@@ -418,9 +489,10 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q = xsub.add_parser("pack", help="(re)generate an invocation's pack from durable state")
     q.add_argument("invocation")
     q.set_defaults(handler=lambda a: _engine(a).context_pack(a.invocation))
-    q = xsub.add_parser("show", help="print an invocation's pack")
+    q = xsub.add_parser("show", help="print an invocation's pack; in a run, only the run's own")
     q.add_argument("invocation")
-    q.set_defaults(handler=lambda a: _engine(a).context_show(a.invocation))
+    q.add_argument("--section", help="print only the sections whose `##` heading starts with this text")
+    q.set_defaults(handler=lambda a: _engine(a).context_show(a.invocation, section=a.section))
 
     p = sub.add_parser("check", help="run a project-defined check as a bounded role")
     csub = p.add_subparsers(dest="check_cmd", required=True)
@@ -433,7 +505,8 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
 
     q = sub.add_parser("submit", help="submit role evidence (implementation report, review, verification)")
     q.add_argument("--kind", required=True, choices=["implementation_report", "review", "verification",
-                                                     "discovery_record", "research_record", "plan_proposal"])
+                                                     "discovery_record", "research_record", "plan_proposal",
+                                                     "plan_assessment", "ref_review"])
     q.add_argument("--file", required=True, help="Markdown with YAML frontmatter (file or - for stdin)")
     q.add_argument("--invocation-token", help=CREDENTIAL_OPTION_HELP)
     q.set_defaults(handler=_submit)
@@ -449,9 +522,9 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q.add_argument("invocation")
     q.add_argument("--replace", action="store_true",
                    help="relaunch even if the latest run may still be running (it loses its authority now)")
-    _add_lead(q)
-    q.set_defaults(handler=lambda a: _engine(a).harness_launch(
-        token=_lead_token(a), expect_rev=a.expect_rev, invocation=a.invocation, replace=a.replace))
+    _add_prior(q, "run ID or none")
+    q.set_defaults(handler=lambda a: _bound_prior(a, "harness_launch",
+        invocation=a.invocation, replace=a.replace))
     q = hsub.add_parser("status", help="runs, their local status and whether they still hold authority")
     q.add_argument("invocation", nargs="?")
     q.set_defaults(handler=lambda a: _engine(a).harness_status(a.invocation))
@@ -488,17 +561,20 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
                     "`turn-end` messages, one at each end of the agent's turn; a `next-step` message sent after a "
                     "`turn-end` one arrives first. A message is up to 1 MiB (4,000 characters when coordination "
                     "messaging is on). With messaging on, every send is recorded as a coordination message, and still "
-                    "wakes a held session; a report the worker submitted before receiving a message of either timing "
-                    "is not final until it submits again.")
+                    "wakes a held session. A message of either timing recorded before submission must be accounted "
+                    "for in a final report. A message recorded after submission leaves that report final and may "
+                    "produce a Lead advisory.")
     q.add_argument("run")
     src = q.add_mutually_exclusive_group(required=True)
     src.add_argument("--text")
     src.add_argument("--file", action=fields.FileInput, help="message file, or - for stdin")
     q.add_argument("--when", choices=list(WHEN_DELIVERY), default=DEFAULT_WHEN,
                    help="when the agent receives it: next-step (the default) or turn-end")
+    q.add_argument("--idempotency-id", help="a stable retry identity when coordination messaging is on")
     add_token(q)
     q.set_defaults(handler=lambda a: _engine(a).harness_send(
-        token=_lead_token(a), run=a.run, text=a.text if a.text is not None else _read_text_arg(a.file), when=a.when))
+        token=_lead_token(a), run=a.run, text=a.text if a.text is not None else _read_text_arg(a.file), when=a.when,
+        idempotency_id=a.idempotency_id))
     q = hsub.add_parser("interrupt", help="stop a run's current turn, keeping its session (Lead)")
     q.add_argument("run")
     add_token(q)
@@ -530,7 +606,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q.add_argument("--evidence", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).evidence_ingest(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, evidence_id=a.evidence))
+        token=_lead_token(a), work_id=a.work_id, evidence_id=a.evidence))
 
     p = sub.add_parser("review", help="Lead: ingest a review report")
     rsub = p.add_subparsers(dest="review_cmd", required=True)
@@ -539,7 +615,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q.add_argument("--evidence", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).review_ingest(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, evidence_id=a.evidence))
+        token=_lead_token(a), work_id=a.work_id, evidence_id=a.evidence))
 
     p = sub.add_parser("verify", help="Lead: ingest verification; classify failures")
     vsub = p.add_subparsers(dest="verify_cmd", required=True)
@@ -548,7 +624,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q.add_argument("--evidence", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).verify_ingest(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, evidence_id=a.evidence))
+        token=_lead_token(a), work_id=a.work_id, evidence_id=a.evidence))
     q = vsub.add_parser("classify", help="Lead-owned verification-failure classification (WC §8)")
     q.add_argument("work_id")
     q.add_argument("--as", dest="classification", required=True,
@@ -569,29 +645,65 @@ def _staffing(a: argparse.Namespace) -> str:
     return f"{a.work_id} " + (", ".join(parts) or "(no change)") + (" (pinned)" if a.pin else "")
 
 
+def _decide_assessment(a: argparse.Namespace) -> Any:
+    from aew import operator
+    from aew.errors import PermissionDenied
+    from aew.harness.event_spool import clean
+
+    engine = _engine(a)
+    shown = engine.plan_assessment_approval(a.work_id, a.assessment)
+    risk = shown["assessment"].get("risk_class") or {}
+    finding = clean(next((f["summary"] for f in shown["assessment"]["findings"] if f["id"] == a.dismiss), None))
+    choice = f"class {a.risk_class}" if a.risk_class is not None else f"dismiss finding {a.dismiss}: {finding}"
+    reply = operator.answer(f"Assessment {a.assessment} on {a.work_id} plan v{shown['plan_revision']['revision']}\n"
+                            f"Current Class {shown['class']}, assessor minimum {risk.get('minimum')}\n"
+                            f"{choice}\nApproval digest {shown['binding']}",
+                            purpose="record the disposition of this exact assessment")
+    if reply.authorization is None:
+        raise PermissionDenied("the operator declined the disposition")
+    return engine.plan_assessment_decide(work_id=a.work_id, assessment_id=a.assessment, reason=a.reason,
+                                         authorization=reply.authorization, risk_class=a.risk_class,
+                                         dismiss=a.dismiss, binding=shown["binding"])
+
+
 def _add_approval(parser: argparse.ArgumentParser) -> None:
     _add_lead(parser)
     parser.add_argument("--approval-digest", help="the digest shown in the last result")
 
 
 def _approved(a: argparse.Namespace, op: str, method: str, **kwargs: Any) -> Any:
-    from aew import operator, process_kind
-    from aew.harness.operator_client import lead_session_problem
-
     engine = _engine(a)
     token = _lead_token(a)
     binding = a.approval_digest
-    operator_here = (not getattr(a, "relayed", False) and lead_session_problem() is None
-                     and process_kind.kind() != process_kind.NON_WRITER and operator.has_terminal())
-    if operator_here and (op != "waive" or (a.gate and not a.finding)):
+    if _approval_terminal(a) and (op != "waive" or (a.gate and not a.finding)):
         shown = engine.approval_subject(a.work_id, op, gate=getattr(a, "gate", None),
                                         evidence=getattr(a, "evidence", None), source=getattr(a, "source", None))
         if shown:
             if binding is None:
                 binding = shown["digest"]
-            operator.authorize(f"{op} {a.work_id}: {shown['subject']}\nShown SHA-256 {shown['digest']}")
-    return getattr(engine, method)(token=token, expect_rev=a.expect_rev, work_id=a.work_id,
+            print(f"{op} {a.work_id}: {shown['subject']}\nShown SHA-256 {shown['digest']}",
+                  file=sys.stderr, flush=True)
+    return getattr(engine, method)(token=token, work_id=a.work_id,
                                    binding=binding, **kwargs)
+
+
+def _promote(a: argparse.Namespace) -> Any:
+    engine = _engine(a)
+    token = _lead_token(a)
+    prior = a.prior_value
+    if prior is None and _approval_terminal(a):
+        prior = engine.prior_value("work_promote", a.work_id)
+    return engine.work_promote(token=token, work_id=a.work_id, to=a.to,
+                               title=a.title, reason=a.reason, risk_class=a.risk_class, prior_value=prior)
+
+
+def _bound_prior(a: argparse.Namespace, method: str, **kwargs: Any) -> Any:
+    engine = _engine(a)
+    token = _lead_token(a)
+    prior = a.prior_value
+    if prior is None and _approval_terminal(a):
+        prior = engine.prior_value(method, kwargs.get("work_id") or kwargs["invocation"])
+    return getattr(engine, method)(token=token, prior_value=prior, **kwargs)
 
 
 def _plan_accept(a: argparse.Namespace) -> Any:
@@ -599,11 +711,12 @@ def _plan_accept(a: argparse.Namespace) -> Any:
     token = _lead_token(a)
     unit = engine.status(a.work_id)["work_unit"]
     shown = next((plan for plan in unit.get("plans", []) if plan["revision"] == a.revision), None)
-    binding = None
-    if shown and not getattr(a, "relayed", False) and sys.stderr.isatty():
-        binding = shown["sha256"]
-        print(f"Accept plan {shown['path']} (SHA-256 {binding})", file=sys.stderr, flush=True)
-    return engine.plan_accept(token=token, expect_rev=a.expect_rev, work_id=a.work_id, revision=a.revision,
+    binding = a.approval_digest
+    if shown and _approval_terminal(a):
+        if binding is None:
+            binding = shown["sha256"]
+        print(f"Accept plan {shown['path']} (SHA-256 {shown['sha256']})", file=sys.stderr, flush=True)
+    return engine.plan_accept(token=token, work_id=a.work_id, revision=a.revision,
                               binding=binding)
 
 
@@ -619,7 +732,7 @@ def _breaker_reset(a: argparse.Namespace) -> Any:
     authorization = operator.authorize("RESET the validation circuit breaker: automatic infrastructure retries of "
                                        f"post-integration validation resume ({a.reason})\n"
                                        f"Failures (SHA-256 {binding}):\n{failures or '  none'}")
-    return engine.integrate_breaker_reset(token=token, expect_rev=a.expect_rev, reason=a.reason,
+    return engine.integrate_breaker_reset(token=token, reason=a.reason,
                                           authorization=authorization, binding=binding)
 
 
@@ -631,19 +744,36 @@ def _custody(a: argparse.Namespace) -> Any:
     return _engine(a).custody_run(a.custodian, credential)
 
 
+def _publish(a: argparse.Namespace) -> Any:
+    engine = _engine(a)
+    token = _lead_token(a)
+    candidate = a.candidate
+    if _approval_terminal(a):
+        shown = (engine.status(a.work_id)["work_unit"].get("integration") or {}).get("candidate")
+        if shown is not None:
+            print(f"Publish {a.work_id}: candidate {shown}", file=sys.stderr, flush=True)
+            if candidate is None:
+                candidate = shown
+    return engine.integrate_publish(token=token, work_id=a.work_id, candidate=candidate)
+
+
 def _register_integration(sub: argparse._SubParsersAction) -> Any:
     p = sub.add_parser("integrate", help="Lead-controlled integration: validate, then publish by ref CAS")
     isub = p.add_subparsers(dest="integrate_cmd", required=True)
     for name, method, text in (
         ("prepare", "integrate_prepare", "commit the gated workspace and build the integration candidate"),
-        ("publish", "integrate_publish", "CAS-publish a validated candidate onto the authoritative branch"),
         ("reconcile", "integrate_reconcile", "finish an interrupted publish after inspecting git"),
     ):
         q = isub.add_parser(name, help=text)
         q.add_argument("work_id")
         _add_lead(q)
         q.set_defaults(handler=lambda a, m=method: getattr(_engine(a), m)(
-            token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id))
+            token=_lead_token(a), work_id=a.work_id))
+    q = isub.add_parser("publish", help="CAS-publish a validated candidate onto the authoritative branch")
+    q.add_argument("work_id")
+    q.add_argument("--candidate", help="bind the candidate commit shown in the last result")
+    _add_lead(q)
+    q.set_defaults(handler=_publish)
     # Checks-mode post-integration validation (M4-D5): deterministic, contained, under the entry's lease.
     q = isub.add_parser("validate", help="validate the candidate with the policy's post-integration checks (checks "
                                          "mode): no model, contained, under the lease")
@@ -655,7 +785,7 @@ def _register_integration(sub: argparse._SubParsersAction) -> Any:
                         "results, labelled with the containment they had, never evidence, never a state change")
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).integrate_validate(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, wait=a.wait, diagnostic=a.diagnostic))
+        token=_lead_token(a), work_id=a.work_id, wait=a.wait, diagnostic=a.diagnostic))
     # The integration custodian's own process (M4-E E6a; plan v3 §2.3): started by the engine right after a lease grant,
     # with its custody credential on stdin. It takes no Lead credential (never relayed: the Lead bridge runs only
     # Lead-authenticated commands) and refuses to run where a Lead session's environment is present (S3).
@@ -679,9 +809,8 @@ def _register_integration(sub: argparse._SubParsersAction) -> Any:
         q = isub.add_parser(name, help=text)
         q.add_argument("work_id")
         q.add_argument("--reason", required=True)
-        _add_lead(q)
-        q.set_defaults(handler=lambda a, m=method: getattr(_engine(a), m)(
-            token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, reason=a.reason))
+        _add_prior(q, "queue-entry state")
+        q.set_defaults(handler=lambda a, m=method: _bound_prior(a, m, work_id=a.work_id, reason=a.reason))
     q = isub.add_parser("reorder", help="move a queue entry ahead of another, or to the front")
     q.add_argument("work_id")
     where = q.add_mutually_exclusive_group(required=True)
@@ -690,5 +819,5 @@ def _register_integration(sub: argparse._SubParsersAction) -> Any:
     q.add_argument("--reason", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).integrate_reorder(
-        token=_lead_token(a), expect_rev=a.expect_rev, work_id=a.work_id, before=None if a.first else a.before,
+        token=_lead_token(a), work_id=a.work_id, before=None if a.first else a.before,
         reason=a.reason))

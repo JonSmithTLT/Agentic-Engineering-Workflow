@@ -648,6 +648,43 @@ def test_off_on_pairs_check_the_boolean_in_both_directions(own, values, on):
     assert problem.check == "on_by_default"
 
 
+def test_a_switch_the_init_template_sets_is_on_by_default_as_a_new_project_holds_it(own):
+    """The board's rule of 2026-11-11: on_by_default means what a new project gets. A table
+    switch `aew init`'s template sets derives it from the template, and the board states that value beside the
+    absent-key default; a switch the template leaves unset derives it from the table, and states no other value."""
+    data = board()
+    e = data["systems"][0]
+    e["switch"] = checked_switch(new_project_default="structural")
+    e["state"]["on_by_default"] = True
+    templated = replace(own, new_project={("maps", "pack_slices"): "structural"})
+    assert systems.switch_problems(data, templated) == []
+    e["state"]["on_by_default"] = False
+    [problem] = systems.switch_problems(data, templated)
+    assert problem.check == "on_by_default" and systems.NEW_PROJECT_SOURCE in problem.text
+    e["state"]["on_by_default"] = True
+    e["switch"]["new_project_default"] = "off"
+    [problem] = systems.switch_problems(data, templated)
+    assert problem.check == "default" and "'structural'" in problem.text and systems.NEW_PROJECT_SOURCE in problem.text
+    e["switch"].pop("new_project_default")
+    assert [p.check for p in systems.switch_problems(data, templated)] == ["default"]
+    # unset by the template: the table's first value decides, and a stated new-project value is refused
+    e["switch"] = checked_switch()
+    e["state"]["on_by_default"] = False
+    assert systems.switch_problems(data, own) == []
+    e["switch"]["new_project_default"] = "structural"
+    assert "does not set" in systems.switch_problems(data, own)[0].text
+    assert "default: off (a new project: structural)" in systems.render_markdown(data, {})
+
+
+def test_the_real_template_enables_maps_messaging_and_history_search_in_new_projects():
+    """Which table switches a new project holds otherwise than an absent key, read from the real template: the rule
+    above flips on_by_default only for these (project maps, 2026-11-11; the worker's map reads, the operator,
+    2026-11-25, O1; history search for the Lead, register E185)."""
+    real = owners_at_head()
+    assert real.new_project == {("maps", "pack_slices"): "structural", ("maps", "reads"): "structural",
+                                ("coordination", "messaging"): "enabled", ("recall", "raw_history_search"): "explicit"}
+
+
 def test_non_binary_switch_is_checked_without_inventing_an_on_state(own):
     data = board()
     data["systems"][0]["switch"] = checked_switch(default="compact")
@@ -825,10 +862,11 @@ def test_allowance_conditions_are_labelled_not_interpreted():
 
 def test_request_economy_tracks_the_leads_existing_open_row():
     data, own = systems.read_board(ROOT), owners_at_head()
-    e = sys_(data, "SYS-06")
-    slices = [s for s in e["remaining"] if "request-economy" in s["slice"]]
+    # The slice moved from SYS-06 to SYS-51 with E162 (the operator's finish-plan decisions of 2026-11-25); the
+    # guarantee is the row it tracks, wherever the board places it.
+    slices = [s for e in data["systems"] for s in e["remaining"] if "request-economy" in s["slice"]]
     assert len(slices) == 1 and slices[0]["row"] == "E162" and "E162" in own.open_rows
-    assert all(s["row"] != "E139" for s in e["remaining"])
+    assert all(s["row"] != "E139" for e in data["systems"] for s in e["remaining"])
 
 
 def test_unreadable_code_or_reference_is_exit_two_not_no_problem(monkeypatch, tmp_path, capsys):

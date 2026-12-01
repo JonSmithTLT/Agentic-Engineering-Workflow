@@ -62,6 +62,36 @@ def test_a_weaker_model_list_read_is_live_in_the_register_while_it_runs_and_its_
     assert not given["run_dir"].exists()
 
 
+def test_a_model_list_reads_relay_records_the_policy_sha_its_pin_was_resolved_from(tmp_path, monkeypatch):
+    """The read's containment gets the pin's ``policy_sha256``, the sha of the policy read that resolved it, for its
+    relay's record (review of #542, m3)."""
+    from aew.harness import supervisor
+
+    given: list[str | None] = []
+    real = supervisor.contain_launch
+
+    def spy(*args: Any, **kw: Any) -> Any:
+        given.append(kw.get("policy_sha256"))
+        return real(*args, **kw)
+
+    class Adapter(A.OpenCodeAdapter):
+        def __init__(self, *_: Any) -> None:
+            pass
+
+        def read_model_list(self, contract: Any, agent_env: dict[str, str], *, until: float) -> dict[str, Any]:
+            return {"version": "stand-in", "complete": True, "empty": False, "models": []}
+
+    monkeypatch.setattr(supervisor, "contain_launch", spy)
+    monkeypatch.setattr(containment, "establish", lambda **kw: (None, containment.label(contained=False, reason="x")))
+    monkeypatch.setattr(W, "ownership_of", lambda label: "subreaper")
+    monkeypatch.setattr(netns, "provider_key_missing", lambda *a, **kw: None)
+    monkeypatch.setattr(procs, "ProcessTree", _Tree)
+    engine = SimpleNamespace(aew_root=tmp_path / ".aew", repo_root=tmp_path)
+    pin = {"harness": "opencode", "provider": "fakeprov", "model": "fake-model", "policy_sha256": "ef" * 32}
+    model_list.read(engine, {}, pin, Adapter)
+    assert given == ["ef" * 32]
+
+
 def test_a_server_that_fails_to_start_is_waited_for_once_across_profiles(tmp_path, monkeypatch):
     """Review of E137, F3: a harness that cannot start is the same answer for every profile of its provider."""
     tries: list[str] = []
@@ -86,7 +116,7 @@ def test_a_server_that_fails_to_start_is_waited_for_once_across_profiles(tmp_pat
     monkeypatch.setattr(model_list, "cache_key", lambda cls, policy, pin: pin["model"])
     policy = {"profiles": {"one": "first-model", "two": "second-model"}}
     engine = SimpleNamespace(aew_root=tmp_path / ".aew", repo_root=tmp_path, execution_policy=lambda: (policy, "sha"))
-    [row] = model_list.doctor_rows(engine)
+    row = next(r for r in model_list.doctor_rows(engine) if r["check"] == model_list.CHECK)
     assert tries == ["first-model"], tries
     assert row["status"] == "FAIL" and "the stand-in server did not start" in row["detail"], row
     assert "profile two: the same harness and provider as profile one, not waited for again" in row["detail"], row
@@ -122,7 +152,7 @@ def test_a_profile_a_list_already_read_names_is_answered_by_it_after_a_sibling_w
                                              "models": listed}}), encoding="utf-8")
     policy = {"profiles": {"a": "model-a", "b": "model-b", "c": "model-c"}}
     engine = SimpleNamespace(aew_root=root, repo_root=tmp_path, execution_policy=lambda: (policy, "sha"))
-    [row] = model_list.doctor_rows(engine)
+    row = next(r for r in model_list.doctor_rows(engine) if r["check"] == model_list.CHECK)
     assert tries == ["model-b"], tries
     assert "profile b: the harness did not start" in row["detail"] and "profile c" not in row["detail"], row
 
@@ -158,3 +188,75 @@ def test_a_catalog_that_settled_with_nothing_to_offer_is_empty_and_never_complet
     contract = SimpleNamespace(execution_profile={"provider": "fakeprov", "model": "fake-model"})
     out = _reading(models, relayed=relayed).read_model_list(contract, {}, until=A.time.monotonic() + 60)
     assert out["complete"] is False and out["empty"] is True and out["models"] == []
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_a_failure_caught_after_the_start_deadline_is_the_deadline_row_and_names_its_cause(tmp_path, monkeypatch,
+                                                                                        started):
+    """Review of the start-deadline fix, M1 and M2: a real failure caught once the deadline passed keeps its cause in
+    the deadline row, and the row sends the operator to the catalog's network only if the server had started."""
+
+    class Adapter(A.OpenCodeAdapter):
+        def __init__(self, *_: Any) -> None:
+            pass
+
+        def read_model_list(self, contract: Any, agent_env: dict[str, str], *, until: float) -> dict[str, Any]:
+            if started:
+                self.server = SimpleNamespace()  # type: ignore[assignment]  (a server that came up, then failed)
+            raise OSError("synthetic spawn failure")
+
+    monkeypatch.setenv("AEW_RUN_START_S", "0")  # the deadline has passed by the time the stand-in fails
+    monkeypatch.setattr(containment, "establish", lambda **kw: (None, containment.label(contained=False, reason="x")))
+    monkeypatch.setattr(W, "ownership_of", lambda label: "subreaper")
+    monkeypatch.setattr(netns, "provider_key_missing", lambda *a, **kw: None)
+    monkeypatch.setattr(procs, "ProcessTree", _Tree)
+    engine = SimpleNamespace(aew_root=tmp_path / ".aew", repo_root=tmp_path)
+    pin = {"harness": "opencode", "provider": "fakeprov", "model": "fake-model"}
+    with pytest.raises(model_list._Unread) as unread:
+        model_list.read(engine, {}, pin, Adapter)
+    detail = str(unread.value)
+    assert "the model list was not read within 0s, a launch's own start deadline (AEW_RUN_START_S)" in detail, detail
+    assert "(what ended it: OSError: synthetic spawn failure)" in detail, detail
+    assert ("the harness's model catalog" in detail) is started, detail
+    assert ("had not started by then, so raise AEW_RUN_START_S" in detail) is not started, detail
+    assert unread.value.red and unread.value.waited
+
+
+@pytest.mark.parametrize(("provider", "plan", "header", "value"), [
+    ("anthropic", False, "x-api-key", "synthetic-sentinel"),
+    ("google", False, "x-goog-api-key", "synthetic-sentinel"),
+    ("openai", True, "Authorization", "Bearer synthetic-sentinel"),
+    ("opencode", False, "Authorization", "Bearer synthetic-sentinel"),
+])
+def test_models_probe_uses_the_providers_credential_header(provider, plan, header, value, monkeypatch):
+    from contextlib import nullcontext
+
+    from aew.harness import doctor_relay
+    from aew.harness.opencode import capabilities
+
+    sent = []
+
+    class Connection:
+        def request(self, method, path, *, headers):
+            sent.append((method, path, headers))
+
+        def getresponse(self):
+            return nullcontext(SimpleNamespace(status=200, getheader=lambda _: None))
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(doctor_relay, "UnixConnection", lambda path, timeout: Connection())
+    service = SimpleNamespace(upstream=SimpleNamespace(path="/base"), listener=SimpleNamespace(getsockname=lambda: "x"),
+                              counts=lambda: {})
+    network = SimpleNamespace(lead=False, relay=service,
+                              login_sentinels={provider: "synthetic-sentinel"} if plan else {},
+                              sentinels={} if plan else {netns.PROVIDER_KEY_ENV[provider]: "synthetic-sentinel"})
+
+    row = doctor_relay.request(network, provider, route="test", source="test", until=doctor_relay.time.monotonic() + 5)
+    [request] = sent
+    method, path, headers = request
+    assert method == "GET" and path == "/base/models" + (f"?client_version={capabilities.TESTED_VERSIONS[0]}" if plan
+                                                        else "")
+    assert headers[header] == value and (headers.get("anthropic-version") == "2023-06-01") == (provider == "anthropic")
+    assert row["status"] == "PASS" and "synthetic-sentinel" not in str(row)

@@ -30,6 +30,7 @@ def test_publication_is_offered_once_the_candidate_is_validated_and_never_before
     validated = projection.project(engine, CTX, wid)
     [publish] = [d for d in validated["decisions_required"] if d["decision"] == "PUBLISH"]
     assert publish["tool"] == "integration_publish" and publish["default"] == "NONE"
+    assert publish["owner"] == "operator"  # publication stays the operator's (register E335)
     assert publish["availability"] == "AVAILABLE"  # its guard is queryable (M4-E E4b)
     assert publish["cli_fallback"][:3] == ["integrate", "publish", wid]
     assert p.lead(*publish["cli_fallback"][:3])["state"] == "DONE"  # the advertised command is the engine's own
@@ -62,7 +63,7 @@ def test_a_verifiers_check_results_are_never_offered_as_its_report_and_guidance_
                      "checks": ["{evidence:check-guardrails}"]}]}}},
             {"do": "wait_file", "path": str(sync / "release"), "ready": str(sync / "ready")}])
         launched = lab.lead("harness", "launch", inv)
-        lab.until(lambda: (sync / "ready").exists(), what="the verifier to submit")
+        lab.until(lambda: (sync / "ready").exists(), "wait.condition", what="the verifier to submit")
         engine = Engine.discover(p.root)
         running = projection.project(engine, CTX, wid)
         assert running["decisions_required"] == []  # the run has not ended: nothing to accept yet

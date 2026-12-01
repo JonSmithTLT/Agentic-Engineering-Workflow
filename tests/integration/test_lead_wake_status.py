@@ -7,6 +7,10 @@ import threading
 import time
 from types import SimpleNamespace
 
+import bounds
+import pytest
+from conftest import IS_WINDOWS
+
 from aew.harness import contract as K
 from aew.harness import progress as P
 from aew.harness import runlog
@@ -50,7 +54,7 @@ def test_a_lead_is_told_to_end_its_turn_only_while_a_wake_would_reach_it(project
     from aew.policy import execution as X
 
     _wakes_are_posted_on_this_platform(monkeypatch)
-    assert _next_after_launch(project) == K.no_broker_step(["run-1"])  # on by default, and no broker posts
+    assert _next_after_launch(project) == K.no_broker_step(["run-1"], messaging=True)
     assert "no broker is posting wakes here" in _next_after_launch(project)
     monkeypatch.setattr(X, "push_wake", lambda policy: X.PUSH_WAKE_OFF)
     assert _next_after_launch(project).startswith("wait on run-1 with `harness_wait`")  # off: no fallback to explain
@@ -69,7 +73,7 @@ def test_a_lead_is_told_to_end_its_turn_only_while_a_wake_would_reach_it(project
     monkeypatch.setattr(X, "push_wake", lambda policy: X.PUSH_WAKE_ON)
     assert Q.status(project.root / ".aew", generation=generation) is None  # no wake was ever recorded
     monkeypatch.setattr(broker_liveness, "judge", lambda record, **kw: object())  # crashed, stale or closed
-    assert _next_after_launch(project) == K.no_broker_step(["run-1"])
+    assert _next_after_launch(project) == K.no_broker_step(["run-1"], messaging=True)
 
 
 def _engine_of(project):
@@ -110,7 +114,7 @@ def test_a_project_with_a_typed_off_stays_off_and_keeps_the_wait(project, monkey
     policy = engine.execution_policy()[0]
     assert X.push_wake(policy) == X.PUSH_WAKE_OFF and L.pushes_wakes(engine) is False
     assert L.lead_poster(policy, "password", unix="socket") is None
-    assert engine._harness._wait_on(["run-1"]) == K.wait_step(["run-1"])
+    assert engine._harness._wait_on(["run-1"]) == K.wait_step(["run-1"], messaging=True)
     system = P.lead_config(push_wake=L.pushes_wakes(engine))["agents"][P.LEAD_AGENT]["system"]
     assert Q.HEADER not in system and "do not end your turn" in system
 
@@ -173,6 +177,59 @@ def test_the_brokers_wake_thread_survives_a_failing_pass_and_clears_its_mark_on_
     assert Q.serving(root) is None and not broker._wakes.is_alive()
 
 
+def _a_broker_posting_wakes(project):
+    from aew.engine.api import Engine
+    from aew.harness.lead_broker import LeadBroker
+
+    broker = LeadBroker(Engine.discover(project.root), project.token)
+    broker.start()
+    try:
+        broker.start_wakes(_Poster())
+    except BaseException:
+        broker.close()
+        raise
+    assert Q.serving(project.root / ".aew") == broker.generation
+    return broker
+
+
+def test_a_broker_close_clears_its_mark_while_a_reader_holds_it(project):
+    """A reader holding the serving mark refuses its removal on Windows (main push run 45941273545, job 140316044983):
+    the close waits it out, and the mark is gone once the close returns."""
+    from windows_sharing import held_by_a_reader
+
+    root = project.root / ".aew"
+    broker = _a_broker_posting_wakes(project)
+    try:
+        with held_by_a_reader(root / Q.SERVING_REL):
+            broker.close()
+    except BaseException:
+        broker.close()  # only on a failure: a second close would clear the mark the test looks at
+        raise
+    assert Q.serving(root) is None and not broker._wakes.is_alive() and broker.server.closed
+
+
+def test_a_reader_that_outlasts_the_wait_never_stops_a_broker_close(project, capsys):
+    """The close finishes all the same, the bridge and the liveness record included, and the mark it leaves posts
+    nothing: the closed record says no broker is there."""
+    from windows_sharing import held_by_a_reader
+
+    from aew.harness import broker_liveness
+
+    root = project.root / ".aew"
+    broker = _a_broker_posting_wakes(project)
+    try:
+        with held_by_a_reader(root / Q.SERVING_REL, release_after=None):
+            broker.close()
+    except BaseException:
+        broker.close()  # only on a failure: a second close would clear the mark the test looks at
+        raise
+    assert broker.server.closed and not broker._wakes.is_alive()
+    assert Q.serving(root) == broker.generation and "could not remove its wake mark" in capsys.readouterr().err
+    record = broker_liveness.read(root)
+    assert isinstance(record, dict) and record.get("closed_at") is not None
+    assert Q.some_broker_posts(root) is False
+
+
 class _CountingPoster(_Poster):
     """A poster that takes every wake and counts it: nothing is ever busy, and each wake lands."""
 
@@ -221,21 +278,15 @@ def test_a_switch_turned_off_mid_session_stops_the_posts_and_on_again_resumes_th
         poster = _CountingPoster()
         broker.start_wakes(poster)
 
-        def until(predicate) -> None:
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline and not predicate():
-                time.sleep(0.05)
-            assert predicate()
-
         assert Q.serving(root) == broker.generation
         state["switch"] = X.PUSH_WAKE_OFF
-        until(lambda: Q.serving(root) is None)
+        bounds.until(lambda: Q.serving(root) is None, "wait.chain", "the serving mark cleared")
         _a_run_with_news(root, monkeypatch)
         time.sleep(3 * POLL_S)  # passes that would have posted it
         assert poster.posts == []
         state["switch"] = X.PUSH_WAKE_ON
-        until(lambda: Q.serving(root) == broker.generation)
-        until(lambda: len(poster.posts) == 1)  # what was held
+        bounds.until(lambda: Q.serving(root) == broker.generation, "wait.chain", "the serving mark set again")
+        bounds.until(lambda: len(poster.posts) == 1, "wait.chain", "the held wake posted")
     finally:
         broker.close()
 
@@ -250,6 +301,9 @@ def test_an_edit_not_yet_adopted_is_no_broker_posting_and_a_wait_doesnt_say_end_
     broker.start()
     try:
         broker.start_wakes(_CountingPoster())
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not Q.some_broker_posts(root):
+            time.sleep(0.05)
         assert Q.some_broker_posts(root)
         path = root / X.REL_PATH
         path.write_bytes(path.read_bytes().rstrip(b"\n") + b'\nlead:\n  push_wake: "off"\n')
@@ -259,6 +313,66 @@ def test_an_edit_not_yet_adopted_is_no_broker_posting_and_a_wait_doesnt_say_end_
         assert Q.serving(root) is None and Q.some_broker_posts(root) is False
     finally:
         broker.close()
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="requires Windows handle sharing")
+def test_a_held_liveness_record_does_not_make_a_live_broker_look_absent(tmp_path, caplog):
+    from windows_sharing import blocked_read
+
+    path = _live_broker_record(tmp_path)
+    with blocked_read(path):
+        assert Q.some_broker_posts(tmp_path) is True
+    with blocked_read(path, replace_gap=True):
+        assert Q.some_broker_posts(tmp_path) is True
+    with blocked_read(path, release=False):
+        assert Q.some_broker_posts(tmp_path) is None
+    assert "broker_liveness_unreadable" in caplog.text
+
+
+def _live_broker_record(tmp_path):
+    import os
+
+    from aew.harness import broker_liveness, procs
+
+    generation = 7
+    Q.mark_serving(tmp_path, generation)
+    now = time.time()
+    broker_liveness.write(tmp_path, {
+        "schema": broker_liveness.SCHEMA, "pid": os.getpid(), "start_id": procs.start_id(os.getpid()),
+        "generation": generation, "beat_at": now, "watchdog_tick_at": now, "wedge_after_s": 30,
+    })
+    return broker_liveness.path(tmp_path)
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="requires Windows handle sharing")
+def test_an_unreadable_serving_mark_is_unknown_and_is_not_removed(tmp_path, caplog):
+    from windows_sharing import blocked_read
+
+    _live_broker_record(tmp_path)
+    marker = tmp_path / Q.SERVING_REL
+    with blocked_read(marker):
+        assert Q.some_broker_posts(tmp_path) is True
+    with blocked_read(marker, release=False):
+        assert Q.some_broker_posts(tmp_path) is None
+        assert Q.broker_posts(tmp_path, 7) is None
+        Q.clear_serving(tmp_path, 7)
+        assert marker.is_file()
+    assert "broker_serving_unreadable" in caplog.text
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="requires Windows handle sharing")
+def test_a_clean_broker_close_waits_out_a_held_liveness_record(tmp_path):
+    from windows_sharing import blocked_read
+
+    from aew.engine.store import READ_RETRIES
+    from aew.harness.broker_liveness import Beat, path, read
+
+    beat = Beat(tmp_path, generation=7, poll_s=1, wedge_after_s=30)
+    beat._write(None)
+    with blocked_read(path(tmp_path), release_after=READ_RETRIES):
+        beat.close()
+    closed = read(tmp_path)
+    assert isinstance(closed, dict) and closed["closed_at"] is not None
 
 
 def test_broker_posting_does_not_age_its_snapshot_during_the_process_identity_check(project, monkeypatch):

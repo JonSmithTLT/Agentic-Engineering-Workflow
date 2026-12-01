@@ -83,6 +83,16 @@ starts:
   call: bwrap_argv
   classes: [not_agent_context]
   reason: counts the layout's own arguments before any bubblewrap starts (addendum 9); nothing starts
+- site: src/aew/harness/containment/layout.py::_walk_in_namespace
+  call: run
+  classes: [not_agent_context]
+  reason: AEW's own .env walk, from AEW's own package path, in a user namespace of the account with the host read-only,
+    for the directories the account cannot read; it reads names and modes only, and nothing an agent wrote runs
+- site: src/aew/harness/containment/layout.py::for_check
+  call: bwrap_argv
+  classes: [not_agent_context]
+  reason: counts a check sandbox's arguments, after its .env masks are scanned again, before the check starts; nothing
+    starts
 - site: src/aew/harness/containment/probe.py::_self_test
   call: bwrap_argv
   classes: [contained]
@@ -126,7 +136,7 @@ starts:
   call: run_session_tree
   classes: [contained]
   reason: the one Lead harness start; its required `contained` decides (G3 addendum 7, ruling 1)
-  contained_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__]
+  contained_by: [src/aew/harness/opencode/lead.py::establish_layout]
   weaker_registered_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__,
                          src/aew/harness/lead_broker.py::WeakerLead.__call__]
 - site: src/aew/harness/notify.py::Watcher._deliver_one
@@ -141,13 +151,13 @@ starts:
   call: bwrap_argv
   classes: [contained]
   reason: the contained Lead's TUI, in its self-tested sandbox (STG-05 CS-4)
-  contained_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__]
+  contained_by: [src/aew/harness/opencode/lead.py::establish_layout]
   weaker_registered_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__]
-- site: src/aew/harness/opencode/lead.py::ContainedLead.__call__
+- site: src/aew/harness/opencode/lead.py::establish_layout
   call: establish
   classes: [contained]
-  reason: the contained Lead's sandbox (STG-05 CS-4)
-  contained_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__]
+  reason: the contained Lead's sandbox (STG-05 CS-4), also checked by doctor's Lead relay read, which skips fallback
+  contained_by: [src/aew/harness/opencode/lead.py::establish_layout]
   weaker_registered_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__]
 - site: src/aew/harness/opencode/adapter.py::OpenCodeAdapter._seed_plan_login.offline
   call: ProcessTree
@@ -174,7 +184,7 @@ starts:
   classes: [contained, weaker_registered]
   reason: '`aew opencode`: contained on Linux (ContainedLead); off Linux it runs labelled not contained (WeakerLead),
     refused under an explicit required before any credential read'
-  contained_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__]
+  contained_by: [src/aew/harness/opencode/lead.py::establish_layout]
   registered_by: [src/aew/harness/lead_broker.py::WeakerLead.__call__]
   weaker_registered_by: [src/aew/harness/opencode/lead.py::ContainedLead.__call__]
 - site: src/aew/harness/operator_autostart.py::_start
@@ -227,18 +237,18 @@ starts:
     list (register E153), which share it
   contained_by: [src/aew/harness/supervisor.py::contain_launch]
   weaker_registered_by: [src/aew/harness/supervisor.py::contain_launch]
-- site: src/aew/harness/check_changes.py::run_once
+- site: src/aew/harness/check_changes.py::run_copy
   call: establish
   classes: [contained]
-  reason: a check for `aew doctor --run-checks`, run once on a disposable copy, in a worker's sandbox (register E153)
-  contained_by: [src/aew/harness/check_changes.py::run_once]
-  weaker_registered_by: [src/aew/harness/check_changes.py::run_once]
-- site: src/aew/harness/check_changes.py::run_once
+  reason: a doctor check or the E243 selector runs once on a disposable copy in a worker's sandbox (E153, E243)
+  contained_by: [src/aew/harness/check_changes.py::run_copy]
+  weaker_registered_by: [src/aew/harness/check_changes.py::run_copy]
+- site: src/aew/harness/check_changes.py::run_copy
   call: run
   classes: [contained]
-  reason: that check, in the sandbox run_once establishes; nothing starts when it is not established
-  contained_by: [src/aew/harness/check_changes.py::run_once]
-  weaker_registered_by: [src/aew/harness/check_changes.py::run_once]
+  reason: the check or selector uses the sandbox run_copy establishes
+  contained_by: [src/aew/harness/check_changes.py::run_copy]
+  weaker_registered_by: [src/aew/harness/check_changes.py::run_copy]
 - site: src/aew/harness/model_list.py::read
   call: ProcessTree
   classes: [contained]
@@ -246,18 +256,30 @@ starts:
     launch's own sandbox and network (register E153)
   contained_by: [src/aew/harness/supervisor.py::contain_launch]
   weaker_registered_by: [src/aew/harness/supervisor.py::contain_launch]
-- site: src/aew/policy/checks.py::run
+- site: src/aew/maps/query.py::_run_lexical
+  call: ProcessTree
+  classes: [not_agent_context]
+  reason: the map search's lexical fallback (register F15.8), host-side in the supervisor or the operator's or Lead's
+    CLI; the capability register's pinned, checked provider with a fixed argv (no configuration, fixed strings, no
+    symlink followed), bounded and killed at its limit. It reads the workspace's files as data; nothing an agent wrote
+    runs. The plan's residual is that it runs host-side
+- site: src/aew/maps/semantic.py::_run
+  call: ProcessTree
+  classes: [not_agent_context]
+  reason: AEW's map query launches its verified syntax extractor with a fixed argv in bubblewrap.
+    It receives selected tracked blobs as data and has no workspace mount or network.
+- site: src/aew/policy/checks.py::_run
   call: ProcessTree
   classes: [contained]
   reason: a check, in its caller's layout; under required one with no layout is refused before anything starts, and
     the tree requires one (DV-4's backstop)
   contained_by: [src/aew/engine/validation_ops.py::Validation.establish,
                  src/aew/engine/evidence_ops.py::EvidenceCommands._check_run_direct,
-                 src/aew/harness/check_changes.py::run_once,
+                 src/aew/harness/check_changes.py::run_copy,
                  src/aew/harness/supervisor.py::contain_launch]
   weaker_registered_by: [src/aew/engine/validation_ops.py::Validation._execute,
                          src/aew/engine/evidence_ops.py::EvidenceCommands._check_run_direct,
-                         src/aew/harness/check_changes.py::run_once,
+                         src/aew/harness/check_changes.py::run_copy,
                          src/aew/harness/supervisor.py::contain_launch]
 - site: src/aew/workspace/git.py::CatFileBatch.__enter__
   call: Popen
@@ -358,6 +380,24 @@ starts:
   classes: [not_agent_context]
   reason: the fixture's own upstream suite on a fresh copy of its starting files, before any model has written
     anything (test_eval_lbq_lane.py::test_the_upstream_suite_runs_only_on_a_fresh_copy_of_the_fixtures_starting_files)
+- site: eval/experiments/uat-story/materialize.py::base_files
+  call: run
+  classes: [not_agent_context]
+  reason: git, cloning the pinned fixture at its tag into a temporary directory
+- site: eval/experiments/uat-story/materialize.py::git
+  call: run
+  classes: [not_agent_context]
+  reason: git, building the UAT workload's starting repository before any model has seen it
+- site: eval/experiments/verifier-disposition/evaluator/calibrate.py::truth
+  call: run
+  classes: [not_agent_context]
+  reason: the M3 T5 hidden checks on a committed public candidate, rebuilt from the fixture; no model has written
+    anything
+- site: eval/experiments/verifier-disposition/scripted_verifier.py::_run
+  call: run
+  classes: [not_agent_context]
+  reason: the scripted verifier's fixed checks (the project's tests, the goal probe) on a committed public candidate,
+    rebuilt from the fixture; no model acts and no model-written tree is accepted
 - site: eval/m3/dogfood/dogfood.py::aew
   call: run
   classes: [not_agent_context]
@@ -428,7 +468,7 @@ ast_only:
   call: run
   count: 1
   reason: '`C.run(`, as above'
-- site: src/aew/harness/check_changes.py::run_once
+- site: src/aew/harness/check_changes.py::run_copy
   call: run
   count: 1
   reason: '`C.run(`, as above'
@@ -464,21 +504,21 @@ handlers:
 - site: src/aew/engine/validation_ops.py::Validation._one_check
   catches: [ContainmentUnavailable]
   does: returns
-- site: src/aew/harness/check_changes.py::run_once
+- site: src/aew/harness/check_changes.py::run_copy
   catches: [ContainmentUnavailable]
   does: returns
-  reason: doctor's row says the check was not run, and nothing started (no sandbox, no register entry, or refused at the
-    spawn), and nothing runs after
-- site: src/aew/harness/check_changes.py::run_once
+  reason: the doctor check or selector records the refusal to start (no sandbox, no register entry, or refusal
+    at spawn)
+- site: src/aew/harness/check_changes.py::run_copy
   catches: [ContainmentUnavailable]
   does: returns
-  reason: doctor's row says the check was not run, and nothing started (no sandbox, no register entry, or refused at the
-    spawn), and nothing runs after
-- site: src/aew/harness/check_changes.py::run_once
+  reason: the doctor check or selector records the refusal to start (no sandbox, no register entry, or refusal
+    at spawn)
+- site: src/aew/harness/check_changes.py::run_copy
   catches: [ContainmentUnavailable]
   does: returns
-  reason: doctor's row says the check was not run, and nothing started (no sandbox, no register entry, or refused at the
-    spawn), and nothing runs after
+  reason: the doctor check or selector records the refusal to start (no sandbox, no register entry, or refusal
+    at spawn)
 - site: src/aew/harness/containment/__init__.py::establish
   catches: [ContainmentUnavailable]
   does: returns

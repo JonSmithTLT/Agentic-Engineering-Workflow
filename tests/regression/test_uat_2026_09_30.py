@@ -34,6 +34,8 @@ from conftest import run_aew
 from fake_harness import IMPL_REPORT, HarnessLab, credential_hits
 from invariants import assert_control_invariants
 
+from aew.util import dump_yaml, load_yaml
+
 IMPLEMENT = [{"do": "write", "files": SUBTRACT_PATCH}, {"do": "check", "id": "unit"},
              {"do": "submit", "kind": "implementation_report", "meta": IMPL_REPORT}]
 REVIEW = {"claim": "independent review", "producer": {"model": "fake-model"},
@@ -53,7 +55,7 @@ def lab(tmp_path):
 
 
 def refused(p, *args):
-    res = p.aew(*args, "--expect-rev", str(p.rev()), env={"AEW_LEAD_TOKEN": p.token})
+    res = p.aew(*p.lead_args(*args), env={"AEW_LEAD_TOKEN": p.token})
     assert res.returncode != 0, res.stdout
     return res.error
 
@@ -216,17 +218,20 @@ def test_a_consistent_policy_reports_nothing(tmp_path):
 
 
 def test_a_role_is_told_only_the_aew_commands_it_may_use():
-    from aew.harness.contract import LaunchContract, preamble
+    """A run's own texts (its first message's heading and its rules) name no command its role may not use; the pack
+    names each one it may (``context._launch_contract``: `aew check run` only with ``check.run``, held over every role
+    by ``tests/unit/test_pack_truth.py``), and the run's texts do not name them again (register E368)."""
+    from aew.harness.contract import LaunchContract, preamble, run_rules
 
     base = dict(run="R-INV-0007-1", invocation="INV-0007", work_unit="T-0005", scope="observation", card=None,
                 execution_profile={}, workspace="/w", pack_path="/p", pack_sha256="0" * 64, pack_text="",
                 continuation=None, run_dir="/r")
-    reviewer = preamble(LaunchContract(role="reviewer", expected_kinds=["review"],
-                                       operations=["context.read", "submit.review"], **base))
-    verifier = preamble(LaunchContract(role="verifier", expected_kinds=["verification"],
-                                       operations=["check.run", "submit.verification", "context.read"], **base))
-    assert "aew check run" not in reviewer and "`aew submit --kind <kind> --file <file>`" in reviewer, reviewer
-    assert "`aew check run <check>`" in verifier, verifier
+    for role, kind, operations in (("reviewer", "review", ["context.read", "submit.review"]),
+                                   ("verifier", "verification", ["check.run", "submit.verification", "context.read"])):
+        c = LaunchContract(role=role, expected_kinds=[kind], operations=operations, **base)
+        text = "\n".join([preamble(c), *run_rules(c)])
+        assert "aew check run" not in text, text
+        assert "`aew context show INV-0007 --section <heading>`" in text, text
 
 
 def test_a_run_that_ended_without_its_expected_output_is_conspicuous_in_wait(lab, tmp_path):
@@ -268,3 +273,22 @@ def test_a_run_that_ended_without_its_expected_output_is_conspicuous_in_wait(lab
     assert res.returncode == 0 and res.json["timed_out"] and "headline" not in res.json, res.stdout
     lab.ok("harness", "stop", "R-INV-0001-3", "--reason", "test over", env={"AEW_LEAD_TOKEN": lab.project.token})
     assert_control_invariants(lab.project)
+
+
+def test_a_non_monotone_by_class_map_is_adopted_and_reported(tmp_path):
+    p = sample_project(tmp_path)
+    path = p.root / ".aew/policy/gates.yaml"
+    gates = load_yaml(path.read_text(encoding="utf-8"))
+    gates["post_integration"]["validation"] = {"by_class": {"2": "verifier", "3": "checks"}}
+    path.write_text(dump_yaml(gates), encoding="utf-8")
+    assert p.adopt_policy("record the operator's validation settings")["ok"]
+
+    result = p.aew("doctor", "--json")
+    assert result.returncode != 0
+    [row] = [item for item in result.json["checks"] if item["check"] == "policy:consistency"]
+    problem = (
+        "policy/gates.yaml post_integration.validation.by_class resolves class 3 to `checks` "
+        "after class 0 resolves to `verifier`. Map class 3 to `verifier` or class 0 to `checks`."
+    )
+    assert row["status"] == "FAIL" and problem in row["detail"]
+    assert f"fix the policy: {problem}" in p.ok("resume", "--json")["next_actions"]

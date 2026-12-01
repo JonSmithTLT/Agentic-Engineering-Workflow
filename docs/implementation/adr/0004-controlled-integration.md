@@ -192,7 +192,7 @@ D3's answers to a moved head (the lease released, the entry back to QUEUED) are 
 
 The M4 report's §2.8, built to the M4-D5 plan, revision 3 (approved by the designer, 2026-10-05). With `gates.post_integration.validation` resolving to `checks` for a Ticket, a candidate is validated with no model. With `verifier`, the default, nothing changes.
 
-- **Which Tickets.** The policy prefers a mode by the Ticket's own local risk class (`validation: checks`, or `{by_class: {"0": checks, ...}, default: verifier}`). Effective obligations override it: a verifier is mandatory when an ancestor lists the gate `post_integration_verifier`, or when any ancestor's explicit minimum descendant class, taken on its own, maps to `verifier` (a non-monotonic map never lets one ancestor's floor hide another's). No class inherited from ancestors chooses the mode. Policy that would weaken a required verifier is refused, naming the obligation and its source. Checks mode with no checks listed never validates: `validate` is refused before pinning and `publish` refuses the candidate (`VALIDATION_CHECKS_EMPTY`), never a vacuous pass.
+- **Which Tickets.** The policy prefers a mode by the Ticket's own local risk class (`validation: checks`, or `{by_class: {"0": checks, ...}, default: verifier}`). The map is monotone: once a class takes `verifier`, every higher class does. Effective obligations override it: a verifier is mandatory when an ancestor lists the gate `post_integration_verifier`, or when any ancestor's explicit minimum descendant class, taken on its own, maps to `verifier` (a non-monotonic map never lets one ancestor's floor hide another's). No class inherited from ancestors chooses the mode. Policy that would weaken a required verifier is refused, naming the obligation and its source. Checks mode with no checks listed never validates: `validate` is refused before pinning and `publish` refuses the candidate (`VALIDATION_CHECKS_EMPTY`), never a vacuous pass.
 - **The command.** `aew integrate validate <T>`, the primitive `integrate.validate`, is `POLICY_RESOLVED`: the mode and the exact check set come from recorded policy, and its substeps (pin, execute, fingerprint, write evidence) are mechanical. It needs a live lease and a prepared candidate.
 - **Two transactions around the checks.**
   1. Transaction 1 pins the run: the lease and its custodian, the candidate, its snapshot, the check set's digest, the **obligation binding** (the digest of the legality inputs the mode was resolved from) and the run's hard deadline. The operational digest is not pinned: an operational change never abandons a run.
@@ -383,3 +383,9 @@ The M4-E plan v3 §2.3, built by E6a. Everything above holds, except where this 
 - **What holds:** publication, worktree sync and DONE stay a single locked transaction, so no other writer interleaves
   between publication and completion. Others' commits can land only between the intent and that transaction.
 - **Tests:** `tests/integration/test_integration_stages.py`.
+
+## Amendment 2026-11-25 — scoped control bindings (E329)
+
+The Lead's publication decision binds the SHA of the candidate it saw. The locked publishing transaction checks the candidate, current authority and admission, and its finalize or reconcile transaction checks the recorded publishing intent, lease, pins and authoritative Git ref under the lock. This preserves ref compare-and-set and the one-rebuild bound. An unrelated control commit between publishing and finalization does not restart or strand publication.
+
+[Adopted control-binding amendment](../../design/scoped-control-bindings-amendment-2026-11-25.md).

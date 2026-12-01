@@ -1,4 +1,4 @@
-"""``SurfaceContext``: who is calling the typed surface, and through what.
+"""``SurfaceContext``: who is calling the typed surface, and through what (F15.1 plan §3.0).
 
 Context, never authority: the engine still validates the actual credential on every mutation. It holds no secret and
 is safe to log; the Lead credential travels separately, only to the runner's mutating step and the recovery escape.
@@ -39,13 +39,36 @@ class SurfaceContext:
     @classmethod
     def outside_session(cls, *, profile: str = NORMAL, ingress: str = "cli",
                         switches: frozenset[str] = frozenset()) -> SurfaceContext:
-        """An operator's own shell: no broker; the credential, if any, is checked by the engine."""
+        """An operator's own shell (ADR-0005): no broker; the credential, if any, is checked by the engine."""
         return cls(lead_session=None, generation=None, profile=profile, ingress=ingress, switches=switches)
 
 
 def switches_for(engine: Any) -> frozenset[str]:
     """Read the adopted policy through its engine owner, never the presentation environment."""
-    from aew.surface.contract import MESSAGING
+    from aew.surface.contract import MESSAGING, REQUIREMENTS
 
     enabled = getattr(engine, "messaging_enabled", None)
-    return frozenset({MESSAGING}) if enabled is not None and enabled() else frozenset()
+    switches = _maps_switches(engine)
+    if enabled is not None and enabled():
+        switches.add(MESSAGING)
+    intake_enabled = getattr(engine, "requirements_intake_enabled", None)
+    if intake_enabled is not None and intake_enabled():
+        switches.add(REQUIREMENTS)
+    return frozenset(switches)
+
+
+def _maps_switches(engine: Any) -> set[str]:
+    """Map options read from the adopted execution policy for this Lead session."""
+    from aew.policy import execution as X
+    from aew.surface.contract import MAP_SYMBOLS, MAPS
+
+    read = getattr(engine, "execution_policy", None)
+    if read is None:
+        return set()
+    try:
+        policy, _ = read()
+    except Exception:  # noqa: BLE001 - an unreadable policy offers no map reads, as an absent key reads
+        return set()
+    if X.maps_symbols(policy):
+        return {MAPS, MAP_SYMBOLS}
+    return {MAPS} if X.maps_reads(policy) == X.MAPS_READS_STRUCTURAL else set()

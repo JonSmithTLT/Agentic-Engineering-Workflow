@@ -22,6 +22,11 @@ import session_deadline
 from conftest import IS_WINDOWS
 
 TOKEN = "aew1.tk_" + "0" * 16 + "." + "A" * 43  # built here: no credential-shaped string sits in any file
+bounds.declare("test.holder_ready", 30, why="a holder of a file announces it holds it")
+bounds.declare("test.child_is_a_zombie", 30, why="an ended child is a zombie until it is reaped")
+bounds.declare("test.never", 0.2, why="a wait meant to run out, to test bounded_wait itself")
+bounds.declare("test.soon", 1, why="a wait whose predicate holds at once")
+bounds.declare("test.gone", 5, why="a wait whose gone() holds at once")
 
 
 # ---------------------------------------------------------------------------------------------- the writer (L1)
@@ -117,7 +122,7 @@ def test_the_file_holder_lookup_names_the_process_holding_a_file(tmp_path):
             "time.sleep(60)")
     holder = subprocess.Popen([sys.executable, "-c", code], **kwargs)
     try:
-        bounds.bounded_wait("test.holder_ready", ready.exists, seconds=30, gone=lambda: holder.poll() is not None)
+        bounds.bounded_wait("test.holder_ready", ready.exists, gone=lambda: holder.poll() is not None)
         found = proctree.holders([str(held)])[str(held)]
         holder_pids = {holder.pid} | {p.pid for p in proctree.descendants(proctree.identity(holder.pid) or (0, 0),
                                                                           proctree.table())}
@@ -206,6 +211,48 @@ def test_each_timer_sits_half_way_past_its_own_process_acting(tmp_path, workers,
     assert worker.stacks.at_mono == pytest.approx(worker.mono + 2.0)
 
 
+@pytest.mark.parametrize("taken", [False, True], ids=["free", "taken"])
+def test_a_windows_controller_names_its_job_as_its_lane_says_and_never_joins_a_taken_name(tmp_path, monkeypatch, taken):
+    """Register E3; review of #573, m1. The cancellation collection opens the session's job by the lane's name, so the
+    controller creates its job under that name and records it; a name already taken is never joined (a random one
+    stands in, with a note); and no process the session starts inherits the name."""
+    lane_name = "aew-session-1-evidence-lane-report"
+    created, joined = [], []
+
+    class Job:
+        def __init__(self, name, *, exclusive=False):
+            if exclusive and taken and name == lane_name:
+                raise FileExistsError(f"a job object named {name} already exists")
+            self.name = name
+            created.append(name)
+
+        def assign_self(self):
+            joined.append(self.name)
+
+    config = SimpleNamespace(option=SimpleNamespace(numprocesses=None),
+                             getoption=lambda name, default=None: str(tmp_path) if name == "aew_hang_dir" else default)
+    controller = session_deadline.Controller(config, 60.0, 4.0)
+    monkeypatch.setenv(session_deadline.JOB_NAMESPACE_ENV, lane_name)
+    monkeypatch.setattr(proctree, "IS_WINDOWS", True)
+    monkeypatch.setattr(proctree, "Job", Job, raising=False)
+    monkeypatch.setattr(proctree, "outer_job", lambda: "not in any job before the session job", raising=False)
+    monkeypatch.setattr(proctree, "start_time", lambda pid: 7)
+    # No sentinel, timer or deadline thread in a unit test: the sentinel's readiness is all start waits for.
+    monkeypatch.setattr(controller, "_spawn_sentinel",
+                        lambda name: session_deadline.marker(controller.dir, session_deadline.READY).touch())
+    monkeypatch.setattr(controller.stacks, "arm", lambda: None)
+    monkeypatch.setattr(controller, "_watch", lambda: None)
+    controller.start()
+    recorded = session_deadline.marker(controller.dir, "session-job").read_text().strip()
+    assert session_deadline.JOB_NAMESPACE_ENV not in os.environ
+    assert created == [recorded] and joined == [recorded]
+    if taken:
+        assert recorded != lane_name and recorded.startswith(f"aew-session-{os.getpid()}-")
+        assert "the lane's job name was taken (FileExistsError)" in controller.job_note
+    else:
+        assert recorded == lane_name and "taken" not in controller.job_note
+
+
 def test_the_holders_check_reads_this_sessions_files_before_any_earlier_sessions(tmp_path, monkeypatch):
     """Review of #387's quick check, f1. It reads a capped number of files, and a local hang directory keeps growing."""
     own = tmp_path / "autopsy" / "session-9-b"
@@ -265,9 +312,9 @@ def test_the_nesting_rule_names_each_broken_link():
 def test_a_bounded_wait_names_its_bound_and_records_how_it_ended():
     flight_recorder.clear()
     with pytest.raises(bounds.BoundExpired, match="bound test.never"):
-        bounds.bounded_wait("test.never", lambda: False, seconds=0.2, poll_s=0.01)
-    assert bounds.bounded_wait("test.soon", lambda: "yes", seconds=1) == "yes"
-    assert bounds.bounded_wait("test.gone", lambda: False, seconds=5, gone=lambda: True) is None
+        bounds.bounded_wait("test.never", lambda: False, poll_s=0.01)
+    assert bounds.bounded_wait("test.soon", lambda: "yes") == "yes"
+    assert bounds.bounded_wait("test.gone", lambda: False, gone=lambda: True) is None
     ended = [(e["name"], e["ended"]) for e in flight_recorder.snapshot() if e["kind"] == "wait"]
     assert ended == [("test.never", "timeout"), ("test.soon", "ok"), ("test.gone", "gone")]
     flight_recorder.clear()
@@ -317,6 +364,37 @@ def test_a_session_job_lists_exactly_its_members_and_refuses_breakaway():
     line = next(x for x in out.stdout.splitlines() if x.startswith("members"))
     mine = line.split("mine")[1].split()
     assert all(m in line.split("mine")[0] for m in mine), line
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="membership of a job object is Windows'; the cancellation collection's "
+                                           "use of it is tested on every platform in test_evidence_states")
+def test_a_job_the_lane_named_holds_a_member_by_identity_and_its_name_is_never_joined_twice(tmp_path, monkeypatch):
+    name = f"aew-test-holds-{os.getpid()}"
+    job = proctree.Job(name, exclusive=True)
+    child = None
+    try:
+        with pytest.raises(FileExistsError):
+            proctree.Job(name, exclusive=True)
+        code = (f"import sys, time\nsys.path.insert(0, {str(Path(proctree.__file__).parent)!r})\nimport proctree\n"
+                f"proctree.Job.open({name!r}).assign_self()\nprint('in', flush=True)\ntime.sleep(30)\n")
+        child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+        assert child.stdout is not None and child.stdout.readline().strip() == "in"
+        member = proctree.identity(child.pid)
+        assert member is not None and job.holds(member)
+        assert not job.holds((member[0], member[1] + 1)), "another start time is another process"
+        assert not job.holds(proctree.identity(os.getpid()) or (os.getpid(), 0))
+        (tmp_path / "session-job.txt").write_text(name + "\n")
+        monkeypatch.setenv(session_deadline.JOB_NAMESPACE_ENV, name)
+        with session_deadline.session_job(tmp_path, named_by_lane=True) as opened:
+            assert opened is not None and opened.holds(member)
+        child.kill()
+        child.wait(timeout=30)
+        assert not job.holds(member)
+    finally:
+        if child is not None and child.poll() is None:
+            child.kill()
+        job.close()
 
 
 def test_a_job_that_runs_pytest_without_its_absolute_deadline_is_named(tmp_path):
@@ -382,8 +460,7 @@ def _status_with_a_reap_in_the_record_window(own) -> tuple[int, int]:
     passed = threading.Event()
 
     def seam(pid):
-        bounds.bounded_wait("test.child_is_a_zombie", lambda: (proctree.linux_state(pid) or ("",))[0] == "Z",
-                            seconds=30)
+        bounds.bounded_wait("test.child_is_a_zombie", lambda: (proctree.linux_state(pid) or ("",))[0] == "Z")
         threading.Thread(target=lambda: (reaper.poll(), passed.set()), daemon=True).start()
         passed.wait(2)  # unlocked: the pass reaps here; locked: it waits for the recording, after this seam
 
@@ -573,7 +650,8 @@ def test_a_child_reparented_as_the_controller_exits_mid_refresh_is_still_ended(t
 def test_a_stuck_controllers_stacks_are_in_the_folder_before_the_set_is_ended(tmp_path, monkeypatch):
     """Review of #392, m3: the ending may hang, or end what's holding the file, so they come first."""
     sentinel = _sentinel(tmp_path, margin=0.01)  # the "controller" is this process, so it never exits in time
-    sentinel.after_finish_file.write_text("the stack of what held it\n", encoding="utf-8")
+    recorded = 'Thread 123:\n  File "tests/unit/test_wait.py", line 1 in test_wait\n'
+    sentinel.after_finish_file.write_text(recorded, encoding="utf-8")
     monkeypatch.setattr(session_deadline.Sentinel, "refresh", lambda self: None)
     seen = []
 
@@ -582,5 +660,5 @@ def test_a_stuck_controllers_stacks_are_in_the_folder_before_the_set_is_ended(tm
 
     monkeypatch.setattr(session_deadline.Sentinel, "end_set", end_set)
     assert sentinel.after_finish() == 0
-    assert seen == [("after-finish", "the stack of what held it\n")]
+    assert seen == [("after-finish", recorded)]
     assert "the session finished, but" in (sentinel.dir / "stuck-after-finish.txt").read_text(encoding="utf-8")

@@ -9,8 +9,9 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import sys
+import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,21 @@ import yaml
 from aew.knowledge import discovery
 
 ROOT = Path(__file__).resolve().parents[2]
+from bounds import publication_job_minutes  # noqa: E402
+
+
+def workflow_doc(text):
+    """Expose the lane action's command to the existing command and flag invariants."""
+    doc = yaml.safe_load(text)
+    if isinstance(doc, dict):
+        containers = [*doc.get("jobs", {}).values()]
+        if "runs" in doc:
+            containers.append(doc["runs"])
+        for job in containers:
+            for step in job.get("steps", []):
+                if step.get("uses") == "./.github/actions/lane":
+                    step["run"] = step["with"]["command"]
+    return doc
 
 
 def _load(name: str):
@@ -35,14 +51,24 @@ update_durations = _load("update_durations")
 shard_plan = _load("shard_plan")
 cost_record = _load("cost_record")
 coverage_gate = _load("coverage_gate")
-coverage_premise = _load("coverage_premise")
-unit_isolation_audit = _load("unit_isolation_audit")
 
 ALL = ["tests/unit/test_a.py::t1", "tests/unit/test_a.py::t2", "tests/regression/test_b.py::t3",
        "tests/integration/test_c.py::posix_only"]
 SKIP_ID = "tests/integration/test_c.py::posix_only"
 EXPECT = {"schema": check_assurance.SKIPS_SCHEMA, "skipped": {"win32": {SKIP_ID: "needs POSIX"}, "linux": {}},
           "xfail": {}}
+
+
+@pytest.mark.parametrize(("change", "expected"), [("docs/README.md", "docs"), ("src/aew/engine/base.py", "full")])
+def test_requesting_lane_names_uses_the_same_tier_as_workflow_output(tmp_path, change, expected):
+    paths = tmp_path / "changed.txt"
+    paths.write_text(change + "\n", encoding="utf-8")
+    workflow, lanes = tmp_path / "workflow.txt", tmp_path / "lanes.txt"
+    assert tier.main(["--event", "pull_request", "--base-ref", "main", "--labels", "",
+                      "--paths-file", str(paths), "--lanes-out", str(lanes),
+                      "--github-output", str(workflow)]) == 0
+    assert workflow.read_text(encoding="utf-8").splitlines()[0] == f"tier={expected}"
+    assert lanes.read_text(encoding="utf-8").splitlines() == list(tier.LANES[expected])
 
 
 def report(platform: str, lane: str, results: dict[str, str], shard: str | None = None, **kw) -> dict:
@@ -234,11 +260,28 @@ def test_every_lane_report_is_named_for_its_run_attempt_and_coverage_comes_only_
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     uploads = [s for j in wf["jobs"].values() for s in j.get("steps", [])
                if str(s.get("uses", "")).startswith("actions/upload-artifact")]
-    reports = [s for s in uploads if s["with"]["name"].startswith("lane-report-")]
-    assert len(reports) == 2 and all(s["if"] == "always()" for s in reports)
-    assert all(s["with"]["name"].endswith("-attempt-${{ github.run_attempt }}") for s in reports)
+    lane = yaml.safe_load((ROOT / ".github/actions/lane/action.yml").read_text())["runs"]["steps"]
+    [report_upload] = [s for s in lane if str(s.get("with", {}).get("name", "")).startswith("lane-report-")]
+    stage = next(step for step in lane if step.get("id") == "reports")
+    assert lane.index(stage) < lane.index(report_upload)
+    assert stage["if"] == "always()"
+    assert 'stage_evidence.py "$SOURCE" "$RUNNER_TEMP/$ARTIFACT-reports" --reports-only' in stage["run"]
+    assert report_upload["if"] == "always() && steps.reports.outcome == 'success'"
+    assert report_upload["with"]["path"] == "${{ runner.temp }}/${{ inputs.artifact }}-reports"
+    assert report_upload["with"]["name"] == "lane-report-${{ inputs.artifact }}"
+    callers = [s for name in ("core", "lanes") for s in wf["jobs"][name]["steps"]
+               if s.get("uses") == "./.github/actions/lane"]
+    assert len(callers) == 3
+    assert all(s["with"]["artifact"].endswith("-attempt-${{ github.run_attempt }}") for s in callers)
     coverage = [s for s in uploads if s["with"]["name"].startswith("coverage-")]
     assert len(coverage) == 2 and all(s["if"].startswith("success() && ") for s in coverage)
+    assert all(s["with"]["path"] == "${{ runner.temp }}/coverage/.coverage" for s in coverage)
+    assert all(s["with"].get("include-hidden-files") is True for s in coverage)
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "subprocess" not in config["tool"]["coverage"]["run"].get("patch", [])
+    parallel_commands = [step["with"]["command"] for step in callers if "-n auto" in step["with"]["command"]]
+    assert len(parallel_commands) == 2
+    assert all("--cov --cov-report=" in command for command in parallel_commands)
     gate = wf["jobs"]["assurance"]["steps"]
     download = next(s for s in gate if s.get("with", {}).get("pattern") == "lane-report-*")
     assert "merge-multiple" not in download["with"]
@@ -246,19 +289,49 @@ def test_every_lane_report_is_named_for_its_run_attempt_and_coverage_comes_only_
     assert "always()" not in ratchet["if"] and "failure()" not in ratchet["if"]  # after the lane-report check passed
 
 
+def test_passing_lane_retries_an_unavailable_scanner_before_preparing_its_report():
+    lane = yaml.safe_load((ROOT / ".github/actions/lane/action.yml").read_text())["runs"]["steps"]
+    retry = next(step for step in lane if step.get("id") == "report_scanner")
+    prepare = next(step for step in lane if "SCANNER_AVAILABLE" in step.get("env", {}))
+    reports = next(step for step in lane if step.get("id") == "reports")
+    collect = next(step for step in lane if step.get("id") == "collect")
+    assert lane.index(collect) < lane.index(retry) < lane.index(prepare) < lane.index(reports)
+    assert retry["if"] == ("always() && steps.pytest.outcome == 'success' && steps.collect.outcome == 'success' "
+                           "&& steps.tools.outputs.scanner != 'true'")
+    assert retry["run"] == "python tools/ci/install_evidence.py --scanner-only" and retry["continue-on-error"]
+    availability = "${{ steps.report_scanner.outputs.scanner || steps.tools.outputs.scanner }}"
+    assert prepare["env"]["SCANNER_AVAILABLE"] == availability
+    # A scanner the retry recovered is kept for later jobs, or a cold cache stays cold (review of #562, m1); like the
+    # save after the first install, only verified bytes, and never a failure of the lane.
+    saves = [i for i, step in enumerate(lane) if str(step.get("uses", "")).startswith("actions/cache/save@")]
+    recovered = next(i for i in saves if "steps.report_scanner.outputs.scanner == 'true'" in lane[i]["if"])
+    assert lane.index(retry) < recovered < lane.index(prepare)
+    assert lane[recovered]["if"] == ("always() && steps.scanner-cache.outcome == 'success' && "
+                                     "steps.scanner-restore.outputs.cache-hit != 'true' && "
+                                     "steps.report_scanner.outputs.scanner == 'true'")
+    assert lane[recovered]["with"] == {"path": "${{ steps.scanner-cache.outputs.path }}",
+                                       "key": "${{ steps.scanner-cache.outputs.key }}"}
+    assert lane[recovered]["continue-on-error"] is True
+
+
 def test_test_evidence_uploads_use_the_scanned_staging_action_and_pytest_has_no_secrets():
     workflows = ROOT / ".github" / "workflows"
     action = ROOT / ".github" / "actions" / "publish-evidence" / "action.yml"
-    steps = yaml.safe_load(action.read_text(encoding="utf-8"))["runs"]["steps"]
-    upload = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@"))
+    publication = workflow_doc(action.read_text(encoding="utf-8"))
+    steps = publication["runs"]["steps"]
+    assert publication["inputs"]["portion"]["default"] == "both"
+    scanner_command = "python tools/ci/install_evidence.py --scanner-only"
+    install = next(i for i, step in enumerate(steps) if step.get("run") == scanner_command)
+    assert steps[install]["if"] == "always() && inputs.portion == 'both'"
+    assert all(i > install for i, step in enumerate(steps) if "stage_evidence.py" in step.get("run", ""))
+    upload = next(step for step in steps if step.get("id") == "upload")
     assert upload["with"]["retention-days"] == 14
     assert upload["with"]["path"] == "${{ steps.stage.outputs.directory }}"
     assert not upload["with"].get("include-hidden-files")
-    proof_uses = "./.github/actions/prove-evidence"
     publisher = "./.github/actions/publish-evidence"
-    workflow_docs = {path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
+    workflow_docs = {path.name: workflow_doc(path.read_text(encoding="utf-8"))
                      for path in workflows.glob("*.yml")}
-    action_docs = {path.parent.name: yaml.safe_load(path.read_text(encoding="utf-8"))["runs"]
+    action_docs = {path.parent.name: workflow_doc(path.read_text(encoding="utf-8"))["runs"]
                    for path in action.parents[1].glob("*/action.y*ml")}
     groups = [
         (f"{name}/{key}", {**doc.get("env", {}), **job.get("env", {})}, job.get("steps", []))
@@ -269,12 +342,18 @@ def test_test_evidence_uploads_use_the_scanned_staging_action_and_pytest_has_no_
         publishers = [step for step in job_steps if step.get("uses") == publisher]
         for step in publishers:
             artifact = step["with"]["artifact"]
-            assert artifact.endswith("attempt-${{ github.run_attempt }}") and "${ " not in artifact, (label, artifact)
+            if label == "lane":
+                assert artifact == "${{ inputs.artifact }}"
+            else:
+                assert step["with"].get("portion", "both") == "both", label
+                assert artifact.endswith("attempt-${{ github.run_attempt }}"), (label, artifact)
+                assert "${ " not in artifact, (label, artifact)
         if not tests:
             continue
-        assert len(publishers) == 1, label
-        if "/" in label:
-            assert publishers[0]["if"] == "failure() || cancelled()", label
+        if any(step.get("uses") != "./.github/actions/lane" for step in tests):
+            assert len(publishers) == 1, label
+            if "/" in label:
+                assert publishers[0]["if"] == "failure() || cancelled()", label
         for step in tests:
             variables = {**inherited, **step.get("env", {})}
             assert not {"GH_TOKEN", "GITHUB_TOKEN"} & variables.keys(), label
@@ -285,15 +364,6 @@ def test_test_evidence_uploads_use_the_scanned_staging_action_and_pytest_has_no_
                        for earlier in job_steps[:job_steps.index(step)]), label
         assert all(step.get("with", {}).get("persist-credentials") is False
                    for step in job_steps if step.get("uses", "").startswith("actions/checkout@")), label
-    proof_steps = action_docs["prove-evidence"]["steps"]
-    pytest_step = next(step for step in proof_steps if " -m pytest" in step.get("run", ""))
-    assert all(flag in pytest_step["run"] for flag in ("--session-deadline ", "--test-timeout ", "--hang-dir="))
-    for workflow, job, condition in (
-        ("ci.yml", "core", "needs.changes.outputs.tier == 'full' && matrix.lane == 'serial' && matrix.shard == 1"),
-        ("nightly.yml", "reference", "matrix.shard == 1"),
-    ):
-        [proof] = [step for step in workflow_docs[workflow]["jobs"][job]["steps"] if step.get("uses") == proof_uses]
-        assert proof["if"] == condition
 
 
 def evidence_hit(path):
@@ -332,6 +402,9 @@ def test_evidence_masks_duplicates_and_token_tails_then_rescans(tmp_path, monkey
     def scan(argv, **kwargs):
         assert kwargs["capture_output"]
         candidate = Path(argv[-1])
+        if len(calls) == 2:
+            calls.append("verified")
+            return SimpleNamespace(returncode=0)
         name = "failure.txt" if not calls else "still-dirty.txt"
         calls.append(name)
         hit = evidence_hit(candidate / "autopsy" / name)
@@ -344,23 +417,24 @@ def test_evidence_masks_duplicates_and_token_tails_then_rescans(tmp_path, monkey
     monkeypatch.setattr(stage.subprocess, "run", scan)
     destination = tmp_path / "public"
     stage.main([str(source), str(destination)])
-    assert calls == ["failure.txt", "still-dirty.txt"]
-    assert not (destination / "autopsy/still-dirty.txt").exists()
-    assert not (destination / "autopsy/copy-of-dirty.txt").exists()
+    assert calls == ["failure.txt", "still-dirty.txt", "verified"]
     expected = {
+        "autopsy/still-dirty.txt": "<redacted:planted-rule>",
+        "autopsy/copy-of-dirty.txt": "<redacted:planted-rule>",
         "autopsy/failure.txt": "<redacted:planted-rule>\n<redacted:planted-rule>\n",
         "autopsy/other.txt": "context <redacted:planted-rule>",
         "junit.xml": "<failure>&lt;redacted:planted-rule&gt; &lt;redacted&gt;</failure>",
         "vertical-summary.txt": "<redacted:planted-rule> <redacted>",
     }
     assert {path: (destination / path).read_text(encoding="utf-8") for path in expected} == expected
-    log = capsys.readouterr().err
+    timing, _, log = capsys.readouterr().err.partition("\n")
+    assert re.fullmatch(r"evidence timing stage \d+\.\d{3}s", timing)
     assert log.splitlines() == [
-        "withheld autopsy/copy-of-dirty.txt:1 (planted-rule)",
+        "masked autopsy/copy-of-dirty.txt:1 (planted-rule)",
         "masked autopsy/failure.txt:1 (planted-rule)",
         "masked autopsy/failure.txt:2 (planted-rule)",
         "masked autopsy/other.txt:1 (planted-rule)",
-        "withheld autopsy/still-dirty.txt:1 (planted-rule)",
+        "masked autopsy/still-dirty.txt:1 (planted-rule)",
         "masked junit.xml:1 (planted-rule)",
         "masked vertical-summary.txt:1 (planted-rule)",
     ]
@@ -379,21 +453,53 @@ def test_a_lane_report_records_the_run_attempt_that_wrote_it(tmp_path):
     assert json.loads(report.read_text(encoding="utf-8"))["attempt"] == 3
 
 
+@pytest.mark.parametrize("workflow,job,alias,report_path", [
+    ("nightly", "reference", "nightly-reference-", "reference-linux-0.json"),
+    ("flake-dispatch", "regression", "flake-dispatch-evidence", "shard/report.json"),
+])
+def test_report_aliases_retain_the_complete_scanned_artifact(tmp_path, monkeypatch, workflow, job, alias, report_path):
+    steps = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"][job]["steps"]
+    upload = next(s["with"] for s in steps if s.get("with", {}).get("name", "").startswith(alias))
+    assert upload["path"].endswith("'-reports' || '-recovered-reports' }}")
+    raw = tmp_path / "raw"
+    path = raw / report_path
+    path.parent.mkdir(parents=True)
+    overflow = Path("failures", "f" * 64 + ".txt")
+    (path.parent / overflow).parent.mkdir()
+    cause = "E   RuntimeError: retained text"
+    (path.parent / overflow).write_text(cause)
+    doc = report("linux", "fast", {})
+    doc["results"] = {"tests/test_one.py::test_case": {"outcome": "failed", "failures": [
+        {"phase": "call", "longrepr": cause, "crash": "file.py:1: RuntimeError: retained text",
+         "overflow": overflow.as_posix()}]}}
+    path.write_text(json.dumps(doc))
+    stage = _load("stage_evidence")
+    monkeypatch.setattr(stage, "scan", lambda *args: {})
+    published = tmp_path / alias
+    stage.stage(raw, published, reports_only=True)
+    [found] = check_assurance.load_reports(published)
+    assert _load("evidence_problems").failure_problems(published / found["_source"], found) == []
+    assert (published / report_path).parent.joinpath(overflow).read_text() == cause
+
+
 def test_the_nightly_reference_job_is_sharded_and_aggregated():
     """Structure of .github/workflows/nightly.yml: `reference-plan` sizes the shards (shard_plan.py --reference), every
     OS gets shards 1..N of one N, each under its timeout (`PRE_G3A_TIMEOUT_MIN` plus the session deadline's clearance)
     and cutting the plan's one table, and the aggregate (which `report` waits for) requires both platforms."""
-    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = workflow_doc((ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8"))["jobs"]
     reference, plan = jobs["reference"], jobs["reference-plan"]
     # split the job further instead of raising the timeout (E26); G3a's clearance is the one addition
-    assert reference["timeout-minutes"] <= PRE_G3A_TIMEOUT_MIN["nightly.yml"]["reference"] + DEADLINE_MARGINS_MIN
+    assert reference["timeout-minutes"] == publication_job_minutes(reference)
     assert reference["needs"] == "reference-plan"
     assert reference["strategy"]["matrix"] == "${{ fromJSON(needs.reference-plan.outputs.matrix) }}"
     assert plan["outputs"]["matrix"] == "${{ steps.plan.outputs.reference_matrix }}"
     sizing = next(s for s in plan["steps"] if s.get("id") == "plan")["run"]
     assert "tools/ci/shard_plan.py --reference" in sizing
     runners = [tuple(spec.split(":")) for spec in re.findall(r"--runner (\S+)", sizing)]
-    assert {os_ for os_, _ in runners} == {"ubuntu-latest", "windows-latest"}
+    assert runners == [(os_, python) for os_, python, _ in REFERENCE_RUNNERS]
+    assert not any(name.startswith("matrix-extra") for name in jobs)
+    setup = next(s for s in reference["steps"] if s.get("uses") == "./.github/actions/setup-aew")
+    assert setup["with"]["python-version"] == "${{ matrix.python }}"
     sizings = [shard_plan.Sizing(shard_plan.PLATFORM_OF_OS[os_], "all", n, 0, 0.0, 0.0)
                for (os_, _), n in zip(runners, (3, 5), strict=True)]
     per_os: dict[str, list[tuple[int, int]]] = {}
@@ -407,6 +513,7 @@ def test_the_nightly_reference_job_is_sharded_and_aggregated():
         assert sorted(k for k, _ in shards) == list(range(1, counts.pop() + 1)), f"{os_name}: a shard is missing"
     steps = "\n".join(str(step.get("run", "")) for step in reference["steps"])
     assert "--shard ${{ matrix.shard }}/${{ matrix.of }}" in steps and "-p no:xdist" in steps
+    assert "--lane " not in steps and '-m "not serial"' not in steps
     # one table for the whole run: the plan's, which every shard downloads (`--durations-file=` as one word)
     assert '"--durations-file=${{ runner.temp }}/reference-durations/durations.json"' in steps
     assert '--durations-out "$RUNNER_TEMP/reference-durations/durations.json"' in sizing
@@ -437,86 +544,6 @@ def test_the_reference_target_is_the_rule_less_a_nights_measured_variance():
     assert (shard_plan.REFERENCE_RULE_S, shard_plan.REFERENCE_NIGHT_VARIANCE) == (2700.0, 1.09)
     assert shard_plan.REFERENCE_TARGET_S == pytest.approx(2700.0 / 1.09)  # 41.3 minutes
     assert shard_plan.REFERENCE_TARGET_S * shard_plan.REFERENCE_NIGHT_VARIANCE <= shard_plan.REFERENCE_RULE_S
-
-
-SERIAL_ID = ALL[2]  # stands for a `serial`-marked test in the nightly's extra-interpreter run
-
-
-def sharded_extra_run(shards: int = 2) -> list[dict]:
-    """The nightly extra-interpreter run: ``-m "not serial"`` in ``shards`` shards, then the serial lane once."""
-    runs = []
-    for platform in ("linux", "win32"):
-        skip = "skipped" if platform == "win32" else "passed"
-        rest = [n for n in ALL if n != SERIAL_ID]
-        for k in range(1, shards + 1):
-            mine = {n: ("passed" if n != SKIP_ID else skip) for i, n in enumerate(rest) if i % shards == k - 1}
-            runs.append(report(platform, None, mine, shard=f"{k}/{shards}"))
-        runs.append(report(platform, "serial", {SERIAL_ID: "passed"}))
-    return runs
-
-
-def test_a_sharded_extra_run_with_its_serial_lane_passes():
-    assert problems(sharded_extra_run()) == []
-
-
-def test_an_extra_run_whose_serial_lane_did_not_report_fails():
-    """The serial tests are deselected from every shard: without the serial lane's report they never ran."""
-    runs = [r for r in sharded_extra_run() if not (r["platform"] == "win32" and r["lane"] == "serial")]
-    assert f"win32: never ran: {SERIAL_ID}" in problems(runs)
-
-
-def test_the_nightly_extra_interpreter_job_is_sharded_and_aggregated():
-    """Structure of nightly.yml's `matrix-extra`: per OS, shards 1..N of one N over everything but the serial tests,
-    under xdist and its timeout (`PRE_G3A_TIMEOUT_MIN` plus the session deadline's clearance); the serial lane once
-    per OS without xdist, in `matrix-extra-serial`, a job of its own, so no shard's sharded step can use its time
-    (2026-11-10); every report uploaded; and an aggregate that waits for both jobs, which `report` waits for,
-    requiring both platforms."""
-    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8"))["jobs"]
-    extra = jobs["matrix-extra"]
-    # split the job further instead of raising the timeout; G3a's clearance is the one addition
-    assert extra["timeout-minutes"] <= PRE_G3A_TIMEOUT_MIN["nightly.yml"]["matrix-extra"] + DEADLINE_MARGINS_MIN
-    plan = jobs["reference-plan"]
-    assert extra["needs"] == "reference-plan"
-    assert extra["strategy"]["matrix"] == "${{ fromJSON(needs.reference-plan.outputs.extra-matrix) }}"
-    assert plan["outputs"]["extra-matrix"] == "${{ steps.plan.outputs.extra_matrix }}"
-    sizing = next(s for s in plan["steps"] if s.get("id") == "plan")["run"]
-    assert "--extra-history extra-history/history.json" in sizing
-    assert '--extra-durations-out "$RUNNER_TEMP/extra-durations/durations.json"' in sizing
-    assert any(s.get("with", {}).get("name") == "extra-durations" for s in plan["steps"])
-    download = next(s for s in extra["steps"] if "download-artifact" in s.get("uses", ""))
-    assert download["with"]["name"] == "extra-durations"
-    runs = [step for step in extra["steps"] if "run" in step and "pytest" in step["run"]]
-    assert len(runs) == 1 and "--lane serial" not in runs[0]["run"], "a shard runs only its sharded step"
-    sharded = runs[0]["run"]
-    assert "--shard ${{ matrix.shard }}/${{ matrix.of }}" in sharded and '-m "not serial"' in sharded
-    assert '"--durations-file=${{ runner.temp }}/extra-durations/durations.json"' in sharded
-    assert "-n auto" in sharded and "matrix.shard" in sharded.split("--lane-report")[1]
-    uploads = [step for step in extra["steps"] if "upload-artifact" in step.get("uses", "")]
-    assert len(uploads) == 1 and "matrix.shard" in uploads[0]["with"]["name"] and uploads[0]["if"] == "always()"
-    # The serial lane: one job per OS, the same interpreter as that OS's shards, without xdist, its report uploaded
-    # under a name the aggregate's pattern takes and no shard's name can be.
-    lane = jobs["matrix-extra-serial"]
-    assert lane["timeout-minutes"] <= PRE_G3A_TIMEOUT_MIN["nightly.yml"]["matrix-extra-serial"] + DEADLINE_MARGINS_MIN
-    interpreters = lane["strategy"]["matrix"]["include"]
-    assert len(interpreters) == 2, "the serial lane runs exactly once per OS"
-    assert {e["os"]: e["python"] for e in interpreters} == {"ubuntu-latest": "3.13", "windows-latest": "3.11"}
-    serial = [step for step in lane["steps"] if "run" in step and "pytest" in step["run"]]
-    assert len(serial) == 1 and "if" not in serial[0]
-    assert "--lane serial" in serial[0]["run"] and "-p no:xdist" in serial[0]["run"]
-    assert "--lane-report" in serial[0]["run"] and "--shard" not in serial[0]["run"]
-    [upload] = [step for step in lane["steps"] if "upload-artifact" in step.get("uses", "")]
-    assert upload["with"]["name"] == "nightly-extra-${{ runner.os }}-serial" and upload["if"] == "always()"
-    aggregate = jobs["matrix-extra-assurance"]
-    assert aggregate["needs"] == ["matrix-extra", "matrix-extra-serial"] and aggregate["if"] == "always()"
-    pattern = next(s["with"]["pattern"] for s in aggregate["steps"] if "download-artifact" in s.get("uses", ""))
-    assert pattern == "nightly-extra-*" and not pattern.startswith("nightly-reference")
-    checks = "\n".join(str(step.get("run", "")) for step in aggregate["steps"])
-    assert "check_assurance.py extra-reports" in checks and "--require linux,win32" in checks
-    assert "update_durations.py extra-reports --history extra-history/history.json" in checks
-    assert "--passed-only" in checks
-    assert 'test "${{ needs.matrix-extra.result }}" = success' in checks
-    assert 'test "${{ needs.matrix-extra-serial.result }}" = success' in checks
-    assert {"matrix-extra", "matrix-extra-serial", "matrix-extra-assurance"} <= set(jobs["report"]["needs"])
 
 
 def test_a_pinned_skip_for_a_vanished_test_is_stale():
@@ -893,7 +920,7 @@ def test_the_committed_table_gives_every_lane_a_shard_count():
 
 
 def test_the_lanes_job_takes_its_shards_and_durations_from_the_tier_job_and_only_main_adds_to_the_history():
-    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = workflow_doc((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     tier_steps = jobs["changes"]["steps"]
     assert jobs["changes"]["outputs"]["lanes_matrix"] == "${{ steps.shards.outputs.lanes_matrix }}"
     restore = [s for s in tier_steps if str(s.get("uses", "")).startswith("actions/cache/")]
@@ -944,16 +971,15 @@ def test_the_nightly_reads_the_history_every_night_so_a_week_without_ci_does_not
     saved = next(s for s in ci["assurance"]["steps"] if s.get("uses") == "actions/cache/save@v6")
     assert saved["with"]["key"].startswith(gate[0]["with"]["restore-keys"])
     runs = "\n".join(str(s.get("run", "")) for s in steps)
-    for family, plan_flag in (("reference-durations-", "--history"), ("extra-durations-", "--extra-history")):
-        own = [s for s in caches if s["with"]["key"].startswith(family)]
-        assert [s["uses"] for s in own] == ["actions/cache/restore@v6", "actions/cache/restore@v6",
-                                             "actions/cache/save@v6"]  # the plan's read; the aggregate's read and save
-        assert {s["with"].get("restore-keys") for s in own[:2]} == {family}
-        assert own[2]["with"]["key"] == family + "${{ github.run_id }}-${{ github.run_attempt }}"
-        path = own[0]["with"]["path"]
-        assert f"{plan_flag} {path}" in runs
-        assert f"update_durations.py {'reference' if family.startswith('reference') else 'extra'}-reports " \
-               f"--history {path}" in runs
+    family = "reference-durations-"
+    own = [s for s in caches if s["with"]["key"].startswith(family)]
+    assert [s["uses"] for s in own] == ["actions/cache/restore@v6", "actions/cache/restore@v6",
+                                       "actions/cache/save@v6"]
+    assert {s["with"].get("restore-keys") for s in own[:2]} == {family}
+    assert own[2]["with"]["key"] == family + "${{ github.run_id }}-${{ github.run_attempt }}"
+    path = own[0]["with"]["path"]
+    assert f"--history {path}" in runs
+    assert f"update_durations.py reference-reports --history {path}" in runs
 
 
 def _cache_steps(workflow: Path) -> list[dict]:
@@ -965,6 +991,29 @@ def _cache_steps(workflow: Path) -> list[dict]:
 def _cache_family(step: dict) -> str:
     """The key prefix a cache step reads or writes: a restore's ``restore-keys``, else its key before the run's part."""
     return (step["with"].get("restore-keys") or step["with"]["key"]).split("${{")[0]
+
+
+def test_a_lane_restores_the_pinned_scanner_from_the_cache_before_installing_and_saves_only_a_verified_one():
+    """Run 46048405164 (register E3): one Linux lane's three scanner downloads were refused, so the lane withheld its
+    passing report and `main` went red. The lane action restores the archive from the Actions cache before the
+    installer runs, and saves it after a miss only once the installer reported the scanner available (so only bytes
+    that matched the pinned digest are kept). The path and key come from the installer, never restated here, and there
+    is no restore-keys prefix that could restore another version's archive."""
+    steps = yaml.safe_load((ROOT / ".github/actions/lane/action.yml").read_text())["runs"]["steps"]
+    index = {step.get("id") or step.get("uses") or step.get("name"): i for i, step in enumerate(steps)}
+    entry, restore, tools = steps[index["scanner-cache"]], steps[index["scanner-restore"]], steps[index["tools"]]
+    assert entry["run"] == "python tools/ci/install_evidence.py --cache-entry"
+    assert tools["run"] == "python tools/ci/install_evidence.py"
+    save = next(i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/cache/save"))
+    assert index["scanner-cache"] < index["scanner-restore"] < index["tools"] < save
+    assert restore["uses"].startswith("actions/cache/restore@")
+    assert restore["env"] == {"SEGMENT_DOWNLOAD_TIMEOUT_MINS": "1"}  # a stalled restore is a miss in 1 min, not 10
+    for step in (restore, steps[save]):
+        assert step["with"] == {"path": "${{ steps.scanner-cache.outputs.path }}",
+                                "key": "${{ steps.scanner-cache.outputs.key }}"}
+        assert step["continue-on-error"] is True  # the cache can save a download, never fail a lane
+    assert "steps.tools.outputs.scanner == 'true'" in steps[save]["if"]
+    assert "steps.scanner-restore.outputs.cache-hit != 'true'" in steps[save]["if"]
 
 
 def test_setup_caches_only_the_pinned_bubblewrap_and_bounds_a_cold_download():
@@ -1008,15 +1057,14 @@ def test_every_cache_the_nightly_uses_is_at_the_path_its_family_is_saved_at():
                 saved.setdefault(_cache_family(step), set()).add(step["with"]["path"])
     nightly = _cache_steps(workflows / "nightly.yml")
     assert {_cache_family(s) for s in nightly} == {
-        "shard-durations-", "reference-durations-", "extra-durations-", "vertical-series-",
+        "shard-durations-", "reference-durations-", "vertical-series-",
     }
     for step in nightly:
         family = _cache_family(step)
         assert saved.get(family) == {step["with"]["path"]}, (family, step["with"]["path"], saved.get(family))
 
 
-REFERENCE_RUNNERS = [("ubuntu-latest", "3.11", "linux"), ("windows-latest", "3.13", "win32")]
-EXTRA_RUNNERS = [("ubuntu-latest", "3.13", "linux"), ("windows-latest", "3.11", "win32")]
+REFERENCE_RUNNERS = [("ubuntu-latest", "3.13", "linux"), ("windows-latest", "3.11", "win32")]
 
 
 def reference_history(durations: dict[str, float], outside_s: float = 45.0) -> dict:
@@ -1039,57 +1087,6 @@ def test_the_reference_lane_gets_the_fewest_shards_whose_slowest_estimate_is_at_
     one_long = {**tests, "tests/integration/test_y.py::long": 2500.0}
     lane = shard_plan.reference_plan(reference_history(one_long), {}, REFERENCE_RUNNERS, 2400.0)[0][0]
     assert "alone is estimated" in lane.warning  # no count fits: a warning, never a gate
-
-
-def test_extra_interpreter_history_grows_shards_past_the_floor():
-    tests = {f"tests/integration/test_x.py::t{i}": 600.0 for i in range(99)}
-    serial = "tests/integration/test_serial.py::t"
-    history = reference_history({**tests, serial: 9000.0}, outside_s=45.0)
-    history["lanes"]["win32"][serial] = "serial"
-    history["workers"] = {"win32": 4}
-    sizings, table, source, warnings = shard_plan.extra_plan(history, {}, EXTRA_RUNNERS)
-    linux, windows = sizings
-    assert linux.shards == 4 and any("linux extra: using the 4-shard floor" in w for w in warnings)
-    assert "median of 1" in source and "shard floors for linux" in source
-    assert windows.shards == 10 and windows.slowest_s <= shard_plan.EXTRA_TARGET_S
-    assert table["platforms"]["win32"][serial] == 9000.0
-    # The serial weight still affects the partition. Re-estimate one fewer shard with the table the jobs receive.
-    durations = table["platforms"]["win32"]
-    assert shard_plan.slowest_shard_s(sorted(durations), durations, windows.shards - 1, 4, 45.0,
-                                     excluded=frozenset({serial})) > shard_plan.EXTRA_TARGET_S
-
-
-def test_extra_interpreter_plan_keeps_both_floors_with_small_usable_histories():
-    history = reference_history({ALL[0]: 10.0, ALL[1]: 20.0})
-    history["workers"] = {"linux": 4, "win32": 4}
-    sizings, _, _, warnings = shard_plan.extra_plan(history, {}, EXTRA_RUNNERS)
-    assert not warnings
-    assert [(s.platform, s.shards) for s in sizings] == [("linux", 4), ("win32", 8)]
-
-
-def test_extra_interpreter_estimates_use_the_returned_shared_table():
-    history = reference_history({ALL[0]: 10.0, ALL[1]: 700.0, ALL[2]: 9000.0}, outside_s=45.0)
-    del history["platforms"]["linux"][ALL[1]]
-    history["workers"] = {"linux": 4, "win32": 4}
-    for collected in history["lanes"].values():
-        collected[ALL[2]] = "serial"
-    sizings, table, _, warnings = shard_plan.extra_plan(history, {}, EXTRA_RUNNERS)
-    assert not warnings
-    assert ALL[1] not in table["platforms"]["linux"]
-    for sizing in sizings:
-        platform = sizing.platform
-        assert sizing.slowest_s == shard_plan.slowest_shard_s(
-            sorted(history["lanes"][platform]), shard_plan._lanes_module().durations_for(platform, table),
-            sizing.shards, history["workers"][platform], 45.0, excluded=frozenset({ALL[2]}))
-
-
-@pytest.mark.parametrize("history", [None, update_durations.seed_history({})])
-def test_extra_interpreter_plan_keeps_both_floors_with_no_history(history):
-    seed = committed(platforms={"linux": {ALL[0]: 100.0}, "win32": {ALL[0]: 300.0}})
-    sizings, table, _, warnings = shard_plan.extra_plan(history, seed, EXTRA_RUNNERS)
-    assert [(s.platform, s.shards) for s in sizings] == [("linux", 4), ("win32", 8)]
-    assert table["platforms"] == seed["platforms"]
-    assert len(warnings) == 2
 
 
 def test_with_no_reference_history_the_runners_share_what_the_concurrent_jobs_leave_by_their_minutes():
@@ -1116,19 +1113,13 @@ def test_the_nightlys_first_night_requests_no_more_than_the_accounts_concurrent_
     seed = tmp_path / "seed.json"
     seed.write_text((ROOT / "tests" / "durations.json").read_text(encoding="utf-8"), encoding="utf-8")
     out, table = tmp_path / "out.txt", tmp_path / "run" / "durations.json"
-    extra_table = tmp_path / "extra" / "durations.json"
     assert shard_plan.main(["--reference", "--history", str(tmp_path / "none.json"), "--seed", str(seed),
-                            "--durations-out", str(table), "--runner", "ubuntu-latest:3.11", "--runner",
-                            "windows-latest:3.13", "--github-output", str(out), "--extra-history",
-                            str(tmp_path / "no-extra.json"), "--extra-durations-out", str(extra_table)]) == 0
+                            "--durations-out", str(table), "--runner", "ubuntu-latest:3.13", "--runner",
+                            "windows-latest:3.11", "--github-output", str(out)]) == 0
     outputs = {key: json.loads(value) for key, value in
                (line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())}
-    extra = outputs["extra_matrix"]["include"]
-    assert [(e["os"], e["python"], e["shard"], e["of"]) for e in extra] == [
-        (os_, python, k, shard_plan.EXTRA_FLOORS[platform])
-        for os_, python, platform in EXTRA_RUNNERS for k in range(1, shard_plan.EXTRA_FLOORS[platform] + 1)]
-    assert json.loads(extra_table.read_text(encoding="utf-8"))["shards"]["win32"] == {"all": 8}
-    shards = sum(len(value["include"]) for value in outputs.values())
+    assert set(outputs) == {"reference_matrix"}
+    shards = len(outputs["reference_matrix"]["include"])
     beside = shard_plan.starting_jobs(ROOT / ".github" / "workflows" / "nightly.yml", besides="reference-plan")
     assert shards + beside <= shard_plan.CONCURRENT_JOBS and beside > 0
 
@@ -1282,6 +1273,10 @@ def docs_tier_run(with_lanes: bool = True) -> list[dict]:
     (["docs/design/proposals/dashboard-configuration-read-v0.1.md"], "full"),  # the 0.1.4 change note (F46.1)
     (["src/aew/README.md"], "full"),  # Markdown under a code root is not documentation
     (["tests/fixtures/notes.md"], "full"),
+    (["tests/unit/test_x.py"], "full"),
+    (["tests/test_spec_pin.py"], "full"),
+    (["tests/durations.json"], "full"),
+    (["docs/README.md", "tests/unit/test_x.py"], "full"),
     (["tools/ci/tier.py"], "full"),
     (["docs/README.md", "src/aew/cli/main.py"], "full"),
     ([".github/workflows/ci.yml"], "full"),
@@ -1402,7 +1397,7 @@ def test_the_flake_register_tier_requires_an_exact_verified_edit(tmp_path, monke
     monkeypatch.chdir(tmp_path)
     args = ["--event", "pull_request", "--base-ref", "main", "--merge-ref", merge, "--labels", ""]
     assert tier.main(args) == 0
-    assert f"decision={expected} tier={expected}" in capsys.readouterr().out
+    assert f"tier={expected}" in capsys.readouterr().out
     if change in {"delete-entry", "trim-evidence"}:
         import flake_register
 
@@ -1419,7 +1414,7 @@ def test_a_flake_register_path_without_git_proof_or_with_a_force_stays_full(tmp_
     listing.write_text(path, encoding="utf-8")
     args = ["--event", "pull_request", "--base-ref", "main", "--paths-file", str(listing), "--labels", ""]
     assert tier.main(args) == 0
-    assert "decision=full tier=full" in capsys.readouterr().out
+    assert "tier=full" in capsys.readouterr().out
     assert tier.decide("pull_request", [path], "main", forced=True, register_valid=True) == "full"
     assert tier.decide("push", [path], "main", register_valid=True) == "full"
     assert tier.decide("pull_request", [path], "other", register_valid=True) == "full"
@@ -1461,10 +1456,8 @@ def test_decide_requires_an_exact_register_path_even_with_valid_history(code):
     assert tier.decide("pull_request", [tier.FLAKE_REGISTER, code], "main", register_valid=True) == "full"
 
 
-GREEN = {"changes": "success", "core": "success", "lanes": "success", "web": "success", "static": "success",
-         "fastbase": "skipped"}
+GREEN = {"changes": "success", "core": "success", "lanes": "success", "web": "success", "static": "success"}
 REDUCED = {**GREEN, "lanes": "skipped"}
-FAST = {**REDUCED, "fastbase": "success"}
 
 
 @pytest.mark.parametrize(("tier_name", "results", "ok"), [
@@ -1480,14 +1473,6 @@ FAST = {**REDUCED, "fastbase": "success"}
     ("", {**REDUCED, "changes": "failure"}, False),  # the tier unknown: everything required
     ("", REDUCED, False),  # ... the lanes too, though every other job succeeded (PR #99 re-review, A)
     ("full", {k: v for k, v in GREEN.items() if k != "static"}, False),  # a needed job missing
-    ("fast", FAST, True),
-    ("fast", {**FAST, "fastbase": "failure"}, False),  # the base footprint is unknown
-    ("fast", {**FAST, "fastbase": "skipped"}, False),  # (a module changed: --jobs-for's default)
-    ("fast", {**FAST, "lanes": "success"}, False),
-    ("fast", {**FAST, "web": "failure"}, False),
-    ("full", {**GREEN, "fastbase": "failure"}, True),  # a shadow run: fastbase ran on the decision, the run is full
-    ("full", {**GREEN, "fastbase": "cancelled"}, True),
-    ("docs", {**REDUCED, "fastbase": "success"}, True),
 ])
 def test_the_gate_requires_every_needed_job_in_every_tier(tier_name, results, ok):
     """Every needed job, any of which failing fails the gate (review of PR #99, finding 1: a shell && chain followed
@@ -1712,6 +1697,8 @@ def covered(refs: list[tuple[str, str, str]], source: Path, tracked: list[str]) 
 # tier.SHARED: a change to it runs the heavy lanes' tests that import the family), so the heavy lanes' tests may import
 # those (tests/integration/test_reference_entry_points.py, tests/integration/test_reference_interfaces.py).
 CORE_ONLY_READERS = ("tools/register.py", "tools/ci/tier.py", "tools/dashboard/import_build.py", "tools/reference.py",
+                     # Like tier.py, Windows selection runs in the planner and gate. Its g3 import root scans Python.
+                     "tools/ci/windows_selection.py",
                      # The standalone dashboard workflow runs this on every main push, outside the tiered CI.
                      "tools/dashboard/check_freshness.py",
                      # the build board's check: only tests/unit/test_systems.py runs it (the systems generator)
@@ -1724,8 +1711,8 @@ _CONTRACT = "ROOT / CT.CONTRACT_REL"  # the dashboard contract: its literal path
 # which the guard reads (it is `full` through tier.SHARED)
 NONLITERAL_ALLOWED: dict[str, frozenset[str]] = {
     **{f"tests/integration/test_dashboard_{name}.py": frozenset({_CONTRACT})
-       for name in ("acceptance", "api", "conditional", "display_redaction", "history_search", "maps", "security",
-                    "session")},
+       for name in ("acceptance", "api", "attention", "conditional", "display_redaction", "history_search", "maps",
+                    "security", "session")},
     # DEBRIEF_ROOT is a directory under the system temp directory, not the repository
     "eval/m3/dogfood/dogfood.py": frozenset({"DEBRIEF_ROOT / name / 'lead-1'"}),
 }
@@ -1787,8 +1774,7 @@ def test_every_repository_file_read_outside_the_core_lanes_is_full_tier():
     discovery's conventions, which one fixture project is laid out by, are listed by file from discovery's own table
     (NOT_OURS). The fast lane's own readers (tests/unit, the spec pin) run in every tier and are left out; what reaches
     into the fast lane's test modules is the other guard's (test_nothing_outside_the_unit_lane_reaches_a_unit_module),
-    and tests/durations.json, a fast-tier input, is read only by the shard partitioner, which decides balance, never
-    outcomes."""
+    and changes to tests/durations.json run in full."""
     named, problems = reduced_readers(non_core_sources())
     assert "docs/design/dashboard-api-v1-provisional.yaml" in named
     assert problems == []
@@ -1916,7 +1902,7 @@ def test_ci_runs_the_lanes_only_in_the_full_tier_and_assurance_recomputes_the_ti
     assert jobs["core"]["if"] == "needs.changes.outputs.reuse_run == ''"
     assert jobs["core"]["strategy"]["matrix"] == "${{ fromJSON(needs.changes.outputs.core_matrix) }}"
     gate = jobs["assurance"]
-    assert set(gate["needs"]) == {"changes", "core", "lanes", "web", "static", "fastbase"}
+    assert set(gate["needs"]) == {"changes", "core", "lanes", "web", "static"}
     assert gate["if"] == "always()"
     reports = next(s for s in gate["steps"] if "check_assurance.py" in str(s.get("run", "")))
     assert "if" not in reports  # the lane-report check always runs (review of PR #99, finding 1)
@@ -1934,6 +1920,12 @@ def test_ci_runs_the_lanes_only_in_the_full_tier_and_assurance_recomputes_the_ti
     assert '--merge-ref "$GITHUB_SHA"' in runs and '--merge-ref "$GITHUB_SHA"' in changes_run
     assert '--repo "$REPO" --pr "$PR"' in runs and '--repo "$REPO" --pr "$PR"' in changes_run
     assert jobs["changes"]["permissions"]["pull-requests"] == "read"
+    for name in ("changes", "assurance"):
+        steps = jobs[name]["steps"]
+        index = next(i for i, step in enumerate(steps) if step.get("id") == "tier")
+        assert steps[index]["env"]["PYTHONPATH"] == "src"
+        installs = "\n".join(step.get("run", "") for step in steps[:index] if "pip install" in step.get("run", ""))
+        assert "pytest" in installs and "PyYAML" in installs
 
 
 class _Config:
@@ -2002,7 +1994,7 @@ def test_the_vertical_job_runs_in_shadow_in_its_own_workflow_and_uploads_its_led
     and its summaries (which lead with its unqualified state) are written whatever the outcome."""
     from vertical.ledger import VERTICAL_MODE
 
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "vertical.yml").read_text(encoding="utf-8"))
+    wf = workflow_doc((ROOT / ".github" / "workflows" / "vertical.yml").read_text(encoding="utf-8"))
     job = wf["jobs"]["vertical"]
     assert list(wf["jobs"]) == ["vertical"]
     assert set(wf[True]) == {"workflow_dispatch"}  # PyYAML reads `on:` as True
@@ -2036,7 +2028,7 @@ def test_only_main_saves_the_vertical_series_and_every_run_restores_it_where_it_
     (the job is red by design), and the workflow's permissions stay as they are: no commit from CI."""
     from vertical.scoreboard import MAIN_REF, SERIES
 
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "vertical.yml").read_text(encoding="utf-8"))
+    wf = workflow_doc((ROOT / ".github" / "workflows" / "vertical.yml").read_text(encoding="utf-8"))
     assert wf["permissions"] == {"contents": "read"}
     steps = wf["jobs"]["vertical"]["steps"]
     restores = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache/restore")]
@@ -2086,7 +2078,7 @@ def test_the_vertical_report_is_told_how_the_pytest_step_ended():
     outcome, which only the workflow can pass."""
     from vertical.report import PYTEST_OUTCOME
 
-    steps = yaml.safe_load((ROOT / ".github" / "workflows" / "vertical.yml").read_text(encoding="utf-8"))[
+    steps = workflow_doc((ROOT / ".github" / "workflows" / "vertical.yml").read_text(encoding="utf-8"))[
         "jobs"]["vertical"]["steps"]
     pytest_step = next(s for s in steps if "--lane vertical" in str(s.get("run", "")))
     report = next(s for s in steps if "python -m vertical.report" in str(s.get("run", "")))
@@ -2235,7 +2227,7 @@ def test_d2_runs_on_every_pull_request_and_main_and_its_ratchet_in_the_gate_and_
     nightly_assure = next(s for s in nightly_steps if s.get("id") == "assure")
     assert "check_assurance.py reference-reports" in nightly_assure["run"]
     assert nightly_steps.index(nightly_assure) < nightly_steps.index(nightly_ratchet)
-    reference = "\n".join(str(s.get("run", "")) for s in nightly["jobs"]["reference"]["steps"])
+    reference = "\n".join(str(s.get("with", {}).get("command", "")) for s in nightly["jobs"]["reference"]["steps"])
     assert "--lane-report" in reference  # the capture writes beside it
 
 
@@ -2419,7 +2411,9 @@ def test_ci_writes_the_cost_record_after_assurance_and_lanes_print_their_slowest
     # continue-on-error does not cover the job timeout: the step's own timeout keeps a hang from cancelling the gate
     assert cost.get("timeout-minutes") and cost["timeout-minutes"] < workflow["jobs"]["assurance"]["timeout-minutes"]
     assert workflow["jobs"]["assurance"]["permissions"] == {"contents": "read", "actions": "read",
-                                                             "pull-requests": "read"}
+                                                             "pull-requests": "read", "checks": "write"}
+    evidence = next(s for s in steps if "check_evidence_run.py" in s.get("run", ""))
+    assert evidence["env"]["EVIDENCE_HEAD"] == "${{ github.event.pull_request.head.sha || github.sha }}"
     assert any(s.get("with", {}).get("name") == "cost-record" for s in steps)
 
 
@@ -2489,6 +2483,8 @@ HISTORY_READ_ALLOWED = {
         'm == commit or _git("merge-base", "--is-ancestor", commit, m, cwd=root).returncode == 0',
         'if not commit or _git("merge-base", "--is-ancestor", commit, ref, cwd=root).returncode != 0:',
         'return bool(commit and base) and _git("merge-base", "--is-ancestor", commit, base, cwd=root).returncode == 0',
+        'code = _git("merge-base", "--is-ancestor", a, b, cwd=root).returncode',  # rule 65's (E168)
+        'return _git("cat-file", "-e", f"{commit}^{{commit}}", cwd=root).returncode == 0',  # rule 65's (E168)
     )},
 }
 
@@ -2561,8 +2557,8 @@ def test_only_the_core_lanes_read_the_repositorys_git_history():
 
 # -------------------------------------------------------------- nothing outside tests/unit reaches it (plan v7 §3.2)
 
-# The classifiers that must name the directory: the lane rule (and its error message) and the tier.
-UNIT_ALLOWED: dict[str, str | None] = {"tests/helpers/lanes.py": "lane_of", "tools/ci/tier.py": None}
+# The lane rule and its error message name the unit directory.
+UNIT_ALLOWED: dict[str, str | None] = {"tests/helpers/lanes.py": "lane_of"}
 # E117's literal command and scopes refer to files in the separately initialized seed repository.
 KIT_SEED_LITERALS = {"{python} -m pytest -q tests/unit", "tests/unit/test_money.py", "tests/unit/test_dates.py"}
 REACH_CALLS = ("import_module", "__import__", "spec_from_file_location", "run_module", "run_path")
@@ -2660,8 +2656,7 @@ def outside_unit_sources() -> list[Path]:
 
 
 def test_nothing_outside_the_unit_lane_reaches_a_unit_module():
-    """Plan v7 §3.2, the fast tier's safety: a heavy test runs the same code on the same inputs in the tested tree and
-    its base only if no changed fast-lane test module can reach it. True today: the only module reference into
+    """A heavy test must be independent of unit-test modules. True today: the only module reference into
     tests/unit is test_map_slices -> test_context_budget, inside the unit lane, and the other mentions of tests/unit
     in src/ are comments and docstrings."""
     names = unit_module_names()
@@ -2722,205 +2717,12 @@ def test_what_does_not_reach_a_unit_module_is_not_a_violation(source):
 
 
 def test_only_the_classifiers_may_name_the_unit_directory():
-    """The allowlist: tier.py in full, lanes.py only inside lane_of (the rule and its error message)."""
+    """Only lane_of may name the unit directory in the classifier."""
     source = "def lane_of(path):\n    return path.startswith('tests/unit/')\nOTHER = 'tests/unit'\n"
-    assert unit_reach("tools/ci/tier.py", source, set()) == []
+    assert len(unit_reach("tools/ci/tier.py", source, set())) == 2
     found = unit_reach("tests/helpers/lanes.py", source, set())
     assert len(found) == 1 and ":3:" in found[0]
     assert len(unit_reach("tests/helpers/other.py", source, set())) == 2
-
-
-# ------------------------------------------------------------------ the fast tier (CI plan v7, PR 1: shadow)
-
-FAST_ONLY = {"fast"}
-
-
-@pytest.mark.parametrize(("paths", "lanes", "expected"), [
-    (["tests/unit/test_x.py"], {"tests/unit/test_x.py": {"fast"}}, "fast"),
-    (["docs/README.md", "tests/unit/test_x.py"], {"tests/unit/test_x.py": {"fast"}}, "fast"),
-    (["tests/unit/sub/test_y.py"], {"tests/unit/sub/test_y.py": {"fast"}}, "fast"),
-    (["tests/test_spec_pin.py"], {"tests/test_spec_pin.py": {"fast"}}, "fast"),
-    (["tests/unit/test_x.py"], {"tests/unit/test_x.py": {"serial"}}, "fast"),  # serial runs in core too
-    (["tests/unit/test_x.py"], {"tests/unit/test_x.py": {"fast", "serial"}}, "fast"),
-    (["tests/durations.json"], {}, "fast"),
-    (["docs/README.md", "tests/durations.json", "AGENTS.md"], {}, "fast"),
-    (["tests/unit/test_x.py"], {"tests/unit/test_x.py": {"fast", "acceptance"}}, "full"),  # a heavy test module
-    (["tests/unit/test_x.py"], {"tests/unit/test_x.py": {"adversarial"}}, "full"),
-    (["tests/unit/test_x.py"], {"tests/unit/test_x.py": None}, "full"),  # lanes not readable
-    (["tests/unit/test_x.py"], {}, "full"),  # lanes not computed
-    (["tests/unit/test_x.py", "web/src/App.tsx"], {"tests/unit/test_x.py": {"fast"}}, "full"),  # V3-1
-    (["tests/durations.json", "web/package.json"], {}, "full"),  # V3-1
-    (["tests/unit/test_x.py", "src/aew/cli/main.py"], {"tests/unit/test_x.py": {"fast"}}, "full"),
-    (["tests/unit/conftest.py"], {}, "full"),
-    (["tests/unit/helpers.py"], {}, "full"),  # a helper, not a test module
-    (["tests/unit/data.json"], {}, "full"),
-    (["tests/conftest.py"], {}, "full"),
-    (["tests/helpers/lanes.py"], {}, "full"),
-    (["tests/integration/test_x.py"], {"tests/integration/test_x.py": {"fast"}}, "full"),  # a heavy directory
-    (["tests/fixtures/notes.md"], {}, "full"),
-    (["tests/coverage-baseline.json"], {}, "full"),
-    (["tests/platform-skips.yaml"], {}, "full"),
-    (["Tests/Unit/test_x.py"], {"Tests/Unit/test_x.py": {"fast"}}, "full"),  # not what the lane plugin collects
-    (["eval/m3/dogfood/dogfood.py"], {}, "full"),
-    (["pyproject.toml", "tests/durations.json"], {}, "full"),
-    (["docs/README.md"], {}, "docs"),  # docs-only stays docs: fast needs at least one path that is not documentation
-    (["docs/README.md", "web/src/App.tsx"], {}, "web"),
-], ids=lambda v: v if isinstance(v, str) else None)
-def test_a_change_takes_the_fast_tier_only_when_every_path_is_docs_or_a_fast_lane_test_input(paths, lanes, expected):
-    assert tier.decide("pull_request", paths, "main", lanes) == expected
-
-
-def test_a_forced_change_or_another_event_is_full_whatever_its_paths():
-    lanes = {"tests/unit/test_x.py": FAST_ONLY}
-    assert tier.decide("pull_request", ["tests/unit/test_x.py"], "main", lanes) == "fast"
-    assert tier.decide("pull_request", ["tests/unit/test_x.py"], "main", lanes, forced=True) == "full"
-    assert tier.decide("pull_request", ["docs/README.md"], "main", None, forced=True) == "full"
-    assert tier.decide("push", ["tests/unit/test_x.py"], "main", lanes) == "full"
-    assert tier.decide("pull_request", ["tests/unit/test_x.py"], "feature", lanes) == "full"
-
-
-PATH_KINDS = {"doc": "docs/README.md", "web": "web/src/App.tsx", "module": "tests/unit/test_x.py",
-              "heavy-module": "tests/unit/test_h.py", "durations": "tests/durations.json", "code": "src/aew/x.py"}
-KIND_LANES = {"tests/unit/test_x.py": {"fast", "serial"}, "tests/unit/test_h.py": {"fast", "acceptance"}}
-
-
-def test_no_tier_and_path_kind_combination_escapes_the_runtime_checks():
-    """Plan v7 §4 (V3-1): the lane check and the premise check are keyed on the changed paths, not the tier's name.
-    Every combination of path kinds, forced or not, is decided; whenever a fast-lane test module changed and the tier
-    is reduced, both checks are required. And for every tier a run could be under, a changed module without both
-    checks fails the gate unless the tier is full."""
-    import itertools
-
-    kinds = sorted(PATH_KINDS)
-    for n in range(1, len(kinds) + 1):
-        for combo in itertools.combinations(kinds, n):
-            for forced in (False, True):
-                paths = [PATH_KINDS[k] for k in combo]
-                decision = tier.decide("pull_request", paths, "main", KIND_LANES, forced)
-                modules = any(tier.fast_kind(p) == "module" for p in paths)
-                if {"web", "module"} <= set(combo) or {"web", "durations"} <= set(combo):
-                    assert decision == "full", combo
-                if modules and decision != "full":
-                    assert decision == "fast", combo
-                    assert len(tier.check_problems(decision, True, {})) == 2, combo
-                for mode in tier.MODES:
-                    taken = tier.run_tier(decision, mode)
-                    if modules and taken != "full":
-                        assert tier.check_problems(taken, True, {}) != [], (combo, mode)
-    for name in tier.TIERS + ("",):
-        missing = tier.check_problems(name, True, {"lanecheck": "success"})
-        assert (missing == []) is (name == "full"), name
-        assert tier.check_problems(name, True, {"lanecheck": "success", "premise": "success"}) == []
-        assert tier.check_problems(name, False, {}) == []
-
-
-def test_the_gate_fails_when_a_required_runtime_check_did_not_run():
-    jobs = ",".join(f"{k}={v}" for k, v in FAST.items())
-    base = ["--jobs-for", "fast", "--jobs", jobs, "--modules-changed", "true"]
-    assert tier.main([*base, "--checks", "lanecheck=success,premise=success"]) == 0
-    assert tier.main([*base, "--checks", "lanecheck=success,premise=skipped"]) == 1
-    assert tier.main([*base, "--checks", "lanecheck=success,premise="]) == 1
-    assert tier.main([*base, "--checks", "lanecheck=failure,premise=success"]) == 1
-    full = ",".join(f"{k}={v}" for k, v in GREEN.items())
-    assert tier.main(["--jobs-for", "full", "--jobs", full, "--modules-changed", "true", "--checks",
-                      "lanecheck=success,premise=skipped"]) == 0
-
-
-# ------------------------------------------------------------------ lanes from markers (plan v7 §3.1)
-
-@pytest.mark.parametrize(("source", "lanes"), [
-    ("def test_a(): pass\n", {"fast"}),
-    ("import pytest\npytestmark = pytest.mark.serial\ndef test_a(): pass\n", {"serial"}),
-    ("import pytest\npytestmark = [pytest.mark.serial, pytest.mark.skipif(True, reason='x')]\ndef test_a(): pass\n",
-     {"serial"}),
-    ("import pytest\n@pytest.mark.serial\ndef test_a(): pass\ndef test_b(): pass\n", {"serial", "fast"}),
-    ("import pytest\n@pytest.mark.acceptance('AT-1')\nclass TestX:\n    def test_a(self): pass\n", {"acceptance"}),
-    ("import pytest\nclass TestX:\n    pytestmark = pytest.mark.exploratory\n    def test_a(self): pass\n",
-     {"adversarial"}),
-    ("import pytest\n@pytest.mark.serial\nclass TestX:\n    class TestY:\n        def test_a(self): pass\n",
-     {"serial"}),
-    ("import pytest\n@pytest.mark.parametrize('x', [1, pytest.param(2, marks=pytest.mark.acceptance)])\n"
-     "def test_a(x): pass\n", {"fast", "acceptance"}),
-    ("import pytest\nCASES = [pytest.param(1, marks=[pytest.mark.serial])]\n"
-     "@pytest.mark.parametrize('x', CASES)\ndef test_a(x): pass\n", {"fast", "serial"}),
-    ("import pytest\nPOSIX_ONLY = pytest.mark.skipif(True, reason='x')\n@POSIX_ONLY\ndef test_a(): pass\n",
-     {"fast"}),
-    ("import pytest, sys\nif sys.platform == 'win32':\n    @pytest.mark.acceptance\n    def test_a(): pass\n",
-     {"acceptance"}),  # a test under a module-level `if` is still collected
-    ("def helper(): pass\nclass Heading:\n    pass\n", set()),
-])
-def test_a_test_modules_lanes_are_read_from_every_level_of_its_marks(source, lanes):
-    assert tier.lanes_in_module("tests/unit/test_m.py", source) == lanes
-
-
-@pytest.mark.parametrize("source", [
-    "import functools\n@functools.cache\ndef test_a(): pass\n",  # an unknown decorator
-    "MARKS = make()\npytestmark = MARKS\ndef test_a(): pass\n",
-    "import pytest\n@pytest.mark.parametrize('x', [pytest.param(1, marks=heavy())])\ndef test_a(x): pass\n",
-    "import pytest\n@pytest.mark.parametrize('x', [pytest.param(1, **kw)])\ndef test_a(x): pass\n",
-    "from pytest import mark\n@mark.serial\ndef test_a(): pass\n",
-    "pytest_plugins = ['x']\ndef test_a(): pass\n",
-    "def pytest_collection_modifyitems(items): pass\ndef test_a(): pass\n",
-    "import pytest\n@pytest.fixture\ndef thing(): pass\ndef test_a(thing): pass\n",
-    "import pytest\n@pytest.fixture(autouse=True)\ndef thing(): pass\ndef test_a(): pass\n",
-    "class TestX(Base):\n    pass\n",  # inherits tests whose marks are elsewhere
-    "from tests.helpers import test_shared\n",  # an imported test
-    "test_alias = make_test()\n",
-    "def test_a(:\n",
-], ids=["decorator", "pytestmark-name", "param-call", "param-kwargs", "mark-alias", "plugins", "hook", "fixture",
-        "autouse-fixture", "inherited", "imported", "assigned", "syntax"])
-def test_a_mark_that_cannot_be_read_literally_makes_the_change_full(source):
-    with pytest.raises(tier.NotLiteral):
-        tier.lanes_in_module("tests/unit/test_m.py", source)
-
-
-def test_a_merge_commits_tier_is_decided_from_both_versions_of_each_changed_module(tmp_path, monkeypatch):
-    """Real git: the merge commit's diff against its first parent, the module's lanes over the merge's and the
-    base's versions, the forced flag from the head commit's trailer and the labels; shadow keeps the run full."""
-    git = _git(tmp_path)
-    git("init", "-q")
-    (tmp_path / "tests" / "unit").mkdir(parents=True)
-    (tmp_path / "docs").mkdir()
-    module = tmp_path / "tests" / "unit" / "test_m.py"
-    module.write_text("def test_a(): pass\n", encoding="utf-8")
-    (tmp_path / "docs" / "x.md").write_text("x\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-q", "-m", "base")
-
-    def pr(name: str, content: str, message: str = "change") -> str:
-        git("checkout", "-q", "-b", name, "main")
-        module.write_text(content, encoding="utf-8")
-        (tmp_path / "docs" / "x.md").write_text(f"{name}\n", encoding="utf-8")
-        git("commit", "-q", "-am", message)
-        return _merge(git, name)
-
-    monkeypatch.chdir(tmp_path)
-
-    def run(merge: str, *extra: str) -> tuple[int, dict]:
-        out = tmp_path / f"out-{len(list(tmp_path.glob('out-*')))}"
-        rc = tier.main(["--event", "pull_request", "--base-ref", "main", "--merge-ref", merge, "--labels", "",
-                        "--github-output", str(out), *extra])
-        return rc, dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
-
-    fast = pr("fast", "def test_a(): pass\ndef test_b(): pass\n")
-    rc, got = run(fast)
-    assert rc == 0 and (got["decision"], got["tier"], got["modules"]) == ("fast", "full", "true")  # shadow
-    monkeypatch.setattr(tier, "MODE", "enforce")  # PR 1b's switch
-    assert run(fast)[1]["tier"] == "fast"
-    monkeypatch.setattr(tier, "MODE", "shadow")
-    assert run(fast, "--labels", "full-ci")[1]["decision"] == "full"
-    heavy = pr("heavy", "import pytest\n@pytest.mark.acceptance\ndef test_a(): pass\n")
-    assert run(heavy)[1]["decision"] == "full"
-    trailer = pr("trailer", "def test_a(): pass\ndef test_c(): pass\n", "change\n\nCI-Full: yes")
-    assert run(trailer)[1]["decision"] == "full"
-    head = git("rev-parse", "trailer")
-    assert run(head)[1]["decision"] == "full"  # not a two-parent merge
-    # the base's version held a heavy test: changing it is changing a heavy test module
-    git("checkout", "-q", "main")
-    module.write_text("import pytest\n@pytest.mark.acceptance\ndef test_a(): pass\n", encoding="utf-8")
-    git("commit", "-q", "-am", "heavy on main")
-    healed = pr("healed", "def test_a(): pass\n")
-    assert run(healed)[1]["decision"] == "full"
 
 
 def test_the_labels_unread_is_full(tmp_path, monkeypatch):
@@ -2929,19 +2731,7 @@ def test_the_labels_unread_is_full(tmp_path, monkeypatch):
     out = tmp_path / "out"
     assert tier.main(["--event", "pull_request", "--base-ref", "main", "--paths-file", str(changed),
                       "--github-output", str(out)]) == 0  # no --labels, no --repo/--pr: the labels are unknown
-    assert "decision=full\n" in out.read_text(encoding="utf-8")
-
-
-def test_fastbase_is_required_only_when_a_fast_lane_test_module_changed():
-    """PR #163 review, V7-2: a fast decision with only docs and tests/durations.json has no premise, so fastbase does
-    not run and is not required; with a changed module it must succeed."""
-    skipped = {**FAST, "fastbase": "skipped"}
-    assert tier.job_problems("fast", skipped, modules_changed=False) == []
-    assert tier.job_problems("fast", skipped, modules_changed=True) != []
-    jobs = ",".join(f"{k}={v}" for k, v in skipped.items())
-    assert tier.main(["--jobs-for", "fast", "--jobs", jobs, "--modules-changed", "false"]) == 0
-    assert tier.main(["--jobs-for", "fast", "--jobs", jobs, "--modules-changed", "true", "--checks",
-                      "lanecheck=success,premise=success"]) == 1
+    assert "tier=full\n" in out.read_text(encoding="utf-8")
 
 
 def test_an_unreadable_label_in_the_recompute_says_so_and_is_retried_once(tmp_path, monkeypatch, capsys):
@@ -2996,180 +2786,29 @@ def test_the_recompute_refuses_a_run_narrower_than_itself(tmp_path, capsys):
     assert tier.FORCED_MESSAGE in capsys.readouterr().err
     assert tier.main([*base, "--labels", "", "--ran", "web"]) == 1
     assert tier.main([*base, "--labels", "", "--ran", ""]) == 1
-    assert [tier.covers(r, "fast") for r in tier.TIERS] == [False, True, False, True]
+    assert not tier.covers("fast", "full")
 
 
-def test_the_decision_record_names_the_commits_the_mode_and_the_eligible_paths(tmp_path, monkeypatch):
-    changed = tmp_path / "changed.txt"
-    changed.write_text("docs/README.md\ntests/durations.json\n", encoding="utf-8")
-    record = tmp_path / "rec" / "tier-decision.json"
-    modules = tmp_path / "modules.txt"
-    assert tier.main(["--event", "pull_request", "--base-ref", "main", "--paths-file", str(changed), "--labels", "",
-                      "--record", str(record), "--modules-out", str(modules)]) == 0
+def test_the_decision_record_runs_a_changed_unit_module_in_full(tmp_path, monkeypatch):
+    git = _git(tmp_path)
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", "pr")
+    module = tmp_path / "tests" / "unit" / "test_example.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("def test_example(): pass\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "add unit test")
+    head = git("rev-parse", "HEAD")
+    merge = _merge(git, "pr")
+    monkeypatch.chdir(tmp_path)
+    record = tmp_path / "tier-decision.json"
+    assert tier.main(["--event", "pull_request", "--base-ref", "main", "--merge-ref", merge, "--labels", "",
+                      "--record", str(record), "--ran", "full"]) == 0
     rec = json.loads(record.read_text(encoding="utf-8"))
-    assert rec["schema"] == "aew/tier-decision/v1" and rec["mode"] == tier.MODE == "shadow"
-    assert (rec["decision"], rec["tier"], rec["forced"]) == ("fast", "full", False)
-    assert rec["eligible"] == {"tests/durations.json": "durations"}
-    assert modules.read_text(encoding="utf-8") == ""  # durations.json is not a test module
-
-
-# ------------------------------------------------------------------ the runtime lane check (plan v7 §4)
-
-def fast_tier_run(lanes: dict[str, str]) -> list[dict]:
-    runs = []
-    for platform in ("linux", "win32"):
-        runs += [report(platform, "fast", {ALL[0]: "passed"}, lanes=dict(lanes)),
-                 report(platform, "serial", {ALL[1]: "passed"}, lanes=dict(lanes))]
-    return runs
-
-
-def test_the_runtime_lane_check_passes_when_every_changed_modules_test_is_fast_or_serial():
-    runs = fast_tier_run(LANE_OF)
-    assert check_assurance.check(runs, EXPECT, ["linux", "win32"], "fast")[0] == []
-    assert check_assurance.lane_check(runs, ["tests/unit/test_a.py"], ["linux", "win32"]) == []
-
-
-def test_a_changed_module_holding_a_heavy_lane_test_fails_the_runtime_lane_check():
-    lanes = {**LANE_OF, ALL[1]: "acceptance"}  # a conftest made test_a.py::t2 an acceptance test at runtime
-    found = check_assurance.lane_check(fast_tier_run(lanes), ["tests/unit/test_a.py"], ["linux", "win32"])
-    assert found and all(check_assurance.HEAVY_MODULE in p for p in found)
-    assert any("test_a.py::t2 is in the acceptance lane" in p for p in found)
-    unrecorded = check_assurance.lane_check([{**r, "lanes": {}} for r in fast_tier_run(LANE_OF)],
-                                            ["tests/unit/test_a.py"], ["linux", "win32"])
-    assert any("unrecorded" in p for p in unrecorded)
-    missing = check_assurance.lane_check(fast_tier_run(LANE_OF)[:2], ["tests/unit/test_a.py"], ["linux", "win32"])
-    assert any(p.startswith("win32: no lane reports") for p in missing)
-
-
-def test_the_cli_runs_the_lane_check_in_a_reduced_tier_only(tmp_path):
-    for i, r in enumerate(fast_tier_run({**LANE_OF, ALL[1]: "acceptance"})):
-        (tmp_path / "reports" / f"job{i}").mkdir(parents=True)
-        (tmp_path / "reports" / f"job{i}" / "lane.json").write_text(json.dumps(r), encoding="utf-8")
-    (tmp_path / "skips.yaml").write_text(yaml.safe_dump(EXPECT), encoding="utf-8")
-    (tmp_path / "modules.txt").write_text("tests/unit/test_a.py\n", encoding="utf-8")
-    base = [str(tmp_path / "reports"), "--skips", str(tmp_path / "skips.yaml"), "--event", "pull_request",
-            "--changed-modules", str(tmp_path / "modules.txt")]
-    assert check_assurance.main([*base, "--tier", "fast"]) == 1
-    (tmp_path / "modules.txt").write_text("tests/unit/test_other.py\n", encoding="utf-8")
-    assert check_assurance.main([*base, "--tier", "fast"]) == 0
-
-
-# ------------------------------------------------------------------ the coverage premise (plan v7 §5)
-
-BASE_ROOT = "/home/runner/work/_temp/base"
-HEAD_ROOT = "/home/runner/work/AEW/AEW"
-WIN_ROOT = "D:\\a\\AEW\\AEW"
-
-
-def write_coverage(where: Path, root: str, arcs: dict[str, set[tuple[int, int]]], sep: str = "/") -> Path:
-    """A coverage data file as a Linux job writes it: arcs (branch = true) keyed by absolute path under ``root``."""
-    import coverage
-
-    where.mkdir(parents=True, exist_ok=True)
-    data = coverage.CoverageData(basename=str(where / ".coverage"), suffix="run1")
-    data.add_arcs({sep.join([root, "src", "aew", *rel.split("/")]): a for rel, a in arcs.items()})
-    data.write()
-    return where
-
-
-FOOTPRINT = {"engine/a.py": {(-1, 1), (1, 2), (2, 3), (3, -1)}, "cli/b.py": {(-1, 1), (1, -1)}}
-
-
-def premise(tmp_path: Path, base: dict, head: dict, base_result: str | None = "success", **kw) -> dict:
-    return coverage_premise.evaluate(write_coverage(tmp_path / "base", BASE_ROOT, base),
-                                     write_coverage(tmp_path / "head", kw.get("head_root", HEAD_ROOT), head,
-                                                    kw.get("sep", "/")),
-                                     ROOT / "pyproject.toml", base_result)
-
-
-def test_the_premise_holds_when_this_run_covers_every_base_line_and_arc(tmp_path):
-    more = {**FOOTPRINT, "engine/c.py": {(-1, 1), (1, -1)}}  # coverage may rise freely
-    result = premise(tmp_path, FOOTPRINT, more)
-    assert result["result"] == "holds" and result["files"] == 2
-
-
-def test_a_two_root_sample_compares_equal_after_path_remapping(tmp_path):
-    """V4-3: the base was measured under $RUNNER_TEMP/base, this run under the workspace (and a Windows-style root
-    for good measure): keyed by repository-relative path under src/aew, they are the same files."""
-    assert premise(tmp_path, FOOTPRINT, FOOTPRINT)["result"] == "holds"
-    assert premise(tmp_path / "w", FOOTPRINT, FOOTPRINT, head_root=WIN_ROOT, sep="\\")["result"] == "holds"
-    assert coverage_premise.repo_relative(f"{BASE_ROOT}/src/aew/engine/a.py") == "src/aew/engine/a.py"
-    assert coverage_premise.repo_relative(f"{WIN_ROOT}\\src\\aew\\engine\\a.py") == "src/aew/engine/a.py"
-    assert coverage_premise.repo_relative("/usr/lib/python3/json/__init__.py") is None
-
-
-def test_a_lost_line_fails_the_premise_with_the_lines(tmp_path):
-    lost = {**FOOTPRINT, "engine/a.py": {(-1, 1), (1, 2), (2, -1)}}  # line 3 and two arcs no longer run
-    result = premise(tmp_path, FOOTPRINT, lost)
-    assert result["result"] == "loss" and result["message"] == coverage_premise.LOSS
-    assert result["lost"]["src/aew/engine/a.py"]["lines"] == [3]
-    assert "`src/aew/engine/a.py`: lines 3" in coverage_premise.summary(result)
-
-
-def test_a_test_moved_to_serial_fails_the_premise(tmp_path):
-    """Serial runs without coverage: the lines only that test reached vanish from this run's fast lane."""
-    result = premise(tmp_path, FOOTPRINT, {"engine/a.py": FOOTPRINT["engine/a.py"]})
-    assert result["result"] == "loss" and set(result["lost"]) == {"src/aew/cli/b.py"}
-
-
-@pytest.mark.parametrize("outcome", ["failure", "cancelled", "skipped", ""])
-def test_a_base_that_did_not_pass_leaves_the_premise_unknown(tmp_path, outcome):
-    result = premise(tmp_path, FOOTPRINT, FOOTPRINT, base_result=outcome)
-    assert result["result"] == "unknown"
-    assert result["message"] == f"base footprint unknown (`fastbase`: {outcome}): add `full-ci`, then Re-run all jobs."
-
-
-def test_missing_base_data_leaves_the_premise_unknown(tmp_path):
-    head = write_coverage(tmp_path / "head", HEAD_ROOT, FOOTPRINT)
-    for base in (tmp_path / "absent", tmp_path / "empty"):
-        (tmp_path / "empty").mkdir(exist_ok=True)
-        result = coverage_premise.evaluate(base, head, ROOT / "pyproject.toml", "success")
-        assert result["result"] == "unknown" and result["message"].startswith("base footprint unknown (")
-    rc = coverage_premise.main(["--base", str(tmp_path / "absent"), "--head", str(head), "--rcfile",
-                                str(ROOT / "pyproject.toml"), "--out", str(tmp_path / "p.json")])
-    assert rc == 1 and json.loads((tmp_path / "p.json").read_text(encoding="utf-8"))["result"] == "unknown"
-
-
-def test_the_premise_combines_every_fast_lane_shards_data_the_head_name_matches(tmp_path):
-    """core runs the fast lane in shards, each uploading its own data: the head is all of them combined (a base line
-    one shard covers is covered), and a shard whose data is missing loses what only it covered."""
-    half = {"engine/a.py": FOOTPRINT["engine/a.py"]}
-    base = write_coverage(tmp_path / "base", BASE_ROOT, FOOTPRINT)
-    data = tmp_path / "coverage-data"
-    write_coverage(data / "coverage-core-fast-1-Linux", HEAD_ROOT, half)
-    write_coverage(data / "coverage-core-fast-2-Linux", HEAD_ROOT, {"cli/b.py": FOOTPRINT["cli/b.py"]})
-    write_coverage(data / "coverage-integration-1-Linux", HEAD_ROOT, FOOTPRINT)  # another lane's: never the head
-
-    def run(name: str) -> str:
-        out = tmp_path / f"{name}.json"
-        coverage_premise.main(["--base", str(base), "--head", str(data), "--head-name", "coverage-core-fast-*-Linux",
-                               "--rcfile", str(ROOT / "pyproject.toml"), "--out", str(out)])
-        return json.loads(out.read_text(encoding="utf-8"))["result"]
-
-    assert run("both") == "holds"  # right: the two shards together cover the base
-    shutil.rmtree(data / "coverage-core-fast-2-Linux")
-    assert run("one") == "loss"  # wrong: cli/b.py was only the lost shard's, and the other lane's data does not count
-    shutil.rmtree(data / "coverage-core-fast-1-Linux")
-    assert run("none") == "unknown"  # missing: no shard's data at all
-
-
-def test_the_premise_never_writes_into_the_data_the_ratchet_reads(tmp_path):
-    premise(tmp_path, FOOTPRINT, FOOTPRINT)
-    assert sorted(p.name for p in (tmp_path / "head").iterdir()) == [".coverage.run1"]
-
-
-# ------------------------------------------------------------------ the workflow (plan v7 §6, §7)
-
-def strategy_fast_lane_minutes() -> tuple[float, float]:
-    """The slowest measured fast-lane step and setup-aew step, from strategy §8."""
-    import re
-
-    text = (ROOT / "docs" / "implementation" / "testing-and-ci-strategy.md").read_text(encoding="utf-8")
-    section = text.split("## 8. Runtime budgets", 1)[1].split("\n## 9.", 1)[0]
-    step = re.search(r"fast-lane step: [\d.]+ to ([\d.]+) minutes", section)
-    setup = re.search(r"setup: [\d.]+ to ([\d.]+) minutes", section)
-    assert step and setup, "strategy §8 records the fast lane's measured wall time"
-    return float(step.group(1)), float(setup.group(1))
+    assert (rec["base_ref"], rec["base"], rec["head"], rec["merge"]) == ("main", base, head, merge)
+    assert rec["tier"] == "full" and rec["paths"] == ["tests/unit/test_example.py"]
 
 
 def _deadline_margins_min() -> float:
@@ -3185,81 +2824,15 @@ DEADLINE_MARGINS_MIN = _deadline_margins_min()
 # decision, after Windows integration shards met their job deadline), and a margin change in bounds.py must move
 # every timeout with it, or the pin fails.
 PRE_G3A_TIMEOUT_MIN = {
-    # fastbase: 15 before G3a; 16 since its lane runs under xdist, sized from strategy §8 (2 x 7.4 + 0.8 minutes;
-    # operator, 2026-10-22, #232)
-    "ci.yml": {"core": 20, "lanes": 30, "fastbase": 16},
+    "evidence-proof.yml": {"plant": 6, "cancel-plant": 6},
+    "ci.yml": {"core": 20, "lanes": 30},
     "vertical.yml": {"vertical": 45},
     "discovery.yml": {"discovery": 15},  # G2's static-text lane (#218), merged after G3a: decided the same way
-    # matrix-extra-serial: matrix-extra's serial lane, moved to a job of its own (2026-11-10) with the job's own budget
-    "nightly.yml": {"reference": 60, "walk-extended": 60, "race-repeat": 60, "crash-extended": 60, "matrix-extra": 60,
-                    "matrix-extra-serial": 60},
-    "unit-isolation-audit.yml": {"parallel": 40, "serial": 40},
+    # race-repeat: 60 until its serial passes outgrew it; its budget now fits their recorded time (register E75,
+    # tests/unit/test_repetition_fit.py).
+    "nightly.yml": {"reference": 60, "walk-extended": 60, "race-repeat": 77, "crash-extended": 60},
     "flake-dispatch.yml": {"regression": 30},
 }
-
-
-# ... and its shard of the lane and the table the shards balance on (core's fast step; fastbase runs the whole lane)
-PER_JOB_FLAGS = ("--session-deadline", "--lane-report", "--hang-dir", "--durations", "--shard", "--durations-file")
-
-
-def pytest_flags(run: str) -> list[str]:
-    """A step's pytest flags after the command (the fast step's `${{ ... }}` command expression is dropped), without
-    the ones each job sets for itself (its deadline, lane report, hang directory and durations)."""
-    import shlex
-
-    after = run.split("}}", 1)[-1] if run.lstrip().startswith("${{") else run.split(" pytest", 1)[1]
-    # an expression is one word (core's `--shard ${{ matrix.shard }}/${{ matrix.of }}`, dropped with its flag)
-    words = shlex.split(re.sub(r"\$\{\{[^}]*\}\}", "EXPR", after))
-    out, skip = [], False
-    for word in words:
-        if skip:
-            skip = False
-        elif word.split("=", 1)[0] in PER_JOB_FLAGS:
-            skip = "=" not in word
-        else:
-            out.append(word)
-    return out
-
-
-def test_fastbase_runs_the_whole_fast_lane_at_the_base_in_its_own_job():
-    """Plan v7 §5 (V5-1, V6-1): fastbase needs changes, runs on the mode-independent decision, has a timeout of at
-    least twice the slowest measured fast-lane step plus setup, writes its coverage outside the checkout and outside
-    the ratchet's artifacts, with exactly the fast step's flags; core is unchanged."""
-    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
-    outputs = jobs["changes"]["outputs"]
-    assert outputs["decision"] == "${{ steps.tier.outputs.decision }}"
-    assert outputs["tier"] == "${{ steps.tier.outputs.tier }}"
-    base = jobs["fastbase"]
-    assert base["needs"] == "changes"
-    # only with a changed fast-lane test module: docs plus durations has no premise to check (PR #163 review, V7-2)
-    assert base["if"] == "needs.changes.outputs.decision == 'fast' && needs.changes.outputs.modules == 'true'"
-    assert outputs["modules"] == "${{ steps.tier.outputs.modules }}"
-    assert base["runs-on"] == LINUX_IMAGE
-    step, setup = strategy_fast_lane_minutes()
-    # at least twice the slowest step plus setup, plus the session deadline's clearance (G3, 2026-10-12)
-    assert base["timeout-minutes"] == PRE_G3A_TIMEOUT_MIN["ci.yml"]["fastbase"] + DEADLINE_MARGINS_MIN
-    assert base["timeout-minutes"] >= 2 * step + setup + DEADLINE_MARGINS_MIN
-    runs = "\n".join(str(s.get("run", "")) for s in base["steps"])
-    assert 'git worktree add --detach "$RUNNER_TEMP/base" "$GITHUB_SHA^1"' in runs
-    lane = next(s for s in base["steps"] if "pytest" in str(s.get("run", "")))
-    assert lane["run"].startswith("python -m coverage run -m pytest ")
-    fast = next(s for s in jobs["core"]["steps"] if str(s.get("name", "")).startswith("fast lane"))
-    # Exactly the fast step's flags, xdist included, so both sides of the premise are measured the same way (review
-    # of #232, F1 and F6); each job keeps its own deadline, report and hang directory (G3).
-    base_flags, fast_flags = pytest_flags(lane["run"]), pytest_flags(fast["run"])
-    assert base_flags == fast_flags and "-n" in base_flags, (base_flags, fast_flags)
-    assert "--session-deadline 960" in lane["run"] and '"--hang-dir=${{ runner.temp }}/fastbase/hangs"' in lane["run"]
-    assert lane["env"]["COVERAGE_FILE"] == "${{ runner.temp }}/fastbase/.coverage"
-    assert lane["env"]["PYTHONPATH"] == "${{ runner.temp }}/base/src"  # absolute: the base's code, not the merge's
-    assert lane["working-directory"] == "${{ runner.temp }}/base"
-    upload = next(s for s in base["steps"] if "upload-artifact" in s.get("uses", ""))
-    assert upload["with"]["name"] == "fastbase-coverage" and upload["if"] == "always()"
-    assert not upload["with"]["name"].startswith("coverage-")  # the ratchet combines coverage-* only
-    assert "fastbase" in jobs["assurance"]["needs"]
-    core = jobs["core"]
-    assert core["timeout-minutes"] == PRE_G3A_TIMEOUT_MIN["ci.yml"]["core"] + DEADLINE_MARGINS_MIN
-    core_runs = "\n".join(str(s.get("run", "")) for s in core["steps"])
-    assert "worktree" not in core_runs and "^1" not in core_runs and "fastbase" not in str(core)
 
 
 # The image every Linux job runs on, not `ubuntu-latest` (operator, 2026-11-01: "Pin 24.04, qualify 26.04";
@@ -3296,123 +2869,6 @@ def test_every_linux_job_in_every_workflow_runs_on_the_pinned_image_never_ubuntu
                 assert runner == LINUX_IMAGE or not runner.startswith("ubuntu"), (where, label, runner)
             checked.append(where)
     assert any(n.startswith("ci.yml: ") for n in checked) and any(n.startswith("nightly.yml: ") for n in checked)
-
-
-def test_assurance_requires_the_runtime_checks_by_path_and_reports_them_in_shadow():
-    """Plan v7 §4, §7: the premise step runs when a fast-lane module changed in a reduced tier; --jobs-for gets the
-    fastbase result and both checks' outcomes; the shadow step evaluates both on a fast decision the run did not
-    take, and can never fail the run."""
-    gate = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["assurance"]
-    steps = {s.get("id"): s for s in gate["steps"] if s.get("id")}
-    assert '--changed-modules "$RUNNER_TEMP/changed-modules.txt"' in steps["assure"]["run"]
-    assert '--modules-out "$RUNNER_TEMP/changed-modules.txt"' in steps["tier"]["run"]
-    premise_step = steps["premise"]
-    assert premise_step["if"] == ("(success() || failure()) && steps.tier.outputs.tier != 'full' && "
-                                  "steps.tier.outputs.modules == 'true'")
-    assert ('coverage_premise.py --base fastbase-data --head coverage-data --head-name "coverage-core-fast-*-Linux"'
-            in " ".join(premise_step["run"].split()))
-    assert '--base-result "$BASE_RESULT"' in premise_step["run"]
-    assert premise_step["env"]["BASE_RESULT"] == "${{ needs.fastbase.result }}"
-    download = [s["with"]["pattern"] for s in gate["steps"] if "download-artifact" in s.get("uses", "")]
-    assert "fastbase-coverage" in download
-    final = gate["steps"][-1]
-    assert "fastbase=$FASTBASE" in final["run"] and '--checks "lanecheck=$LANECHECK,premise=$PREMISE"' in final["run"]
-    assert final["env"]["LANECHECK"] == "${{ steps.assure.outcome }}"
-    assert final["env"]["PREMISE"] == "${{ steps.premise.outcome }}"
-    assert final["env"]["MODULES"] == "${{ steps.tier.outputs.modules }}"
-    shadow = steps["shadow"]
-    assert shadow["if"] == "always() && steps.tier.outputs.decision == 'fast' && steps.tier.outputs.tier != 'fast'"
-    assert shadow["continue-on-error"] is True and shadow["timeout-minutes"] < gate["timeout-minutes"]
-    assert "--tier fast" in shadow["run"] and "coverage_premise.py" in shadow["run"] and "--out" in shadow["run"]
-    assert shadow["run"].rstrip().endswith("exit 0")
-    assert any(s.get("with", {}).get("name") == "tier-shadow" for s in gate["steps"])
-
-
-def test_the_shadow_path_runs_fastbase_reports_the_premise_and_never_fails_the_run(tmp_path):
-    """Plan v7 §7 (V6-1): decision fast, tier full. fastbase runs (it is keyed on the decision); the premise is
-    evaluated from its data and reported; neither its result nor the premise's can fail the full run."""
-    assert tier.MODE == "shadow" and tier.run_tier("fast") == "full"
-    assert tier.run_tier("fast", "enforce") == "fast" and tier.run_tier("docs") == "docs"
-    for fastbase in ("success", "failure", "cancelled"):
-        assert tier.job_problems("full", {**GREEN, "fastbase": fastbase}) == []
-    assert tier.check_problems("full", True, {}) == []  # the gating checks are not required in shadow
-    lost = premise(tmp_path, FOOTPRINT, {"engine/a.py": FOOTPRINT["engine/a.py"]})
-    assert lost["result"] == "loss"  # evaluated and reported, by the non-gating step
-
-
-def test_the_audit_workflow_collects_only_the_heavy_directories_under_the_plugin():
-    """Plan v7 §7 (V3-3, V4-3): dispatched by hand only; sharded jobs with -m "not serial" -n auto --dist worksteal and
-    one serial job per OS with -p no:xdist, each over tests/integration tests/regression tests/acceptance only."""
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "unit-isolation-audit.yml").read_text(encoding="utf-8"))
-    assert set(wf[True]) == {"workflow_dispatch"}  # never on a pull request, a push or a schedule
-    jobs = wf["jobs"]
-    collect = "python -m pytest tests/integration tests/regression tests/acceptance"
-    plugin = "-p unit_isolation_audit --unit-isolation-dir=tests/unit"
-    parallel = next(s["run"] for s in jobs["parallel"]["steps"] if "pytest" in str(s.get("run", "")))
-    serial = next(s["run"] for s in jobs["serial"]["steps"] if "pytest" in str(s.get("run", "")))
-    assert parallel.startswith(collect) and serial.startswith(collect)
-    assert '-m "not serial" -n auto --dist worksteal' in parallel and "--shard ${{ matrix.shard }}" in parallel
-    assert "-m serial -p no:xdist" in serial
-    assert plugin in parallel and plugin in serial
-    assert {e["os"] for e in jobs["parallel"]["strategy"]["matrix"]["include"]} == {"ubuntu-latest", "windows-latest"}
-    assert {e["os"] for e in jobs["serial"]["strategy"]["matrix"]["include"]} == {"ubuntu-latest", "windows-latest"}
-    result = "\n".join(str(s.get("run", "")) for s in jobs["result"]["steps"])
-    assert "unit_isolation_audit.py --check audit" in result and jobs["result"]["if"] == "always()"
-    # a shard that stopped at collection still writes a clean report: both audited jobs must succeed (V7-4)
-    assert 'test "$PARALLEL" = success' in result and 'test "$SERIAL" = success' in result
-    assert jobs["result"]["steps"][-1]["env"] == {"PARALLEL": "${{ needs.parallel.result }}",
-                                                  "SERIAL": "${{ needs.serial.result }}"}
-
-
-def test_the_audit_plugin_catches_a_heavy_module_importing_a_unit_module(tmp_path):
-    """Plan v7 §7: a synthetic heavy module imports a unit module at top level and inside a test; the audit records
-    the import by module name and the open of the unit file by path, names the test and the importer."""
-    import subprocess
-
-    unit, heavy, out = tmp_path / "unit", tmp_path / "heavy", tmp_path / "audit"
-    unit.mkdir()
-    heavy.mkdir()
-    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")  # keeps the repository's conftest out
-    (unit / "test_widget.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (unit / "test_gadget.py").write_text("VALUE = 2\n", encoding="utf-8")
-    (heavy / "test_heavy.py").write_text(
-        "import test_widget\n\n"
-        "def test_reaches_in():\n"
-        "    import test_gadget\n"
-        "    assert test_widget.VALUE + test_gadget.VALUE == 3\n", encoding="utf-8")
-    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith(("PYTEST_", "COV_", "COVERAGE"))}
-    env["PYTHONPATH"] = __import__("os").pathsep.join([str(ROOT / "tools" / "ci"), str(unit)])
-    proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
-                           "-p", "unit_isolation_audit", "--unit-isolation-dir", str(unit),
-                           "--unit-isolation-report", str(out), "heavy"],
-                          cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    violations = [v for f in out.glob("audit-*.json") for v in json.loads(f.read_text(encoding="utf-8"))["violations"]]
-    whys = [v["why"] for v in violations]
-    assert "import of test_widget" in whys and "import of test_gadget" in whys  # top level and inside a function
-    opened = [w for w in whys if w.startswith("open of ")]
-    assert any(w.endswith("test_widget.py") for w in opened) and any(w.endswith("test_gadget.py") for w in opened)
-    inside = next(v for v in violations if v["why"] == "import of test_gadget")
-    assert "test_reaches_in" in (inside["test"] or "") and "test_heavy.py" in (inside["importer"] or "")
-    problems = unit_isolation_audit.check(out)
-    assert problems and all("test_" in p for p in problems)
-    assert unit_isolation_audit.check(tmp_path / "nothing") == [f"no audit reports under {tmp_path / 'nothing'}: "
-                                                                "the audit did not run"]
-
-
-def test_the_audit_flags_a_subprocess_naming_a_unit_file_and_ignores_the_rest(tmp_path):
-    (tmp_path / "unit").mkdir()
-    (tmp_path / "unit" / "test_widget.py").write_text("", encoding="utf-8")
-    auditor = unit_isolation_audit.Auditor(tmp_path / "unit")
-    target = str(tmp_path / "unit" / "test_widget.py")
-    assert auditor.classify("subprocess.Popen", ("python", ["python", target], None, None))
-    assert auditor.classify("subprocess.Popen", ("python", ["python", "-c", "1"], None, {"X": target}))
-    assert auditor.classify("open", (target, "r", 0))
-    assert auditor.classify("import", ("pkg.test_widget", None, [], [], []))
-    assert auditor.classify("subprocess.Popen", ("python", ["python", "-c", "1"], None, None)) is None
-    assert auditor.classify("open", (str(tmp_path / "unit" / "notes.txt"), "r", 0)) is None
-    assert auditor.classify("import", ("json", None, [], [], [])) is None
 
 
 # ------------------------------------------------- the hang autopsy and the session deadline (G3, the hang-and-flake
@@ -3481,7 +2937,7 @@ def test_every_value_option_of_the_repositorys_plugins_names_its_value():
     escape it (review of #235, F4: `--unit-isolation-report` had none). Every value option names its value; one that
     takes a path names it PATH, DIR or FILE."""
     options = plugin_value_options()
-    assert {"--unit-isolation-dir", "--unit-isolation-report", "--lane-report"} <= set(options)
+    assert {"--lane-report"} <= set(options)
     assert [o for o, metavar in options.items() if not metavar] == []
 
 
@@ -3498,8 +2954,7 @@ def test_every_path_option_of_the_repositorys_plugins_is_one_word_in_every_workf
     workflows), a value option whose metavar is not a path's but which is given one, pytest started from Python, and
     PYTEST_ADDOPTS (no workflow sets it)."""
     options = plugin_path_options()
-    assert {"--lane-report", "--hang-dir", "--durations-file", "--discovery-out", "--harness-evidence",
-            "--unit-isolation-dir", "--unit-isolation-report"} <= options
+    assert {"--lane-report", "--hang-dir", "--durations-file", "--discovery-out", "--harness-evidence"} <= options
     separate = [(lane.label, word) for lane in _workflow_lanes()
                 for word in re.sub(r"\$\{\{[^}]*\}\}", "X", lane.command).replace('"', " ").split() if word in options]
     assert separate == [], separate
@@ -3518,8 +2973,25 @@ def test_every_pytest_lane_has_a_session_deadline_and_every_bound_nests():
     import vertical.workers  # noqa: F401
 
     assert {"vertical.chat", "vertical.conversation", "vertical.implementer_gate"} <= set(bounds.BOUNDS)
-    problems = [p for lane in _workflow_lanes() for p in bounds.nesting_problems(lane)]
+    problems = []
+    for invocation in _workflow_lanes():
+        if invocation.lane == "X":  # workflow_lanes substitutes X for GitHub expressions
+            assert (invocation.workflow, invocation.job) == ("ci.yml", "lanes"), invocation.label
+            for name in shard_plan.LANES:
+                actual = replace(invocation, lane=name, step=f"{invocation.step} [{name}]")
+                problems.extend(bounds.nesting_problems(actual))
+        else:
+            problems.extend(bounds.nesting_problems(invocation))
     assert bounds.JOB_MARGIN_S >= 180 and problems == [], "\n".join(problems)
+
+
+def test_ci_passes_the_test_limit_that_is_also_the_watchdogs_default():
+    """One value: ``--test-timeout``'s default, which a local run gets and a ``bounds.WATCHDOG`` wait reads, is what
+    every lane of ci.yml passes."""
+    import bounds
+
+    limits = {(lane.label, lane.test_timeout_s) for lane in _workflow_lanes() if lane.workflow == "ci.yml"}
+    assert limits and {t for _, t in limits} == {bounds.TEST_TIMEOUT_S}, sorted(limits)
 
 
 def test_every_lane_publishes_its_hang_directory_on_failure_or_cancellation():
@@ -3532,11 +3004,11 @@ def test_every_lane_publishes_its_hang_directory_on_failure_or_cancellation():
             continue
         workflow = yaml.safe_load((ROOT / ".github" / "workflows" / lane.workflow).read_text(encoding="utf-8"))
         steps = workflow["jobs"][lane.job]["steps"]
-        covered = [
-            step for step in steps if step.get("uses") == "./.github/actions/publish-evidence"
-            and step.get("if") == "failure() || cancelled()"
-            and where.startswith(re.sub(r"\$\{\{[^}]*\}\}", "X", step["with"]["source"]).rstrip("/"))
-        ]
+        sources = [re.sub(r"\$\{\{[^}]*\}\}", "X", step["with"]["source"]).rstrip("/") for step in steps
+                   if step.get("uses") == "./.github/actions/lane" or
+                   (step.get("uses") == "./.github/actions/publish-evidence"
+                    and step.get("if") == "failure() || cancelled()")]
+        covered = any(where == source or where.startswith(source + "/") for source in sources)
         if not covered:
             problems.append(f"{lane.label}: no scanned upload covers {where}")
     assert problems == [], "\n".join(problems)
@@ -3551,10 +3023,9 @@ def test_every_xdist_lane_with_a_deadline_replaces_no_crashed_worker():
 
 def test_flake_dispatch_leaves_time_to_upload_after_pytest_times_out():
     """The runner can end the pytest step before the job expires, with an unconditional evidence upload next."""
-    import bounds
 
     workflow = ROOT / ".github" / "workflows" / "flake-dispatch.yml"
-    doc = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    doc = workflow_doc(workflow.read_text(encoding="utf-8"))
     assert set(doc[True]) == {"workflow_dispatch"}
     assert doc["permissions"] == {"contents": "read"}
     assert set(doc["jobs"]) == {"regression"}
@@ -3562,23 +3033,27 @@ def test_flake_dispatch_leaves_time_to_upload_after_pytest_times_out():
     assert "permissions" not in job
     assert job["runs-on"] == "windows-latest"
     steps = job["steps"]
-    pytest_step, upload, evidence = steps[-3:]
+    pytest_step, recovery, upload = steps[-3:]
+    assert recovery["uses"] == "./.github/actions/recover-lane" and recovery["if"].startswith("always() && ")
+    action = workflow_doc((ROOT / ".github/actions/lane/action.yml").read_text())["runs"]["steps"]
+    evidence = next(step for step in action if step.get("with", {}).get("portion") == "full")
     lanes = [lane for lane in _workflow_lanes() if lane.workflow == workflow.name]
     assert [lane.repeats for lane in lanes] == [1, 2, 1]
     assert all(lane.step == pytest_step["name"] for lane in lanes)
     step_seconds = pytest_step["timeout-minutes"] * 60
-    assert f"+ {pytest_step['timeout-minutes']} * 60 > AEW_JOB_DEADLINE" in pytest_step["run"]
+    assert "+ 28 * 60 > AEW_JOB_DEADLINE" in pytest_step["run"]
     session_seconds = 0.0
     for lane in lanes:
         assert lane.deadline_s is not None
         session_seconds += lane.repeats * (lane.deadline_s + 2 * lane.margin_s)
-    assert session_seconds <= step_seconds
-    assert step_seconds + bounds.JOB_MARGIN_S + 2 * bounds.DEADLINE_MARGIN_S < job["timeout-minutes"] * 60
+    assert session_seconds <= 28 * 60 < step_seconds
+    assert job["timeout-minutes"] == publication_job_minutes(job)
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert upload["if"] == "always()"
     assert upload["with"]["retention-days"] == 14
     assert evidence["uses"] == "./.github/actions/publish-evidence"
-    assert evidence["if"] == "failure() || cancelled()"
+    assert evidence["if"].startswith("always() && ")
+    assert "steps.collect.outcome != 'success'" in evidence["if"]
 
 
 def test_every_job_that_runs_pytest_caps_its_sessions_with_one_absolute_deadline():
@@ -3616,3 +3091,57 @@ def test_the_cost_records_violation_names_each_jobs_timeout_as_ci_yml_sets_it():
         f"(its job's timeout is {wf['core']['timeout-minutes']:g} minutes, ci.yml)"), found
     source = (ROOT / "tools" / "ci" / "cost_record.py").read_text(encoding="utf-8")
     assert not re.search(r"\btimeout is \d+|\d+-minute job timeout", source)  # no number restated in its text
+
+
+def test_a_session_the_sentinel_ended_after_it_finished_is_named_as_its_own_problem(tmp_path, monkeypatch, capsys):
+    """The nightly's reference shards, 2026-11-17 to 11-22 (register E3): every lane report was complete, and the
+    assurance read only `reference=failure`. Through the path CI takes (review of #553, M1): each job's raw folder is
+    staged reports-only, as the lane action uploads it for the assurance jobs, and the assurance reads the staged
+    bundles. The ``stuck-after-finish`` marker is the one autopsy file that travels, and it is named as a problem of its
+    own, with the session folder that holds its stacks."""
+    import session_deadline
+
+    assert check_assurance.STUCK_MARKER == session_deadline.marker(Path(), session_deadline.STUCK).name
+    stage = _load("stage_evidence")
+    monkeypatch.setattr(stage, "scan", lambda *args: {})
+    (tmp_path / "skips.yaml").write_text(yaml.safe_dump(EXPECT), encoding="utf-8")
+
+    def assurance(stuck: bool) -> tuple[int, str, Path]:
+        downloaded = tmp_path / f"downloaded-{stuck}"
+        downloaded.mkdir()
+        for i, r in enumerate(good_run()):
+            raw = tmp_path / f"raw-{stuck}-{i}"
+            raw.mkdir()
+            (raw / "lane.json").write_text(json.dumps(r), encoding="utf-8")
+            session = raw / "autopsy" / "session-2405-439565f5"
+            session.mkdir(parents=True)
+            (session / "session-finished.txt").write_text("the session finished (exit 0)\n", encoding="utf-8")
+            (session / "controller-after-finish-stacks.txt").write_text("Garbage-collecting\n", encoding="utf-8")
+            if stuck and i == 1:
+                (session / check_assurance.STUCK_MARKER).write_text("ended\n", encoding="utf-8")
+            stage.stage(raw, downloaded / f"nightly-reference-Linux-{i}", reports_only=True)
+        capsys.readouterr()
+        code = check_assurance.main([str(downloaded), "--skips", str(tmp_path / "skips.yaml")])
+        return code, capsys.readouterr().out, downloaded
+
+    code, _out, downloaded = assurance(stuck=False)
+    assert code == 0  # finished and exited: nothing to name
+    assert not list(downloaded.rglob("autopsy"))  # the rest of the autopsy stays in the full evidence bundle
+    code, out, downloaded = assurance(stuck=True)
+    assert code == 1, out
+    assert [p.relative_to(downloaded).as_posix() for p in downloaded.rglob("autopsy/**/*") if p.is_file()] == [
+        "nightly-reference-Linux-1/autopsy/session-2405-439565f5/stuck-after-finish.txt"]
+    assert ("nightly-reference-Linux-1/autopsy/session-2405-439565f5: the session finished, but its controller had "
+            "not exited") in out
+
+
+def test_the_lane_and_its_collection_name_the_same_session_job():
+    """The collection opens the session's job by the name the lane step gave it, so the two steps must give one name:
+    a copy changed alone would stop the admission silently (register E3; review of #573, m2)."""
+    import session_deadline
+
+    lane = yaml.safe_load((ROOT / ".github/actions/lane/action.yml").read_text())["runs"]["steps"]
+    named = {step["id"]: step["env"].get(session_deadline.JOB_NAMESPACE_ENV)
+             for step in lane if step.get("id") in {"pytest", "collect"}}
+    assert set(named) == {"pytest", "collect"} and named["pytest"] == named["collect"]
+    assert named["pytest"] and "${{ inputs.artifact }}" in named["pytest"] and "${{ github.run_id }}" in named["pytest"]

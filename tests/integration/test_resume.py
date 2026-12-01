@@ -17,7 +17,8 @@ def test_fresh_project_resume_is_honest_about_what_is_missing(repo):
     assert any("classify authority candidates" in a for a in r["next_actions"])
     assert any("configure checks" in a for a in r["next_actions"])
     fresh = {k["name"]: k["freshness"] for k in r["derived_knowledge"]}
-    assert fresh["project_overview"] == "AUTHORED" and fresh["codebase_map"] == "UNAVAILABLE"
+    # maps are on for a new project, and init makes the first map from the branch's head (ADR-0015)
+    assert fresh["project_overview"] == "AUTHORED" and fresh["codebase_map"] == "CURRENT"
     text = p.aew("resume").stdout
     assert "AEW resume" in text and "Next actions" in text
 
@@ -42,7 +43,8 @@ def test_next_actions_surface_unignested_evidence(tmp_path):
 
     ev = review(p, wid)
     actions = p.ok("resume", "--json")["next_actions"]
-    assert f"{wid}: ingest review {ev}: `ticket_request_verification` (`aew review ingest`)" in actions
+    command = f"aew review ingest {wid} --evidence {ev}"
+    assert f"{wid}: ingest review {ev}: `ticket_request_verification` (`{command}`)" in actions
 
 
 @pytest.mark.acceptance("KC-existing-authority")
@@ -57,7 +59,7 @@ def test_existing_authority_project_is_referenced_not_duplicated(tmp_path):
     cands = {c["path"]: c for c in p.ok("init")["authority_candidates"]}
     contracts = cands["docs/contracts/"]
     assert contracts["suggested_class"] == "contracts" and contracts["confidence"] == "high"
-    p.token = p.ok("lead", "acquire", "--expect-rev", "0")["token"]
+    p.token = p.ok("lead", "acquire")["token"]
     p.lead("authority", "accept", cands["docs/contracts/"]["id"], "--class", "contracts", "--decided-by", "lead")
     p.lead("authority", "accept", cands["docs/adr/"]["id"], "--class", "decisions", "--decided-by", "lead")
     r = p.ok("resume", "--json")

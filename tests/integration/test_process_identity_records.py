@@ -64,7 +64,7 @@ def test_a_custody_worker_registers_its_start_id_additively_and_is_not_lost_acro
     del state["invocations"][custodian]["worker"]["start_id"]
     assert [err.message for err in old.iter_errors(state)] == [] and schemas.iter_errors("control", state) == []
     stepper(monkeypatch)(STEP_S)
-    e.checkpoint(token=p.token, expect_rev=p.rev(), note="any Lead commit runs sync")
+    e.checkpoint(token=p.token, note="any Lead commit runs sync")
     held = lease(p)
     assert held is not None and held["reconcile"] is None
     assert load_control(p.root)["invocations"][custodian]["status"] == "active"
@@ -85,7 +85,7 @@ def test_a_state_from_before_start_ids_loads_and_the_run_its_worker_executes_rec
     old = pre_start_id_validator()
     assert [err.message for err in old.iter_errors(baseline_control(state, old.schema))] == []
     e = engine(p)  # loads the state from disk, validated by the current schema
-    e.checkpoint(token=p.token, expect_rev=p.rev(), note="any Lead commit runs sync")
+    e.checkpoint(token=p.token, note="any Lead commit runs sync")
     held = lease(p)
     assert held is not None and held["reconcile"] is None  # a live worker, by its start time
     found, result = e.custody_step(custodian, custody[custodian])
@@ -123,7 +123,8 @@ def test_a_run_record_names_its_supervisor_and_harness_processes_by_start_id(lab
     wid = create_planned_ticket(lab.project, tmp_path)
     lab.script("R-INV-0001-1", [{"do": "wait_file", "path": str(sync / "never"), "timeout": 300}])
     run = lab.lead("work", "assign", wid, "--launch")["launch"]["run"]
-    record = lab.until(lambda: (r := lab.record(run)).get("harness_pids") and r, what="the run's harness processes")
+    record = lab.until(lambda: (r := lab.record(run)).get("harness_pids") and r, "wait.condition",
+                       what="the run's harness processes")
     assert record["supervisor_start_id"] == procs.start_id(record["supervisor_pid"])
     assert record["harness_start_ids"] == [procs.start_id(pid) for pid in record["harness_pids"]]
     assert all(record["harness_start_ids"])
@@ -131,4 +132,4 @@ def test_a_run_record_names_its_supervisor_and_harness_processes_by_start_id(lab
     assert not supervisor_gone(record)
     assert all(procs.same_process(pid, named) for pid, named in harness_processes(record))
     assert runlog.end_supervisor(runlog.run_dir(lab.aew_root, run)) is True
-    lab.until(lambda: supervisor_gone(record), 30, "the supervisor to exit")
+    lab.until(lambda: supervisor_gone(record), "wait.exit", "the supervisor to exit")

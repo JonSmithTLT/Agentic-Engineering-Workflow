@@ -25,6 +25,8 @@ from aew.harness import lead_broker, procs
 from aew.harness.containment import client_cert, netns
 from aew.harness.opencode import lead, login, projection
 from aew.harness.opencode.capabilities import TESTED_VERSIONS
+from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
+from aew.surface import lead_text
 
 KEYS = {"openai": "sk-synthetic-openai-0001", "anthropic": "sk-ant-synthetic-0002", "opencode": "synthetic-oc-0003",
         "mystery": "synthetic-mystery-0004"}
@@ -647,6 +649,74 @@ def test_every_contained_start_clears_the_leads_saved_permissions_before_its_ses
     assert _count(db, "SELECT COUNT(*) FROM session_v2 WHERE permission IS NOT NULL") == 0
 
 
+def _stale_lead_store(db: Path) -> None:
+    """The Lead's own store as a ChatGPT-login session left it: AEW's row active with that session's sentinel, and the
+    Lead's own earlier openai row set inactive by it; an anthropic row of the Lead's own, untouched."""
+    store(db.parent, [("openai", "api", 0, {"type": "key", "key": "sk-lead-own-openai"}, 5),
+                      ("openai", "chatgpt-browser", 1, chatgpt("aew-relay-" + "e" * 32, time.time() + 300 * 86400), 9),
+                      ("anthropic", "api", 1, {"type": "key", "key": "sk-ant-lead-own"}, 3)], path=db)
+    con = sqlite3.connect(db)
+    con.execute("UPDATE credential SET id = 'cred_aew_openai' WHERE id = 'cred_1'")
+    con.commit()
+    con.close()
+
+
+def _rows(db: Path) -> dict[str, tuple[str, int]]:
+    con = sqlite3.connect(db)
+    try:
+        return {r[0]: (r[1], r[2]) for r in con.execute("SELECT id, integration_id, active FROM credential")}
+    finally:
+        con.close()
+
+
+def test_every_contained_start_removes_the_login_rows_earlier_sessions_left_whatever_its_own_logins(
+        tmp_path, monkeypatch, at_a_terminal):
+    """A session with no refreshing login of its own (an API key, here none at all) still starts with no AEW login row:
+    an earlier ChatGPT-login session's row, active with that session's sentinel, would otherwise be what OpenCode
+    sends, and no relay of this session holds it. The provider's own row it had set inactive is active again; the
+    other providers' rows are as they were."""
+    session, db = _start_until_the_projection(tmp_path, monkeypatch)
+    db.parent.mkdir(parents=True)
+    _stale_lead_store(db)
+    with pytest.raises(RuntimeError, match="stops at the projection"):
+        session(None, {})
+    assert _rows(db) == {"cred_0": ("openai", 1), "cred_2": ("anthropic", 1)}
+
+
+def test_removing_aews_login_rows_keeps_every_other_row_and_reactivates_only_a_provider_left_with_none(tmp_path):
+    """Only ``cred_aew_*`` rows go (an id that merely looks alike, ``credXaewXother``, stays); a provider that still
+    has an active row keeps its rows as they are; no store, or no credential table, is nothing to remove."""
+    db = tmp_path / "xdg-data" / "opencode" / login.DB
+    db.parent.mkdir(parents=True)
+    assert login.clear_aew_logins(db, tmp_path) == 0  # no database
+    _stale_lead_store(db)
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO credential VALUES ('credXaewXother', 'google', 'l', '{}', NULL, 'api', 1, 1, 1)")
+    con.execute("INSERT INTO credential VALUES ('cred_aew_anthropic', 'anthropic', 'l', '{}', NULL, 'm', 0, 1, 1)")
+    con.commit()
+    con.close()
+    assert login.clear_aew_logins(db, tmp_path) == 2
+    assert _rows(db) == {"cred_0": ("openai", 1), "cred_2": ("anthropic", 1), "credXaewXother": ("google", 1)}
+    assert login.clear_aew_logins(db, tmp_path) == 0  # a second start: nothing left to remove
+    other = tmp_path / "other" / login.DB
+    other.parent.mkdir()
+    sqlite3.connect(other).close()
+    assert login.clear_aew_logins(other, tmp_path) == 0  # no credential table
+
+
+def test_a_contained_start_whose_stale_login_rows_cannot_be_removed_is_refused(tmp_path, monkeypatch, at_a_terminal):
+    """A credential table AEW does not know cannot be cleaned, so the start is refused with its reason and the step,
+    rather than run with a row it could not remove."""
+    session, db = _start_until_the_projection(tmp_path, monkeypatch)
+    _lead_store(db.parents[2], "CREATE TABLE credential (id text PRIMARY KEY, integration_id text, label text NOT "
+                "NULL, value text NOT NULL, active integer, time_created integer NOT NULL, time_updated integer NOT "
+                "NULL)", [("cred_aew_openai", "openai", "AEW relay", "{}", 1, 1, 1)])
+    with pytest.raises(errors.ContainmentUnavailable, match="login rows earlier sessions gave it") as refused:
+        session(None, {})
+    assert refused.value.details == {"reason": "stale_logins", "path": str(db)}
+    assert f"move {db} aside" in refused.value.message
+
+
 def test_a_contained_start_whose_store_cannot_be_cleared_is_refused_with_the_step_that_fits(tmp_path, monkeypatch,
                                                                                             at_a_terminal):
     """E118: a clear that fails refuses the start, naming the store and the step that fits: a store that is not a
@@ -1040,8 +1110,8 @@ def test_the_leads_git_reads_that_write_a_file_or_run_a_program_ask_and_the_plai
 
 def test_the_leads_git_reads_ask_for_a_comparison_outside_the_working_tree_and_for_a_read_naming_an_env_file():
     """The designer, 2026-11-06: the Lead's auto-allowed git reads also ask for comparisons outside the working tree
-    and for reads naming `.env` files. Other spellings and shell globs aren't matched; a containment-level mask is the
-    follow-on. The text says so, and `.env.example` stays readable. Nothing here runs git."""
+    and for reads naming `.env` files. Other spellings and shell globs aren't matched: containment hides the project's
+    `.env` files, and the contained Lead's text says so; `.env.example` stays readable. Nothing here runs git."""
     rules = projection.lead_config()["agents"][projection.LEAD_AGENT]["permissions"]
     for command in ("git diff --no-index a b", "git diff --no-index -- a b", "git diff /dev/null b",
                     "git diff --stat /dev/null b", "git diff .env", "git diff HEAD -- .env.local", "git log -p -- .env",
@@ -1049,7 +1119,9 @@ def test_the_leads_git_reads_ask_for_a_comparison_outside_the_working_tree_and_f
         assert effect(rules, "shell", command) == "ask", command
     for command in ("git diff", "git log -5", "git show HEAD", "git diff HEAD -- src/aew", "git log --oneline -3"):
         assert effect(rules, "shell", command) == "allow", command
-    assert "(`.env` files aren't readable; `.env.example` is)" in projection.LEAD_SYSTEM
+    assert "your read tool refuses them (`.env.example` is readable)" in " ".join(projection.LEAD_SYSTEM.split())
+    assert "Containment hides the project's `.env` files" in projection.lead_contained_text({})
+    assert "Containment hides" not in projection.LEAD_SYSTEM  # an uncontained Lead has no masks, so no such claim
     assert "a `.env` file named among them" in " ".join(projection.LEAD_SYSTEM.split())
 
 
@@ -1068,7 +1140,9 @@ def test_the_lead_text_requests_a_command_that_asks_and_keeps_edits_and_commits_
             "the operator, and it runs once they approve. That prompt is the approval: you may say in a line what you "
             "are about to run, but do not wait for a reply in chat first. If they decline, do not try it another "
             "way.") in system
-    assert "You cannot edit files in this session" in system
+    # That it cannot edit files is the guide's core's to say, once (E367), and the Lead is given both.
+    full = projection.lead_config(lead_text.render(DEFAULT_GATES, DEFAULT_CHECKS))["agents"][projection.LEAD_AGENT]
+    assert "You cannot edit files" in full["system"] and "You cannot edit files" not in system
     assert "Editing files and committing stay with invocations, whatever the command: dispatch one for them." in system
     line = projection.lead_contained_text(LABEL)
     assert "Do not work around a refusal:" not in line
@@ -1110,7 +1184,7 @@ class Engine:
     def lead_acquire(self, **_: Any) -> dict[str, str | int]:
         return {"token": "synthetic-token", "generation": 1}
 
-    def lead_release(self, *, token: str, expect_rev: int) -> None:
+    def lead_release(self, *, token: str) -> None:
         self.released.append(token)
 
 

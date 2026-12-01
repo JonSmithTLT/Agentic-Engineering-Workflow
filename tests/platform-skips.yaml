@@ -2,8 +2,22 @@
 # "Platform responsibilities"). The CI assurance job fails on any skip not listed here, and on a listed
 # test that no longer skips. Adding an entry is a reviewed decision: say which platform covers it instead.
 schema: aew/platform-skips/v1
+# Standalone hosted plants are deliberately outside ordinary pytest collection.
+evidence_proof_skips:
+  win32:
+    oom: Linux cgroup v2 supplies an isolated, swap-free memory limit and an oom_kill counter.
 skipped:
   win32:
+    tests/integration/test_hang_autopsy.py::test_a_start_up_interrupted_gracefully_is_typed_before_tests_from_its_real_bundle[at the signal]: >-
+      A graceful interrupt is SIGINT to the session's process group, POSIX's. Covered on Linux; the hosted start-up control in evidence-proof cancels a real Windows lane during start-up.
+    tests/integration/test_hang_autopsy.py::test_a_start_up_interrupted_gracefully_is_typed_before_tests_from_its_real_bundle[at the collection]: >-
+      A graceful interrupt is SIGINT to the session's process group, POSIX's. Covered on Linux; the hosted start-up control in evidence-proof cancels a real Windows lane during start-up.
+    tests/integration/test_hang_autopsy.py::test_a_real_serial_session_is_typed_before_tests_only_until_its_first_test[interrupted while collecting]: >-
+      A graceful interrupt is SIGINT to the session's process group, POSIX's. Covered on Linux; the test's two killed cases run on Windows, and the hosted start-serial control in evidence-proof cancels a real Windows serial lane during start-up.
+    tests/unit/test_evidence_states.py::test_hosted_warning_attach_records_only_process_outcomes: >-
+      The hosted Linux sampler retries py-spy through sudo. Linux exercises both routes with real subprocesses.
+    tests/integration/test_relay_status.py::test_direct_relay_connect_destinations_match_the_receiver_and_report: >-
+      Linux strace observes all connect attempts of the test's worker relay and its threads. Covered on Linux.
     tests/integration/test_seat_resume.py::test_v2_driver_answers_and_counts_the_resume_prompt: >-
       V2 supplies a controlling pseudo-terminal on Linux. The Windows driver has no console and exercises the counted takeover fallback instead.
     tests/unit/test_capability_consent.py::test_the_screen_on_a_pseudo_terminal_takes_a_typed_answer: >-
@@ -134,6 +148,15 @@ skipped:
     tests/unit/test_process_identity.py::test_a_comm_neither_breaks_nor_forges_a_line_of_proc_status_on_linux: >-
       /proc/<pid>/status and its Name line are Linux's (review of #250, M1); on Windows procs.host_pid returns its
       argument and reads no file. Covered on Linux.
+    tests/unit/test_process_tree.py::test_a_member_whose_main_thread_ended_while_another_runs_is_still_active_and_close_ends_it: >-
+      /proc shows a process whose main thread ended as a zombie while another thread runs, on Linux (review of #608,
+      M1); on Windows the job object counts only active processes. Covered on Linux.
+    tests/unit/test_process_tree.py::test_a_tree_whose_group_holds_only_a_zombie_is_not_active_and_closes_without_waiting: >-
+      a zombie holds its process group until it is reaped, and /proc names the group's members, on Linux (register
+      E247); on Windows the job object counts only active processes. Covered on Linux.
+    tests/unit/test_process_tree.py::test_a_tree_with_a_running_member_beside_a_zombie_is_still_active_and_close_ends_it: >-
+      the same group, with a running member beside the zombie (register E247); on Windows the job object counts only
+      active processes. Covered on Linux.
     tests/integration/test_hang_autopsy.py::test_a_blocked_atexit_callback_leaves_its_frame_threads_and_children_in_the_autopsy: >-
       the post-finish stack request uses Linux's process descriptor and SIGUSR2. Covered on Linux.
     tests/unit/test_hang_autopsy_units.py::test_a_child_that_exits_before_it_is_recorded_keeps_its_exit_status: >-
@@ -190,6 +213,9 @@ skipped:
       allow_weaker (containment.mode). Covered on Linux; on Windows
       test_a_run_aew_cannot_contain_is_refused_under_required_whatever_its_flags runs the same refusal with establish
       stood in for.
+    tests/integration/test_validation_coverage_disclosure.py::test_plain_validated_requires_both_known_lists_and_all_items_run: >-
+      checks-mode validation runs under Linux bubblewrap containment (M4-D5); Windows has none, and refuses checks
+      mode (VALIDATION_CONTAINMENT_UNAVAILABLE, tested). Covered on Linux.
     tests/integration/test_authority.py::test_operator_authorized_takeover_supersedes_everyone: >-
       POSIX pty operator path; a Windows console would appear on the desktop. Covered on Linux; on Windows
       the refusal path runs and AT-1 substitutes the terminal channel in-process.
@@ -286,6 +312,42 @@ skipped:
     tests/integration/test_containment.py::test_secrets_are_hidden_and_a_secret_file_is_left_out_of_its_directory: >-
       Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
       workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_containment_hides_the_projects_env_files_from_a_worker_that_sees_the_project[implementer]: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_containment_hides_the_projects_env_files_from_a_worker_that_sees_the_project[reviewer]: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_containment_hides_env_files_in_a_nested_repository_a_submodule_and_spaced_names_from_a_worker: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_a_directory_a_workers_env_scan_cannot_read_is_empty_in_its_sandbox[fallback]: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_a_directory_a_workers_env_scan_cannot_read_is_empty_in_its_sandbox[namespace]: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_containment_hides_env_files_under_a_directory_named_git_from_a_worker: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_a_checks_sandbox_masks_the_projects_env_files_where_they_are_when_the_check_starts: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_a_env_named_link_that_masks_nothing_neither_refuses_a_launch_nor_empties_a_file_or_directory: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
+    tests/integration/test_containment.py::test_a_env_named_link_to_a_credentials_file_in_the_home_directory_reads_as_empty_in_a_workers_sandbox: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane); the layout is tested on every platform in
+      tests/unit/test_containment_layout.py.
     tests/integration/test_containment.py::test_provider_config_locations_read_empty_from_inside: >-
       Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
       workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
@@ -326,6 +388,9 @@ skipped:
       Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
       workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
     tests/integration/test_containment.py::test_a_reviewer_cannot_write_its_workspace_but_can_write_scratch: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_git_diff_from_the_merge_base_works_inside_a_contained_observation: >-
       Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
       workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
     tests/integration/test_containment.py::test_the_real_git_metadata_is_immutable_from_inside: >-
@@ -384,6 +449,12 @@ skipped:
     tests/integration/test_containment.py::test_a_check_runs_inside_the_runs_layout: >-
       Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
       workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_a_runs_sandbox_shows_its_own_pack_alone_and_read_only: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_the_self_test_fails_a_sandbox_that_shows_another_pack_beside_the_runs_own: >-
+      Linux bubblewrap containment (F2/E13, M4-B); Windows has no OS filesystem containment and records
+      workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
     tests/integration/test_opencode_adapter.py::test_plan_worker_uses_a_synthetic_store_through_the_fake_upstream: >-
       The worker plan login requires the Linux relay (E341); covered on Linux.
     tests/integration/test_opencode_adapter.py::test_fresh_shell_workers_start_from_the_named_stored_login[dispatch]: >-
@@ -440,6 +511,9 @@ skipped:
       local-only by design (F9-A plan v4, amendment 1, A9): in CI the account is the runner's, so the check runs on the
       author's machine, on the commit before pushing. CI runs the path and key guard on every platform
       (test_the_f9a_probe_evidence_holds_no_host_path_or_location_key).
+    tests/unit/test_containment_layout.py::test_a_env_link_to_a_file_in_a_system_tree_is_never_masked_even_where_the_home_directory_holds_it: >-
+      Windows has no /etc/passwd (a plain file in a system tree) to link to, and containment is Linux's (bubblewrap);
+      the check is pure. Covered on Linux.
     tests/unit/test_containment_layout.py::test_a_layout_of_a_project_whose_aew_is_a_symlink_is_refused_where_a_writable_bind_reaches_the_link: >-
       making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
       Covered on Linux.
@@ -461,6 +535,30 @@ skipped:
     tests/unit/test_containment_layout.py::test_a_link_target_absent_at_the_launch_is_left_out_so_one_made_later_is_not_seen: >-
       making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
       Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_an_install_that_links_into_a_writable_bind_is_refused_where_it_leads: >-
+      making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
+      Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_a_symlink_on_the_spelling_of_trusted_code_inside_a_writable_bind_is_refused_wherever_it_leads: >-
+      making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
+      Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_a_virtual_environments_lib64_link_inside_its_re_bound_prefix_is_not_refused: >-
+      making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
+      Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_a_link_below_a_re_bound_directory_is_checked_where_it_leads_too: >-
+      making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
+      Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_every_link_the_resolution_passes_through_is_held_to_the_same_rule: >-
+      making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
+      Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_aew_doctor_in_a_project_shows_the_trusted_code_line: >-
+      containment is Linux's (bubblewrap): Windows has no contained launch to refuse or label, and no trusted-code
+      doctor line. Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_under_allow_weaker_the_launch_runs_labelled_weaker_saying_why_and_under_required_it_is_refused: >-
+      containment is Linux's (bubblewrap): Windows has no contained launch to refuse or label, and no trusted-code
+      doctor line. Covered on Linux.
+    tests/unit/test_containment_trusted_code.py::test_doctor_names_aews_code_inside_the_project_by_the_policys_mode: >-
+      containment is Linux's (bubblewrap): Windows has no contained launch to refuse or label, and no trusted-code
+      doctor line. Covered on Linux.
     tests/unit/test_containment_layout.py::test_the_walk_of_links_ends_and_never_masks_or_walks_the_root_or_the_home_directory: >-
       making a symlink needs a privilege on Windows, and containment is Linux's (bubblewrap); the check is pure.
       Covered on Linux.
@@ -480,7 +578,7 @@ skipped:
       as the reviewer's case: a symlink needs a privilege on Windows, and /dev and /proc are Linux's. Covered on Linux.
     tests/unit/test_containment_layout.py::test_a_secret_that_links_into_the_sandboxs_own_dev_or_proc_masks_nothing_there[lead]: >-
       as the reviewer's case: a symlink needs a privilege on Windows, and /dev and /proc are Linux's. Covered on Linux.
-    tests/integration/test_containment.py::test_the_self_test_records_rows_1_to_6_on_the_label_of_a_passing_run: >-
+    tests/integration/test_containment.py::test_the_self_test_records_every_row_on_the_label_of_a_passing_run: >-
       Linux bubblewrap containment (STG-05 CS-2, CS-3b); Windows has no OS filesystem or network containment. Covered
       on Linux (CI and the Rocky 8 lane); the rows' judgement is tested on every platform in
       tests/unit/test_containment_probe.py.
@@ -503,6 +601,30 @@ skipped:
     tests/integration/test_network_shim.py::test_a_ctty_step_that_cannot_take_the_terminal_stops_the_harness_from_starting: >-
       the shim's ctty step is POSIX's and serves only the Lead's contained TUI (STG-05 CS-4); the Windows Lead runs
       labelled not contained. Covered on Linux.
+    tests/integration/test_lead_containment.py::test_containment_hides_the_projects_env_files_from_every_read_in_the_leads_sandbox: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
+    tests/integration/test_lead_containment.py::test_containment_hides_env_files_in_a_nested_repository_a_submodule_and_spaced_names_in_the_leads_sandbox: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
+    tests/integration/test_lead_containment.py::test_a_directory_the_leads_env_scan_cannot_read_is_empty_in_its_sandbox_however_its_mode_is_set[fallback]: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
+    tests/integration/test_lead_containment.py::test_a_directory_the_leads_env_scan_cannot_read_is_empty_in_its_sandbox_however_its_mode_is_set[namespace]: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
+    tests/integration/test_lead_containment.py::test_a_lead_that_makes_a_directory_unreadable_finds_it_empty_from_the_next_launch[fallback]: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
+    tests/integration/test_lead_containment.py::test_a_lead_that_makes_a_directory_unreadable_finds_it_empty_from_the_next_launch[namespace]: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
+    tests/integration/test_lead_containment.py::test_a_lead_that_moves_a_directory_under_a_git_directory_finds_its_env_file_empty_from_the_next_launch: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
+    tests/integration/test_lead_containment.py::test_a_lead_on_a_branch_named_like_a_env_file_has_a_working_git_in_its_sandbox: >-
+      Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
+      Linux (CI and the Rocky 8 lane); the layout is tested on every platform in tests/unit/test_containment_layout.py.
     tests/integration/test_lead_containment.py::test_the_lead_writes_its_working_tree_and_never_aew_or_the_git_metadata: >-
       Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
       Linux (CI and the Rocky 8 lane); the layout and the rows' judgement are tested on every platform in
@@ -515,7 +637,7 @@ skipped:
       Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
       Linux (CI and the Rocky 8 lane); the layout and the rows' judgement are tested on every platform in
       tests/unit/test_containment_layout.py and tests/unit/test_containment_probe.py.
-    tests/integration/test_lead_containment.py::test_the_leads_self_test_passes_rows_1_to_6_with_its_relayed_terminal_and_any_public_egress: >-
+    tests/integration/test_lead_containment.py::test_the_leads_self_test_passes_every_row_with_its_relayed_terminal_and_any_public_egress: >-
       Linux bubblewrap containment of the Lead (STG-05 CS-4); the Windows Lead runs labelled not contained. Covered on
       Linux (CI and the Rocky 8 lane); the layout and the rows' judgement are tested on every platform in
       tests/unit/test_containment_layout.py and tests/unit/test_containment_probe.py.
@@ -609,6 +731,10 @@ skipped:
       Linux bubblewrap containment of the Lead's session (STG-05 CS-4); the Windows Lead runs labelled not contained
       (tests/integration/test_opencode_lead.py). Covered on Linux (CI and the Rocky 8 lane); its host side runs on
       every platform in tests/unit/test_lead_contained.py.
+    tests/integration/test_lead_contained_session.py::test_an_api_key_session_after_a_chatgpt_login_session_sends_its_own_key_and_no_earlier_row_is_active: >-
+      Linux bubblewrap containment of the Lead's session (STG-05 CS-4); the Windows Lead runs labelled not contained
+      (tests/integration/test_opencode_lead.py). Covered on Linux (CI and the Rocky 8 lane); its store cleanup runs on
+      every platform in tests/unit/test_lead_contained.py.
     tests/integration/test_lead_contained_session.py::test_every_provider_in_the_stored_login_has_its_own_relay_and_the_sandbox_holds_only_sentinels: >-
       Linux bubblewrap containment of the Lead's session (STG-05 CS-4); the Windows Lead runs labelled not contained
       (tests/integration/test_opencode_lead.py). Covered on Linux (CI and the Rocky 8 lane); its host side runs on
@@ -624,13 +750,84 @@ skipped:
       Linux bubblewrap containment of the Lead's session (STG-05 CS-4); the Windows Lead runs labelled not contained
       (tests/integration/test_opencode_lead.py). Covered on Linux (CI and the Rocky 8 lane); its host side runs on
       every platform in tests/unit/test_lead_contained.py.
+    tests/integration/test_lead_contained_session.py::test_the_contained_lead_reads_a_guide_section_through_its_broker_and_its_lookups_are_counted: >-
+      Linux bubblewrap containment of the Lead's session; the Windows Lead runs labelled not contained, and the same
+      relayed guide read and its telemetry run on every platform through a real broker in
+      tests/integration/test_lead_relayed_reads.py. Covered on Linux (CI and the Rocky 8 lane).
     tests/integration/test_lead_contained_session.py::test_a_relayed_file_argument_is_read_where_the_client_runs: >-
       Linux bubblewrap containment of the Lead's session; the Windows Lead runs labelled not contained, and the same
       client read runs on every platform through a real broker in
       tests/integration/test_relayed_file_arguments_through_a_broker.py. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_lead_contained_session.py::test_a_lead_copy_changed_after_delivery_is_never_bound_and_its_record_says_copy_failed: >-
+      Linux bubblewrap containment of the Lead's session: the re-check guards the contained Lead's read-only bind, and
+      the Windows Lead runs labelled not contained, with no bind (E161). Covered on Linux (CI and the Rocky 8 lane);
+      the check itself (aew.skills.verify) runs on every platform in tests/unit/test_lead_skills.py.
     tests/integration/test_network_shim.py::test_a_termination_reaches_the_harness_and_the_shim_ends_with_it: >-
       the shim forwards POSIX signals, and runs only in a Linux run's network of its own (STG-05 CS-3b); Windows has
       no network containment. Covered on Linux.
+    tests/integration/test_relay_http_path.py::test_a_streamed_answer_reaches_the_sandbox_event_by_event_through_the_shim: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_rate_limit_reaches_the_sandbox_as_the_provider_sent_it_with_its_retry_after: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_providers_error_reaches_the_sandbox_with_its_body_and_no_refusal_of_the_relays[400]: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_providers_error_reaches_the_sandbox_with_its_body_and_no_refusal_of_the_relays[404]: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_providers_error_reaches_the_sandbox_with_its_body_and_no_refusal_of_the_relays[500]: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_providers_error_reaches_the_sandbox_with_its_body_and_no_refusal_of_the_relays[502]: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_providers_error_reaches_the_sandbox_with_its_body_and_no_refusal_of_the_relays[503]: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_providers_error_reaches_the_sandbox_with_its_body_and_no_refusal_of_the_relays[529]: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_large_body_sent_after_100_continue_reaches_the_provider_whole: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_large_chunked_model_call_reaches_the_provider_whole_framed_by_its_length: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_an_http_2_preface_is_refused_and_nothing_reaches_the_provider: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_credential_the_upstream_reflects_never_reaches_the_sandbox_through_the_shim: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_relay_that_is_gone_is_answered_502_naming_the_cause_and_never_a_bare_reset: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_a_failed_answers_head_reaches_the_sandbox_without_a_held_credential_through_the_shim: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_relay_http_path.py::test_the_relay_asks_the_provider_only_for_codings_it_can_read_through_the_shim: >-
+      the provider relay and the shim's legs listen on AF_UNIX socket files, and serve only a Linux run's network of
+      its own (STG-05 CS-3b); Windows has no network containment. Covered on Linux; the relay itself is tested on
+      every platform in tests/unit/test_provider_relay.py.
+    tests/integration/test_network_shim.py::test_a_relay_leg_whose_relay_is_gone_answers_its_fixed_502_and_any_other_leg_closes_as_before: >-
+      the shim's legs are AF_UNIX socket files, and it runs only in a Linux run's network of its own (STG-05 CS-3b);
+      Windows has no network containment. Covered on Linux.
     tests/integration/test_containment.py::test_an_ordinary_planted_socket_is_reported_on_the_label_and_the_run_starts: >-
       Linux bubblewrap containment (STG-05 CS-2); Windows has no OS filesystem containment. Covered on Linux (CI and
       the Rocky 8 lane); the socket classes are tested on every platform in tests/unit/test_containment_sockets.py.
@@ -724,6 +921,9 @@ skipped:
     tests/unit/test_containment_probe.py::test_the_probes_network_stand_ins_leave_no_listener_socket_or_thread_behind: >-
       Row 1's stand-ins exist only on Linux: _network yields None on win32, so there is nothing to leave behind
       (register E75). Covered on Linux.
+    tests/unit/test_containment_probe.py::test_a_host_without_ipv6_records_no_ipv6_route_and_still_passes_row_1: >-
+      The probe runs in a Linux sandbox, so the route's answer is Linux's errno name (EAFNOSUPPORT); Windows names the
+      same errno WSAEAFNOSUPPORT and never runs the probe (register E362). Covered on Linux.
     tests/integration/test_containment.py::test_a_readers_fingerprint_in_its_sandbox_equals_the_writers[uncommitted_edits]: >-
       Linux bubblewrap containment (STG-05 CS-2, D-CS2-1, the sandbox face); Windows has no OS filesystem containment.
       Covered on Linux (CI and the Rocky 8 lane); on Windows a reader's fingerprint is judged outside a sandbox, by
@@ -732,6 +932,39 @@ skipped:
       Linux bubblewrap containment (STG-05 CS-2, D-CS2-1, the sandbox face); Windows has no OS filesystem containment.
       Covered on Linux (CI and the Rocky 8 lane); on Windows a reader's fingerprint is judged outside a sandbox, by
       value and by the object store's digest, in test_fingerprint_reads.py.
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[reviewer-ticket]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[reviewer-plan_assessment]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[verifier-ticket]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs[verifier-integration]: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_independent_roles_mask_is_made_for_a_unit_with_no_evidence_yet: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_an_implementer_and_a_sandbox_with_no_unit_withhold_nothing_and_row_7_says_so: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_row_7_fails_a_reviewers_layout_that_shows_its_units_records: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_a_work_unit_that_is_not_an_id_refuses_the_independent_roles_launch: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_independent_reads.py::test_a_reviewers_run_cannot_open_the_implementers_report_or_an_earlier_review_and_gets_its_pack_and_the_diff: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_independent_reads.py::test_a_verifiers_run_cannot_open_another_verifications_record_and_reads_its_own_check_log: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_independent_reads.py::test_a_reviewers_run_cannot_open_its_units_coordination_threads_and_reads_and_answers_its_own_through_its_bridge: >-
+      Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
     tests/integration/test_store_modes.py::test_every_path_the_engine_writes_in_the_store_is_owner_only_whatever_the_umask[umask077]: >-
       POSIX permission bits (the store is owner-only: 0600 files, 0700 directories); Windows has none. Covered on
       Linux; on Windows the store's writers, recovery and doctor run through test_store.py,
@@ -1051,6 +1284,32 @@ skipped:
       refusal run on every platform in tests/unit/test_provider_key_refusal.py, and Windows' side (no provider-key
       line) in test_doctor_judges_no_provider_key_off_the_relay_route.
   linux:
+    tests/unit/test_hang_watchdog.py::test_windows_supervisor_forwards_pytest_output: >-
+      The independent Windows regression cutoff uses a Windows job object. Covered on Windows.
+    tests/unit/test_hang_watchdog.py::test_windows_step_cutoff_waits_for_a_leaked_child_after_pytest_passes: >-
+      The independent Windows regression cutoff uses a Windows job object. Covered on Windows.
+    tests/unit/test_hang_watchdog.py::test_windows_step_cutoff_leaves_only_the_running_source_test_for_upload: >-
+      The independent Windows regression cutoff uses a Windows job object. Covered on Windows.
+    tests/unit/test_runlog_reads.py::test_run_files_keep_the_five_second_windows_sharing_budget: >-
+      Windows handle sharing exercises the longer run-file retry budget. Covered on Windows.
+    tests/integration/test_lead_wake_status.py::test_an_unreadable_serving_mark_is_unknown_and_is_not_removed: >-
+      A Windows handle refuses the serving mark read. Covered on Windows.
+    tests/integration/test_lead_wake_status.py::test_a_clean_broker_close_waits_out_a_held_liveness_record: >-
+      A Windows handle refuses the liveness record read during shutdown. Covered on Windows.
+    tests/unit/test_capability_register.py::test_the_capability_register_read_recovers_from_a_held_handle: >-
+      A Windows handle refuses the capability register read. Covered on Windows.
+    tests/unit/test_runlog_reads.py::test_an_unreadable_request_stays_queued_after_retries: >-
+      Windows handle sharing can permit unlink while refusing the request read. Covered on Windows.
+    tests/unit/test_usage_ops.py::test_archival_refuses_unreadable_usage_until_the_run_record_can_be_copied: >-
+      A Windows held handle keeps the usage source unreadable during archival. Covered on Windows.
+    tests/integration/test_lead_wake_status.py::test_a_held_liveness_record_does_not_make_a_live_broker_look_absent: >-
+      Windows handle sharing prevents opening a live broker's record. Covered on Windows.
+    tests/unit/test_map_store.py::test_an_identical_map_write_succeeds_while_the_published_artifact_is_held: >-
+      A Windows held handle refuses the read of the published map. Covered on Windows.
+    tests/unit/test_runlog_reads.py::test_a_run_record_temporarily_missing_during_replace_reports_its_terminal_status: >-
+      A Windows replacement can briefly report a missing file name. Covered on Windows.
+    tests/unit/test_runlog_reads.py::test_an_unreadable_run_record_is_distinct_from_an_absent_one: >-
+      A Windows held handle keeps refusing the run record read until the shared retry expires. Covered on Windows.
     tests/unit/test_f9a_probe_evidence.py::test_the_f9a_probe_evidence_names_no_local_account: >-
       local-only by design, as on win32: in CI the account is the runner's. CI runs the path and key guard instead.
     tests/unit/test_store_read_committed.py::test_an_absent_file_is_absent_only_after_the_retries_on_windows: >-
@@ -1066,6 +1325,11 @@ skipped:
       the session job object is Windows'; Linux defines the session's set by the subreaper and start times
       (test_the_session_set_follows_parents_by_start_time_and_never_takes_in_a_reused_pid, and the deadline and
       abnormal-exit tests in tests/integration/test_hang_autopsy.py). Covered on Windows.
+    tests/unit/test_hang_autopsy_units.py::test_a_job_the_lane_named_holds_a_member_by_identity_and_its_name_is_never_joined_twice: >-
+      membership of a job object is Windows'; the cancellation collection's admission by it is tested on every platform
+      against a modelled job membership (test_a_worker_too_new_for_its_first_sample_is_attached_when_its_session_job_holds_it and
+      test_a_never_sampled_worker_outside_its_session_job_is_never_attached in tests/unit/test_evidence_states.py).
+      Covered on Windows.
     tests/integration/test_opencode_lead.py::test_aew_opencode_starts_the_operator_endpoint_and_it_ends_with_the_session: >-
       the Lead runs contained on Linux: test_a_contained_session_starts_the_operator_endpoint_outside_its_sandbox_and_it_ends_with_the_session
       covers this path there.

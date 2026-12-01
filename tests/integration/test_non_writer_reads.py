@@ -305,11 +305,13 @@ def test_the_cli_inside_a_worker_run_reads_lock_free_and_refuses_a_mutation_befo
     p = sample_project(tmp_path)
     wid = create_planned_ticket(p, tmp_path)
     assign(p, wid)
-    rev = p.rev()  # a read in this process, a writer: before the lock goes, or it would create it again itself
+    p.rev()  # a read in this process, a writer: before the lock goes, or it would create it again itself
     lock = p.root / ".aew" / LOCK_REL
     lock.unlink()  # a locked read or a session would create it again
     packs = p.root / ".aew" / "local" / "packs"
-    shutil.rmtree(packs)  # as a sandbox sees them, under the mask: `context show` renders without writing one
+    for other in packs.iterdir():  # as a sandbox sees them: the run's own pack alone, bound over the mask (E368)
+        if other.name != "INV-0001":
+            shutil.rmtree(other)
     env = worker_env(p.root)
     before = worker_surface.snapshot(p.root / ".aew")
     for args in (["status", "--json"], ["resume", "--json"], ["invoke", "show", "INV-0001"],
@@ -318,12 +320,74 @@ def test_the_cli_inside_a_worker_run_reads_lock_free_and_refuses_a_mutation_befo
         assert res.returncode == 0, (args, res.stderr)
     assert worker_surface.changes(before, worker_surface.snapshot(p.root / ".aew")) == []  # no pack, no lock
     mutation = run_aew("-C", str(p.root), "work", "create", "ticket", "--title", "x", "--class", "1",
-                       "--expect-rev", str(rev), env={**(env or {}), "AEW_LEAD_TOKEN": p.token})
+                       env={**(env or {}), "AEW_LEAD_TOKEN": p.token})
     assert mutation.error["code"] == "PERMISSION_DENIED", mutation.stderr
     assert mutation.error["details"]["reason"] == "non_writer_process"
     whoami = run_aew("-C", str(p.root), "whoami", env=env)  # to the bridge, which is not there: never the store
     assert whoami.error["code"] == "STALE_AUTHORITY", whoami.stderr
     assert not lock.exists()
+
+
+def own_and_other(tmp_path: Path):
+    """A project with two dispatched invocations, INV-0001 (the run's own) and INV-0002, its packs as a run's sandbox
+    shows them (``layout.for_run``): the run's own alone over the `.aew/local` mask."""
+    from aewflow import assign, create_planned_ticket, sample_project
+
+    p = sample_project(tmp_path)
+    for title, scope in (("Add subtract()", ("calc/**",)), ("Add a test", ("tests/**",))):
+        assign(p, create_planned_ticket(p, tmp_path, title=title, scope=scope))
+    packs = p.root / ".aew" / "local" / "packs"
+    assert sorted(d.name for d in packs.iterdir()) == ["INV-0001", "INV-0002"]
+    shutil.rmtree(packs / "INV-0002")
+    return p, packs
+
+
+def test_a_run_reads_its_own_launch_contract_and_a_section_of_it(tmp_path):
+    """Register E368: the pointer a run is given, `aew context show <its invocation> --section <heading>`, prints
+    that section of the run's own pinned pack, from its heading to the next; without `--section`, all of it."""
+    p, packs = own_and_other(tmp_path)
+    env = worker_env(p.root)
+    whole = run_aew("-C", str(p.root), "context", "show", "INV-0001", env=env)
+    assert whole.returncode == 0, whole.stderr
+    assert whole.stdout.rstrip("\n") == (packs / "INV-0001" / "pack.md").read_text(encoding="utf-8").rstrip("\n")
+    part = run_aew("-C", str(p.root), "context", "show", "INV-0001", "--section", "open review", env=env)
+    assert part.returncode == 0, part.stderr
+    assert part.stdout.startswith("## Open review findings\n") and "\n## " not in part.stdout, part.stdout
+    missing = run_aew("-C", str(p.root), "context", "show", "INV-0001", "--section", "no such heading", env=env)
+    assert missing.error["code"] == "USAGE" and missing.error["details"]["reason"] == "no_such_section"
+    assert "Open review findings" in missing.error["details"]["sections"]
+
+
+@pytest.mark.parametrize("env_of", ["worker", "lead_contained"])
+def test_a_run_asking_for_another_invocations_contract_is_refused(tmp_path, env_of):
+    """Register E368: in a run, `aew context show` reads only the pack the launch bound, so another invocation's id is
+    refused before anything of it is read, with what to read instead. Which pack is the run's own is what the sandbox
+    shows, never a variable: with the contained Lead's variable in place of the run's, the refusal is the same."""
+    p, _ = own_and_other(tmp_path)
+    env = worker_env(p.root) if env_of == "worker" else {process_kind.LEAD_CONTAINED_ENV: "1"}
+    before = worker_surface.snapshot(p.root / ".aew")
+    for other in ("INV-0002", "INV-9999"):
+        res = run_aew("-C", str(p.root), "context", "show", other, "--section", "Contract", env=env)
+        assert res.error["code"] == "PERMISSION_DENIED", res.stderr
+        assert res.error["details"] == {"reason": "not_own_invocation", "invocation": other, "own": ["INV-0001"]}
+        message = res.error["message"]
+        assert "`aew context show INV-0001`" in message and "nothing of it was read" in message
+    assert worker_surface.changes(before, worker_surface.snapshot(p.root / ".aew")) == []
+
+
+def test_a_run_that_sees_no_stored_contract_is_refused_every_id_and_renders_none(tmp_path):
+    """Review of #668 (m3): a run whose own pack could not be stored (``supervisor.own_pack`` gave None) sees none,
+    and in a worker run `aew context show` then refuses its own id and any other, saying it has none to read, rather
+    than render a pack from the store."""
+    p, packs = own_and_other(tmp_path)
+    shutil.rmtree(packs)
+    before = worker_surface.snapshot(p.root / ".aew")
+    for inv in ("INV-0001", "INV-0002"):
+        res = run_aew("-C", str(p.root), "context", "show", inv, env=worker_env(p.root))
+        assert res.error["code"] == "PERMISSION_DENIED", res.stderr
+        assert res.error["details"] == {"reason": "not_own_invocation", "invocation": inv, "own": []}
+        assert "This run has no stored contract to read" in res.error["message"]
+    assert worker_surface.changes(before, worker_surface.snapshot(p.root / ".aew")) == []
 
 
 def test_the_cli_inside_the_contained_lead_reads_lock_free_and_refuses_a_lock_taking_command_before_the_lock(tmp_path):
@@ -394,21 +458,31 @@ def lock_path_refs(source: str) -> set[int]:
 
 
 def lock_path_refs_by_text(source: str) -> set[int]:
-    """The second detector, written apart from the first: a line naming ``LOCK_REL`` in a file that imports the store
-    module or a name from it, or a line with the path's literal."""
+    """The second detector, written apart from the first: a direct import of ``LOCK_REL``, a reference qualified by
+    the store's imported name, or the path's literal."""
     import re
 
-    lines = source.splitlines()
-    imports = r"from aew\.engine\.store import|import aew\.engine\.store|from aew\.engine import .*\bstore\b"
-    store = any(re.search(imports, line) for line in lines)
-    return {n for n, line in enumerate(lines, 1)
-            if (store and re.search(r"\bLOCK_REL\b", line)) or "control.lock" in line}
+    direct = r"^\s*from aew\.engine\.store import\s+(?:\([^)]*\)|[^\n#]*)"
+    hits = {source.count("\n", 0, match.start()) + 1 for match in re.finditer(direct, source, re.M)
+            if re.search(r"\bLOCK_REL\b", match.group())}
+    modules = {"aew.engine.store"}
+    for match in re.finditer(r"^\s*import aew\.engine\.store\s+as\s+(\w+)", source, re.M):
+        modules.add(match[1])
+    for match in re.finditer(r"^\s*from aew\.engine import\s+(?:\([^)]*\)|[^\n#]*)", source, re.M):
+        if imported := re.search(r"\bstore\b(?:\s+as\s+(\w+))?", match.group().split("import", 1)[1]):
+            modules.add(imported[1] or "store")
+    qualified = r"\b(?:" + "|".join(map(re.escape, sorted(modules))) + r")\s*\.\s*LOCK_REL\b"
+    return hits | {n for n, line in enumerate(source.splitlines(), 1)
+                   if re.search(qualified, line) or "control.lock" in line}
 
 
 PLANTED_LOCK_REFS = {  # source -> does it name the control lock's path
     "from aew.engine.store import LOCK_REL\nL = FileLock(root / LOCK_REL)\n": True,
     "from aew.engine.store import ControlStore, LOCK_REL as L\nx = root / L\n": True,
     "from aew.engine import store as S\nx = FileLock(root / S.LOCK_REL)\n": True,
+    "from aew.engine.store import (\n    ControlStore,\n    LOCK_REL as L,\n)\nx = root / L\n": True,
+    "import aew.engine.store as S\nx = root / S.LOCK_REL\n": True,
+    'from aew.engine.store import read_replaced\nLOCK_REL = "endpoint.lock"\nx = root / LOCK_REL\n': False,
     "import aew.engine.store\nx = aew.engine.store.LOCK_REL\n": True,
     'x = FileLock(root / "local" / "control.lock")\n': True,
     "from aew.dashboard.service import LOCK_REL\nx = FileLock(root / LOCK_REL)\n": False,  # its own endpoint lock

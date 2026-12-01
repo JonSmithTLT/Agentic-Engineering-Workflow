@@ -123,6 +123,19 @@ def tool_parts(step: dict[str, Any]) -> list[dict[str, Any]] | None:
             for path in sorted(step.get("files") or {})]
 
 
+def skill_parts(step: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The tool part a completed ``skill`` call leaves (``{"do": "skill", "id": ID}``): what a run's ``loaded`` record
+    counts (``adapter.skill_loads``: ``state.status`` and ``state.input.id``). The fake applies no skill rules, so the
+    script says which id the "model" loaded; whether the run exposed it is the reader's question."""
+    if step.get("do") != "skill":
+        return None
+    at = now_ms()
+    return [{"type": "tool", "id": new_id("call"), "name": "skill", "executed": True,
+             "time": {"created": at, "ran": at, "completed": at},
+             "state": {"status": "completed", "input": {"id": step.get("id")}, "metadata": {"truncated": False},
+                       "content": [{"type": "text", "text": "loaded"}]}}]
+
+
 def new_id(prefix: str) -> str:
     return f"{prefix}_{secrets.token_hex(12)}"
 
@@ -205,7 +218,8 @@ class FakeOpenCode:
         # What the server was started with, for tests: variable NAMES (never values), the projection, the flags.
         started = {"env_names": sorted(os.environ), "config": json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT")
                                                                         or "null"),
-                   "flags": {k: os.environ.get(k) for k in ("OPENCODE_DISABLE_PROJECT_CONFIG",
+                   "flags": {k: os.environ.get(k) for k in ("OPENCODE_CONFIG_PROJECT_DISABLE",
+                                                             "OPENCODE_DISABLE_PROJECT_CONFIG",
                                                              "OPENCODE_DISABLE_AUTOUPDATE", "XDG_CONFIG_HOME",
                                                              "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
                                                              "TEMP", "AEW_CONTEXT")},
@@ -282,15 +296,17 @@ class FakeOpenCode:
             add_usage(s.info, msg.get("tokens"), msg.get("cost"))
 
     def deliver(self, s: Session, *, boundary: bool = False) -> int:
-        """Move waiting prompts into the conversation (user messages), in order. At a step boundary in
-        ``idle_before_queue_s`` mode, queued prompts stay waiting (the late-arrival race of a real server)."""
+        """Steer inputs join at step boundaries. At a turn boundary one queued input follows any steers."""
         with self.lock:
-            hold = boundary and self.knobs.get("idle_before_queue_s") is not None
-            items = [i for i in s.inbox if not (hold and i["delivery"] == "queue")]
+            items = [i for i in s.inbox if i["delivery"] == "steer"]
+            if not boundary and not items:
+                items = s.inbox[:1]
             s.inbox = [i for i in s.inbox if i not in items]
             for item in items:
                 s.messages.append({"id": item["id"], "type": "user", "text": item["payload"]["text"],
-                                   "time": {"created": item["time"]["created"]}})
+                                   "time": {"created": item["time"]["created"]},
+                                   **({"metadata": item["payload"]["metadata"]}
+                                      if "metadata" in item["payload"] else {})})
         for item in items:
             self.emit("session.inbox.delivered", {"sessionID": s.info["id"], "inboxID": item["id"]})
         return len(items)
@@ -368,7 +384,7 @@ class FakeOpenCode:
     def run_step(self, s: Session, i: int, step: dict[str, Any]) -> str | None:
         """One tool call. Returns an outcome to end the turn with, or None to continue."""
         msg = self.assistant(s, i, "tool-calls", tool="shell",
-                             parts=tool_parts(step) if self.knobs.get("tool_parts") else None)
+                             parts=skill_parts(step) or (tool_parts(step) if self.knobs.get("tool_parts") else None))
         call = new_id("call")  # V2: a tool is named when its input starts; `called` carries the call id and input
         self.emit("session.tool.input.started", {"sessionID": s.info["id"], "id": call, "name": "shell",
                                                  "assistantMessageID": msg["id"]})
@@ -392,7 +408,7 @@ class FakeOpenCode:
         if do == "hang":
             s.interrupted.wait()
             return "interrupted"
-        if do == "model_step":
+        if do in ("model_step", "skill"):  # a skill call runs no process of the agent's
             return None
         step_file = self.state / "steps" / f"{i}.json"
         step_file.parent.mkdir(exist_ok=True)
@@ -423,10 +439,10 @@ class FakeOpenCode:
                 outcome = self.gate(s) or self.provider_rejects(s) or "succeeded"
                 for i, step in enumerate(self.steps if outcome == "succeeded" else []):
                     ended = self.run_step(s, i, step)
-                    self.deliver(s, boundary=True)  # steered or queued prompts join between steps
                     if ended:
                         outcome = ended
                         break
+                    self.deliver(s, boundary=True)
             if outcome == "succeeded":
                 self.assistant(s, len(self.steps), "stop")
             requeue = self.knobs.get("idle_before_queue_s")
@@ -449,7 +465,7 @@ class FakeOpenCode:
                 pending = bool(s.inbox)
                 error, s.error = s.error, None
             self.emit(f"session.execution.{outcome}", {"sessionID": sid, **({"error": error} if error else {})})
-        if pending and self.knobs.get("idle_before_queue_s") is not None:
+        if pending and outcome == "succeeded" and self.knobs.get("idle_before_queue_s") is not None:
             # The race a real server has: the turn is idle, a prompt queued during it is not yet delivered, and
             # a new execution starts a moment later. A client that saw only "idle" would call the run finished.
             time.sleep(float(self.knobs["idle_before_queue_s"]))
@@ -460,16 +476,24 @@ class FakeOpenCode:
     def prompt(self, s: Session, body: dict[str, Any]) -> dict[str, Any]:
         item = {"id": body.get("id") or new_id("msg"), "sessionID": s.info["id"], "time": {"created": now_ms()},
                 "type": "user", "payload": {"text": body["text"]}, "delivery": body.get("delivery") or "steer"}
+        if "metadata" in body:
+            item["payload"]["metadata"] = body["metadata"]
         with self.lock:
-            s.inbox.append(item)
-            s.prompts.append({"id": item["id"], "delivery": body.get("delivery")})  # as posted: None when absent
-            start = not s.running
-            s.running = True
-        self.persist()  # a test reads what was posted even when the server is stopped before the turn ends
-        self.emit("session.inbox.enqueued", {"sessionID": s.info["id"], "inboxID": item["id"]})
+            earlier = next((p for p in s.inbox if p["id"] == item["id"]), None)
+            delivered = next((p for p in s.messages if p["id"] == item["id"] and p["type"] == "user"), None)
+            if delivered is not None:
+                return {**item, "time": delivered["time"], "payload": {"text": delivered["text"]}}
+            if earlier is None:
+                s.inbox.append(item)
+                s.prompts.append({"id": item["id"], "delivery": body.get("delivery")})  # None when absent
+            start = not s.running and body.get("resume") is not False
+            s.running = s.running or start
+        if earlier is None:
+            self.persist()  # a test reads what was posted even when the server is stopped before the turn ends
+            self.emit("session.inbox.enqueued", {"sessionID": s.info["id"], "inboxID": item["id"]})
         if start:
             threading.Thread(target=self.execute, args=(s,), daemon=True).start()
-        return item
+        return earlier or item
 
     # ------------------------------------------------------------------ API
 
@@ -588,10 +612,13 @@ class FakeOpenCode:
             info = {"id": sid, "projectID": "fake", "title": body.get("title"), "agent": body.get("agent"),
                     "model": {"variant": "default", **(body.get("model") or {})}, "location": body.get("location"),
                     "permissions": body.get("permissions") or [], "metadata": body.get("metadata") or {},
-                    "cost": 0, "tokens": {"input": 0, "output": 0}, "time": {"created": now_ms()}}
+                    "cost": 0, "tokens": {"input": 0, "output": 0},
+                    # `updated` is required in the pinned schema (Session.Info.time): the Lead broker's poster picks
+                    # the session to wake by it (`lead_wake.LeadPoster.session`)
+                    "time": {"created": now_ms()}}
+            info["time"]["updated"] = info["time"]["created"]
             if self.knobs.get("live_usage") is not None:
                 info["tokens"] = zero_usage()
-                info["time"]["updated"] = info["time"]["created"]
             with self.lock:
                 self.sessions[sid] = Session(info)
             self.persist()
@@ -636,7 +663,8 @@ class FakeOpenCode:
         if mm and method == "GET":
             with self.lock:
                 found = next((x for x in s.messages if x["id"] == mm.group(1)), None)
-            return (200, {"data": found}) if found else (404, {"message": "Message not found"})
+            return (200, {"data": found}) if found else (
+                404, {"_tag": "MessageNotFoundError", "message": "Message not found"})
         if (method, rest) == ("GET", "/inbox"):
             with self.lock:
                 return 200, {"data": list(s.inbox)}
@@ -967,13 +995,16 @@ def tui(argv: list[str], scripts: Path) -> int:
     """The Lead's TUI (``--server``): the Lead's model acts in the server's environment, which AEW sets to the TUI's,
     without the password the real server removes from it (``--stdio``, measured on 2.2.6)."""
     (scripts / TUI_ARGV).write_text(json.dumps(argv), encoding="utf-8")
-    for name in ("OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"):
-        os.environ.pop(name, None)
+    popped = [os.environ.pop(name, None) for name in ("OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD")]
+    password = next((p for p in popped if p), "")
     spec = json.loads((scripts / TUI_SCRIPT).read_text(encoding="utf-8"))
     if isinstance(spec, dict) and spec.get("driver") == "vertical":  # the vertical UAT's scripted Lead (a policy)
         from vertical import lead
 
-        return lead.main(scripts / TUI_SCRIPT)
+        # The TUI keeps the password to reach its server, where the broker posts wakes; its model's shell never
+        # gets it (vertical-uat.md §2: the wake channel).
+        url = argv[argv.index("--server") + 1] if "--server" in argv[:-1] else None
+        return lead.main(scripts / TUI_SCRIPT, server=(url, password) if url else None)
     import fake_agent
 
     sys.argv = ["fake_agent", "--script", str(scripts / TUI_SCRIPT), "--transcript", str(scripts / TUI_TRANSCRIPT)]
@@ -1017,7 +1048,25 @@ class ProviderUpstream:
         seen: list[str] = []
         self.seen = seen
 
+        self.model_requests: list[tuple[str, str]] = []
+        self.models_status: dict[str, int] = {}
+        requests, responses = self.model_requests, self.models_status
+
         class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 (http.server's name)
+                token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+                digest = hashlib.sha256(token.encode()).hexdigest()
+                requests.append((self.path, digest))
+                status = responses.get(digest, 200)
+                if not status:  # closes without any response
+                    return
+                body = b'{"data":[]}' if status == 200 else b'private-provider-error'
+                self.send_response(status)
+                self.send_header("X-Private-Probe-Header", "upstream-private-value")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
             def do_POST(self) -> None:  # noqa: N802 (http.server's name)
                 self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")

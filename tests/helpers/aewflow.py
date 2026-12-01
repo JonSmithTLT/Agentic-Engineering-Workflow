@@ -8,12 +8,14 @@ generated launch contract would. Nothing here reaches into engine internals.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from conftest import Project, make_git_repo, run_aew
+from conftest import Project, acquire_test_lead, copy_test_repository, make_git_repo, run_aew
 
 from aew.knowledge.manifest import DEFAULT_GATES
+from aew.policy import execution as X
 from aew.util import dump_yaml, glob_any, load_yaml
 
 SAMPLE_FILES = {
@@ -87,11 +89,38 @@ def lead_project(tmp_path: Path, **kw: Any) -> Project:
 
 
 def sample_project(tmp_path: Path, *, guardrails: dict[str, Any] | None = None,
-                   checks: dict[str, Any] | None = None, gates: dict[str, Any] | None = None) -> Project:
-    repo = make_git_repo(tmp_path / "repo", SAMPLE_FILES)
+                   checks: dict[str, Any] | None = None, gates: dict[str, Any] | None = None,
+                   maps: str | None = None) -> Project:
+    """``maps``: the project's ``maps.pack_slices`` in place of a new project's (``X.NEW_PROJECT_PACK_SLICES``), for a
+    test whose subject needs the switch off, as a project initialized before maps were on by default reads it."""
+    build = partial(_sample_repository, guardrails=guardrails, checks=checks, gates=gates, maps=maps)
+    variant = dump_yaml([guardrails, checks, gates, maps])
+    return acquire_test_lead(Project(copy_test_repository(tmp_path / "repo", ("sample", variant), build)))
+
+
+def legacy_project(root: Path, *, lead: bool = False) -> Project:
+    """An initialized project with its control state still on schema v1."""
+    from invariants import write_control_v1
+
+    p = Project(make_git_repo(root))
+    p.ok("init", "--project-id", "legacy")
+    if lead:
+        acquire_test_lead(p)
+    write_control_v1(root)
+    return p
+
+
+def _sample_repository(path: Path, *, guardrails: dict[str, Any] | None, checks: dict[str, Any] | None,
+                       gates: dict[str, Any] | None, maps: str | None = None) -> Path:
+    repo = make_git_repo(path, SAMPLE_FILES)
     p = Project(repo)
     p.ok("init", "--project-id", "calc")
     policy = repo / ".aew/policy"
+    if maps is not None:
+        execution = policy / "execution.yaml"
+        text, on = execution.read_text(encoding="utf-8"), f"\n  pack_slices: {X.NEW_PROJECT_PACK_SLICES}\n"
+        assert text.count(on) == 1, "the template's maps.pack_slices line moved"
+        execution.write_text(text.replace(on, f'\n  pack_slices: "{maps}"\n'), encoding="utf-8", newline="\n")
     (policy / "checks.yaml").write_text(dump_yaml(checks or {
         "schema": "aew/checks/v1",
         "checks": {"unit": {"configured": True, "command": unit_check_command(), "cwd": ".", "timeout_s": 300,
@@ -110,8 +139,7 @@ def sample_project(tmp_path: Path, *, guardrails: dict[str, Any] | None = None,
     current.setdefault("post_integration", {})["custody_register_s"] = 3600
     (policy / "gates.yaml").write_text(dump_yaml(current), encoding="utf-8", newline="\n")
     p.pin_policy()
-    p.token =p.ok("lead", "acquire", "--expect-rev", "0", "--session-label", "lead-a")["token"]
-    return p
+    return repo
 
 
 def set_mutating_concurrency(p: Project, cap: int) -> None:
@@ -397,5 +425,5 @@ def close_parent(p: Project, wid: str) -> str:
     p.lead("review", "ingest", wid, "--evidence", parent_review(p, wid))
     p.lead("verify", "ingest", wid, "--evidence", parent_verify(p, wid))
     if p.ok("work", "show", wid)["control"]["kind"] == "epic":
-        p.ok("history", "audit", "--expect-rev", str(p.rev()), env={"AEW_LEAD_TOKEN": p.token})
+        p.ok("history", "audit", "--record", env={"AEW_LEAD_TOKEN": p.token})
     return p.lead("work", "close", wid, "--reason", "acceptance gates passed")["decision"]

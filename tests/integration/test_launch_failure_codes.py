@@ -51,7 +51,7 @@ def dispatched(lab: HarnessLab, tmp_path: Path) -> str:
 def launch_failure(lab: HarnessLab, inv: str) -> errors.HarnessLaunchFailed:
     p = lab.project
     with pytest.raises(errors.HarnessLaunchFailed) as failed:
-        Engine.discover(p.root).harness_launch(token=p.token, expect_rev=p.rev(), invocation=inv)
+        Engine.discover(p.root).harness_launch(token=p.token, invocation=inv, prior_value="none")
     return failed.value
 
 
@@ -80,18 +80,18 @@ def refuse(lab, tmp_path, monkeypatch) -> tuple[dict[str, Any] | None, errors.Ha
     pause = paused_at_custody(tmp_path, monkeypatch)
     p = lab.project
     failed: list[BaseException] = []
-    expect_rev = p.rev()
+    p.rev()
 
     def launch() -> None:
         try:
-            Engine.discover(p.root).harness_launch(token=p.token, expect_rev=expect_rev, invocation=inv)
+            Engine.discover(p.root).harness_launch(token=p.token, invocation=inv, prior_value="none")
         except BaseException as exc:  # handed to the test thread, which checks it
             failed.append(exc)
 
     thread = threading.Thread(target=launch, name="launch-under-test", daemon=True)
     thread.start()
     try:
-        lab.until(lambda: Path(f"{pause}.reached").exists(), 60, "the supervisor to reach custody")
+        lab.until(lambda: Path(f"{pause}.reached").exists(), "wait.condition", "the supervisor to reach custody")
         lab.lead("invoke", "cancel", inv, "--reason", "cancelled before custody")
     finally:
         pause.unlink()

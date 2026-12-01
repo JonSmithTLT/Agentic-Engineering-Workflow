@@ -30,6 +30,7 @@ from notifier import (
     broker_chain,
     dead_pid,
     hidden,
+    liveness_record,
     raise_to,
     received,
     recorder,
@@ -64,7 +65,7 @@ def serve(project):
         ep.start()
         started.append(ep)
         # The watcher's cursor starts at its first pass: wait for it, so what the test does next is after it.
-        until(lambda: notify.summary(project.root / ".aew") is not None, what="the watcher's first pass")
+        until(lambda: notify.summary(project.root / ".aew") is not None, "wait.chain", what="the watcher's first pass")
         return ep, console
 
     yield start
@@ -108,7 +109,7 @@ def test_notifies_with_no_broker_running(project, tmp_path, monkeypatch, serve, 
     if case == "takeover":
         assert broker_liveness.read(root) is None  # no broker was ever started
         takeover(project, monkeypatch)
-        [ended] = until(lambda: events(out, "generation_ended"), what="generation_ended")
+        [ended] = until(lambda: events(out, "generation_ended"), "wait.chain", what="generation_ended")
         assert (ended["reason"], ended["subject"], ended["source"], ended["authenticated"]) == (
             "takeover", f"lead generation {generation}", "control_state", True)
         assert not events(out, "broker_gone")
@@ -122,8 +123,8 @@ def test_notifies_with_no_broker_running(project, tmp_path, monkeypatch, serve, 
             assert child.stdin is not None
             child.stdin.write((project.token + "\n").encode("utf-8"))
             child.stdin.close()
-            until(ready.exists, 60, "the broker to start")
-            record = until(lambda: broker_liveness.read(root), what="the broker's liveness record")
+            until(ready.exists, "wait.condition", "the broker to start")
+            record = until(lambda: liveness_record(root), "wait.chain", what="the broker's liveness record")
             # The broker's own process (a venv's launcher on Windows starts the interpreter as its child).
             assert record["generation"] == generation and procs.pid_alive(record["pid"])
             pids.add(record["pid"])
@@ -131,7 +132,8 @@ def test_notifies_with_no_broker_running(project, tmp_path, monkeypatch, serve, 
             for pid in pids:
                 procs.kill_pid(pid)
             child.wait(30)
-        until(lambda: events(out, "generation_ended") and events(out, "broker_gone"), what="the crash events")
+        until(lambda: events(out, "generation_ended") and events(out, "broker_gone"), "wait.chain",
+              what="the crash events")
         [ended], [gone] = events(out, "generation_ended"), events(out, "broker_gone")
         assert ended["reason"] == gone["reason"] == "crash"
         assert ended["source"] == gone["source"] == "liveness" and not ended["authenticated"]
@@ -139,7 +141,7 @@ def test_notifies_with_no_broker_running(project, tmp_path, monkeypatch, serve, 
         broker = lead_broker.LeadBroker(Engine.discover(project.root), project.token)
         broker.start()
         broker.close()
-        [gone] = until(lambda: events(out, "broker_gone"), what="broker_gone")
+        [gone] = until(lambda: events(out, "broker_gone"), "wait.chain", what="broker_gone")
         assert gone["reason"] == "closed" and gone["subject"] == f"lead generation {generation}"
         ep.watcher.pass_once()
         assert ep.watcher.drain()
@@ -160,7 +162,7 @@ def test_delivery_failure_is_visible_and_moves_no_revision(project, tmp_path, se
     request(project, "raise")
     revision = project.rev()
     control = (root / "state/control.yaml").read_bytes()
-    until(lambda: (notify.summary(root) or {}).get("failed"), what="the failed delivery")
+    until(lambda: (notify.summary(root) or {}).get("failed"), "wait.chain", what="the failed delivery")
     ep.watcher.pass_once()
     assert ep.watcher.drain()
     assert project.rev() == revision and (root / "state/control.yaml").read_bytes() == control
@@ -187,7 +189,7 @@ def test_a_slow_notifier_never_delays_a_challenge(project, tmp_path, serve):
     adopt(project, command=[sys.executable, "-I", script(tmp_path, "slow", body)], timeout_s=30)
     _, console = serve()
     request(project, "raise")
-    until(started.exists, what="the slow notifier to start")
+    until(started.exists, "wait.chain", what="the slow notifier to start")
     seen: dict[str, Any] = {}
 
     def answer(prompt: str) -> str:
@@ -243,7 +245,7 @@ def test_notifier_child_inherits_no_endpoint_handle(project, tmp_path, serve, mo
         found = read_json_or_none(report)
         return None if found is None else [found]
 
-    [found] = until(whole_report, what="the notifier's whole report")
+    [found] = until(whole_report, "wait.chain", what="the notifier's whole report")
     [call] = [c for c in spawned if c["argv"] == command]
     assert call.get("close_fds") is True
     inherited = [(fd, target) for fd, target in found if fd > 2 and not str(target).startswith("/proc/")]
@@ -272,15 +274,15 @@ def test_broker_liveness_is_local_and_beats_every_poll(project, monkeypatch):
     broker.start()
     try:
         generation = broker.generation
-        first = until(lambda: broker_liveness.read(root), what="the first beat")
+        first = until(lambda: liveness_record(root), "wait.chain", what="the first beat")
         assert (first["pid"], first["generation"]) == (os.getpid(), generation)
         assert first["wedge_after_s"] == pytest.approx(engine.store.lock_timeout + 2 * poll)
-        until(lambda: (broker_liveness.read(root) or first)["beat_at"] > first["beat_at"], 5, "a second beat")
+        until(lambda: (liveness_record(root) or first)["beat_at"] > first["beat_at"], "wait.beat", "a second beat")
         assert broker_liveness.judge(broker_liveness.read(root), generation=generation, poll_s=poll) is None
         takeover(project, monkeypatch)
         # The watchdog's next iteration may first wait out the control lock: the wait is the broker's own bound for one
         # iteration (wedge_after_s, which judge holds to), never a literal at or below it (f41b001e)
-        closed = until(lambda: (broker_liveness.read(root) or {}).get("closed_at") and broker_liveness.read(root),
+        closed = until(lambda: liveness_record(root, closed=True),
                        watchdog_wait_s(first, poll), "the superseded broker's closed_at",
                        describe=broker_chain(broker, root))
         assert broker.superseded
@@ -315,7 +317,7 @@ def test_broker_liveness_verdicts_on_a_stepped_broker(project, tmp_path, monkeyp
     try:
         generation = broker.generation
         first = broker_liveness.read(root)  # Beat.start writes it before its thread starts: a whole record
-        assert first is not None and (first["pid"], first["generation"]) == (os.getpid(), generation)
+        assert isinstance(first, dict) and (first["pid"], first["generation"]) == (os.getpid(), generation)
         assert first["beat_at"] == first["watchdog_tick_at"] == clock()
         assert first["wedge_after_s"] == pytest.approx(engine.store.lock_timeout + 2 * poll)
         clock.advance(poll)
@@ -329,7 +331,7 @@ def test_broker_liveness_verdicts_on_a_stepped_broker(project, tmp_path, monkeyp
         if case == "clean_close_is_not_a_crash":
             broker.close()
             closed = broker_liveness.read(root)
-            assert closed is not None and closed["closed_at"] == clock()
+            assert isinstance(closed, dict) and closed["closed_at"] == clock()
             assert broker_liveness.judge(closed, generation=generation, poll_s=poll, now=clock()).reason == "closed"
             gone = dict(closed, pid=dead_pid())  # even once its process is gone: a clean end, never a crash
             assert broker_liveness.judge(gone, generation=generation, poll_s=poll, now=clock()).reason == "closed"
@@ -339,7 +341,7 @@ def test_broker_liveness_verdicts_on_a_stepped_broker(project, tmp_path, monkeyp
             stepped.watchdog()  # the iteration that reads the takeover ends the watchdog
             closed = broker_liveness.read(root)
             assert broker.superseded and not broker._watch.is_alive()
-            assert closed is not None and closed["closed_at"] == clock()
+            assert isinstance(closed, dict) and closed["closed_at"] == clock()
             assert broker_liveness.judge(closed, generation=generation, poll_s=poll, now=clock()).reason == "closed"
             assert broker_liveness.judge(closed, generation=generation + 1, poll_s=poll) is None  # not the current
         elif case == "slow_read_is_not_stale":
@@ -435,7 +437,7 @@ def test_a_superseded_broker_closes_within_one_watchdog_iteration_of_a_held_lock
             stepped.watchdog()  # the first iteration after the takeover, or after the hold
         closed = broker_liveness.read(root)
         assert broker.superseded and not broker._watch.is_alive()
-        assert closed is not None and closed["closed_at"] == clock()
+        assert isinstance(closed, dict) and closed["closed_at"] == clock()
         assert broker_liveness.judge(closed, generation=generation, poll_s=poll, now=clock()).reason == "closed"
     finally:
         broker.close()
@@ -478,7 +480,7 @@ def test_a_superseded_broker_closes_within_one_watchdog_iteration_while_the_hist
         stepped.watchdog()
         closed = broker_liveness.read(root)
         assert broker.superseded and not broker._watch.is_alive()
-        assert closed is not None and closed["closed_at"] == clock()
+        assert isinstance(closed, dict) and closed["closed_at"] == clock()
         assert broker_liveness.judge(closed, generation=generation, poll_s=poll, now=clock()).reason == "closed"
     finally:
         held.close()  # ends the hold; since #284 neither the watchdog's check nor the loop's reads the index
@@ -515,7 +517,8 @@ def test_launch_failed_events_come_from_the_supervisor_only(tmp_path, site):
             res = lab.lead_res("work", "assign", wid, "--launch")  # no fake script for the run: the start fails
             assert res.error["code"] == "HARNESS_LAUNCH_FAILED"
             runs = ["R-INV-0001-1"]
-            until(lambda: lab.record(runs[0]).get("status") == K.LAUNCH_FAILED, what="the launch_failed record")
+            until(lambda: lab.record(runs[0]).get("status") == K.LAUNCH_FAILED, "wait.chain",
+                  what="the launch_failed record")
         else:
             runs = ["R-INV-0007-1", "R-INV-0008-1"]
             for run, stdin in zip(runs, (b"", b"not json\n"), strict=True):

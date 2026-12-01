@@ -46,6 +46,25 @@ class FakePoster:
         self.where = dict.fromkeys(self.where, Q.DELIVERED)
 
 
+def test_committed_operator_answer_wakes_the_idle_lead_once_across_restart(tmp_path):
+    lab = Lab(tmp_path)
+    question = {"id": "Q-1", "answer": None}
+    lab.state["work"] = {"S-0001": {"requirements_intake": {"questions": [question]}}}
+    lab.queue().tick()
+    assert not lab.poster.posts
+
+    question["answer"] = {"decision": "D-0001", "text": "Read the answer on its recorded objective"}
+    lab.queue().tick()
+    [(_, rendered)] = lab.poster.posts
+    body = json.loads(rendered.splitlines()[1])
+    assert body["why"] == ["operator_answer"]
+    assert body["operator_answers"] == [{"objective": "S-0001", "question": "Q-1", "decision": "D-0001"}]
+    assert question["answer"]["text"] not in rendered
+    lab.poster.deliver()
+    lab.queue().tick()
+    assert len(lab.poster.posts) == 1
+
+
 class Lab:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -139,6 +158,47 @@ def test_a_working_run_with_no_news_wakes_no_one(lab: Lab) -> None:
     lab.now += QUIET_S - 1
     q.tick()
     assert lab.poster.posts == []
+
+
+def test_a_broker_tick_posts_other_runs_when_one_watermark_is_unreadable(lab: Lab, monkeypatch) -> None:
+    lab.live()
+    lab.live(OTHER)
+    queue = lab.queue()
+    queue.tick()
+    queue.doc["marks"][RUN]["seq"] = 1
+    lab.digest(triggers=[OUTSIDE, {"seq": 2, "why": K.WORKER_IDLE}], state=P.IDLE)
+    lab.digest(OTHER, triggers=[{"seq": 1, "why": K.WORKER_IDLE}], state=P.IDLE)
+    read = runlog.read_returned
+
+    def unreadable(directory: Path) -> int:
+        if directory.name == RUN:
+            raise PermissionError(13, "held watermark")
+        return read(directory)
+
+    monkeypatch.setattr(runlog, "read_returned", unreadable)
+    assert queue._shown(RUN, queue.doc["marks"][RUN]) == 1
+    queue.tick()
+    assert len(lab.poster.posts) == 1
+    assert lab.shape()["why"] == [K.WORKER_IDLE]
+    assert set(lab.shape()["runs"]) == {RUN, OTHER}
+    assert queue.doc["marks"][RUN]["seq"] == 2
+    assert runlog.read_returned(runlog.run_dir(lab.root, OTHER)) == 1
+
+
+def test_record_told_keeps_delivered_wait_results_when_the_watermark_is_unreadable(tmp_path, monkeypatch):
+    from aew.engine.harness_ops import record_told
+
+    directory = runlog.run_dir(tmp_path, RUN)
+    directory.mkdir(parents=True)
+
+    def unreadable(_directory: Path) -> int:
+        raise PermissionError(13, "held watermark")
+
+    monkeypatch.setattr(runlog, "read_returned", unreadable)
+    record_told(tmp_path, {"run": RUN, "timed_out": False, "triggers": [{"seq": 1}]}, lead=True)
+    record_told(tmp_path, {"run": RUN, "timed_out": False, "runs": {RUN: {"trigger_seq": 2}}}, lead=True)
+    assert runlog.end_returned(directory)
+    assert not (directory / runlog.RETURNED_FILE).exists()
 
 
 def test_a_wake_is_held_while_the_lead_is_mid_turn_and_two_triggers_become_one_wake(lab: Lab) -> None:
@@ -633,6 +693,26 @@ def test_a_superseded_broker_leaves_the_new_generations_serving_mark(lab: Lab) -
     assert Q.serving(lab.root) == 8
 
 
+def test_clearing_the_serving_mark_waits_out_a_reader_that_holds_it(lab: Lab) -> None:
+    """A reader holding the mark (a Lead's wait, `aew status`, an indexer) refuses its removal on Windows: the clear
+    waits it out as a replace does, never fails on the first refusal (main push run 45941273545, job 140316044983)."""
+    from windows_sharing import held_by_a_reader
+
+    Q.mark_serving(lab.root, 7)
+    with held_by_a_reader(lab.root / Q.SERVING_REL):
+        Q.clear_serving(lab.root, 7)
+    assert Q.serving(lab.root) is None
+
+
+def test_a_reader_that_outlasts_the_wait_leaves_the_mark_and_says_so(lab: Lab) -> None:
+    from windows_sharing import held_by_a_reader
+
+    Q.mark_serving(lab.root, 7)
+    with held_by_a_reader(lab.root / Q.SERVING_REL, release_after=None), pytest.raises(PermissionError):
+        Q.clear_serving(lab.root, 7)
+    assert Q.serving(lab.root) == 7
+
+
 # ---------------------------------------------------------------------------------------------- loop_waiting (CL-R07)
 
 
@@ -656,11 +736,12 @@ def test_a_stopped_loop_wakes_the_lead_once_in_the_wakes_own_slot_with_no_run(la
     assert len(lab.poster.posts) == 1
 
 
-def test_until_e7c_a_confirmation_stop_wakes_no_one_and_any_other_stop_still_does(lab):
-    """The operator's ruling on the quick check of E228's fourth PR, QC-1 (c): ``CONFIRMATION_UNAVAILABLE`` is held
-    from the Lead's wake until E7c (``steering_loop.HELD_UNTIL_E7C``), since nothing can act on it before then. The
-    hold is that code's only: the next stop, another reason on the same Ticket, is posted as ``loop_waiting``."""
-    lab.loop("CONFIRMATION_UNAVAILABLE", message="ticket_start on T-1 needs a confirmation")
+def test_the_leads_own_step_wakes_no_one_and_any_other_stop_still_does(lab):
+    """The operator's ruling on the quick check of E228's fourth PR, QC-1 (c), kept by register E183:
+    ``CONFIRMATION_UNAVAILABLE`` is the Lead's own step, which nothing but the Lead acts on, so it is kept from the
+    Lead's wake (``steering_loop.LEADS_OWN_STEP``). That is the code's only: the next stop, another reason on the same
+    Ticket, is posted as ``loop_waiting``."""
+    lab.loop("CONFIRMATION_UNAVAILABLE", message="`ticket_start` on T-1 is your step")
     q = lab.queue()
     q.tick()
     assert q.doc["wake"] is None and lab.poster.posts == []
@@ -804,7 +885,7 @@ def test_a_wake_held_while_the_loop_changes_its_stop_tells_the_stop_it_has_now(l
 def test_the_lead_is_told_of_loop_waiting_where_it_is_told_of_its_other_push_only_reason():
     from aew.harness.opencode.projection import lead_wake_text
 
-    text = lead_wake_text()
+    text = lead_wake_text(checkpoints=True)
     for why in K.PUSHED_ONLY:
         assert f"    - `{why}`: {K.WAKE_GUIDE[why].means}." in text
     assert "`loop`" in text

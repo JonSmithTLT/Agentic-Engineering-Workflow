@@ -8,7 +8,9 @@ For every required platform it proves, from the lane reports written by ``pytest
 * every shard of a sharded lane reported (a dropped shard is a problem even before its tests show as missing);
 * no session failed (including the isolation guard) and no test failed or errored;
 * the skipped tests are exactly the pinned platform skips (``tests/platform-skips.yaml``);
-* no xfail/xpass occurred unless pinned there.
+* no xfail/xpass occurred unless pinned there;
+* no session's controller was still running a margin after it finished (``stuck-after-finish``, named apart from its
+  tests: its lane report can be complete and green while the job failed).
 
 It judges each shard's latest run attempt only (``latest_attempts``): a re-run job's report supersedes its earlier
 attempt's, whichever of them failed.
@@ -16,14 +18,12 @@ attempt's, whichever of them failed.
 The change's tier (CI redesign P1, ``tools/ci/tier.py``) says which lanes are required. ``full`` requires every
 collected test; a reduced tier requires every collected test of its lanes, by the lane each report records for every
 collected test. A reduced tier is refused outright on any event but a pull request, and when a report does not record
-the lanes (fail closed). In a reduced tier it also runs the runtime lane check (CI plan v7 §4): every test of every
-changed fast-lane test module (``--changed-modules``, written by ``tier.py --modules-out``) is recorded in the lane
-reports as ``fast`` or ``serial``.
+the lanes (fail closed).
 
 It also writes a Markdown summary (per-lane counts and timings, slowest tests).
 
     python tools/ci/check_assurance.py REPORT_DIR --skips tests/platform-skips.yaml --require linux,win32
-        [--tier docs|fast|web|full --event pull_request] [--changed-modules FILE]
+        [--tier docs|web|full --event pull_request]
 """
 
 from __future__ import annotations
@@ -41,6 +41,11 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tier as tiers  # noqa: E402  (tools/ci/tier.py: the tiers and the lanes each requires)
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "helpers"))
+# The marker the session deadline's sentinel writes when a controller outlived ``session-finished`` by a margin, and the
+# one autopsy file the reports-only staging carries to this job (``evidence_files.stuck_marker``).
+from evidence_files import STUCK_MARKER  # noqa: E402  (importable once the line above has set the path)
+
 REPORT_SCHEMA = "aew/lane-report/v1"
 # A hang's autopsy (tests/helpers/autopsy.py) lives in the report directory, which CI uploads. Its files never end in
 # `.json`, and the readers skip its directory too: two independent protections against reading one as a report.
@@ -53,9 +58,15 @@ def load_reports(root: Path) -> list[dict[str, Any]]:
     """The lane reports under ``root``, each shard's latest attempt only (``latest_attempts``)."""
     reports = []
     for path in sorted(root.rglob("*.json")):
-        if AUTOPSY_DIR in path.relative_to(root).parts:
+        relative = path.relative_to(root)
+        if AUTOPSY_DIR in relative.parts:
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
+        bundle = relative.parts[0]
+        if bundle.startswith("lane-report-") and bundle.endswith("-recovered"):
+            original = root / bundle.removesuffix("-recovered") / Path(*relative.parts[1:])
+            if original.is_file() and json.loads(original.read_text(encoding="utf-8")) == data:
+                continue  # the action expired after uploading JSON, before finishing scanned publication
         if data.get("schema") == REPORT_SCHEMA:
             data["_source"] = str(path.relative_to(root))
             reports.append(data)
@@ -91,6 +102,16 @@ def latest_attempts(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for r in planned:
         latest[(*lane(r), r.get("shard"))] = max(latest[(*lane(r), r.get("shard"))], attempt(r))
     return [r for r in planned if attempt(r) == latest[(*lane(r), r.get("shard"))]]
+
+
+def stuck_after_finish(root: Path) -> list[str]:
+    """A session ended by the sentinel after it finished: its tests may all have passed and its report be complete, so
+    without this the job's failure reads only as the lane's result (the nightly's reference shards, 2026-11-17 to 11-22,
+    register E3)."""
+    return [f"{path.parent.relative_to(root).as_posix()}: the session finished, but its controller had not exited a "
+            "margin later and the sentinel ended it (stuck-after-finish; its stacks are in "
+            "controller-after-finish-stacks.txt in the job's evidence-* bundle)"
+            for path in sorted(root.rglob(STUCK_MARKER)) if AUTOPSY_DIR in path.relative_to(root).parts]
 
 
 def load_expectations(path: Path) -> dict[str, Any]:
@@ -137,7 +158,8 @@ def shard_gaps(group: list[dict[str, Any]]) -> list[str]:
 
 
 def check(reports: list[dict[str, Any]], expectations: dict[str, Any],
-          required: list[str], tier: str = "full") -> tuple[list[str], dict[str, Any]]:
+          required: list[str], tier: str = "full", windows_omitted: set[str] | None = None
+          ) -> tuple[list[str], dict[str, Any]]:
     """Return (problems, per-platform facts). No problems means the platform's assurance envelope is complete for
     ``tier``: every collected test of the tier's lanes ran exactly once and passed."""
     problems: list[str] = []
@@ -153,12 +175,13 @@ def check(reports: list[dict[str, Any]], expectations: dict[str, Any],
         pinned_skips = (expectations.get("skipped") or {}).get(platform) or {}
         pinned_xfail = (expectations.get("xfail") or {}).get(platform) or {}
         problems += [f"{platform}: {gap}" for gap in shard_gaps(group)]
-        collected_sets = {frozenset(r["collected"]) for r in group}
+        collected_sets = {frozenset(r["collected"]) for r in group if r.get("complete", True)}
         if len(collected_sets) > 1:
             sizes = ", ".join(f"{_label(r)}={len(r['collected'])}" for r in group)
             problems.append(f"{platform}: jobs collected different test sets ({sizes})")
-        collected = everything = set().union(*collected_sets)
-        if lanes is not None:
+        collected = everything = set().union(*(r["collected"] for r in group))
+        scoped = platform == "win32" and bool(windows_omitted)
+        if lanes is not None or scoped:
             lane_of: dict[str, str] = {}
             for r in group:
                 lane_of.update(r.get("lanes") or {})
@@ -166,15 +189,26 @@ def check(reports: list[dict[str, Any]], expectations: dict[str, Any],
             if unknown:
                 problems.append(f"{platform}: tier {tier} needs each test's lane, but the reports do not record it for "
                                 f"{len(unknown)} collected test(s) (e.g. {unknown[0]})")
-            collected = {nid for nid in collected if lane_of.get(nid) in lanes}
+            if lanes is not None:
+                collected = {nid for nid in collected if lane_of.get(nid) in lanes}
+            if scoped:
+                if any(r.get("lanes") != lane_of for r in group):
+                    problems.append(f"{platform}: reports disagree on the lane of a collected test")
+                collected = {nid for nid in collected if lane_of.get(nid) not in {"integration", "regression"}
+                             or nid.split("::", 1)[0] not in windows_omitted}
         runs = Counter(nid for r in group for nid in r["results"])
         for r in group:
-            if r.get("exitstatus") != 0:
+            if not r.get("complete", True):
+                problems.append(f"{platform}: session {_label(r)} ended before its final lane report")
+            elif r.get("exitstatus") != 0:
                 problems.append(f"{platform}: session {_label(r)} exited {r.get('exitstatus')} "
                                 "(failed tests, a usage error, or the isolation guard)")
         for nid in sorted(collected - set(runs)):
             problems.append(f"{platform}: never ran: {nid}")
-        for nid in sorted(set(runs) - everything):
+        # A controller killed before xdist hands back collection cannot establish the full collected set.
+        ran_complete = {nid for r in group if r.get("complete", True) for nid, result in r["results"].items()
+                        if not any(f.get("phase") == "collect" for f in result.get("failures", []))}
+        for nid in sorted(ran_complete - everything):
             problems.append(f"{platform}: ran but was not collected: {nid}")
         for nid, n in sorted(runs.items()):
             if n > 1:
@@ -196,48 +230,22 @@ def check(reports: list[dict[str, Any]], expectations: dict[str, Any],
             elif outcomes.get(nid) not in (None, "skipped"):
                 problems.append(f"{platform}: pinned skip now {outcomes[nid]}: {nid} "
                                 "(remove it from platform-skips.yaml)")
-        facts[platform] = {"collected": len(collected), "ran": sum(runs.values()),
-                           "outcomes": Counter(outcomes.values()), "jobs": group}
+        facts[platform] = {"collected": len(everything), "required": len(collected), "ran": sum(runs.values()),
+                           "outcomes": Counter(outcomes.values()), "jobs": group,
+                           "scoped_out": len(everything - collected - set(runs)) if scoped else 0}
     return problems, facts
-
-
-HEAVY_MODULE = "a changed module holds a heavy-lane test: add `full-ci`, then Re-run all jobs."
-
-
-def lane_check(reports: list[dict[str, Any]], modules: list[str], required: list[str]) -> list[str]:
-    """The runtime lane check (plan v7 §4): per platform, every collected test of every changed fast-lane test module
-    is recorded in the lane reports' ``lanes`` map as ``fast`` or ``serial``. What the static parse in ``tier.py``
-    decided, the lane plugin confirms at runtime (a conftest could add a mark the parse cannot see)."""
-    if not modules:
-        return []
-    wanted = set(modules)
-    problems: list[str] = []
-    by_platform: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in reports:
-        by_platform[r["platform"]].append(r)
-    for platform in sorted(set(required) | set(by_platform)):
-        lane_of: dict[str, str] = {}
-        collected: set[str] = set()
-        for r in by_platform.get(platform, []):
-            lane_of.update(r.get("lanes") or {})
-            collected.update(r["collected"])
-        if not by_platform.get(platform):
-            problems.append(f"{platform}: no lane reports, so the changed modules' lanes are unknown: {HEAVY_MODULE}")
-            continue
-        for nid in sorted(n for n in collected if n.split("::")[0] in wanted):
-            lane = lane_of.get(nid)
-            if lane not in tiers.FAST_LANES:
-                problems.append(f"{platform}: {nid} is in the {lane or 'unrecorded'} lane: {HEAVY_MODULE}")
-    return problems
 
 
 def summary(problems: list[str], facts: dict[str, Any], tier: str = "full") -> str:
     lines = ["## Test assurance", ""]
     scope = "" if tier == "full" else f" in the {tier} tier's lanes ({', '.join(tiers.LANES[tier])})"
-    lines.append(f"**PASS**: every collected test{scope} ran exactly once and passed (pinned platform skips excepted)."
+    subject = "required" if any(f.get("scoped_out") for f in facts.values()) else "collected"
+    lines.append(f"**PASS**: every {subject} test{scope} ran exactly once and passed (pinned platform skips excepted)."
                  if not problems else f"**FAIL**: {len(problems)} problem(s).")
     for platform, f in sorted(facts.items()):
-        lines += ["", f"### {platform}: {f['collected']} collected, {f['ran']} run, "
+        if f.get("scoped_out"):
+            lines.append(f"Windows PR selection omitted {f['scoped_out']} collected integration/regression tests.")
+        lines += ["", f"### {platform}: {f['collected']} collected, {f['required']} required, {f['ran']} run, "
                       + ", ".join(f"{n} {o}" for o, n in sorted(f["outcomes"].items())), "",
                   "| lane | shard | tests | test time (s) | session wall (s) | xdist | python |",
                   "|---|---|---|---|---|---|---|"]
@@ -264,20 +272,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--summary", type=Path, help="append the Markdown summary here (e.g. $GITHUB_STEP_SUMMARY)")
     ap.add_argument("--tier", default="full", choices=tiers.TIERS, help="the change's tier (tools/ci/tier.py)")
     ap.add_argument("--event", default="", help="the GitHub event: a reduced tier is accepted only for pull_request")
-    ap.add_argument("--changed-modules", type=Path,
-                    help="the changed fast-lane test modules, one per line (tier.py --modules-out): in a reduced tier, "
-                         "each one's tests must all be fast or serial")
+    ap.add_argument("--github-output", type=Path, help="record whether any Windows lane tests were omitted")
+    ap.add_argument("--windows-pr", default="", help="independently recompute this PR's Windows selection")
     args = ap.parse_args(argv)
     required = [p for p in args.require.split(",") if p]
     reports = load_reports(args.reports)
-    problems, facts = check(reports, load_expectations(args.skips), required, args.tier)
-    if args.tier != "full" and args.changed_modules:
-        modules = [line.strip() for line in args.changed_modules.read_text(encoding="utf-8").splitlines()
-                   if line.strip()]
-        problems += lane_check(reports, modules, required)
+    import windows_selection
+
+    omitted = windows_selection.omitted_for_workflow(args.windows_pr, args.tier)
+    problems, facts = check(reports, load_expectations(args.skips), required, args.tier, omitted)
+    problems += stuck_after_finish(args.reports)
     if args.tier != "full" and args.event not in tiers.REDUCED_EVENTS:
         problems.insert(0, f"tier {args.tier} on a {args.event or 'unknown'} event: only a pull request may take a "
                            "reduced tier; a push to main and a merge group are always full")
+    if args.github_output:
+        partial = bool(facts.get("win32", {}).get("scoped_out"))
+        with args.github_output.open("a", encoding="utf-8") as fh:
+            fh.write(f"windows_partial={str(partial).lower()}\n")
     text = summary(problems, facts, args.tier)
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as fh:
@@ -286,7 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get("GITHUB_ACTIONS") == "true":
         # Annotations show on the pull request's checks page (GitHub keeps at most 10 errors per step).
         for platform, f in sorted(facts.items()):
-            print(f"::notice title=assurance {platform}::{f['collected']} collected, {f['ran']} run, "
+            print(f"::notice title=assurance {platform}::{f['collected']} collected, "
+                  f"{f['required']} required, {f['ran']} run, "
                   + ", ".join(f"{n} {o}" for o, n in sorted(f["outcomes"].items())))
         for p in problems[:9]:
             print(f"::error title=assurance::{p}")

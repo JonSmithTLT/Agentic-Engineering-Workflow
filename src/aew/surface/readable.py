@@ -1,10 +1,10 @@
-"""A ``StageResult`` as the MCP ``text`` block: short for a person, whole for the Lead.
+"""A ``StageResult`` as the MCP ``text`` block: short for a person, whole for the Lead (E121; ITEMS 53).
 
 OpenCode 2.0.18 shows a person this text and never ``structuredContent``: nothing while the tool's row is closed, and
 all of it when the row is opened, with the view pinned to the bottom, so a tall row lands on its last lines
-(``routes/session/index.tsx:2551-2601``). Its model reads the same text and
-nothing else (``core/src/session/runner/to-llm-message.ts:125-139``). The text is ordered so a person
-can scan the result while following the Lead:
+(``routes/session/index.tsx:2551-2601``; watched on the pinned TUI, 2026-11-04). Its model reads the same text and
+nothing else (``core/src/session/runner/to-llm-message.ts:125-139``). The operator's measure, 2026-11-04: a person has
+to take in what happened at the speed the Lead works. So the text is, in order:
 
 * the head: the outcome, the next step, recorded coverage and advisory capability summaries, what happened, and what
   holds the work up. An outcome says what the call got: a wait says how its run ended, or that it timed out, and
@@ -34,10 +34,11 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from aew.harness.contract import redact, wait_rule, wake_step
+from aew.owners import LEAD, whose
 from aew.surface import contract
 from aew.surface.scrubbing import scrub
 
-ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, beside its sidebar
+ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, beside its sidebar (watched, 2026-11-04)
 ROWS = 3  # a value takes at most this many, so one long value cannot fill the view: room for why a call stopped, or a
 #           hint (one ran to five rows, 362 characters, in the sizing corpus); the JSON keeps all of it
 WHY_ROWS = 2 * ROWS  # the reason, up to this many rows, when the outcome line had to shorten it
@@ -53,7 +54,7 @@ JSON_MARKER = "For the Lead, the result as JSON on the next line."
 JSON_OVER_THE_CUT = (f"{JSON_MARKER} It is over OpenCode's {CUT_BYTES // 1024} KiB: if it is missing below, OpenCode's "
                      "note names the file holding it. OpenCode's `read` shows 2,000 characters of a line, which start "
                      "with the stop and the projection; the shell reads the rest.")
-# Top-level fields no Lead call takes and no guide, role text, hint or refusal asks it to quote: the
+# Top-level fields no Lead call takes and no guide, role text, hint or refusal asks it to quote (E121's sweep): the
 # surface's constant, the two operation classes, and the policy digests the runner already bound. `structuredContent`
 # keeps them. A field not named here stays, so a new field reaches the Lead by default.
 _NOT_ACTED_ON = frozenset({"surface", "base_operation_class", "effective_operation_class", "policy_binding"})
@@ -135,12 +136,12 @@ def _outcome(result: dict[str, Any]) -> str:
         return _one_line(f"{tool}: stopped at {stopped.get('at')} ({stopped.get('boundary')}): "
                          f"{error.get('message')}")
     payload = _payload(result)
-    if payload.get("headline"):  # the engine's own first line for a run that ended without its output
+    if payload.get("headline"):  # the engine's own first line for a run that ended without its output (register U8)
         return _one_line(f"{tool}: {payload['headline']}")
     if payload.get("timed_out"):
         runs = payload.get("statuses") or {payload.get("run"): payload.get("status")}
         return _one_line(f"{tool}: timed out: " + ", ".join(f"{run} still {status}" for run, status in runs.items()))
-    if payload.get("triggers"):  # a run that still works and needs the Lead
+    if payload.get("triggers"):  # a run that still works and needs the Lead (steering PR 1)
         return _one_line(f"{tool}: {payload.get('run')} needs you: " + ", ".join(payload.get("why") or []))
     if payload.get("run") and payload.get("status"):  # how the run ended, which `done` would misstate
         why = (payload.get("ended_by") or {}).get("reason")  # the run's own record may still show it running
@@ -167,7 +168,11 @@ def _call(name: Any, arguments: Any) -> str:
 
 def _next(result: dict[str, Any]) -> str:
     """The one next step: what the engine says follows this call, or what the projection offers, in order a decision
-    that is the Lead's, an action that moves the work, a wait, the engine's own hint, or what blocks it. A call or a
+    that can be made now, an action that moves the work (never a primitive that carries a judgment, ``_weighed``), a
+    wait, the engine's own hint, or what blocks it. Whose the decision is comes from its ``owner`` (register E335; the
+    quick check of #597, m1): the Lead is told to decide only its own, and another's is named as theirs, with the call
+    that carries it out, and, where the decision names one (``ask_operator``), the operator's confirmation that call
+    waits for, and what the call takes from the decider's judgment (``judgment_inputs``, register E388). A call or a
     printed command is never shortened: it must run as printed."""
     projection = _projection(result)
     scope = _scope(result)
@@ -175,11 +180,16 @@ def _next(result: dict[str, Any]) -> str:
         return _one_line(f"next: {_payload(result)['next_action']}")
     for decision in projection.get("decisions_required") or []:
         if decision.get("availability") == "AVAILABLE":
-            what = f"decide {_one_line(decision.get('decision'))} on {_one_line(decision.get('subject'))}"
+            name = f"{_one_line(decision.get('decision'))} on {_one_line(decision.get('subject'))}"
+            what, how = (f"decide {name}", ": ") if decision.get("owner") == LEAD else \
+                (f"{whose(decision.get('owner'))} decision, {name}", "; it is carried out by: ")
+            if decision.get("ask_operator"):  # the confirmation a Lead session's call waits for (register E351)
+                what += f"; ask the operator to confirm it at their own terminal: {_whole(decision['ask_operator'])}"
             if decision.get("tool"):
-                return f"{what}: " + _whole(_call(decision["tool"], decision.get("arguments")))
-            return f"{what}: " + _whole(_command(decision["cli_fallback"])) if decision.get("cli_fallback") else what
-    offered = [a for a in projection.get("actions") or [] if a.get("availability") == "AVAILABLE"]
+                return what + how + _whole(_call(decision["tool"], decision.get("arguments"))) + \
+                    _judgment(decision.get("judgment_inputs"))
+            return what + how + _whole(_command(decision["cli_fallback"])) if decision.get("cli_fallback") else what
+    offered = [a for a in projection.get("actions") or [] if a.get("availability") == "AVAILABLE" and not _weighed(a)]
     for action in [a for a in offered if a.get("kind") not in _NOT_A_NEXT_STEP] or \
             [a for a in offered if a.get("kind") == "wait"]:
         if action.get("woken"):
@@ -195,6 +205,23 @@ def _next(result: dict[str, Any]) -> str:
     for blocker in projection.get("blockers") or []:
         return _one_line(f"blocked{scope}: {blocker.get('code')}: {blocker.get('message')}")
     return f"next{scope}: nothing offered"
+
+
+def _judgment(inputs: Any) -> str:
+    """What the decider adds to the printed call (register E388): each input it names, an enumerated one with its
+    options, which with the printed call make every field the tool's schema requires (a choice can need more, as
+    `follow_up` its Ticket, and its refusal names it)."""
+    if not isinstance(inputs, dict) or not inputs:
+        return ""
+    named = (f"{name} ({' or '.join(map(str, offer['options']))})" if isinstance(offer, dict) and offer.get("options")
+             else str(name) for name, offer in inputs.items())
+    return _whole(f"; add {', '.join(named)}")
+
+
+def _weighed(action: dict[str, Any]) -> bool:
+    """A primitive that carries the Lead's judgment (a regression or a return, with its reason; register E233) is
+    offered, never the one next step: the engine's hint is, which says what is settled first and names the command."""
+    return action.get("kind") == "primitive" and action.get("operation_class") == "JUDGMENT_BEARING"
 
 
 def _scope(result: dict[str, Any]) -> str:
@@ -231,9 +258,10 @@ def _stopped(result: dict[str, Any]) -> list[str]:
 
 def _waiting(result: dict[str, Any]) -> list[str]:
     """What holds the work up. Decisions are the Lead's or the operator's and have no default, so they are always
-    named. Everything else a person can ask for is in the JSON: other actions, other hints, ids and states."""
+    named, each with whose it is, from its ``owner``. Everything else a person can ask for is in the JSON: other
+    actions, other hints, ids and states."""
     projection = _projection(result)
-    decisions = [f"{d.get('decision')} on {d.get('subject')} ({d.get('availability')})"
+    decisions = [f"{d.get('decision')} on {d.get('subject')}, {whose(d.get('owner'))} ({d.get('availability')})"
                  for d in projection.get("decisions_required") or []]
     problems = [f"{b.get('code')}: {b.get('message')}" for b in projection.get("blockers") or []]
     anomalies = [f"{a.get('code')}: {a.get('message')}" for a in projection.get("anomalies") or []]
@@ -319,4 +347,20 @@ def _validation(result: dict[str, Any]) -> list[str]:
             for wid, summary in values[:MAX_LISTED] for line in summary.get("lines") or []]
 
 
-_SECTIONS: tuple[Callable[[dict[str, Any]], list[str]], ...] = (_validation, _capabilities, _stopped, _waiting)
+def _scope_added(result: dict[str, Any]) -> list[str]:
+    """The test paths the Lead added to the subject Ticket's scope on the record, each named, never counted, so a
+    person sees the scope grow (register E126; ``WIS-02.f``). The projection lists them; status lists every Ticket's."""
+    return _listed("scope added", (_projection(result).get("unit") or {}).get("scope_added") or [])
+
+
+def _post_report_messages(result: dict[str, Any]) -> list[str]:
+    messages = _payload(result).get("post_report_message_pending")
+    if not messages:
+        return []
+    ids = ", ".join(m["id"] for m in messages[:MAX_LISTED])
+    return [_one_line(f"Messages recorded after the report ({ids}) may be left unacted on "
+                      "when ingest ends the worker.")]
+
+
+_SECTIONS: tuple[Callable[[dict[str, Any]], list[str]], ...] = (_validation, _capabilities, _stopped, _waiting,
+                                                                _scope_added, _post_report_messages)

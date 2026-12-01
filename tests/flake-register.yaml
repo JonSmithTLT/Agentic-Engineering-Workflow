@@ -110,6 +110,25 @@ entries:
   - run: 43044751020
     job: 130608819960
     at: '2026-11-11T15:29:02Z'
+- id: autopsy-windows-finalization
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: autopsy evidence
+  cause: >-
+    A faulthandler timeout during interpreter finalization is suspected. The cause of the access violation is unconfirmed.
+    The session-deadline timer still uses dump_traceback_later after the evidence changes in PR 499.
+  owner: CI timing fixes
+  test: tests/integration/test_hang_autopsy.py::test_a_marker_an_earlier_session_with_this_pid_left_says_nothing_to_this_session[sentinel-ready]
+  evidence:
+  - run: 44648159084
+    job: 136003368703
+    at: '2026-11-20T02:09:23Z'
+    note: >-
+      Windows integration shard 11/14 on PR 480. The inner pytest reported a pass, then the process exited with
+      0xC0000005 after a faulthandler timeout dump during finalization.
 - id: autostart-unlink
   scope: test
   lane: integration
@@ -201,6 +220,33 @@ entries:
     at: '2026-11-11T16:02:42Z'
     kind: diagnostic
     note: Diagnostic passed and uploaded evidence. A clean run establishes no cause.
+  - run: 45358974748
+    job: 138324120351
+    at: '2026-11-24T08:51:02Z'
+    note: >-
+      regression 2/3 (windows-latest), PR 540. Ended failure after 49 minutes with its pytest step in progress,
+      no log, no recovery step and no evidence.
+  - run: 45405842359
+    job: 138486559048
+    at: '2026-11-24T13:40:55Z'
+    note: >-
+      regression 2/3 (windows-latest), PR 545. Ended failure after 48 minutes with its pytest step in progress,
+      no log, no recovery step and no evidence.
+  - run: 44769864900
+    job: 136404550082
+    at: '2026-11-20T17:20:02Z'
+    note: >-
+      full suite 1/8 (windows-latest, py3.11), the nightly's extra matrix entry, not the regression lane (its full
+      suite shards are read as regression). Ended cancelled after 69 minutes (timeout-minutes 64 at ca376e88) with
+      its pytest step in progress, no log and no evidence. Cause unestablished.
+  - run: 45765023682
+    job: 139724923117
+    at: '2026-11-26T06:28:00Z'
+    note: >-
+      regression 1/3 (windows-latest), PR 601 at 97569fd8. The session reached the job's deadline and ended with
+      exit 70, four workers down, about 74 tests finished. Attributed from the job log to a slow runner (setup-python,
+      the install step and collection each several times slower than in run 45762275321; the run's other 21 Windows
+      jobs passed), not verified from the bundle: artifacts 15093693889, 15094192424 and 15094082856 were not read.
 - id: windows-integration-no-response
   scope: session
   lane: integration
@@ -447,7 +493,8 @@ entries:
   lane: integration
   platforms:
   - linux
-  status: open
+  - windows
+  status: closed
   class: product budget
   cause: One side exhausted its search budget.
   owner: CI flake triage
@@ -457,20 +504,65 @@ entries:
   - run: 42379241068
     job: 128423250898
     at: '2026-11-07T14:05:51Z'
+  - run: 44980257218
+    job: 137079143311
+    at: '2026-11-22T03:46:22Z'
+    note: At output 15 only one implementation reported incomplete coverage with reason budget.
+  closure:
+    pr: 509
+    cause: Exercise an exhausted elapsed-time budget on both copies, then use document counts to decide subsequent progress.
+    test: tests/integration/test_history_search.py::test_the_clis_search_output_is_byte_identical_to_before_s2
+    proof: fault injection
+- id: history-forged-row-budget
+  scope: test
+  lane: integration
+  platforms:
+  - linux
+  status: closed
+  class: product budget
+  cause: >-
+    The catch-up judged its elapsed-time budget after taking an entry, so a build whose time ran out as it took the
+    last entry said "budget" with its watermark at the head, and the next call said complete at the same watermark.
+  owner: CI flake triage
+  test: tests/integration/test_history_search.py::test_a_forged_row_in_a_history_larger_than_the_budget_rebuilds_within_the_budget
+  planned_fix: >-
+    Judge the time budget and the deadline before an entry, once one is taken, so a build stops only while an entry
+    remains; proved by a zero time budget in
+    test_a_build_whose_time_runs_out_on_the_last_entry_reports_coverage_complete. Closure awaits the fix PR number.
+  closure:
+    pr: 560
+    cause: Judge the catch-up's time budget and deadline before an entry, once one is taken.
+    test: tests/integration/test_history_search.py::test_a_build_whose_time_runs_out_on_the_last_entry_reports_coverage_complete
+    proof: fault injection
+  evidence:
+  - run: 45519626008
+    job: 138889880114
+    at: '2026-11-25T01:10:01Z'
+    note: indexed_through was [1, 2, 2] over three calls; the second said budget at the head.
 - id: validation-hung-run
   scope: test
   lane: integration
   platforms:
   - windows
   status: open
-  class: validation
-  cause: Cause unestablished.
-  owner: CI flake triage
+  class: wall clock
+  cause: >-
+    The hung run's 20s product deadline counts its real checks' execution; on a loaded Windows runner the checks and
+    the test's own steps used it up before the second validate, which then found the run expired, not running (DID
+    NOT RAISE ValidationRunning).
+  owner: CI timing fixes
   test: tests/integration/test_validation_checks.py::test_a_hung_run_is_ended_at_its_deadline_and_its_late_commit_is_refused
+  planned_fix: >-
+    The test makes the deadline's passing an event it sets (validation_ops._past follows it), so the second validate
+    always meets the run running, and the deadline then passes on the test's word. Closure awaits the fix PR number.
   evidence:
   - run: 42318565941
     job: 128238184866
     at: '2026-11-07T00:34:19Z'
+  - run: 44639468279
+    job: 135966696239
+    at: '2026-11-20T00:09:55Z'
+    note: integration 7/14 (windows-latest) on fix/windows-read-during-replace, after main was merged in.
 - id: validation-no-checks
   scope: test
   lane: integration
@@ -1031,6 +1123,676 @@ entries:
   - run: 40049588105
     job: 120739368133
     at: '2026-10-24T01:28:18Z'
+- id: run-record-sharing
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: file sharing
+  owner: CI timing fixes
+  cause: The wait observed unconfirmed while the saved run record showed ended_with_evidence in the same second.
+  test: tests/integration/test_harness_runs.py::test_launching_a_dispatched_invocation_rotates_the_printed_credential
+  evidence:
+  - run: 43747598867
+    job: 132920297439
+    at: '2026-11-15T18:35:17Z'
+  closure:
+    pr: 495
+    cause: A Windows sharing refusal is the inferred cause. The reader preserves the five-second budget and
+      reports a persistent refusal separately from absence.
+    test: tests/unit/test_runlog_reads.py::test_an_unreadable_run_record_is_distinct_from_an_absent_one
+    proof: fault injection
+- id: broker-posting-sharing
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: file sharing
+  owner: CI timing fixes
+  cause: A refused Windows liveness read could report that the broker was not posting.
+  test: tests/integration/test_lead_wake_status.py::test_an_edit_not_yet_adopted_is_no_broker_posting_and_a_wait_doesnt_say_end_your_turn
+  evidence:
+  - run: 43135354992
+    job: 130909397879
+    at: '2026-11-12T01:33:50Z'
+  - run: 43747598867
+    job: 132920297391
+    at: '2026-11-15T18:35:17Z'
+  closure:
+    pr: 495
+    cause: A refused liveness read preserves the distinction between an unreadable record and an absent
+      broker.
+    test: tests/integration/test_lead_wake_status.py::test_a_held_liveness_record_does_not_make_a_live_broker_look_absent
+    proof: fault injection
+- id: map-identical-write-sharing
+  scope: test
+  lane: fast
+  platforms:
+  - windows
+  status: closed
+  class: file sharing
+  owner: CI timing fixes
+  cause: Four of eight identical writers failed with PermissionError when reading the already published artifact.
+  test: tests/unit/test_map_store.py::test_concurrent_identical_writes_all_succeed_with_one_file
+  evidence:
+  - run: 43747598867
+    job: 132920297047
+    at: '2026-11-15T18:35:17Z'
+  closure:
+    pr: 495
+    cause: The existing artifact comparison retries sharing refusals through the store policy.
+    test: tests/unit/test_map_store.py::test_an_identical_map_write_succeeds_while_the_published_artifact_is_held
+    proof: fault injection
+- id: stream-drop-shell-startup
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: wall clock
+  cause: >-
+    A second, unintended 60s deadline: 35d6ecd6 dropped watchdog_only from the shell step's wait, so PowerShell's and
+    the CLI's start were bounded by steps_done's 60s as well as by the watchdog, the owner of startup and admission
+    time. On an overloaded Windows shard (sibling tests 8-10 times their usual time) the shell gave no answer within
+    60s; the evidence holds no supervisor or CLI stacks to show more.
+  owner: CI timing fixes
+  test: tests/integration/test_worker_messages.py::test_a_stream_drop_during_an_open_shell_refuses_wait_and_explains_the_loss
+  planned_fix: >-
+    Restore watchdog_only for the shell step (now its "watchdog" bound), so no deadline is tighter than the test's
+    own limit. On POSIX the watchdog's alarm ends a hang there; on Windows the watchdog only names it, and the
+    "watchdog" bound (the time left to that limit) makes the wait itself fail by name just after the watchdog's
+    dump, where before the session deadline ended it. Closure awaits the fix PR number.
+  evidence:
+  - run: 44591817415
+    job: 135800292632
+    at: '2026-11-19T19:26:12Z'
+    note: integration 13/14 (windows-latest) on fix/windows-read-during-replace.
+  - run: 44592759848
+    job: 135804620461
+    at: '2026-11-19T19:38:37Z'
+    note: integration 13/14 (windows-latest) on main.
+- id: orphaned-wait-windows
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: test failure
+  cause: >-
+    Cause unestablished. Its shell step's startup wait already deferred to the watchdog, so the second deadline of
+    stream-drop-shell-startup is not its cause. Four sightings are exit-1 assertions; the fifth (job 132890484979)
+    is a 60s timeout.
+  owner: CI flake triage
+  test: tests/integration/test_worker_messages.py::test_a_wait_orphaned_by_a_shorter_shell_timeout_records_no_delivery
+  evidence:
+  - run: 43142595377
+    job: 130933729588
+    at: '2026-11-12T03:34:08Z'
+    note: integration 5/13 (windows-latest) on feat/messaging-ms4-ms6.
+  - run: 43555974565
+    job: 132328870678
+    at: '2026-11-14T04:37:38Z'
+    note: integration 9/14 (windows-latest) on main.
+  - run: 43571096396
+    job: 132375525770
+    at: '2026-11-14T07:49:08Z'
+    note: integration 6/14 (windows-latest) on fix/relay-refusal-reset.
+  - run: 43669338480
+    job: 132675778921
+    at: '2026-11-15T03:05:04Z'
+    note: integration 6/14 (windows-latest) on fix/by-class-monotone.
+  - run: 43739211172
+    job: 132890484979
+    at: '2026-11-15T17:53:44Z'
+    note: integration 6/14 (windows-latest) on fix/pre-uat-hardening.
+- id: shim-lead-run-startup
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: wall clock
+  cause: >-
+    A 120s deadline on start-up and admission: the wait for the Lead's run to be running spans the Lead session's
+    start, its scripted planning steps and the run's launch, which a loaded Windows runner did not finish in 120s.
+  owner: CI timing fixes
+  test: tests/integration/test_lead_server_shim.py::test_a_server_lost_with_a_run_in_flight_says_a_step_that_works_and_following_it_works
+  planned_fix: >-
+    The wait has no deadline of its own: the test's own limit bounds it (#497; the wait-owner sweep names it the
+    "watchdog" bound). Closure awaits the fix PR number.
+  evidence:
+  - run: 44639468279
+    job: 135966696239
+    at: '2026-11-20T00:09:55Z'
+    note: integration 7/14 (windows-latest) on fix/windows-read-during-replace, after main was merged in.
+- id: broker-close-relayed-receipt
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: wall clock
+  cause: >-
+    A relayed read's receipt rechecks the broker's own closing inside the told-message record. On a slow runner the
+    receipt outlasted close's bound for a stalled send (RECEIPT_CLOSE_LOCK_S), close stopped the broker, and the
+    receipt for bytes already sent was refused as lost authority.
+  owner: CI timing fixes
+  test: tests/integration/test_message_result_receipts.py::test_broker_close_cannot_discard_a_successfully_sent_receipt[relayed]
+  closure:
+    pr: 500
+    cause: Judge closing once after a successful send and recheck Lead authority using the credential held at serve time.
+    test: tests/integration/test_message_result_receipts.py::test_a_relayed_receipt_owed_for_sent_bytes_outlives_this_sessions_close_but_not_a_lost_seat
+    proof: fixed order
+  evidence:
+  - run: 44591617412
+    job: 135799162847
+    at: '2026-11-19T19:04:33Z'
+    note: integration 8/14 (windows-latest) on fix/doctor-single-ping.
+- id: broker-close-stalled-send-bound
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: wall clock
+  cause: >-
+    The test gave close() 10s to end while a stalled send held the serialization. close gives up that lock after
+    RECEIPT_CLOSE_LOCK_S and stops the session, which is the bound claimed, but its teardown after that (the wake
+    thread's join, the server's close) ran past 10s on a loaded Windows runner.
+  owner: CI timing fixes
+  test: tests/integration/test_message_result_receipts.py::test_broker_close_has_a_bound_when_a_client_stalls_with_the_send_lock
+  planned_fix: >-
+    The test waits, with no deadline but its own limit, for close to stop the session while the stalled send still
+    holds the lock: that is the bound, and the teardown's length is not claimed. Closure awaits the fix PR number.
+  evidence:
+  - run: 44642651066
+    job: 135977484549
+    at: '2026-11-20T00:23:33Z'
+    note: integration 7/14 (windows-latest) on #501.
+- id: model-list-deadline-before-server
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: wall clock
+  cause: >-
+    The doctor model-list read's start deadline counts from before the containment, as a launch's does. On a slow
+    runner the 4s deadline ran out before the OpenCode server started, and that read was reported as a harness that
+    failed to start instead of as the start deadline. The sibling
+    test_a_read_that_outlasts_the_launchs_start_deadline_is_a_fail_with_its_fix_and_leaves_nothing has the same 4s
+    exposure, so a sighting of it belongs here too.
+  owner: CI timing fixes
+  test: tests/integration/test_doctor_model_list.py::test_two_profiles_wait_once_when_the_start_deadline_ends_the_read_before_the_catalog_wait
+  closure:
+    pr: 505
+    cause: >-
+      A launch failure caught once the start deadline has passed is the start deadline row, wherever in the read the
+      time ran out, with the real cause kept in the row.
+    test: tests/integration/test_doctor_model_list.py::test_a_start_deadline_that_ends_before_the_server_starts_is_the_deadline_row_and_is_waited_for_once
+    proof: fault injection
+  evidence:
+  - run: 43603081178
+    job: 132471880645
+    at: '2026-11-14T14:37:21Z'
+    note: >-
+      full suite 4/8 (windows-latest, py3.11), the nightly on main: the sibling test read "the OpenCode server printed
+      no address within 4s" as a harness that did not start.
+  - run: 43746378961
+    job: 132912728970
+    at: '2026-11-15T19:05:04Z'
+    note: integration 7/14 (windows-latest) on fix/by-class-monotone.
+- id: qualify-relay-refusal-reset
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: connection reset
+  cause: >-
+    The provider relay answers a refusal (403 outside the upstream path; 503 for a busy credential store) without
+    reading the request body, then closes. On Windows a close with unread input is a reset, which can discard the
+    queued answer before the client reads it (WinError 10054). The fake upstream is never connected on these paths.
+  owner: CI timing fixes
+  test: tests/integration/test_harness_qualify.py::test_worker_plan_qualification_wires_the_fake_upstream_and_records_no_credentials[priced]
+  evidence:
+  - run: 43725900315
+    job: 132847727178
+    at: '2026-11-15T15:35:24Z'
+    note: reference serial 8/13 (windows-latest), nightly on main; the [refused] case.
+  - run: 44605225416
+    job: 135847272029
+    at: '2026-11-19T20:23:06Z'
+    note: integration 9/14 (windows-latest) on main; the [priced] case, at the busy-store 503.
+  closure:
+    pr: 473
+    cause: Half-close writes and drain the unread request to a deadline before closing the relay socket.
+    test: tests/unit/test_provider_relay.py::test_a_refusal_survives_a_delayed_body_without_a_connection_reset
+    proof: fixed order
+- id: messaging-off-snapshot-timeout
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: autopsy evidence
+  cause: >-
+    The stdout reader for messaging_off_snapshot.py was still waiting at the 60-second deadline.
+    subprocess.run performed timeout cleanup before the autopsy collected the process tree. The bundle
+    contains no stack from the helper. The reason stdout stayed open is unknown.
+  owner: CI timing fixes
+  test: tests/integration/test_messaging_off_outputs.py::test_never_enabled_seeded_outputs_match_mains_json_text_and_projection_pin[disabled]
+  evidence:
+  - run: 45047876857
+    job: 137286503001
+    at: '2026-11-22T17:20:22Z'
+    note: >-
+      Main ec5aae96, Windows integration 10/15. The whole test took 91.123s. Artifact 14764373465
+      contains the parent traceback and an empty post-cleanup process list.
+  - run: 45047876857
+    job: 137297975485
+    at: '2026-11-22T18:12:08Z'
+    kind: diagnostic
+    note: >-
+      Same commit and runner image on attempt 2. The test passed in 6.977s. A separate Linux probe
+      counted 82 Git launches in the helper. Injecting 0.75s per launch reached the deadline
+      on the 79th invocation. The failed Windows run has no per-command timings.
+  - run: 45091596379
+    job: 137422159436
+    at: '2026-11-23T00:56:42Z'
+    kind: diagnostic
+    note: >-
+      Windows artifact 14780724104 from the three planted timeouts contains a running helper with its blocked
+      frame, an exited helper with stdout still open and live descendants, and an explicitly timed-out observation.
+      A process list shows possible stdout holders. It cannot attribute an inherited handle to an individual among
+      multiple descendants. All three cases retained the original timeout and redacted the synthetic marker.
+      The original stall remains unexplained.
+  closure:
+    pr: 514
+    cause: Capture the helper state and descendants before cleanup and retain the helper's stacks in the autopsy.
+    test: tests/integration/test_messaging_off_outputs.py::test_snapshot_timeouts_retain_the_helper_state_before_cleanup
+    proof: fault injection
+- id: wait-any-fixture-git-add
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: fixture setup
+  cause: >-
+    make_git_repo failed while staging the sample project's files. Git returned 128.
+    The traceback did not show Git's captured stderr, so the reason for the exit is unknown.
+  owner: CI timing fixes
+  test: tests/integration/test_harness_wait_any.py::test_several_runs_need_any_and_each_run_once
+  planned_fix: >-
+    Retain bounded, redacted Git stderr on fixture setup failure. Exercise the reporting path
+    with a deliberately failing git add, then use the Windows diagnostic to identify the cause.
+  evidence:
+  - run: 45058640805
+    job: 137322083108
+    at: '2026-11-22T19:57:15Z'
+    note: Windows integration 4/15 at 61847d98. The lab fixture failed before the wait-any test body.
+  - run: 45058640805
+    job: 137349143093
+    at: '2026-11-22T21:05:31Z'
+    kind: diagnostic
+    note: Attempt 2 on the same head and shard reported 214 passed and 15 skipped.
+- id: relayed-status-receipt-drain
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: wall clock
+  cause: >-
+    The relayed status --json call returned exit 0. The server still reported an in-flight
+    request at the ten-second drain deadline. The cause of the delay is unknown.
+  owner: CI timing fixes
+  test: tests/integration/test_message_result_receipts.py::test_relayed_complete_bodies_write_only_local_receipts_and_never_durable_shown[argv1-False]
+  planned_fix: >-
+    Capture the in-flight handler's stack and receipt phase at the drain deadline on Windows.
+    Exercise the diagnostic with a controlled pending receipt after a successful response and
+    preserve the test's assertions about receipt delivery and durable state.
+  evidence:
+  - run: 45058640805
+    job: 137322083108
+    at: '2026-11-22T19:57:15Z'
+    note: Windows integration 4/15 at 61847d98. BridgeServer.drain(10) returned false before broker close.
+  - run: 45058640805
+    job: 137349143093
+    at: '2026-11-22T21:05:31Z'
+    kind: diagnostic
+    note: Attempt 2 on the same head and shard reported 214 passed and 15 skipped.
+  - run: 45081755636
+    job: 137391400179
+    at: '2026-11-22T23:35:52Z'
+    note: >-
+      Windows integration 8/14 on main 188eab22. The first drain and its receipt assertions
+      passed. The ten-second drain after a deliberate second read returned false at line 435.
+      On 61847d98 the first drain failed at line 370.
+- id: run-progress-digest-wake-reason
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: test failure
+  cause: The poster received a wake for loop_waiting where out_of_scope was expected. Cause unestablished.
+  owner: CI flake triage
+  row: E3
+  test: tests/integration/test_run_progress_digest.py::test_a_real_dispatch_under_a_real_broker_says_end_your_turn_and_the_wake_comes
+  evidence:
+  - run: 44918522356
+    job: 136889331212
+    at: '2026-11-21T15:52:08Z'
+    note: >-
+      full suite 1/8 (windows-latest, py3.11): assert [['loop_waiting']] == [['out_of_scope']]. One sighting.
+- id: windows-cancel-live-stack
+  scope: session
+  lane: integration
+  platforms:
+  - windows
+  status: open
+  class: autopsy evidence
+  cause: >-
+    A Windows xdist worker alive at the cancellation collection had no interruption stack (evidence_problems'
+    live-stack). Cause unestablished. Leads from the E3 note of 2026-11-24: the collection takes one nonblocking py-spy
+    dump per worker without the warning path's retries, discards a dump that straddles a test boundary, and a worker
+    in fixture setup or teardown has no test-function frame. Established for one sighting from its bundle (the cancel
+    plant's, 2026-11-24 23:44): the collection's single dump straddled a test boundary on a plant of few-second tests.
+  owner: CI flake triage
+  row: E3
+  planned_fix: >-
+    #561 retries and types the collection's attaches and follows a straddled worker into its next test. #573 admits to
+    the collection a worker its session's job holds when the collection runs, membership checked with the OS, so a
+    worker born too shortly before a cancel to have a periodic sample is attached rather than refused as never sampled
+    (integration 7/14, job 139072636221). Closure awaits the first superseded runs after #573 merges.
+  evidence:
+  - run: 45338188607
+    job: 138255795565
+    at: '2026-11-24T06:33:34Z'
+    note: >-
+      integration 13/14 (windows-latest), PR 538, cancelled by a newer push. The run's assurance reported
+      [live-stack] for cancelled-7776.txt.
+  - run: 45512199966
+    job: 138862502221
+    at: '2026-11-24T23:44:10Z'
+    note: >-
+      plant (windows-latest, cancel, none), the manual cancel-control target of evidence-proof run 45512141240
+      (PR 553 at bc5492f2), whose run-cancel-control (manual) job 138862288052 reported live-stack for it. The
+      worker's last labelled sample, 23:43:19.53, predated the trigger's lower bound by 16.468 s; the cancellation
+      collection took 0.085 s. The same proof was green at 337ab3c1.
+  - run: 45295949117
+    job: 138124957110
+    at: '2026-11-24T00:36:32Z'
+    note: >-
+      evidence job of ci run 45295949163 (fix/xdist-collection-evidence at 0a981c2b, superseded): live-stack defects in
+      Windows integration (with Linux integration and regression, entry linux-cancel-live-stack).
+  - run: 45320100918
+    job: 138201080415
+    at: '2026-11-24T03:44:20Z'
+    note: >-
+      evidence job of ci run 45320101069 (ci/windows-pr-selection at 196dbb91, superseded): live-stack defects in
+      Windows fast and integration (with Linux integration, entry linux-cancel-live-stack).
+  - run: 45365647177
+    job: 138353302560
+    at: '2026-11-24T09:41:40Z'
+    note: >-
+      evidence job of ci run 45365647270 (fix/relay-bounds-and-outcome at 021a9fd6, superseded): live-stack defects in
+      Windows integration, regression and adversarial (with Linux integration, entry linux-cancel-live-stack).
+  - run: 45512140932
+    job: 138867517272
+    at: '2026-11-24T23:53:16Z'
+    note: >-
+      evidence job of ci run 45512141007 (PR 553 at bc5492f2, superseded): live-stack defects in Windows fast, serial,
+      integration and regression; Windows serial 1/1 also snapshot-age, snapshot-label and snapshot for pid 2160 (with
+      Linux fast and integration, entry linux-cancel-live-stack).
+  - run: 45512199966
+    job: 138862502221
+    at: '2026-11-24T23:44:10Z'
+    kind: diagnostic
+    observation: bundle of worker 7552
+    note: >-
+      The cancel plant sighting's evidence bundle establishes its cause. cancelled-7552.txt observed
+      test_death[cancel-8] alive with collect_at 23:43:50.297; the watchdog file hang-gw0-7552.txt shows
+      test_death[cancel-9] started at 23:43:50.328, 30 ms into the collection; snapshots/7552.txt holds only the
+      periodic sample of 23:43:19 for cancel-0 and no cancel-collection sample. The collection's one dump straddled
+      the cancel-8 to cancel-9 boundary and was dropped without a marker.
+  - run: 45575360838
+    job: 139085524950
+    at: '2026-11-25T08:48:00Z'
+    note: >-
+      integration 7/14 (windows), job 139072636221, of superseded ci run 45575360924 (PR 571): live-stack,
+      snapshot-age, snapshot-label and snapshot defects for four pids, the first sighting after #561. The hosted cancel
+      killed the lane supervisor outright, so its finally never ran and its periodic sampler never reached workers at
+      most about 3 s old; the cancellation collection refused them as never sampled.
+- id: linux-cancel-live-stack
+  scope: session
+  lane: integration
+  platforms:
+  - linux
+  status: open
+  class: autopsy evidence
+  cause: >-
+    A Linux xdist worker alive when the supervisor's interruption observed it had no interruption stack
+    (evidence_problems' live-stack), seen in the dozens on runs a newer push superseded since at least 2026-11-24 00:36.
+    Not established for the hosted sightings: each worker's typed outcome (#573) is in its bundle and the check's
+    message does not print it. Reproduced locally (2026-11-26) with a worker in fixture setup at the signal: the
+    pre-signal warning attach succeeds and its stack is kept, but the check wants a frame of the test function, which
+    a worker outside its test's call cannot have. The Windows collection excuses that state (#561); the Linux warning
+    does not (#573: none of its outcomes excuses a stack). A worker that changed tests during the attach is the other
+    candidate. From 2026-11-26 a sighting's run is the superseded ci run and its job is that run's evidence check
+    run; the earlier rows give the run the check run was filed under, and name the ci run in their note.
+  owner: CI flake triage
+  row: E3
+  planned_fix: >-
+    PR 617 (the operator, 2026-11-26): the Linux warning's setup
+    or teardown outcome, with its retained stack, is accepted as the Windows collection's is, and the live-stack
+    defect names the typed outcome. This entry closes once a superseded Linux integration run shows the typed outcome
+    accepted: its lanes cancelled in fixture setup or teardown carry no live-stack defect. A defect that names another
+    outcome (a straddled test change, an exit, a dump inside the call) stays a sighting here and is not covered by
+    this fix.
+  evidence:
+  - run: 45295949117
+    job: 138124957110
+    at: '2026-11-24T00:36:32Z'
+    note: >-
+      evidence job of ci run 45295949163 (fix/xdist-collection-evidence at 0a981c2b, superseded): live-stack defects in
+      Linux integration and regression (Windows side: windows-cancel-live-stack).
+  - run: 45320100918
+    job: 138201080415
+    at: '2026-11-24T03:44:20Z'
+    note: >-
+      evidence job of ci run 45320101069 (ci/windows-pr-selection at 196dbb91, superseded): live-stack defects in
+      Linux integration (Windows side: windows-cancel-live-stack).
+  - run: 45365647177
+    job: 138353302560
+    at: '2026-11-24T09:41:40Z'
+    note: >-
+      evidence job of ci run 45365647270 (fix/relay-bounds-and-outcome at 021a9fd6, superseded): live-stack defects in
+      Linux integration (Windows side: windows-cancel-live-stack).
+  - run: 45512140932
+    job: 138867517272
+    at: '2026-11-24T23:53:16Z'
+    note: >-
+      evidence job of ci run 45512141007 (PR 553 at bc5492f2, superseded): live-stack defects in Linux fast and
+      integration (Windows side: windows-cancel-live-stack).
+  - run: 45575360838
+    job: 139085524950
+    at: '2026-11-25T08:48:00Z'
+    note: >-
+      integration 6/8 (ubuntu), job 139072636094, of superseded ci run 45575360924 (PR 571): live-stack for
+      interrupted-2439, with no unavailable marker, so the pre-signal warning's miss went through an untyped path (a
+      straddle, an exit during the attach or a dump without the test's frame), which #573 types.
+  - run: 45780063188
+    job: 139781219080
+    at: '2026-11-26T08:21:56Z'
+    note: >-
+      evidence check of this superseded ci run (PR 606 at 24076924; the completed-run record is check
+      139787212456): live-stack for one worker of integration 3/8 (job 139773657774) and three of integration 4/8 (job
+      139773657808), ubuntu. The first sightings after #573; the typed outcomes are in artifacts 15098507312 and
+      15098582462 and were not read.
+  - run: 45780328190
+    job: 139789637043
+    at: '2026-11-26T08:39:48Z'
+    note: >-
+      evidence check of this superseded ci run (PR 607 at 1715a183): live-stack for two workers of integration
+      1/8 (job 139779304457) and one of integration 3/8 (job 139779304371), ubuntu; outcomes in artifacts 15099432277
+      and 15099067980, not read.
+  - run: 45781663365
+    job: 139799481002
+    at: '2026-11-26T09:00:14Z'
+    note: >-
+      evidence check of this superseded ci run (PR 597 at 72461d35): live-stack for one worker of integration
+      6/8 (job 139779707733), ubuntu; outcome in artifact 15100991546, not read.
+  - run: 45787278179
+    job: 139841492855
+    at: '2026-11-26T10:19:52Z'
+    note: >-
+      evidence check of this superseded ci run (PR 608 at 706cf95a, superseded by run 45796343639 at 23e62fce):
+      live-stack for interrupted-2670 of integration 7/8, ubuntu. The bundle was not read.
+  - run: 45780063188
+    job: 139773657808
+    at: '2026-11-26T08:16:49Z'
+    kind: diagnostic
+    observation: timing of the interrupt path and a local reproduction
+    note: >-
+      Job log of integration 4/8: the superseding run was created 08:16:48, the lane's pytest was killed by the
+      supervisor's cleanup at 08:16:49.50 and the step ended 08:16:49.57, so capture, records and forward all ran
+      within about 1.5 s; no stack was lost to the grace period. Locally, the real lane supervisor and py-spy over a
+      two-worker session, one worker sleeping in a function fixture's setup: its warning sample is kept with the
+      fixture's frames, its typed outcome is setup, and evidence_problems reports this entry's live-stack defect.
+- id: phase-receipt-coarse-tick
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: wall clock
+  cause: >-
+    Worker phase receipts and the signal read against them were stamped with time.monotonic_ns, a 15.6 ms tick on
+    Windows before CPython 3.13. A receipt stamp equal to the signal, or two equal stamps, is rightly indeterminate,
+    so a fast collection's receipt read as indeterminate.
+  owner: CI timing fixes
+  test: tests/integration/test_hang_autopsy.py::test_xdist_collection_and_execution_have_distinct_live_worker_receipts
+  evidence:
+  - run: 45575864672
+    job: 139079380954
+    at: '2026-11-25T09:13:03Z'
+    note: reference serial 10/13 (windows-latest, py3.11), nightly dispatched by hand on main at d900ead8.
+  closure:
+    pr: 575
+    cause: >-
+      One phase clock (session_deadline.phase_clock_ns, perf_counter: system-wide, QueryPerformanceCounter on
+      Windows) stamps the receipts and the lane's signal.
+    test: tests/unit/test_evidence_states.py::test_a_worker_phase_is_read_at_a_later_signal_however_coarse_the_monotonic_tick
+    proof: fault injection
+- id: eval-ledger-latest-by-stamp
+  scope: test
+  lane: fast
+  platforms:
+  - windows
+  status: closed
+  class: wall clock
+  cause: >-
+    The attempt ledger named a cell's latest attempt by its largest wall-clock stamp; two registrations inside one
+    15.6 ms Windows tick (before CPython 3.13) tied, and the earlier attempt was named the latest.
+  owner: CI timing fixes
+  test: tests/unit/test_eval_instrument.py::test_a_retry_is_linked_and_allowed_only_by_the_frozen_policy
+  evidence:
+  - run: 45575864672
+    job: 139079380895
+    at: '2026-11-25T09:19:35Z'
+    note: reference serial 3/13 (windows-latest, py3.11), nightly dispatched by hand on main at d900ead8.
+  closure:
+    pr: 575
+    cause: The latest attempt is the cell's last registration in ledger order, never its stamp.
+    test: tests/unit/test_eval_instrument.py::test_a_cells_latest_attempt_is_its_last_registered_never_its_latest_stamp
+    proof: fault injection
+- id: windows-serial-job-deadline
+  scope: session
+  lane: serial
+  platforms:
+  - windows
+  status: open
+  class: session failure
+  cause: >-
+    Cause unestablished. The Windows serial session reached the job's deadline (exit 70) 1154 s into a lane that
+    took 4 to 5 minutes on main's and the branch's earlier runs that morning, with 60 results printed and no failure.
+    No test failed by name at --test-timeout 600, so either the tests before the 61st ran slowly or the watchdog fired
+    and could not fail the test in place; the session's autopsy and its watchdog artifact say which. Linux ran the
+    same lane at the same commit in 196 s.
+  owner: CI flake triage
+  row: E3
+  evidence:
+  - run: 45781663365
+    job: 139779706740
+    at: '2026-11-26T08:50:03Z'
+    nodes:
+    - tests/unit/test_dashboard_static.py::test_the_request_log_never_blocks_a_request_on_a_stalled_terminal
+    note: >-
+      serial 1/1 (windows-latest) on PR 597 at 72461d35, which changes no dashboard code. The node is the 61st of
+      the lane's collection order, worked out from the progress line; the bundle (autopsy session-2044-b089d1f6) was
+      not read when this was recorded.
+- id: wake-serving-close-sharing
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: file sharing
+  cause: >-
+    The Lead broker's close removed its wake serving mark (wake_queue.clear_serving) with a bare unlink, the only
+    change to that file without a Windows sharing retry: a reader holding it open (Python's open never grants
+    FILE_SHARE_DELETE) refused the removal with WinError 32, and the refusal escaped close before the bridge, the
+    steering loop and the liveness record were closed. The holder is not named: the wake thread was stopped and
+    joined with a 10 s bound before the removal, the test's own threads are not known to read the mark then, and an
+    ordinary failure's autopsy keeps no file-holder list.
+  owner: CI timing fixes
+  test: tests/integration/test_lead_wake_status.py::test_the_brokers_wake_thread_survives_a_failing_pass_and_clears_its_mark_on_close
+  closure:
+    pr: 637
+    cause: >-
+      The mark's removal waits out a sharing refusal as a replace does (util.unlink_with_retry), and a refusal that
+      outlasts the wait is reported without stopping the close.
+    test: tests/integration/test_lead_wake_status.py::test_a_broker_close_clears_its_mark_while_a_reader_holds_it
+    proof: fault injection
+  evidence:
+  - run: 45941273545
+    job: 140316044983
+    at: '2026-11-27T04:58:56Z'
+- id: shared-clock-session-deadline
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: wall clock
+  cause: >-
+    The test moved time.time and time.monotonic a year ahead on the shared time module, for every thread. The
+    worker's session-deadline thread wakes at least once a minute and read the moved time.monotonic, so it took the
+    deadline as passed and ended the worker (exit 70) 1.4 s into the test, about 24 minutes before the real deadline; the
+    controller reported a crash.
+  owner: CI timing fixes
+  row: E75
+  test: tests/integration/test_maps_v01_profile.py::test_no_map_freshness_turns_current_on_a_timer
+  evidence:
+  - run: 45997128944
+    job: 140518111471
+    at: '2026-11-27T13:43:22Z'
+    note: >-
+      integration 14/14 (windows-latest), main's push run at 136635cf. The bundle's worker-gw2-deadline.txt
+      (autopsy session-4088-0cc85d80) and the test's autopsy reason ("the session deadline passed") name the
+      worker's own deadline exit; its stacks put the test at line 221, inside the patch.
+  closure:
+    pr: 655
+    cause: >-
+      sleep_patch.patch_clock moves a clock for the patching thread only, as patch_sleep does for sleep, and the
+      test moves its clock with it.
+    test: tests/unit/test_sleep_patches.py::test_a_clock_a_test_moves_a_year_ahead_is_never_the_clock_another_thread_reads
+    proof: fault injection
 census:
 - test: tests/integration/test_operator_autostart.py::test_the_whole_route_tells_the_operator_a_session_ended_and_then_the_endpoint_stops[close]
   platform: windows

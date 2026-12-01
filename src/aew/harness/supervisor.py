@@ -56,7 +56,7 @@ from aew.harness import contract as K
 from aew.harness.base import HarnessAdapter, refusal_of, relay_family_of
 from aew.harness.delivery import NEXT_STEP, WHEN_DELIVERY
 from aew.knowledge import evidence as E
-from aew.util import sha256_text, utc_now, utc_now_precise
+from aew.util import atomic_write, sha256_text, utc_now, utc_now_precise
 
 TICK_S = 0.25
 REQUEST_ORDER_WAIT_TICKS = 4  # give a sharing conflict four watchdog scans before letting later requests through
@@ -91,21 +91,43 @@ def starting_limit_s(harness: str | None) -> float:
     return 2 * store.RECORD_WAIT_S + probe.BOUND_S + bound + STARTING_MARGIN_S
 
 
+def own_pack(contract: K.LaunchContract) -> str | None:
+    """The run's pinned pack, stored where its sandbox binds it (``layout.for_run``), so the run reads its contract
+    again with `aew context show` (register E368). The contract's text is the pinned one (``launch.pack``), so a
+    pack missing or changed under `.aew/local`, rebuildable local data, is written again first. None without one: the
+    run's sandbox then shows no stored pack, and its `context show` refuses every id by its declared kind, a worker
+    run's (``context_ops.ContextPacks.context_show``), never rendering one."""
+    if not contract.pack_path or not contract.pack_text:
+        return None
+    path = Path(contract.pack_path)
+    try:
+        if not path.is_file() or path.read_text(encoding="utf-8") != contract.pack_text:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(path, contract.pack_text)
+    except OSError:
+        return None  # the run goes on without its pack bound, and `context show` there says it has none
+    return str(path)
+
+
 def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapter], *, provider: str | None,
                    provider_env: list[str], role: str, scope: str, workspace: str, run_dir: Path, scratch: str,
                    bridge_dir: str | None, bridge: str | None, project: Path, aew_root: Path, kind: str,
-                   marker: Path | None = None, skills_dir: str | None = None,
+                   marker: Path | None = None, skills_dir: str | None = None, pack: str | None = None,
+                   work_unit: str | None = None,
                    key_admission: dict[str, Any] | None = None,
-                   execution_profile: dict[str, Any] | None = None) -> tuple[Any, dict[str, Any], Any, Any]:
+                   execution_profile: dict[str, Any] | None = None,
+                   policy_sha256: str | None = None) -> tuple[Any, dict[str, Any], Any, Any]:
     """A harness launch's containment: the provider key's check, the sandbox, self-tested, its label, the entry in the
     register of weaker contexts when the label is weaker, and the network of its own (the provider relay when the
     harness calls a provider, and the egress proxy when its allowlist names something). Returns ``(layout, label,
-    network, weaker entry)``; ``marker`` is the file the register entry names (default: the run's record). The caller
-    owns the network (closed with its process tree) and the entry. One owner for a run's supervisor and ``aew
+    network, weaker entry)``; ``marker`` is the file the register entry names (default: the run's record);
+    ``policy_sha256`` is the sha256 of ``policy``'s file, for each relayed request's record; ``work_unit`` is the
+    unit a dispatched run works on, whose evidence an independent role's sandbox withholds (``layout.for_run``). The
+    caller owns the network (closed with its process tree) and the entry. One owner for a run's supervisor and ``aew
     doctor``'s read of the harness's model list (register E153), so that read meets exactly what a launch meets.
     Raises ``ContainmentUnavailable`` (after removing what it made) where the policy refuses a launch, and
     ``HarnessIncompatible`` for a provider key a launch would not get."""
-    from aew.harness.containment import client_cert, netns
+    from aew.harness.containment import client_cert, netns, relay
 
     # Check policy-known refusals before building the sandbox. A stored source needs the actual relay below.
     on_route = netns.relay_route(policy, adapter_cls.PROVIDER_RELAY)
@@ -132,7 +154,8 @@ def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapt
                                                 reason="bad_egress_allow") from None
         layout, label = containment.establish(
             role=role, scope=scope, workspace=workspace, run_dir=run_dir, scratch=scratch, bridge_dir=bridge_dir,
-            policy=policy, project=str(project), bridge=bridge, egress_policy=allow, skills_dir=skills_dir)
+            policy=policy, project=str(project), bridge=bridge, egress_policy=allow, skills_dir=skills_dir,
+            pack=pack, work_unit=work_unit, aew_root=str(aew_root))
         # The relay's absence is known only now: under allow_weaker a sandbox that could not be established runs the
         # harness on the host's network with no relay, whatever the policy's network mode (E123 review, M1)
         unrelayed = layout is None or not layout.private_network
@@ -171,7 +194,8 @@ def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapt
         if layout is not None and layout.private_network:
             network = netns.RunNetwork.start(layout, provider=provider, provider_env=provider_env, policy=policy,
                                               env=os.environ, relay_needed=adapter_cls.PROVIDER_RELAY, allow=allow,
-                                              stored=stored, plan=plan)
+                                              stored=stored, plan=plan, policy_sha256=policy_sha256,
+                                              record=relay.RequestLog(run_dir / runlog.RELAY_REQUESTS))
             label["network"].update(network.describe())
             if changed:
                 label["network"]["provider_key_note"] = "the stored OpenCode login changed after admission"
@@ -209,6 +233,16 @@ def spool(run_dir: Path, event: str, reason: str) -> None:
         return
     event_spool.append(aew_root, event_spool.run_writer(run_dir.name), event, subject=run_dir.name,
                        reason=K.redact(reason), ref=f"{runlog.RUNS_REL}/{run_dir.name}")
+
+
+def bridge_tables(operations: list[str], *, messaging: bool) -> tuple[bridge.Operations, frozenset[str]]:
+    """A run's bridge: the operations it offers and those that are cooperative. Messaging's from the run's immutable
+    snapshot; the map reads (register F15.8) exactly when the contract's operations name them, that is when the launch
+    snapshot had them on and the role reads context (``harness_ops.operations_of``). Both are cooperative, so a long
+    wait or a slow map read never holds `check run` or `submit`. With neither, the bridge is as it always was."""
+    maps = {op: spec for op, spec in bridge.MAP_ALL_OPERATIONS.items() if op in operations}
+    offered = bridge.OPERATIONS | (bridge.MESSAGE_OPERATIONS if messaging else {}) | maps
+    return offered, frozenset({"message.wait"} if messaging else ()) | frozenset(maps)
 
 
 class Supervisor:
@@ -345,6 +379,8 @@ class Supervisor:
             self.stop_reason = (K.TERMINATED, f"authority ended: {problem}")
             raise errors.StaleAuthority(f"run {self.run} no longer holds {self.inv_id}'s authority: {problem}",
                                         run=self.run)
+        if op in bridge.MAP_ALL_OPERATIONS:
+            return self._map_read(op, args)
         # The window a rotation or revocation can race: the engine re-checks the credential under its lock.
         faults.pause("harness.bridge.before_engine")
         try:
@@ -355,6 +391,10 @@ class Supervisor:
                                              env=dict(self.agent_env), layout=self.layout, trees=self._checks,
                                              ending=self._ending, label=self.record["containment"])
             if op == "submit":
+                if self.messaging:
+                    admitted, continued = self.messages.submit_admissions()
+                    return self.engine.submit(invocation_token=self._credential, kind=args["kind"], text=args["text"],
+                                              admitted=admitted, continued=continued)
                 return self.engine.submit(invocation_token=self._credential, kind=args["kind"], text=args["text"])
             if op.startswith("message."):
                 self.require_message_authority()
@@ -368,6 +408,27 @@ class Supervisor:
             self.stop_reason = (K.TERMINATED, f"authority ended: {exc.message}")
             raise
         raise errors.UsageError(f"unknown bridge operation {op}")
+
+    def _map_read(self, op: str, args: dict[str, Any]) -> Any:
+        """A worker's map read (register F15.8), cooperative: :meth:`handle` has made its two checks; only the
+        credential's check and the state read (the invocation's base, workspace and scope) take the bridge's
+        serialization, and the query runs outside it, so a slow read never holds `check run` or `submit`. It reads
+        only: no map is refreshed or selected, a STALE one included."""
+        from aew.maps import query
+
+        assert self.bridge is not None
+        try:
+            with self.bridge.serialized():
+                basis = self.engine.map_read_basis(invocation_token=self._credential)
+        except errors.StaleAuthority as exc:
+            self.stop_reason = (K.TERMINATED, f"authority ended: {exc.message}")
+            raise
+        ctx = query.Context(repo_root=self.engine.repo_root, aew_root=self.engine.aew_root, commit=basis["base"],
+                            chosen_by=query.INVOCATION_BASE, recipient=basis["recipient"],
+                            workspace=Path(basis["workspace"]),
+                            scope_paths=None if basis["scope_paths"] is None else tuple(basis["scope_paths"]),
+                            symbols=basis.get("symbols", False))
+        return query.serve(ctx, op, args)
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -401,17 +462,17 @@ class Supervisor:
         self._send_ack({"custody": True, "run": self.run, "pid": os.getpid()})
         try:
             contract = self._deliver_skills(self.engine.harness_contract(state, self.inv_id, self.run))
+            adapter_cls = registry.load(profile["harness"])
+            contract.rules_in_system = adapter_cls.SYSTEM_RULES  # where the run's rules are sent (E368)
             self.record["contract"] = contract.to_record()
             (self.run_dir / "prompt.md").write_text(K.redact(contract.prompt), encoding="utf-8")
             self.messaging = (contract.extra.get("coordination") or {}).get("messaging") == "enabled"
-            self.bridge = bridge.BridgeServer(self.handle,
-                operations=bridge.OPERATIONS | (bridge.MESSAGE_OPERATIONS if self.messaging else {}),
-                cooperative=frozenset({"message.wait"}) if self.messaging else frozenset(),
+            operations, cooperative = bridge_tables(contract.operations, messaging=self.messaging)
+            self.bridge = bridge.BridgeServer(self.handle, operations=operations, cooperative=cooperative,
                 connection_handlers={"message.wait": self.messages.wait} if self.messaging else {})
             self.bridge.start()
             self.record["bridge"] = {"endpoint": self.bridge.address}
             Path(contract.scratch).mkdir(parents=True, exist_ok=True)
-            adapter_cls = registry.load(profile["harness"])
             self._contain(contract, adapter_cls, key_admission=entry.get("provider_key_admission"))
             contract = self._label_skills(contract)
             self.record["contract"] = contract.to_record()
@@ -428,6 +489,10 @@ class Supervisor:
             if self.weaker is not None:
                 self.weaker.started()
             info = self.adapter.launch(contract, dict(self.agent_env))
+            if self.messaging:
+                self.record["coordination_delivery"] = ("live_pending" if self.adapter.coordination_live
+                                                        else "unsupported")
+                self.messages.launched(contract.continuation)
             self.record["launch"] = info
             relay_family = relay_family_of(info)
             if relay_family is not None:  # the label says what the launch could check of its model (register E143)
@@ -508,7 +573,7 @@ class Supervisor:
         outside it (F28, STG-05 CS-3b): :func:`contain_launch`, which ``aew doctor``'s read of the harness's model list
         shares. Under the default policy a sandbox or a network that cannot be established refuses the launch; the
         label records what the run has."""
-        policy, _ = self.engine.execution_policy()
+        policy, policy_sha256 = self.engine.execution_policy()
         assert self.bridge is not None
         pin = self.record.get("execution_profile") or {}
         try:
@@ -518,8 +583,9 @@ class Supervisor:
                 scope=contract.scope, workspace=contract.workspace, run_dir=self.run_dir, scratch=contract.scratch,
                 bridge_dir=self.bridge.private_dir, bridge=self.bridge.address, project=self.engine.repo_root,
                  aew_root=self.engine.aew_root, kind="worker_run", key_admission=key_admission,
-                execution_profile=pin,
-                skills_dir=str(self._skills_dir()) if (contract.extra.get("skills") or {}).get("exposed") else None)
+                execution_profile=pin, policy_sha256=policy_sha256,
+                skills_dir=str(self._skills_dir()) if (contract.extra.get("skills") or {}).get("exposed") else None,
+                pack=own_pack(contract), work_unit=contract.work_unit)
         except errors.ContainmentUnavailable as exc:  # the self-test's rows, when it ran, stay on the refusal's label
             self.layout = None
             self.record["containment"] = containment.label(contained=False, reason=exc.message,
@@ -608,7 +674,10 @@ class Supervisor:
         self._watching.set()
         deadline_s = self.deadline_s
         deadline = time.monotonic() + deadline_s if deadline_s else None
+        if self.messaging:
+            self.messages.start(deadline)
         last_beat = last_poll = 0.0
+        exited = None
         unread = False  # the last authority read failed: read again at the next tick (#366 review, M2)
         while True:
             faults.pause("harness.watchdog.tick")  # tests: a supervisor that is slow to notice anything
@@ -616,6 +685,11 @@ class Supervisor:
             if now - last_beat >= runlog.HEARTBEAT_S:
                 runlog.beat(self.run_dir)
                 last_beat = now
+            if exited is not None:
+                if self.messages.drained():
+                    return self._finish_exited(exited)
+                time.sleep(TICK_S)
+                continue
             if self.stop_reason:
                 return self._finish(*self.stop_reason)
             for req in self._authorized_requests():
@@ -647,9 +721,18 @@ class Supervisor:
                 if read:
                     last_poll = now
             status = self.adapter.inspect()
+            if self.messaging:
+                outcome = self.record["coordination_delivery"]
+                if self.adapter.coordination_live:
+                    outcome = "held" if status.get("turn") == "held" else "live_pending"
+                if outcome != self.record["coordination_delivery"]:
+                    self.record["coordination_delivery"] = outcome
+                    self._save()
             if not status.get("alive"):
-                return self._finish_exited(status)
-            if deadline is not None and now >= deadline:
+                if not self.messaging or self.messages.drained():
+                    return self._finish_exited(status)
+                exited = status  # receipt draining cannot change an already-observed exit into a deadline or stop
+            elif deadline is not None and now >= deadline:
                 spool(self.run_dir, "hard_deadline", f"deadline of {deadline_s}s exceeded")
                 # A low anomaly the next Lead commit records (M4-E E7b; plan v3 §2.4, A1 §3.2): this process commits
                 # nothing, so it leaves a worker-side signal, as a refused report does.
@@ -759,7 +842,7 @@ class Supervisor:
             pin = self.record.get("execution_profile") or {}
             if pin.get("credential") == "plan_login":
                 return self._finish(K.CRASHED, "the model provider rejected the operator's plan login. "
-                                    + K.plan_login_recovery(pin["provider"], self.inv_id))
+                                    + K.plan_login_recovery(pin["provider"], self.inv_id, self.run))
             names = ", ".join(((self.record.get("contract") or {}).get("extra") or {}).get("provider_env") or [])
             return self._finish(K.CRASHED, f"{K.PROVIDER_AUTH_FAILED}: the model provider rejected the credential, so "
                                 "the harness exited without recording its expected output; check the key in "
@@ -783,16 +866,15 @@ class Supervisor:
         pack, so a repeat means a new invocation on another model: cancel this one, then dispatch."""
         inv = self.inv_id
         wid = self.record.get("work_unit") or "<work unit>"
-        rev = "--expect-rev <revision from aew status>"
-        return (f". Relaunch it with `aew harness launch {inv} {rev}`. A relaunch keeps the invocation's pinned "
-                "model (ADR-0010), so if the refusal repeats, cancel it:\n\n"
-                f"```sh\naew invoke cancel {inv} {rev} --fields - <<'EOF'\n"
-                "reason: 'why this invocation must end'\nEOF\n```\n\n"
-                "and dispatch a new invocation on another model:\n\n"
-                f"```sh\naew invoke create {wid} --launch --model PROVIDER/MODEL {rev}\n```\n\n"
+        cancel = K.fields_command(f"aew invoke cancel {inv}", "reason", "why this invocation must end")
+        redispatch = K.fields_command(f"aew work redispatch {wid} --launch --model PROVIDER/MODEL", "reason",
+                                     "why this Ticket is redispatched")
+        return (f". Relaunch it with `aew harness launch {inv} --prior-value {self.run}`. A relaunch keeps its pinned "
+                f"model (ADR-0010), so if the refusal repeats, cancel it:\n\n{cancel}\n\n"
+                "and dispatch a new invocation on another model with "
+                f"`aew invoke create {wid} --launch --model PROVIDER/MODEL`.\n\n"
                 "For a non-mutating Ticket, redispatch it instead of cancelling and dispatching:\n\n"
-                f"```sh\naew work redispatch {wid} --launch --model PROVIDER/MODEL {rev} --fields - <<'EOF'\n"
-                "reason: 'why this Ticket is redispatched'\nEOF\n```")
+                f"{redispatch}")
 
     def _evidence(self, *, kinds: bool = False) -> list[Any]:
         wid = self.record.get("work_unit")
@@ -814,13 +896,21 @@ class Supervisor:
             # until its final record.
             until = time.monotonic() + (0.0 if self._start_overdue() else TERMINATE_S + ENDING_EXTRA_S)
             ending = self._background_beats("aew-ending-heartbeat", until=until)
+            final_admissions = None
             try:
-                faults.pause("harness.supervisor.finishing")  # tests: a run slow to end (a harness slow to stop)
-                self._end(status, reason, reason_code)
+                try:
+                    if self.messaging:
+                        self.messages.stop()
+                        if self.messages.has_posted and self.authority_problem():
+                            final_admissions = self.messages.capture_final_admissions()
+                finally:
+                    faults.pause("harness.supervisor.finishing")  # tests: a run slow to end
+                    self._end(status, reason, reason_code, final_admissions=final_admissions)
             finally:
                 ending.set()
 
-    def _end(self, status: str, reason: str, reason_code: str | None = None) -> None:
+    def _end(self, status: str, reason: str, reason_code: str | None = None, *,
+             final_admissions: worker_messages.FinalAdmissions | None = None) -> None:
         self._ending.set()
         # A check outlives neither its run nor the private git state it may use: running checks are killed, one whose
         # request is still in flight starts nothing, and the private state is retired only once they have returned.
@@ -839,6 +929,10 @@ class Supervisor:
         # the stop still running and its private directory left (E128). Bounded by the stop's own bound.
         if self.bridge is not None and not self.bridge.wait_stopped():
             self._event("bridge_stop_timeout", bound_s=bridge.STOP_BOUND_S)
+        if final_admissions is not None:
+            # Recovery and disk writes may take longer than control-lock acquisition. The worker and its bridge
+            # have already been stopped, so this optional receipt cannot extend their lifetime.
+            self.messages.record_final_admissions(final_admissions)
         try:
             self.record["result"] = self.adapter.collect() if self.adapter is not None else {}
         except Exception as exc:
@@ -872,7 +966,7 @@ class Supervisor:
                     if decisions.get("relay", {}).get(count_key):
                         self.record["cause"] = cause
                         self.record["next_action"] = K.plan_login_failure(
-                            cause, self.record["execution_profile"]["provider"], self.inv_id)
+                            cause, self.record["execution_profile"]["provider"], self.inv_id, self.run)
                         break
         self._event("ended", status=status, reason=reason)
         self._drop_credential()

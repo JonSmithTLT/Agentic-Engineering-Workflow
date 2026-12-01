@@ -26,6 +26,7 @@ from aew.harness import contract as K
 from aew.harness import procs, runlog
 from aew.harness.base import HarnessAdapter
 from aew.harness.contract import CREDENTIAL_RE, TERMINAL, LaunchContract
+from aew.policy import execution as X
 from aew.util import dump_yaml
 
 HERE = Path(__file__).resolve().parent
@@ -184,6 +185,16 @@ class HarnessLab:
         scripts.mkdir(parents=True, exist_ok=True)
         (tmp / "sync").mkdir(exist_ok=True)
         policy = dict(policy or POLICY)
+        # The lab's policy replaces the one `aew init` wrote, so it keeps init's maps switch (ADR-0015) unless the
+        # test names one: a lab project is a new project, and without the key it would read off and be offered maps at
+        # `aew opencode`'s start, which a Lead session's test runs on a relayed terminal, where it waits for an answer.
+        policy.setdefault("maps", {"pack_slices": X.NEW_PROJECT_PACK_SLICES})
+        # The synthetic policy keeps messaging disabled unless a test enables it. A missing key would ask at the lab's
+        # terminal, before the scripted Lead runs.
+        policy.setdefault("coordination", {"messaging": X.MESSAGING_DISABLED})
+        # History search as init writes it (register E185), for the same reason as maps: without the key it reads off
+        # and would be offered at the lab's terminal.
+        policy.setdefault("recall", {"raw_history_search": X.NEW_PROJECT_RAW_HISTORY_SEARCH})
         # Contained runs (Linux, M4-B) can write only their own roots and see a private /tmp: the fake agent reads its
         # script and tests exchange pid and sync files through these two directories, so the lab's policy adds them
         # as operator-declared writable roots (recorded on every run's label, like any operator addition).
@@ -225,7 +236,7 @@ class HarnessLab:
         return res.json
 
     def lead_args(self, *args: str) -> list[str]:
-        return [*args, "--expect-rev", str(self.project.rev())]
+        return self.project.lead_args(*args)
 
     def lead_env(self, env: dict[str, str] | None) -> dict[str, str]:
         """The Lead credential the way the operator gives it, in the environment."""
@@ -283,15 +294,11 @@ class HarnessLab:
         for why in (reason() for reason in self.ended_by_driver):
             assert not why, why
 
-    def until(self, predicate: Any, timeout: float = 60, what: str = "condition") -> Any:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            self.check_sessions()
-            value = predicate()
-            if value:
-                return value
-            time.sleep(0.1)
-        raise AssertionError(f"timed out after {timeout}s waiting for {what}")
+    def until(self, predicate: Any, bound: str | float, what: str = "condition") -> Any:
+        """``bounds.until``, failing at once when a driver ended a session this lab started."""
+        import bounds  # here: a run's supervisor loads this module as its adapter, without tests/helpers on its path
+
+        return bounds.until(predicate, bound, what, every=0.1, before=self.check_sessions)
 
     def cleanup(self) -> None:
         """End every run this lab started, whatever the test patched or the runs' status says. A live run is stopped

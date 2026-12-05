@@ -12,3 +12,7 @@ pin. A read of the 0.174.0 binary's strings, not a run, shows `dynamicTools`, `D
 `baseInstructions`, `thread/inject_items`, `turn/steer` with `expectedTurnId`, `item/tool/call`, `model/list` and
 `skills/config/write` all still present. Not run yet: the first run is the operator's, on the Rocky 8 VM, and its
 record comes back here as a note with a go or no-go for pinning 0.174.x.
+
+**What remains.** All of F24's Work: the probe's first real run and its reading (a go or no-go for pinning 0.174.x),
+then, on a go, the Codex qualification pack, the worker adapter, credential and doctor parity, the Lead session and
+messaging, and the kit and live lane. The row stays Unscheduled until the operator moves it.

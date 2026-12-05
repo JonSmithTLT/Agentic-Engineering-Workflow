@@ -11,3 +11,7 @@ Three follow-ons are left on this row:
   (`tools/harness_qualify/worker_plan.py`) together.
 - **Confirm `aew doctor`'s models row.** At 2.2.6 the plugin defines its models listing at `/v1/models` but never calls
   it. A live run decides whether that row passes on a working plan login; a Lead model call is the deciding check.
+- **Match the doctor row to the Lead's start line.** The quick check of 2026-12-05 found that `doctor_relay.lead_rows`
+  reports a stored login of an earlier sign-in as "log in again" even when an upstream override
+  (`containment.network.upstreams.<provider>`) is what keeps it from being relayed. Skip those providers, or reuse the
+  start line's own verdict. Cover the row on the main and store-error paths with a test as well.

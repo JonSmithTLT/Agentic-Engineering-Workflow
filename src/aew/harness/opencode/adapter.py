@@ -392,7 +392,7 @@ class OpenCodeAdapter(HarnessAdapter):
     # 2.4.5 / openai -> disjoint, measured (tools/harness_qualify `usage.openai`, the bump, 2026-12-05, Linux): every
     # case's stored tokens are the same as 2.2.6's (tests/fixtures/opencode/usage-2.4.5-openai.json). Zen is not
     # declared for 2.4.5: its routes are `unknown` until a live turn through the relay measures them, as 2.2.6's
-    # Responses route was (register E200).
+    # Responses route was.
     token_semantics: U.SemanticsTable = {"2.0.18": {"openai": U.DISJOINT},
                                          "2.2.6": {"openai": U.DISJOINT, "opencode": {ZEN_RESPONSES: U.DISJOINT}},
                                          "2.4.5": {"openai": U.DISJOINT}}

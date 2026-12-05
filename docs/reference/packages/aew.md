@@ -15,7 +15,9 @@ adapter) over one engine API.
 
 ## `aew.__main__`
 
-*No docstring.*
+```text
+Run the command-line entry point when invoked as ``python -m aew``.
+```
 
 No public class or function.
 
@@ -27,13 +29,13 @@ No public class or function.
 Each check reports PASS, WARN, FAIL or UNAVAILABLE with a concrete detail.
 ```
 
-- `def environment_checks`: The host's checks, each run through one guard: a check that raises is reported as FAIL with what it raised, and the other checks still run (doctor reports, never crashes; review of #230, m5).
-- `def g3_check`: The `g3` line (addendum 7, ruling 2; G3-C's PR {id}), on Linux only: PASS when G3 counts, else WARN with the standing's reason and fix, never FAIL, since G3 is optional. In a project it judges the project's policy, as a launch reads it; outside one, conditions 1 and 3, and says condition 2 is per project. The probe that consumes nothing says whether the service answers.
+- `def environment_checks`: The host's checks, each run through one guard: a check that raises is reported as FAIL with what it raised, and the other checks still run.
+- `def g3_check`: The `g3` line, on Linux only: PASS when G3 counts, else WARN with the standing's reason and fix, never FAIL, since G3 is optional. In a project it judges the project's policy, as a launch reads it; outside one, conditions 1 and 3, and says condition 2 is per project. The probe that consumes nothing says whether the service answers.
 - `def platform_qualification`: The Windows line: stated on Windows, absent elsewhere (Linux's containment is the ``containment`` check's).
-- `def readiness_findings`: The readiness rows (:func:`aew.engine.readiness.readiness_checks`) a start shows: each FAIL and WARN, as one entry with its cause and fix; empty when every row passes. It never refuses and never raises: a policy it cannot read is the start's own to report (register {id}).
+- `def readiness_findings`: The readiness rows (:func:`aew.engine.readiness.readiness_checks`) a start shows: each FAIL and WARN, as one entry with its cause and fix; empty when every row passes. It never refuses and never raises: a policy it cannot read is the start's own to report.
 - `def readiness_lines`: :func:`readiness_findings` as lines after ``who``, for a start that prints to the terminal (``aew opencode``).
 - `def render`: *No docstring.*
-- `def run`: Every check. Beyond the structural ones, two that run something (register {id}; the designer's ruling): the harness's model list, read by default as a launch reads it and cached (``refresh`` reads it again); and the project's checks, run once on a disposable copy only with ``run_checks``, else a WARN that they were not.
+- `def run`: Every check. Beyond the structural ones, two that run something: the harness's model list, read by default as a launch reads it and cached (``refresh`` reads it again); and the project's checks, run once on a disposable copy only with ``run_checks``, else a WARN that they were not.
 
 ## `aew.errors`
 
@@ -132,20 +134,19 @@ sockets, named pipes or Linux-only (``tests/unit/test_exclusive_server.py`` enum
 ## `aew.g3client`
 
 ```text
-The G3 client: asks the operator to approve a protected command set, then submits the approved set ({id} {id},
-{id}; {id}, G3-D; the Lead's rulings of 2026-10-25).
+The G3 client: asks the operator to approve a protected command set, then submits the approved set.
 
     1. the set, a complete {id} 0.2 CommandSet, is checked: every member a protected action, no member with an
        ``origin_proof_ref`` and no ``consent_set_ref`` yet (the client makes both), and nothing else wrong with it;
-    2. each member gets a fresh proof from a cryptographically secure source ({id}), and the set its {id} schema check;
+    2. each member gets a fresh proof from a cryptographically secure source, and the set its {id} schema check;
     3. ``POST /g3/v1/approval-requests`` on ``request.sock``: the operator approves or declines in the confirmer;
     4. ``GET /g3/v1/approval-requests/{approval_ref}`` until a decision, no longer than the approval lives;
     5. the record's ``set_digest`` is checked against the {id} digest of the set to be submitted (the {id}
        invariant), and only then is the set submitted unchanged, with ``consent_set_ref`` set, to the {id} route.
 
-It also holds an owner's call on the same socket, :func:`consume` ({id}), and the probe that consumes nothing.
+It also holds an owner's call on the same socket, :func:`consume`, and the probe that consumes nothing.
 
-It never asks for, receives or stores the PIN ({id}). The bearer token for the {id} route is read from a file, sent
+It never asks for, receives or stores the PIN. The bearer token for the {id} route is read from a file, sent
 in one header, and never printed, logged or put in an error. The G3 service and the {id} route are both on this host:
 ``request.sock`` is a Unix filesystem socket, and the route must be on the loopback address.
 
@@ -156,18 +157,18 @@ wire's header, version and ``ConsumeResult`` values (``g3-wire.schema.json``), t
 ```
 
 - `def approval_records_dir`: The G3 client's per-host approval record directory ({id} {id}): ``$XDG_STATE_HOME/aew/g3/requests``, with ``~/.local/state`` as the default state directory (the XDG rule: a relative setting is ignored).
-- `def approved_set`: Step 5's set: unchanged, with the record's ``consent_set_ref``; refused, and never submitted, when the record's ``set_digest`` is not the {id} digest of that set ({id}).
-- `def await_decision`: Step 4: the ``ConsentRecord`` once the operator approves. A decline, an expiry, or an approval lost to a restart of the service refuses; the wait ends with the approval's own life, ``expires_at`` and a grace, and never later than {id}'s ceiling. The life left is read once from ``now`` (the service's clock); the wait is measured on ``clock``, which no clock step moves, and each read of the service's answer is bounded by the time left: an answer sent in pieces can hold the wait longer, by its own length (#286 review {id}; its quick check, QC1).
+- `def approved_set`: Step 5's set: unchanged, with the record's ``consent_set_ref``; refused, and never submitted, when the record's ``set_digest`` is not the {id} digest of that set.
+- `def await_decision`: Step 4: the ``ConsentRecord`` once the operator approves. A decline, an expiry, or an approval lost to a restart of the service refuses; the wait ends with the approval's own life, ``expires_at`` and a grace, and never later than {id}'s ceiling. The life left is read once from ``now`` (the service's clock); the wait is measured on ``clock``, which no clock step moves, and each read of the service's answer is bounded by the time left: an answer sent in pieces can hold the wait longer, by its own length.
 - `def check_set`: Step 1: the set as the operator gave it, refused whole and fail-closed when any member is not protected, when a member already carries a proof, or when the set already carries a ``consent_set_ref``. Each refusal names what was wrong and what to do instead.
-- `def consume`: An owner's ``POST /g3/v1/consume`` at allocation ({id}), with the {id} digest of the set it received and the member's own proof. ``CONSUMED`` records the member as used, against ``(owner, operation_ref)``, so an owner makes this call once per member. A reply lost after that fails closed: the next call is refused, ``CONSENT_ALREADY_USED`` while the consent is current. Each read of the service's answer is bounded by ``TIMEOUT_S``: an answer sent in pieces can hold the call longer, by its own length.
-- `class Consumed`: What an owner's one consume call found: ``result``, the service's ``ConsumeResult``, or None when it gave none (``held_why``: no answer, a ``503``, a ``403``, a ``400``, or an answer that is not one). An owner holds the action for a None, allocates nothing and falls back to no other origin ({id}; addendum 7, ruling 2).
-- `def expires_at`: The pending approval's ``expires_at``; an answer without a readable one, or with a time that names no UTC offset, is not G3's (#286 quick check, QC2).
+- `def consume`: An owner's ``POST /g3/v1/consume`` at allocation, with the {id} digest of the set it received and the member's own proof. ``CONSUMED`` records the member as used, against ``(owner, operation_ref)``, so an owner makes this call once per member. A reply lost after that fails closed: the next call is refused, ``CONSENT_ALREADY_USED`` while the consent is current. Each read of the service's answer is bounded by ``TIMEOUT_S``: an answer sent in pieces can hold the call longer, by its own length.
+- `class Consumed`: What an owner's one consume call found: ``result``, the service's ``ConsumeResult``, or None when it gave none (``held_why``: no answer, a ``503``, a ``403``, a ``400``, or an answer that is not one). An owner holds the action for a None, allocates nothing and falls back to no other origin.
+- `def expires_at`: The pending approval's ``expires_at``; an answer without a readable one, or with a time that names no UTC offset, is not G3's.
 - `def note`: What the operator is told of a receipt, or None. An admitted member with no effect observed says so. The first member the owner did not admit for a reason the client explains (:data:`NOTES`) gets that reason, with the way on: a set of which some members were admitted names each side, since requesting all of it again would admit them twice. ``standing`` is the host's, as :func:`aew.g3standing.standing` gives it to a reader bound to no project, and ``answers`` is :func:`probe`'s.
 - `def o01_target`: The route's host and port: an http URL on the loopback address, with no user, path, query or fragment.
-- `def probe`: The probe that consumes nothing (addendum 7, ruling 2): a read of an approval request no one made, on ``request.sock``. None when the G3 service answers; otherwise why not, in the client's own words.
+- `def probe`: The probe that consumes nothing: a read of an approval request no one made, on ``request.sock``. None when the G3 service answers; otherwise why not, in the client's own words.
 - `def read_token`: The bearer token: the file's one line. The token itself is never in a message.
 - `def request_approval`: Step 3: the ``PendingApproval``, once the service has accepted the set.
-- `def submit`: Step 5: ``POST /o01/v0/command-sets``, and its receipt (202). Every answer's text is built here, so the token reaches the request's one header and nothing else. Each read waits longer than the route can take over a stalled service, one bound per member and one for the rest, so a held receipt reaches the operator ({id}).
+- `def submit`: Step 5: ``POST /o01/v0/command-sets``, and its receipt (202). Every answer's text is built here, so the token reaches the request's one header and nothing else. Each read waits longer than the route can take over a stalled service, one bound per member and one for the rest, so a held receipt reaches the operator.
 - `def with_proofs`: Step 2: a copy of the set with a fresh proof for each member, from a cryptographically secure source, and ``consent_set_ref`` null; refused when the result is not a valid {id} CommandSet.
 
 ## `aew.g3records`
@@ -203,8 +204,7 @@ Its action names are the ``g3:action:`` TEMPLATE lines of G3's own reply, never 
 ## `aew.g3standing`
 
 ```text
-G3's standing on this host: whether an owner may accept G3 consent here now ({id} `{id}`; the {id} hand-off's
-addendum 7, ruling 2; the G3-C brief, PR {id}).
+G3's standing on this host: whether an owner may accept G3 consent here now.
 
 One function computes it, and every reader prints what it says, so doctor, ``aew g3 request``, a held receipt's note
 and a weaker launch's line all use one reason and one fix. Its conditions, in order, the first failure deciding:
@@ -217,7 +217,7 @@ and a weaker launch's line all use one reason and one fix. Its conditions, in or
   3. **no weaker agent context was live on this host within the window,** in any project (``{id}``'s window, owned
      by the register as ``WINDOW_S``), from the register of weaker contexts (:mod:`aew.harness.weaker_register`).
 
-Condition 4, "G3 answers", is the owner's consume call itself (G3-C's PR {id}). The readers that are not an owner add a
+Condition 4, "G3 answers", is the owner's consume call itself. The readers that are not an owner add a
 probe that consumes nothing (:func:`aew.g3client.probe`). The standing is computed per call and never cached.
 ```
 
@@ -226,7 +226,7 @@ probe that consumes nothing (:func:`aew.g3client.probe`). The standing is comput
 - `def no_weaker_context`: Condition 3: None when no weaker agent context was live on this host in the window; otherwise its reason and fix. The register's sweep records first what has ended since its owner last wrote (a writer, so where this process cannot write the register, as inside a sandbox, the reading stands without it, which only holds longer). A reader that writes nothing (the dashboard, through the attention module) passes ``sweep=False``: its reading likewise only holds longer.
 - `class Standing`: What :func:`standing` found. ``condition`` is the first one that failed (1 to 3), None when G3 counts; ``judged`` names the conditions this reader could judge (a reader with no project cannot judge condition 2).
 - `def standing`: G3's standing for an owner's project (``project``: judge condition 2 from ``policy``), or, for a reader bound to no project (``project=False``), for conditions 1 and 3. Computed per call, never cached. ``sweep=False`` reads the register of weaker contexts without sweeping it (:func:`no_weaker_context`).
-- `def weaker_launch_line`: What a weaker launch's line adds on a G3 host (addendum 7): when G3 counts again here, and, where the launch is weaker because its project's policy allows it, for that project while the policy says so. An eval lane is weaker whatever its project's policy says, so its line gives the host clause alone. None where G3 is not installed.
+- `def weaker_launch_line`: What a weaker launch's line adds on a G3 host: when G3 counts again here, and, where the launch is weaker because its project's policy allows it, for that project while the policy says so. An eval lane is weaker whatever its project's policy says, so its line gives the host clause alone. None where G3 is not installed.
 
 ## `aew.hoststate`
 
@@ -234,8 +234,8 @@ probe that consumes nothing (:func:`aew.g3client.probe`). The standing is comput
 AEW's per-host state, per operator account: one directory outside every project and every sandbox's writable binds.
 
 ``$XDG_DATA_HOME/aew`` (by default ``~/.local/share/aew``), or ``%LOCALAPPDATA%\aew`` on Windows. It holds the
-capability register (``capability/``, {id}) and the register of weaker contexts (``weaker-contexts/``, G3 addendum 7,
-ruling 2). Each keeps its own test override; this module owns only where the directory is.
+capability register (``capability/``) and the register of weaker contexts (``weaker-contexts/``). Each keeps its
+own test override; this module owns only where the directory is.
 ```
 
 - `def base_variable`: The environment variable that names the directory AEW's host state lives under on this platform.
@@ -256,7 +256,7 @@ only a fixed-size receive buffer is needed to bound memory. A peer that exceeds 
 ## `aew.lead_credential`
 
 ```text
-How a command gets the Lead credential ({id} {id} addendum 12, ruling 2): never as a command-line value.
+How a command gets the Lead credential: never as a command-line value.
 
 A value on a command line lands in the shell's history file, and so does an ``export`` line holding one. So:
 
@@ -265,12 +265,11 @@ A value on a command line lands in the shell's history file, and so does an ``ex
   is typed for that command only;
 * off a terminal it refuses, and the refusal gives the per-session form for each shell (:data:`SECURE_FORMS`), which
   echoes nothing and leaves nothing in history. No text AEW shows offers a persistent variable or a startup-file line
-  (the designer, 2026-10-30): :data:`PER_SESSION_WHY` says why;
+  :data:`PER_SESSION_WHY` says why;
 * ``--token`` with a value is refused (:func:`token_value_refusal`), naming the prompt and the variable.
 
 This covers the Lead credential. A provider key's refusal gives the same per-session forms for its own name
-(:func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value: a
-known limit, tracked in the register.
+(:func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value.
 
 Inside an AEW session (a Lead session, the contained Lead, a worker's run: :func:`in_session`) nothing asks: the
 contained Lead's harness has a terminal of its own, the relay's, and a prompt there would ask the operator to type the
@@ -280,11 +279,11 @@ The variables :func:`session_kind` reads are how AEW's own processes behave, nev
 the prompt also needs standard input to be the terminal, and it names who asked, as the operator's authorization
 prompt does (:func:`operator.challenge`).
 
-This module is the one place a command gets the credential from the operator (ITEMS 54 reuses it).
+This module is the one place a command gets the credential from the operator.
 ```
 
 - `def can_prompt`: A hidden prompt is offered only to the operator at their own terminal: outside any AEW session, with standard input a terminal and a controlling terminal (or console) to read from.
-- `def forms`: The per-session forms that set the secret variable ``name``, one per shell, asking with ``label``. The one owner of these forms: the Lead credential's (:data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``). Each was run once as written, with a synthetic value, before it went into this text where the shell was at hand (Lead log #94).
+- `def forms`: The per-session forms that set the secret variable ``name``, one per shell, asking with ``label``. The one owner of these forms: the Lead credential's (:data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``).
 - `def how_to_set`: What a refusal says the operator can do instead of passing the credential.
 - `def in_session`: Whether this process runs inside an AEW session of either kind (:func:`session_kind`).
 - `def optional`: The Lead credential where a command works without it (``message unseen`` records more with it): the variable only, never a prompt.
@@ -297,7 +296,7 @@ This module is the one place a command gets the credential from the operator (IT
 ## `aew.operator`
 
 ```text
-Out-of-band operator authorization (ambiguity report {id}, decision D-op-3).
+Out-of-band operator authorization (ADR-0005).
 
 Authorization is obtained by the engine itself from the **controlling terminal**
 (``/dev/tty`` on POSIX, the console on Windows). It is never read from argv,
@@ -306,24 +305,24 @@ self-authorize by supplying a flag or boolean. The operator must type back a
 one-time challenge code displayed on that terminal.
 
 With no controlling terminal (the normal case for a harness tool call) the
-request is refused. Residual risk, accepted for {id} by review: a same-UID agent
-that deliberately fabricates a pseudo-terminal is outside the {id} threat model;
-future designs (operator-issued one-time token held outside the agent's reach,
+request is refused. The check trusts the terminal it observes: a process under
+the same user account that deliberately fabricates a pseudo-terminal passes it.
+Future designs (operator-issued one-time token held outside the agent's reach,
 approval artifact, or formal lease expiry) close that gap.
 ```
 
 - `class Answer`: What the operator answered, exactly one of: ``authorization``, the code typed back; ``declined``, Enter alone.
-- `def answer`: The approval where Enter alone means no, rather than a refusal (the switch offer). ``instruction`` may name the code as ``{code}``. Raises ``PermissionDenied`` on anything else typed, a timeout or a closed terminal, and ``OperatorAuthorizationRequired`` with no terminal: none of those is an answer. The one approval site, so G3's later in-process adapter finds it here. Input already queued isn't an answer to a prompt nobody has seen: Enter is a remembered no here, so it is discarded first (review of the switch offer, point 6).
+- `def answer`: The approval where Enter alone means no, rather than a refusal (the switch offer). ``instruction`` may name the code as ``{code}``. Raises ``PermissionDenied`` on anything else typed, a timeout or a closed terminal, and ``OperatorAuthorizationRequired`` with no terminal: none of those is an answer. The one approval site, so G3's later in-process adapter finds it here. Input already queued isn't an answer to a prompt nobody has seen: Enter is a remembered no here, so it is discarded first.
 - `def ask`: Write ``prompt`` to the controlling terminal and return the line the operator types, or raise ``OperatorAuthorizationRequired`` when this process has no terminal. Never reads argv, environment or stdin.
-- `def ask_hidden`: :func:`ask` for a secret: what the operator types is never echoed ({id} addendum 12, the Lead credential's prompt). The Windows console read never echoes; on POSIX the terminal's echo is off while it reads. ``what`` names the secret in the refusal when the prompt times out or the terminal closes (review of #316, m6).
+- `def ask_hidden`: :func:`ask` for a secret: what the operator types is never echoed. The Windows console read never echoes; on POSIX the terminal's echo is off while it reads. ``what`` names the secret in the refusal when the prompt times out or the terminal closes.
 - `def authorize`: Block until the operator confirms at the controlling terminal, or raise. An empty answer refuses here.
-- `def challenge`: The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session ({id}), naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt that releases no credential: it names what changes, in place of the credential's destination. ``warning`` replaces :data:`RELAY_WARNING` for a prompt that asks no code (:data:`PLAIN_WARNING`). Pass preview lines separately when a field within a line can itself contain a newline.
-- `def confirm`: The operator's confirmation at their own terminal where the caller decides whether a code is asked (register {id}: the register of weaker contexts decides it). With ``code_because`` None the operator confirms plainly, by typing ``yes``; otherwise they type back a one-time code, and the prompt says why (``code_because`` names the weaker run). Input already queued is dropped first, so nothing typed before the prompt answers it. Raises ``PermissionDenied`` on any other answer, a timeout or a closed terminal, and ``OperatorAuthorizationRequired`` with no terminal. Either way the authorization is the operator's terminal (``authorized_by: operator-tty``), and ``confirmation`` says which form it took.
+- `def challenge`: The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt that releases no credential: it names what changes, in place of the credential's destination. ``warning`` replaces :data:`RELAY_WARNING` for a prompt that asks no code (:data:`PLAIN_WARNING`). Pass preview lines separately when a field within a line can itself contain a newline.
+- `def confirm`: The operator's confirmation at their own terminal where the caller decides whether a code is asked (the register of weaker contexts decides it). With ``code_because`` None the operator confirms plainly, by typing ``yes``; otherwise they type back a one-time code, and the prompt says why (``code_because`` names the weaker run). Input already queued is dropped first, so nothing typed before the prompt answers it. Raises ``PermissionDenied`` on any other answer, a timeout or a closed terminal, and ``OperatorAuthorizationRequired`` with no terminal. Either way the authorization is the operator's terminal (``authorized_by: operator-tty``), and ``confirmation`` says which form it took.
 - `def discard_typed_ahead`: Drop what is queued at the controlling terminal. With no terminal there is nothing to drop, and nothing is taken from a terminal this process is in the background of: what is queued there isn't for it, and the flush would stop the process (SIGTTOU), which no timeout wakes.
 - `def has_terminal`: Whether this process could read an answer from its controlling terminal (the same check ``ask`` makes), so a command can refuse before it causes a prompt somewhere else (``aew dashboard open`` asks the serving console for a code only when it can type it back).
 - `def new_code`: A fresh one-time confirmation code (six hex digits), as every operator challenge uses.
 - `def render_requester`: Render the requester as one terminal line.
-- `def require_operator_attribution`: A record that says the operator decided needs the operator's own confirmation, typed back at their terminal (:func:`authorize`): a flag says who decided, it never proves it (operator, 2026-10-06: "if my name is attached to it I should have actually approved"). The guarantee is the CLI's prompt, which asks before it calls the engine, and the Lead broker's refusal of the flag in a Lead session. This check only makes the engine refuse a caller that did not ask: an in-process Python caller could supply the record itself (PR #103 re-review, {id}).
+- `def require_operator_attribution`: A record that says the operator decided needs the operator's own confirmation, typed back at their terminal (:func:`authorize`): a flag says who decided, it never proves it. The guarantee is the CLI's prompt, which asks before it calls the engine, and the Lead broker's refusal of the flag in a Lead session. This check only makes the engine refuse a caller that did not ask: an in-process Python caller could supply the record itself.
 
 ## `aew.operator_adopt`
 
@@ -379,7 +378,7 @@ engine (``tests/unit/test_surface_mcp.py``), reads it through the typed catalog'
 ## `aew.priority_levels`
 
 ```text
-A Ticket's priority levels (register {id}), as the control schema owns them (``work_unit.priority.level``, highest
+A Ticket's priority levels, as the control schema owns them (``work_unit.priority.level``, highest
 first). This module imports no engine code: the CLI's parser and the Lead's MCP transport, which the `aew lead mcp`
 process builds without the engine, read the levels here, and so does ``aew.engine.priority``.
 ```
@@ -389,7 +388,7 @@ No public class or function.
 ## `aew.process_kind`
 
 ```text
-Which AEW processes may write the store ({id} {id}; {id} {id}).
+Which AEW processes may write the store.
 
 Every AEW entry point is in :data:`ENTRY_POINTS` with its kind:
 
@@ -414,12 +413,12 @@ work-item fact issuer's gate) can read the table without loading AEW.
 - `def declared`: *No docstring.*
 - `def declared_as`: :func:`declare` for the extent of the block, then the previous declaration again (a CLI ``main`` called in-process, as tests do, must not leave its kind behind). The declaration is the process's, not the thread's: another thread sees it while the block runs. No caller runs ``main`` in a thread; one that did would need a ``contextvars.ContextVar`` here.
 - `def kind`: *No docstring.*
-- `def require_writer`: Refuse ``operation`` in a non-writer process, before it starts: ``PERMISSION_DENIED``, reason ``non_writer_process``. Without ``writes`` the operation takes the control lock (``ControlStore.control_lock``, the one opener); with it, the operation's purpose is the write ``writes`` names under ``.aew``, which is a writer's (review of #231, m7), and the refusal says so.
+- `def require_writer`: Refuse ``operation`` in a non-writer process, before it starts: ``PERMISSION_DENIED``, reason ``non_writer_process``. Without ``writes`` the operation takes the control lock (``ControlStore.control_lock``, the one opener); with it, the operation's purpose is the write ``writes`` names under ``.aew``, which is a writer's, and the refusal says so.
 
 ## `aew.profile`
 
 ```text
-Control-plane profiling ({id} plan §2.10): ``AEW_PROFILE=<file>`` records where each ``aew`` command spends its
+Control-plane profiling: ``AEW_PROFILE=<file>`` records where each ``aew`` command spends its
 time, as one JSON line per command appended to ``<file>``.
 
 Phases are exclusive (a nested phase's time is not counted in its parent):
@@ -502,13 +501,13 @@ Small shared helpers: time, hashing, YAML/frontmatter I/O, crash-safe file write
 - `def atomic_write`: Replace ``path`` so readers see either the old or the complete new content.
 - `def code_fence`: A Markdown code fence for ``content``: longer than any run of backticks in it, so no line of it can close the fence; three backticks when it holds no run of three. The one owner of the rule, for every block of generated or recorded text a pack fences (``knowledge.context``, ``maps.slices``).
 - `def create_exclusive`: Atomically publish a new immutable file; fail if ``path`` already exists.
-- `def decode_text`: Text given to AEW is UTF-8. A byte-order mark is honoured and removed: UTF-8's, which Windows PowerShell 5.1 writes for ``-Encoding utf8``, and UTF-16's, which it writes for ``>`` and ``Out-File``. Anything else that is not UTF-8 is refused: it is never decoded with a platform code page (found by the {id} step-8 live trials).
+- `def decode_text`: Text given to AEW is UTF-8. A byte-order mark is honoured and removed: UTF-8's, which Windows PowerShell 5.1 writes for ``-Encoding utf8``, and UTF-16's, which it writes for ``>`` and ``Out-File``. Anything else that is not UTF-8 is refused: it is never decoded with a platform code page.
 - `def dump_yaml`: ``data`` as YAML in AEW's layout; nesting deeper than :data:`YAML_MAX_DEPTH` is a ValidationFailed (reason :data:`YAML_TOO_DEEP`), raised before anything is written. ``source`` names the document in that refusal.
 - `def escape_display_controls`: Escape terminal and bidi controls while preserving tabs and line feeds.
 - `def fsync_dir`: Persist a directory entry change (rename/create). No-op on Windows.
 - `def glob_any`: *No docstring.*
 - `def glob_match`: Match a repo-relative POSIX path against a glob supporting ``**``.
-- `def load_yaml`: ``text`` as YAML, safely: a syntax error, or a nesting deeper than :data:`YAML_MAX_DEPTH` (reason :data:`YAML_TOO_DEEP`), is a ValidationFailed, never a crash. ``remedy`` ends that refusal: what to do instead, for a file whose remedy is not flattening it (review of #236, {id}). Every read in AEW passes the bound, the control store's own files included: their checksums keep out damage, not a writer (a same-account process, a worker on Windows, or a git checkout can write them and recompute the hash), so skipping the pass would turn a deep file into a process killed with no error (review of #236, {id}). The pass costs 28-43% of a parse, once per version of a file a process parses (once per CLI command; again after each commit for a long-lived reader): 39 ms at 50 units, 379 ms at 500 (control state, Windows, libyaml, 2026-10-23).
+- `def load_yaml`: ``text`` as YAML, safely: a syntax error, or a nesting deeper than :data:`YAML_MAX_DEPTH` (reason :data:`YAML_TOO_DEEP`), is a ValidationFailed, never a crash. ``remedy`` ends that refusal: what to do instead, for a file whose remedy is not flattening it. Every read in AEW passes the bound, the control store's own files included: their checksums keep out damage, not a writer (a same-account process, a worker on Windows, or a git checkout can write them and recompute the hash), so skipping the pass would turn a deep file into a process killed with no error. The pass costs 28-43% of a parse, once per version of a file a process parses (once per CLI command; again after each commit for a long-lived reader): 39 ms at 50 units, 379 ms at 500 (control state, Windows, libyaml).
 - `def parse_frontmatter`: *No docstring.*
 - `def read_text_input`: A ``--file``-style argument: a path, or ``-`` for stdin. Read once, as bytes (:func:`decode_text`).
 - `def read_yaml`: *No docstring.*
@@ -524,9 +523,9 @@ Small shared helpers: time, hashing, YAML/frontmatter I/O, crash-safe file write
 - `def utc_now`: *No docstring.*
 - `def utc_now_precise`: Return a UTC timestamp with six fractional digits for measured intervals.
 - `def write_temp`: A new temporary file in ``directory`` holding ``data``, fsynced. ``mkstemp`` creates it ``0600`` whatever the umask, so every file AEW publishes through it is owner-only (the store's files too, ``store.STORE_FILE_MODE``).
-- `def yaml_backend`: ``libyaml`` when PyYAML was built with it, else ``pure-python`` (``aew doctor`` reports it: {id} audit {id}).
+- `def yaml_backend`: ``libyaml`` when PyYAML was built with it, else ``pure-python`` (``aew doctor`` reports it).
 - `def yaml_too_deep`: The 1-based line where ``text`` first nests deeper than ``limit``, or None. It reads the event stream, which libyaml and PyYAML both parse without recursing, so it is safe on a document that composing would crash on. Call it before composing anything that may be hostile; a syntax error raises ``yaml.YAMLError`` as composing would. The bound is syntactic: an alias counts as a leaf, so the value composed may be deeper than ``limit``.
 
 ## Modules with no docstring
 
-- `aew.__main__`
+None.

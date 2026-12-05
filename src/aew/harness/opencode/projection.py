@@ -652,7 +652,7 @@ def lead_config(guide: str = "", *, contained: Mapping[str, Any] | None = None,
     contained), told how its quoted heredoc is written (:data:`POWERSHELL`). ``model`` (provider/model) is the
     Lead's model, which the pinned TUI takes no option for: it is the Lead agent's own ``model``, the one ``opencode
     debug agents`` resolves for it (2.2.6; a top-level ``model`` alone is not), and the top-level ``model`` too, which
-    the TUI's own choice of model reads (register E212). Without one OpenCode chooses, as before."""
+    the TUI's own choice of model reads. Without one OpenCode chooses, as before."""
     messaging = contract.MESSAGING in switches
     system = lead_system(switches, push_wake=push_wake, powershell=powershell and contained is None)
     system += f"\n{lead_contained_text(contained)}" if contained is not None else ""

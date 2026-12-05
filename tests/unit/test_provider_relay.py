@@ -419,7 +419,7 @@ def write_refreshing_store(db):
         with con:
             con.execute("CREATE TABLE credential (integration_id, method_id, active, time_updated, value)")
             value = json.dumps({"type": "oauth", "access": "synthetic-access", "expires": (time.time() + 3600) * 1000})
-            con.execute("INSERT INTO credential VALUES ('openai', 'chatgpt', 1, 1, ?)", (value,))
+            con.execute("INSERT INTO credential VALUES ('openai', 'chatgpt-token-sharing', 1, 1, ?)", (value,))
     finally:
         con.close()
 

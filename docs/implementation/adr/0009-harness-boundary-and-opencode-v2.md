@@ -2506,3 +2506,34 @@ what it was given; the limits are listed below.
   `test_row_7_fails_a_reviewers_layout_that_shows_its_units_records` and neighbours) and
   `tests/integration/test_independent_reads.py` (a scripted reviewer's and verifier's real runs, and a reviewer's
   own thread read and answered through its bridge while its unit's threads are withheld).
+
+## Amendment 2026-12-05 — the ChatGPT plan login goes to OpenAI's API (the 2.2.6 sign-in)
+
+This amends the refreshing-login paragraph of the contained Lead amendment (2026-10-25), the 2026-11-11 refreshing
+relay amendment, and the 2026-11-11 worker plan-login amendment. They were measured on OpenCode 2.0.18, and the
+2026-11-07 move to 2.2.6 did not revisit them.
+
+- **What changed in OpenCode.** OpenCode 2.2.6 replaced its ChatGPT login. "Sign in with ChatGPT" is now a token
+  sharing sign-in (method `chatgpt-token-sharing`). Its token is issued for, and its requests go to,
+  `https://api.openai.com/v1`, not the ChatGPT Codex backend (its ChatGPT provider plugin,
+  `packages/core/src/plugin/provider/chatgpt.ts` at v2.2.6; the same at v2.4.5). The facts AEW relies on are pinned in
+  `tests/fixtures/opencode/chatgpt-login-2.2.6.json`.
+- **What failed.** The relay still sent the plan login to `https://chatgpt.com/backend-api/codex`. A 2.2.6 login's
+  token is refused there with 401 `rejected_by_access_enforcement` / `no_matching_rule`, so a contained Lead on a
+  ChatGPT plan reached no model (measured on the Rocky 8 VM, 2026-12-05, from the Lead's `relay-requests.jsonl`).
+  The qualification and the tests used a fake upstream at AEW's own path, so they could not show it.
+- **The upstream.** `netns.REFRESHING_UPSTREAMS["openai"]` is `https://api.openai.com/v1`. The relay's path rule is
+  unchanged in kind: a target outside `/v1/` is refused 403 before anything is connected (in place of
+  `/backend-api/codex/`). `aew doctor`'s plan-login row lists models at `/v1/models`, as the plugin does, with no
+  `client_version`.
+- **The sign-in method.** The relay serves only a login of the pinned sign-in (`login.PLAN_METHODS`). A login of
+  another method, such as 2.0.18's `chatgpt-browser`, carries a token this upstream refuses. It is never relayed: the
+  Lead's start line says so and names `opencode auth login openai`, the relay's resolver refuses it 401 with cause
+  `method_changed` and connects nothing, and a worker's plan login is refused at launch (`plan_login_method_changed`).
+- **The rows AEW writes.** The worker's and the Lead's own synthetic login rows carry the pinned method, so the
+  OpenCode inside treats them as its ChatGPT login: its own session headers, its model list and its summary
+  compaction apply. The provider-level `baseURL` still takes every request to the relay (measured, as before). The
+  `chatgpt-account-id` header stays a header the grant alone sets; a token sharing login stores no account id, so
+  none is sent.
+- **A version bump re-reads the plugin.** A move of the pin checks the plugin's method and base against the fixture,
+  and a new fixture names the version.

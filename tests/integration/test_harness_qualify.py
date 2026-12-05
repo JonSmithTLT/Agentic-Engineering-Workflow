@@ -75,7 +75,7 @@ def test_worker_plan_qualification_wires_the_fake_upstream_and_records_no_creden
         with closing(sqlite3.connect(login.db_path(child_env))) as con:
             sentinel = json.loads(con.execute("SELECT value FROM credential").fetchone()[0])["access"]
         url = urlsplit(base)
-        path = "/v1/responses" if mode == "refused" else url.path + "/responses"
+        path = "/backend-api/codex/responses" if mode == "refused" else url.path + "/responses"
         for _ in range(2):
             with closing(http.client.HTTPConnection(url.hostname, url.port, timeout=5)) as conn:
                 conn.request("POST", path, '{"input":"test","tools":[{"type":"function","name":"read"}]}',
@@ -137,7 +137,7 @@ def test_worker_plan_qualification_wires_the_fake_upstream_and_records_no_creden
         return
     assert calls == 2
     assert fact["authorization_substituted"] and fact["account_id_substituted"]
-    assert fact["paths"] == ["/backend-api/codex/responses"]
+    assert fact["paths"] == ["/v1/responses"]
     if mode == "no-retry-request":
         assert outcome.status == core.FAIL and not fact["saw_503"]
         assert outcome.notes == ["The relay did not deliver exactly one retryable credential 503"]
@@ -200,7 +200,7 @@ def test_worker_plan_turn_rejects_an_unusable_catalog_entry(tmp_path, monkeypatc
     monkeypatch.setattr(OC, "TURN_S", 1)
     monkeypatch.setattr(OC, "serve", serve)
     ctx = core.Context(tmp_path / "unused", tmp_path, {}, OC.C.TESTED_VERSIONS[0])
-    assert worker_plan._turn(OC, ctx, {}, "http://127.0.0.1:1/backend-api/codex") == (expected, [])
+    assert worker_plan._turn(OC, ctx, {}, "http://127.0.0.1:1/v1") == (expected, [])
 
 
 # ------------------------------------------------------------------------------------------------- the stub pack

@@ -15,7 +15,7 @@ from typing import Any
 from aew.errors import AEWError
 from aew.harness import containment, runlog
 from aew.harness.containment import netns, relay
-from aew.harness.opencode import capabilities, lead, login
+from aew.harness.opencode import lead, login
 from aew.harness.opencode.client import UnixConnection
 
 
@@ -41,10 +41,7 @@ def request(network: netns.RunNetwork, provider: str, *, route: str, source: str
             headers["x-goog-api-key"] = token
         else:
             headers["Authorization"] = f"Bearer {token}"
-    path = service.upstream.path + "/models"
-    # The ChatGPT backend requires a client_version on its models listing.
-    if provider in network.login_sentinels and provider == "openai":
-        path += f"?client_version={capabilities.TESTED_VERSIONS[0]}"
+    path = service.upstream.path + "/models"  # a plan login's too: the pinned OpenCode lists its models there
     label = f"{source}, GET models through the relay"
     timeout = min(relay.HEAD_TIMEOUT, until - time.monotonic())
     if timeout <= 0:

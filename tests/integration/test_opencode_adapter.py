@@ -80,14 +80,14 @@ def test_plan_worker_uses_a_synthetic_store_through_the_fake_upstream(lab, tmp_p
 
     access = "synthetic-plan-worker-access-1111"
     home = lead_session.synthetic_home(tmp_path / "operator", oauth={"openai": {
-        "type": "oauth", "methodID": "chatgpt-browser", "access": access, "refresh": "synthetic-refresh",
+        "type": "oauth", "methodID": "chatgpt-token-sharing", "access": access, "refresh": "synthetic-refresh",
         "expires": int((time.time() + 86400 * 5) * 1000), "metadata": {"accountID": "synthetic-account"},
     }})
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("OPENCODE_DB", str(home / ".local/share/opencode/opencode.db"))
     monkeypatch.setenv("AEW_OPENCODE_BIN", lab.env["AEW_OPENCODE_BIN"])
     monkeypatch.setenv("OPENAI_API_KEY", PROVIDER_SECRET)
-    fake_target = lab.provider.url.removesuffix("/v1") + "/backend-api/codex"
+    fake_target = lab.provider.url.removesuffix("/v1") + "/v1"
     monkeypatch.setitem(netns.REFRESHING_UPSTREAMS, "openai", fake_target)
     monkeypatch.setattr(capabilities, "PLAN_LOGIN_QUALIFIED_VERSIONS", TESTED_VERSIONS)
     lab_policy = load_yaml((lab.aew_root / "policy/execution.yaml").read_text(encoding="utf-8"))
@@ -133,7 +133,7 @@ def test_renewing_and_relaunching_the_printed_invocation_clears_the_steering_sto
     from aew.harness.opencode import login
 
     def oauth(hours):
-        return {"type": "oauth", "methodID": "chatgpt-browser", "access": "synthetic-plan-renewal",
+        return {"type": "oauth", "methodID": "chatgpt-token-sharing", "access": "synthetic-plan-renewal",
                 "refresh": "synthetic-no-refresh", "expires": int((time.time() + hours * 3600) * 1000)}
 
     home = lead_session.synthetic_home(tmp_path / "operator", oauth={"openai": oauth(120)})

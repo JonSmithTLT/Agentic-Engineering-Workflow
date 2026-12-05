@@ -228,7 +228,7 @@ Connector = Callable[[str, int, float], socket.socket]
 Grant = tuple[Mapping[str, str], Mapping[str, str]]
 
 
-CredentialCause = Literal["expired", "kind_changed", "unknown_shape", "missing", "unreadable"]
+CredentialCause = Literal["expired", "kind_changed", "method_changed", "unknown_shape", "missing", "unreadable"]
 
 
 class Unavailable(Exception):

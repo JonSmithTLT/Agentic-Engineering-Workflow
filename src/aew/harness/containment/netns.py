@@ -81,11 +81,14 @@ FIRST_USE_LINE = ("AEW needs a provider key and a paid model: name the key's var
 # engine's ``require_launchable`` and the supervisor's ``_contain``), and a contained Lead with no provider relayed
 # (``lead.ContainedLead.require_provider``).
 PROVIDER_KEY_MISSING = "provider_key_missing"
-# A refreshing (OAuth) login's own upstream, by provider id, where it differs from the provider's API: OpenCode
-# 2.0.18's ChatGPT login moves openai's requests here (its `model.request` hook; read in the bundle, and the relay
-# reached through the provider-level baseURL alone, measured on the Rocky VM, 2026-10-25). The contained Lead relays
-# the stored login's access token as it is, never refreshing it (the designer's addendum 1 to the CS-4 hand-off).
-REFRESHING_UPSTREAMS = {"openai": "https://chatgpt.com/backend-api/codex"}
+# A refreshing (OAuth) login's own upstream, by provider id: where the pinned OpenCode sends that login's requests.
+# OpenCode 2.2.6's ChatGPT sign-in (:data:`login.PLAN_METHODS`) issues a token for, and sends it to, OpenAI's API
+# (its ChatGPT provider plugin's `resource` and `baseURL`, packages/core/src/plugin/provider/chatgpt.ts at v2.2.6, the
+# same at v2.4.5); the ChatGPT Codex backend that 2.0.18's login used rejects that token 401
+# (`rejected_by_access_enforcement`, measured on the Rocky VM, 2026-12-05). The provider-level baseURL alone takes the
+# login's requests to the relay. The contained Lead relays the stored login's access token as it is, never refreshing
+# it (the designer's addendum 1 to the CS-4 hand-off).
+REFRESHING_UPSTREAMS = {"openai": "https://api.openai.com/v1"}
 # The contained Lead's relays, one per provider, on loopback ports inside from here up (4100-4102 are the workers').
 LEAD_RELAY_PORT = 4111
 PROXY_NAMES = frozenset({*agentenv.PROXY_VARS, "NO_PROXY"})
@@ -178,6 +181,9 @@ def check_plan_login(profile: Mapping[str, Any], policy: Mapping[str, Any] | Non
     if entry.kind != "oauth" or not entry.secret or entry.expires is None:
         raise HarnessIncompatible(f"{label}, but your stored {provider} login has a shape AEW doesn't read. "
                                   f"Log in again at your own terminal. {use_key}", reason="plan_login_unknown_shape")
+    if (issue := login.plan_method_issue(entry)) is not None:
+        raise HarnessIncompatible(f"{label}, but your stored {provider} login {issue}. {use_key}",
+                                  reason="plan_login_method_changed")
     remaining = entry.expires / 1000 - time.time()
     deadline = profile.get("deadline_s")
     minimum = deadline + login.EXPIRY_MARGIN_S if deadline is not None else max(

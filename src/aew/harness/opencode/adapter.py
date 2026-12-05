@@ -615,12 +615,13 @@ class OpenCodeAdapter(HarnessAdapter):
                         finally:
                             temp.unlink(missing_ok=True)
                     now = int(time.time() * 1000)
-                    value = {"type": "oauth", "methodID": "chatgpt-browser", "access": sentinel,
+                    method = login.PLAN_METHODS[provider]
+                    value = {"type": "oauth", "methodID": method, "access": sentinel,
                              "refresh": login.RELAY_NO_REFRESH, "expires": now + 365 * 86400 * 1000,
-                             "metadata": {"accountID": "aew-relay-placeholder"}}
+                             "metadata": {}}
                     with con:
                         con.execute(login.CREDENTIAL_INSERT, (f"cred_aew_{provider}", provider, "AEW relay",
-                                    json.dumps(value), "chatgpt-browser", 1, now, now))
+                                    json.dumps(value), method, 1, now, now))
         except (OSError, sqlite3.Error, subprocess.SubprocessError, LockTimeout, ContainmentUnavailable):
             raise HarnessIncompatible("OpenCode could not prepare the private plan login seed",
                                       reason="plan_login_seed") from None

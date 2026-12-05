@@ -1766,7 +1766,6 @@ None.
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
 - `aew.harness.model_list`
-- `aew.harness.opencode.capabilities`
 - `aew.harness.opencode.client`
 - `aew.harness.opencode.lead`
 - `aew.harness.opencode.login`

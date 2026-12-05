@@ -608,6 +608,66 @@
    "sha256": "dd86c30ac0a0048fd0e4fd517c8efdb367dbce4d61c410edc4bae8d4f6d6de62"
   },
   {
+   "path": "A-59/SSC-POSITION.md",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-59",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/ssc-r4/SSC-POSITION.md",
+   "source-sha256": "53c5ed970d8ce7ab626441fdb00e627da03cc0ba564aedbf2cda3fc20ec0fb70",
+   "edits-sha256": "02255ffe9e2272be8a589a4f4e88257bacaefead2ab6500a23f7fe453caa3d32",
+   "header": true,
+   "sha256": "1c20e72cfec1c965775d59837097d6493f8e3ce46c1729fe6536b10576ed2338"
+  },
+  {
+   "path": "A-60/PLA-POSITION.md",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-60",
+   "source": "30-stages/STG-35-plan-acceptance/adopted/pla-r4/PLA-POSITION.md",
+   "source-sha256": "d6a5a8a97b02be7632f666957a98d26b716609b1eaca650c6c50249780c5a250",
+   "edits-sha256": "ac6d098ba4f80b15dc0247c0d733395350f5942abc77fcf20915a90ede04a06e",
+   "header": true,
+   "sha256": "900816c5c5bd805365903a620735b32dd92a8f4f90662461df5f888c6660aebc"
+  },
+  {
+   "path": "A-61/HAS-POSITION.md",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-61",
+   "source": "30-stages/STG-36-host-assessor/adopted/has-r4/HAS-POSITION.md",
+   "source-sha256": "bbaa4b69edb312d0366c01da812b69f3f9e15c16fea11899df8b5bfae0b2c3ca",
+   "edits-sha256": "32ae372e3e53385addedc52f70d11e0f7ee3fd3e3c7cff392f359ae5debb10fe",
+   "header": true,
+   "sha256": "c502c24d120f4e2d390445e1f32f85cfe1817ed5a75953be8835c6b4cadc780d"
+  },
+  {
+   "path": "A-62/O01-0.10-NOTES.md",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-62",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/O01-0.10-NOTES.md",
+   "source-sha256": "051cbbc28938bc5ccf6b36bcba58d97fe1437c770905628eac2d60cedb7b3341",
+   "edits-sha256": "none",
+   "header": true,
+   "sha256": "bf82f41c93b678583b63c032d7ad3d472c9e93f08e1a2f7764aea7e669413f77"
+  },
+  {
+   "path": "A-62/action-registry-0.10.json",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-62",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/wire/action-registry-0.10.json",
+   "source-sha256": "15411e8319fc5aa338c9ce758d1cd903c5e8129cd4fe14f15659c33b5071ecb6",
+   "edits-sha256": "none",
+   "header": false,
+   "sha256": "15411e8319fc5aa338c9ce758d1cd903c5e8129cd4fe14f15659c33b5071ecb6"
+  },
+  {
+   "path": "A-62/refusal-reasons-0.10.json",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-62",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/wire/refusal-reasons-0.10.json",
+   "source-sha256": "9da9b7064fbf5abc608cd26abba251bac39c9d00409c7bb7d734e6b1610a2887",
+   "edits-sha256": "none",
+   "header": false,
+   "sha256": "9da9b7064fbf5abc608cd26abba251bac39c9d00409c7bb7d734e6b1610a2887"
+  },
+  {
    "path": "A-25/aew-d01-read-v0.3.4-FULL.schema.json",
    "generated": "do not edit; regenerated from the adopted design text (see README.md)",
    "position": "A-25",
@@ -628,24 +688,24 @@
    "sha256": "c5900baee2db33a1d87507d862d99da7c15b9c5b228f9feba70f6e24ea39e9b2"
   },
   {
-   "path": "A-43/o01-command-0.9.schema.json",
+   "path": "A-62/o01-command-0.10.schema.json",
    "generated": "do not edit; regenerated from the adopted design text (see README.md)",
-   "position": "A-43",
-   "source": "30-stages/STG-19-I7-research-links-and-mission-wire/adopted/o01-0.9-i7/wire/o01-command-0.9.schema.json",
-   "source-sha256": "30c5b30b7e10be0576dad071da223d79e075eebedef1beb2b1e30a2a96841009",
+   "position": "A-62",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/wire/o01-command-0.10.schema.json",
+   "source-sha256": "2fe7c656f2d424d39de626c75988febefc041e61dab2b34c944244cb1d2ca57e",
    "edits-sha256": "none",
    "header": false,
-   "sha256": "30c5b30b7e10be0576dad071da223d79e075eebedef1beb2b1e30a2a96841009"
+   "sha256": "2fe7c656f2d424d39de626c75988febefc041e61dab2b34c944244cb1d2ca57e"
   },
   {
-   "path": "A-43/openapi-o01-0.9.yaml",
+   "path": "A-62/openapi-o01-0.10.yaml",
    "generated": "do not edit; regenerated from the adopted design text (see README.md)",
-   "position": "A-43",
-   "source": "30-stages/STG-19-I7-research-links-and-mission-wire/adopted/o01-0.9-i7/wire/openapi-o01-0.9.yaml",
-   "source-sha256": "b6118af8e366029c551181fbcb6a14af51fdc22e3a46102d9bcad5d85c58a11d",
+   "position": "A-62",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/wire/openapi-o01-0.10.yaml",
+   "source-sha256": "c6defba71436a31c449e970bdc086a72015ddb187fdce273798572e49ace06cf",
    "edits-sha256": "none",
    "header": true,
-   "sha256": "e37accf207e3fb734ecad0c5ecce9733cbcaae25cebcf7ac6a4aea3fc91ad1f1"
+   "sha256": "198e33ef2764132c7efbaf1e2865617f6177f6f9517e138a4ba8703721213495"
   }
  ]
 }

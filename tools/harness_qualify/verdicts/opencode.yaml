@@ -125,3 +125,55 @@ versions:
         verdict: ignore
         reason: 'It loads only well-known sources already stored, and a run''s private state starts with none. Its manifest could carry `remote_config`, so a stored source would need a verdict first.'
         row: null
+  '2.4.5':
+    rules: As for 2.2.6. Covers what 2.2.7 to 2.4.5 added that AEW's projection, adapter, relay or containment meets;
+      a feature no AEW role reaches and no default opens is not listed.
+    verdicts:
+      - feature: 'Messaging behaviour qualification'
+        verdict: 'consume'
+        reason: 'All ten checks the 2.2.6 re-evaluation selected pass on 2.4.5 directly, under the amended predicate, with no re-evaluation; messaging-2.4.5.json is qualifier-generated. The wait binding''s process observation changed (see the shell timeout verdict). Windows runtime is NOT RUN and the capability stays GAP there.'
+        row: 'E175'
+      - feature: 'Shell commands past their timeout move to the background (2.3.1)'
+        verdict: 'hold'
+        reason: 'Measured: the call ends at the foreground timeout, but the command and its shell keep running (2.2.6: both ended), and 2.3.1 removed the switch that turned it off. Nothing outlives the run, since its process tree dies with it; what a still-running command means for the wait binding and a worker''s evidence is the designer''s to rule before the pin merges.'
+        row: 'E407'
+      - feature: '`CLAUDE.md` and `~/.claude/CLAUDE.md` read where a project has no `AGENTS.md` (2.3.1)'
+        verdict: 'deny'
+        reason: 'Measured: the home file reaches every session''s model request with the compatibility plugin off. It is the operator''s own text, which AEW never hands a run. `OPENCODE_DISABLE_CLAUDE_CODE` and `_PROMPT` are set for every OpenCode AEW starts; containment also hides `~/.claude`.'
+        row: 'E199'
+      - feature: 'Automations (2.4.0; `automations`, on by default)'
+        verdict: 'deny'
+        reason: 'An agent could schedule prompts, scripts or shell commands that outlive its turn. AEW owns when work runs. Set off in every projection.'
+        row: 'E199'
+      - feature: '`experimental.video_generate` and `generate_video` (2.4.0)'
+        verdict: 'deny'
+        reason: 'A background media tool no AEW role needs, closed like `image_generate`.'
+        row: 'E199'
+      - feature: 'Background subagents (2.3.0)'
+        verdict: 'ignore'
+        reason: 'AEW denies `subagent` in every projection (projection.ALWAYS_DENIED), so no role can start one.'
+        row: null
+      - feature: 'Managed policy actions `experimental.tool.auto` and `experimental.permission.save` (2.4.4)'
+        verdict: 'hold'
+        reason: 'Only ever an extra layer. Adopting one needs Codex to declare it too.'
+        row: 'E202'
+      - feature: 'Embedded ripgrep 16.0.0 (2.4.5)'
+        verdict: 'adopt'
+        reason: 'AEW''s shipped ripgrep moves to 16.0.0, the version 2.4.5 was built against; its x86_64 executable is byte-identical to the one 2.4.5 embeds. An `rg` on PATH still comes first in 2.4.5''s lookup, so a contained context runs AEW''s copy.'
+        row: null
+      - feature: 'gzip request bodies to OpenCode''s own endpoints (2.4.3)'
+        verdict: 'ignore'
+        reason: 'Read in the 2.4.5 bundle: only the `opencode` and `opencode-go` providers compress, and only for an `https://*.opencode.ai` base URL. AEW''s relay projection re-addresses a relayed provider to loopback http, so the relay never receives a compressed model call (it would refuse one, BODY_UNREADABLE).'
+        row: null
+      - feature: '`/api/agent` and other listings no longer wait for plugins (2.2.7, 2.4.0)'
+        verdict: 'ignore'
+        reason: 'The adapter''s 503 handling stays; it is no longer reached on those listings. AEW''s projection loads no plugin, and the conformance suite passes.'
+        row: null
+      - feature: 'Plugin auto-update (2.4.0)'
+        verdict: 'ignore'
+        reason: 'AEW''s projection loads no plugin and turns the compatibility plugin off, and `OPENCODE_DISABLE_AUTOUPDATE` is set.'
+        row: null
+      - feature: 'TUI `-p` (short `--prompt`) and `opencode machine` (2.4.4, 2.4.5)'
+        verdict: 'ignore'
+        reason: 'Recorded in tui-argv-2.4.5.json. The TUI still takes no model option, so the Lead''s model stays in its configuration.'
+        row: null

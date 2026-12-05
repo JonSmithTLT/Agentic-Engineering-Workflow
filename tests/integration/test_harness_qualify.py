@@ -795,7 +795,7 @@ def test_messaging_checks_fail_scripted_server_payload_and_admission_violations(
         assert result.facts["observation.prompt_identity"]["steer.admitted_created_time_preserved"] is False
 
 
-def test_messaging_semantics_render_pin_and_diff_without_overwriting_unrelated_fixtures(tmp_path):
+def test_messaging_semantics_render_pin_and_diff_without_overwriting_unrelated_fixtures(tmp_path, at_the_2_2_6_pin):
     fixtures = tmp_path / "fixtures"
     shutil.copytree(FIXTURES, fixtures)
     pack = OC.OpenCodePack(fixtures, platform="linux")
@@ -866,6 +866,17 @@ def test_the_corrected_linux_record_preserves_the_post_admission_response_contra
     assert not any(word in raw.decode() for word in ("/home/", "/mnt/", "C:\\Users", "AEW-plans", "AEW-reviews"))
 
 
+@pytest.fixture
+def at_the_2_2_6_pin(monkeypatch):
+    """The retained 2.2.6 messaging records, re-evaluated and rendered as they were made: with 2.2.6 as the pin, which
+    the pack reads when it is made (the 2.4.5 bump moved the pin; the records and their pin stay 2.2.6's), and without
+    the two keys the 2.4.5 bump closes, which 2.2.6 does not serve, so its API reads as it did when they were made."""
+    monkeypatch.setattr(OC.C, "TESTED_VERSIONS", ("2.2.6",))
+    info = {k: v for k, v in OC.C.REQUIRED_FIELDS["Config.InfoEncoded"].items()
+            if k not in ("automations", "experimental.video_generate")}
+    monkeypatch.setitem(OC.C.REQUIRED_FIELDS, "Config.InfoEncoded", info)
+
+
 def reevaluated(doc=None):
     from harness_qualify import reevaluate
 
@@ -874,7 +885,7 @@ def reevaluated(doc=None):
                                pack=OC.OpenCodePack(FIXTURES, platform="linux"), evaluator_revision="offline-test")
 
 
-def test_retained_reevaluation_and_semantic_pin_are_exact_qualifier_output(tmp_path):
+def test_retained_reevaluation_and_semantic_pin_are_exact_qualifier_output(tmp_path, at_the_2_2_6_pin):
     from harness_qualify import reevaluate
 
     published = json.loads((FIXTURES / "messaging-2.2.6-linux-reevaluated.json").read_bytes())
@@ -1032,7 +1043,7 @@ def test_offline_cli_refuses_an_import_from_another_checkout_before_writing(tmp_
     assert not out.exists()
 
 
-def test_messaging_pins_are_platform_scoped_and_live_render_always_keeps_the_tag(tmp_path):
+def test_messaging_pins_are_platform_scoped_and_live_render_always_keeps_the_tag(tmp_path, at_the_2_2_6_pin):
     fixtures = tmp_path / "fixtures"
     shutil.copytree(FIXTURES, fixtures)
     linux = OC.OpenCodePack(fixtures, platform="linux")
@@ -1073,7 +1084,7 @@ def test_replay_refuses_a_record_outside_the_ruled_platform_provenance_or_select
         reevaluated(source)
 
 
-def test_offline_cli_generates_only_the_messaging_pin_and_calls_no_runtime(tmp_path, monkeypatch):
+def test_offline_cli_generates_only_the_messaging_pin_and_calls_no_runtime(tmp_path, monkeypatch, at_the_2_2_6_pin):
     import hashlib
 
     from harness_qualify import reevaluate

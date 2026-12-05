@@ -5,10 +5,12 @@ shipped records are this module's text: read-only, changed only by a reviewed AE
 override a shipped record of the same name (:mod:`.store` holds them, :mod:`.ops` writes them).
 
 The first shipped record is ripgrep, the base bundle's first member. Its
-version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH, so the harness gets the ripgrep
-it was built against. Its payloads are the release's own archives
-(https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0): each archive matched the ``.sha256`` file the release
-publishes beside it, and the executable's digest was taken from the archive before anything ran. x86_64 Linux takes
+version is the one the pinned OpenCode was built against: 2.0.18 to 2.2.6 downloaded 15.1.0 when no ``rg`` was on their
+PATH, and 2.4.5 embeds 16.0.0, whose x86_64 executable is this record's musl one, byte for byte (the same sha256; the
+2.4.5 bump, 2026-12-05). An ``rg`` on PATH still comes first in 2.4.5's lookup, so a contained context gets this one.
+Its payloads are the release's own archives (https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0): each
+archive matched the ``.sha256`` file the release publishes beside it, and the executable's digest was taken from the
+archive before anything ran. x86_64 Linux takes
 the static musl build, which runs on the Rocky 8 family (glibc 2.28); aarch64 Linux takes the release's GNU build, the
 one OpenCode takes. It is needed: OpenCode's glob and grep tools run it, so its search fails without it.
 
@@ -61,31 +63,31 @@ providers:
     needed: true
     degrades: "OpenCode's search: its glob and grep tools fail without it"
     needs: {network: false, credentials: false, providers: []}
-    version: 15.1.0
+    version: 16.0.0
     payloads:
       linux-x86_64:
-        source: https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz
-        archive_sha256: 1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599
-        archive_size: 2263077
-        member: ripgrep-15.1.0-x86_64-unknown-linux-musl/rg
-        sha256: ebeaf56f8a25e102e9419933423738b3a2a613a444fd749d695e15eba53f71f2
-        size: 5445512
+        source: https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz
+        archive_sha256: 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0
+        archive_size: 2230229
+        member: ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
+        sha256: a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613
+        size: 5220648
       linux-aarch64:
-        source: https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-aarch64-unknown-linux-gnu.tar.gz
-        archive_sha256: 2b661c6ef508e902f388e9098d9c4c5aca72c87b55922d94abdba830b4dc885e
-        archive_size: 1869959
-        member: ripgrep-15.1.0-aarch64-unknown-linux-gnu/rg
-        sha256: 968cabe8efed72fd8fd482cb76b6084fcb695fc5293af7fb62296b02f487fb69
-        size: 4543848
+        source: https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-unknown-linux-gnu.tar.gz
+        archive_sha256: 0b0bddcfaf42be1f3c56bf929d70defd1a2d96f2577aecbd7029a3734ddb4740
+        archive_size: 1857628
+        member: ripgrep-16.0.0-aarch64-unknown-linux-gnu/rg
+        sha256: f27e3e91d65cb9c31bbc607444a9d315ad5657ac4f2794991832d5d1f9e8b2f7
+        size: 4400648
       windows-x86_64:
-        source: https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-pc-windows-msvc.zip
-        archive_sha256: 124510b94b6baa3380d051fdf4650eaa80a302c876d611e9dba0b2e18d87493a
-        archive_size: 1810687
-        member: ripgrep-15.1.0-x86_64-pc-windows-msvc/rg.exe
-        sha256: decdd4992f3f1b9a5ef9898f1b40ab16886d579d6516b4efd3d5eaa19364e408
-        size: 4266496
+        source: https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip
+        archive_sha256: f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931
+        archive_size: 1782487
+        member: ripgrep-16.0.0-x86_64-pc-windows-msvc/rg.exe
+        sha256: a140ac0ec5346e6aa59e13bdb09f001237632bafcede54c13b885e08efcecf64
+        size: 4074496
     health:
-      version: {args: [--version], expect: ripgrep 15.1.0}
+      version: {args: [--version], expect: ripgrep 16.0.0}
       fixture:
         files: {fixture.txt: "needle one\\nhay\\nneedle two needle\\n"}
         args: [--no-config, --count-matches, --fixed-strings, needle, fixture.txt]

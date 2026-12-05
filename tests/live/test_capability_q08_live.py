@@ -39,6 +39,8 @@ from aew.harness.containment import layout as L
 from aew.harness.opencode import adapter, projection
 from aew.harness.opencode.client import Server
 
+RG_VERSION = records.shipped()["ripgrep"]["version"]  # the shipped record owns it
+
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux") or shutil.which("bwrap") is None
     or (not os.environ.get(adapter.BIN_ENV) and adapter.default_binary() is None),
@@ -197,12 +199,12 @@ def test_the_operators_check_fetches_the_real_archive_and_aews_pinned_ripgrep_se
     monkeypatch.setattr(P, "fetch", lambda _p: pytest.fail("a launch fetched"))
     got = _search(tmp_path, row, monkeypatch, _path_without_rg(tmp_path))
     tool = got["label"]["self_test"]["tools"]["ripgrep"]
-    assert tool["served"] == status.AEW_COPY and tool["tried"][0]["version"].startswith("ripgrep 15.1.0"), tool
+    assert tool["served"] == status.AEW_COPY and tool["tried"][0]["version"].startswith(f"ripgrep {RG_VERSION}"), tool
     assert Path(got["layout"].tools_first, "rg").resolve() == Path(tool["path"])
     assert [e["path"] for e in got["found"]["data"]] == ["needle.txt"], got
     _nothing_was_downloaded(got, row)
     cap = next(c for c in ops.listing()["capabilities"] if c["id"] == "EXACT_CODE_SEARCH")
-    assert cap["observed_status"] == status.FUNCTIONAL_ONLY and cap["pinned"] is True and cap["version"] == "15.1.0"
+    assert cap["observed_status"] == status.FUNCTIONAL_ONLY and cap["pinned"] is True and cap["version"] == RG_VERSION
     assert cap["limitations"] == [] and store.read()["checks"]["aew:ripgrep"]["where"] == status.IN_SANDBOX
 
 

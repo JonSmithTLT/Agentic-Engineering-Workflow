@@ -482,8 +482,16 @@ def check_live_usage_citations(ctx: Context, fixtures: Path, pinned: str) -> Out
     return Outcome(FAIL if missing else PASS, {"live_usage.bundle_identifiers": found}, notes)
 
 
+# Where a build names the ripgrep it was built against. To 2.2.6 a literal download URL; from 2.4.5 (which embeds the
+# executable and downloads only where it has none) the version is a variable beside the platform table the URL is built
+# from (read in the 2.4.5 bundle, the bump, 2026-12-05).
+RIPGREP_VERSION_PATTERNS = (rb"ripgrep/releases/download/(\d+\.\d+\.\d+)/",
+                            rb'="(\d+\.\d+\.\d+)",[\w$]+=\{"arm64-darwin":\{platform:"aarch64-apple-darwin"')
+
+
 def check_ripgrep(ctx: Context) -> Outcome:
-    versions = sorted({m.decode() for m in re.findall(rb"ripgrep/releases/download/(\d+\.\d+\.\d+)/", _bundle(ctx))})
+    bundle = _bundle(ctx)
+    versions = sorted({m.decode() for pattern in RIPGREP_VERSION_PATTERNS for m in re.findall(pattern, bundle)})
     return Outcome(PASS if len(versions) == 1 else FAIL, {"ripgrep.download_version": versions},
                    [] if len(versions) == 1 else [f"download versions found: {versions}"])
 
@@ -601,7 +609,7 @@ class OpenCodePack:
                   depth=CITATION, says="every bundled-code identifier probe P1 cites is in this binary",
                   measures=("live_usage.bundle_identifiers",)),
             Check("ripgrep.download", check_ripgrep, depth=CITATION,
-                  says="the ripgrep version OpenCode downloads when none is on PATH",
+                  says="the ripgrep version OpenCode was built against (it downloads or embeds it)",
                   measures=("ripgrep.download_version",)),
         ]
         # The live lane's driver cannot drive some actions (``harness_conformance``'s "cannot drive" skip): its

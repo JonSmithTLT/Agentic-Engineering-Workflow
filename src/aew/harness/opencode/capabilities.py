@@ -12,19 +12,27 @@ from dataclasses import dataclass
 from typing import Any
 
 SUPPORTED_MAJOR = 2
-TESTED_VERSIONS = ("2.2.6",)
+TESTED_VERSIONS = ("2.4.5",)
 # Adoption stays closed until the separate keyless worker route qualification records a pinned version.
 PLAN_LOGIN_QUALIFIED_VERSIONS: tuple[str, ...] = ()
 # The scripted Lead probe checks the binary before executing it. Frozen eval pins are separate.
 LEAD_PROBE_LINUX_X64_SHA256 = {
     "2.2.6": "50503d24577fa4117a7c95ee85b2cd679606a87eacf20ca54ed5db5c9e1cf895",
+    "2.4.5": "2447043d446e3de367d76f2b9b46983d317c53ec058e020178b13ec096c02181",
 }
 # The switches every OpenCode AEW starts gets, set last in its environment so nothing merged before them changes them:
 # project configuration off, by both of the names OpenCode reads for it (2.2.6 reads
 # ``OPENCODE_CONFIG_PROJECT_DISABLE`` first, then ``OPENCODE_DISABLE_PROJECT_CONFIG``; register E35), and no
 # self-update. The one owner of these names: the adapter, the Lead and the projection's report derive them from here.
 PROJECT_CONFIG_SWITCHES = ("OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG")
-FIXED_SWITCHES = {**dict.fromkeys(PROJECT_CONFIG_SWITCHES, "1"), "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+# From 2.3.1 OpenCode reads ``CLAUDE.md`` again where a project has no ``AGENTS.md``, and falls back to the user's own
+# ``~/.claude/CLAUDE.md``: measured on 2.4.5 (the bump, 2026-12-05), the home file reaches every session's model
+# request with the compatibility plugin off, and ``OPENCODE_DISABLE_CLAUDE_CODE`` stops it. Containment hides
+# ``~/.claude``, but an uncontained run (Windows, ``allow_weaker``) does not, so both of the names its release notes
+# give are set for every OpenCode AEW starts.
+CLAUDE_CODE_SWITCHES = ("OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT")
+FIXED_SWITCHES = {**dict.fromkeys(PROJECT_CONFIG_SWITCHES, "1"), **dict.fromkeys(CLAUDE_CODE_SWITCHES, "1"),
+                  "OPENCODE_DISABLE_AUTOUPDATE": "1"}
 
 
 def cli_version(stdout: str) -> str:
@@ -91,13 +99,15 @@ REQUIRED_FIELDS: dict[str, dict[str, str]] = {
     "Permission.Rule": {"action": S, "resource": S, "effect": S},
     # `experimental.policies` carries the Lead's provider deny (projection.LEAD_DENIED_PROVIDERS): a release that
     # respells it fails closed at a worker's launch, which probes this schema; the Lead's TUI is not probed.
-    # `warming` and `experimental.image_generate` are the defaults every projection closes (projection.CLOSED), and
+    # `warming`, `automations`, `experimental.image_generate` and `experimental.video_generate` are the defaults every
+    # projection closes (projection.CLOSED, CLOSED_EXPERIMENTAL), and
     # `pool` the Lead's MCP server's: a release that respells one fails closed rather than leaving it open. `model`
     # names the Lead's model, which the pinned TUI takes no option for (lead.tui_args).
     "Config.InfoEncoded": {"agents": O, "plugins": A, "snapshots": B, "update": S, "share": S, "lsp": B,
                            "formatter": B, "default_agent": S, "permissions": A, "commands": O, "mcp": O,
                            "mcp.servers": O, "experimental": O, "experimental.policies": A, "warming": B,
-                           "experimental.image_generate": B, "model": S},
+                           "automations": B, "experimental.image_generate": B, "experimental.video_generate": B,
+                           "model": S},
     # The Lead's typed surface (F15.1): a release that respells local MCP servers fails closed at launch. Its
     # `environment` pins the server's import path to the projecting `aew` (E180).
     "Mcp.LocalConfigEncoded": {"type": S, "command": A, "codemode": B, "environment": O, "pool": B},

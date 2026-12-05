@@ -340,15 +340,19 @@ def test_a_slow_model_catalog_is_waited_for(lab, tmp_path):
     assert lab.record(run)["launch"]["health"]["catalog_wait_s"] >= 2.5
 
 
-@pytest.mark.parametrize("package, semantics", [(opencode_adapter.ZEN_RESPONSES, "disjoint"),
-                                                 ("@opencode/ai/providers/anthropic", "unknown")],
-                         ids=["zen-responses", "zen-anthropic"])
-def test_a_zen_models_route_is_read_from_the_servers_catalog_for_its_usage(lab, tmp_path, package, semantics):
+@pytest.mark.parametrize("package, version, semantics", [
+    (opencode_adapter.ZEN_RESPONSES, "2.2.6", "disjoint"), ("@opencode/ai/providers/anthropic", "2.2.6", "unknown"),
+    (opencode_adapter.ZEN_RESPONSES, TESTED_VERSIONS[0], "unknown")],
+    ids=["zen-responses", "zen-anthropic", "zen-on-the-pin"])
+def test_a_zen_models_route_is_read_from_the_servers_catalog_for_its_usage(lab, tmp_path, package, version,
+                                                                           semantics):
     """OpenCode Zen is declared per route (#364): the launch reads each Zen model's route, its catalog `package`, and
     binds it to the run's meter and record, so a model on the measured Responses route reads `disjoint` in both, and
-    one on a route not measured reads `unknown` (#364 review, m3). The policy relays a synthetic OPENCODE_API_KEY to
-    the lab's fake upstream: on the relay route (Linux) a keyless `opencode` launch is refused before it starts
-    (`netns.provider_key_missing`), and no request may leave for opencode.ai."""
+    one on a route not measured reads `unknown` (#364 review, m3). The route was measured on 2.2.6, so the server says
+    it is 2.2.6; on the 2.4.5 pin no Zen route is measured yet, so even the Responses route reads `unknown` (E200).
+    The policy relays a synthetic OPENCODE_API_KEY to the lab's fake upstream: on the relay route (Linux) a keyless
+    `opencode` launch is refused before it starts (`netns.provider_key_missing`), and no request may leave for
+    opencode.ai."""
     path = lab.aew_root / "policy/execution.yaml"
     policy = load_yaml(path.read_text(encoding="utf-8"))
     policy["provider_env"] = [*policy["provider_env"], "OPENCODE_API_KEY"]
@@ -356,7 +360,7 @@ def test_a_zen_models_route_is_read_from_the_servers_catalog_for_its_usage(lab, 
     path.write_text(dump_yaml(policy), encoding="utf-8", newline="\n")
     lab.project.pin_policy()
     lab.env["OPENCODE_API_KEY"] = PROVIDER_SECRET
-    script(lab, IMPLEMENT, live_usage={}, models=[
+    script(lab, IMPLEMENT, live_usage={}, version=version, models=[
         {"id": "gpt-5.6-luna", "providerID": "opencode", "package": package, "enabled": True,
          "cost": [{"input": 1, "output": 1}],
          "variants": [{"id": "low"}, {"id": "medium"}, {"id": "high"}]}])

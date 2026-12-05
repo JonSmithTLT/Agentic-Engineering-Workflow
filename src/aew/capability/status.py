@@ -284,7 +284,7 @@ def judge(record: dict[str, Any], version: Any, fixture: Any, *,
     """``(passed, cause, first line of --version)`` from a health check's two steps, each ``[finished, its stdout, why
     not]``, wherever they ran: the one owner of what a check means, on the host or from a sandbox's report. A host copy
     (``pinned=False``) is not AEW's pin, so its version check asks only that it is the provider: the record's expected
-    line without the record's version (``ripgrep``, for ``ripgrep 15.1.0``); what version it is, is recorded."""
+    line without the record's version (``ripgrep``, for ``ripgrep 16.0.0``); what version it is, is recorded."""
     spec = record["health"]
     expect = spec["version"]["expect"]
     if not pinned and expect.endswith(record["version"]):

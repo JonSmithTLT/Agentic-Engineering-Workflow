@@ -346,11 +346,12 @@ def cli_in(folder: Path) -> Path:
 PINNED = capabilities.TESTED_VERSIONS[0]
 
 
-def test_the_desktops_cli_is_found_in_the_folder_2_2_6_names_for_its_version_and_architecture(desktop):
+def test_the_desktops_cli_is_found_in_the_folder_2_4_5_names_for_its_version_and_architecture(desktop):
     """Register E235: Desktop 2.2.6 keeps its CLI in ``cli\\2.2.6-x64``, the real folder name, and with neither name
-    on PATH ``aew opencode`` said there was no OpenCode binary."""
-    assert PINNED == "2.2.6"  # the folder below is that version's own; a new pin brings its own folder name here
-    binary = cli_in(desktop / "2.2.6-x64")
+    on PATH ``aew opencode`` said there was no OpenCode binary. The 2.4.5 bump takes the same layout for 2.4.5 (the
+    Desktop's folder for it is confirmed on Windows with the bump's Windows run)."""
+    assert PINNED == "2.4.5"  # the folder below is that version's own; a new pin brings its own folder name here
+    binary = cli_in(desktop / "2.4.5-x64")
     assert adapter.default_binary() == binary
     assert adapter.binary_command() == [str(binary)]  # what every launch and `aew opencode` start
 
@@ -497,8 +498,10 @@ def test_the_lead_refuses_to_pass_aew_variables_missing_ones_or_credentials(name
 
 
 # Both of the names OpenCode 2.2.6 reads for its project-config switch (register E35): the first, when set at all, is
-# the one it reads, so either left to the operator's environment would decide what loads.
-OVERRIDES = {name: "0" for name in (*capabilities.PROJECT_CONFIG_SWITCHES, "OPENCODE_DISABLE_AUTOUPDATE")}
+# the one it reads, so either left to the operator's environment would decide what loads. The Claude Code switches
+# keep the operator's own `~/.claude/CLAUDE.md` out of every session from 2.3.1 (the 2.4.5 bump, E199).
+OVERRIDES = {name: "0" for name in (*capabilities.PROJECT_CONFIG_SWITCHES, *capabilities.CLAUDE_CODE_SWITCHES,
+                                    "OPENCODE_DISABLE_AUTOUPDATE")}
 
 
 def test_both_project_config_switches_are_1_in_every_opencode_environment_whatever_provider_env_holds(

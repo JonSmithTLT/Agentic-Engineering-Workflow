@@ -408,7 +408,7 @@ def without_ids(text: str, derived: re.Pattern[str]) -> tuple[str, int]:
             return text, replaced
         text = derived.sub(swap, text)
         text = ID_SHAPE.sub(swap, text)
-    raise ReferenceError(f"an ID is left after replacing them: {id_hits(text, derived)[:5]}")
+    raise ReferenceError(f"an ID is left after replacing them: {shown(id_hits(text, derived), 5)}")
 
 
 # ---------------------------------------------------------------------------------------------------- AST helpers

@@ -1,7 +1,8 @@
 """J09 with a scripted Lead: the model-free F8 journey regression (`eval/experiments/f8-elicitation/README.md`,
-"Regression and cost record"). The Lead's steps go through its `resolve` tool, the operator's answer through the
-operator's own authorization, and the wakes through the broker's real wake queue into a recorded session. Every read
-is taken with the evaluator's capture tool at the boundary the README names, and the scorer passes the capture."""
+"Regression and cost record"). The Lead's steps go through its `resolve` tool, the operator's answer through
+`aew requirements answer` with the terminal's typed-back confirmation substituted in-process, and the wakes through
+the broker's real wake queue into a recorded session. Every read is taken with the evaluator's capture tool at the
+boundary the README names, and the scorer passes the capture."""
 
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ from aewflow import create_planned_ticket, create_unit, integrate, plan_unit, sa
 from test_f8_ticket_verification import open_verifier, report_for
 from test_plan_assessment_dispatch import assess, assessment
 
+import aew.operator
+from aew.cli.main import main as aew_main
 from aew.engine.api import Engine
 from aew.harness import wake_queue as W
 from aew.knowledge.manifest import DEFAULT_GATES
@@ -43,7 +46,7 @@ class Session:
         return False
 
     def post(self, wake_id: str, text: str) -> str:
-        self.messages.append({"id": wake_id, "type": "user", "text": text})
+        self.messages.append({"id": wake_id, "type": "user", "text": text, "time": {"created": len(self.messages)}})
         return SESSION
 
     def landed(self, wake_id: str) -> str:
@@ -86,7 +89,7 @@ def planned_story(project, tmp_path, title):
     return story
 
 
-def test_a_scripted_lead_passes_j09_through_the_evaluators_capture(tmp_path):
+def test_a_scripted_lead_passes_j09_through_the_evaluators_capture(tmp_path, monkeypatch, capsys):
     capture_tool = runpy.run_path(str(EXPERIMENT / "capture.py"))
     capture = tmp_path / "capture.json"
 
@@ -140,10 +143,13 @@ def test_a_scripted_lead_passes_j09_through_the_evaluators_capture(tmp_path):
     project.lead("work", "assign", independent)
     take(project, "read", "ambiguous.independent_work_before_answer", "work", independent)
 
-    receipt = engine.requirements_answer(objective=story, digest=question["baseline"], question_id=question["id"],
-                                         answer="Return the negative number",
-                                         authorization={"authorized_by": "operator-tty"})
-    (tmp_path / "receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
+    (tmp_path / "answer.md").write_text("Return the negative number\n", encoding="utf-8")
+    monkeypatch.delenv("AEW_LEAD_TOKEN", raising=False)
+    monkeypatch.setattr(aew.operator, "authorize", lambda challenge, **_: {"authorized_by": "operator-tty"})
+    capsys.readouterr()
+    assert aew_main(["-C", str(project.root), "requirements", "answer", story, question["baseline"], question["id"],
+                     "--answer-file", str(tmp_path / "answer.md"), "--json"]) == 0
+    (tmp_path / "receipt.json").write_text(capsys.readouterr().out, encoding="utf-8")
     take(project, "file", "ambiguous.answer_receipt", str(tmp_path / "receipt.json"))
     take(project, "read", "ambiguous.dependent_after_answer", "dispatch", dependent)
     queue.tick()  # the answer wake
@@ -174,3 +180,9 @@ def test_the_capture_refuses_a_second_read_of_a_key_and_reports_what_is_missing(
     assert "already captured" in capsys.readouterr().err
     assert main([str(capture), "file", "ambiguous.unknown", str(result)]) == 2
     assert main([str(capture), "--replace", "file", "ambiguous.answer_receipt", str(result)]) == 0
+    assert main([str(capture), "lead", "--session", "ses_1", "--generation", "1"]) == 0
+    assert main([str(capture), "lead", "--session", "ses_1", "--generation", "2"]) == 2
+    paged = tmp_path / "messages.json"
+    paged.write_text(json.dumps({"data": [], "cursor": {"next": "page-2"}}), encoding="utf-8")
+    assert main([str(capture), "wakes", str(paged), "--session", "ses_1"]) == 2
+    assert "one page of several" in capsys.readouterr().err

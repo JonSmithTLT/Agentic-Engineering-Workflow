@@ -96,7 +96,8 @@ python eval/experiments/f8-elicitation/capture.py capture.json wakes <messages.j
 
 `read` takes `requirements`, `dispatch` (for `work.assign`) or `work`. A key already captured is refused unless
 `--replace` is given, since a second read at a later boundary would reorder the revisions the scorer checks. `wakes`
-reads the Lead session's messages as OpenCode serves them and keeps each AEW wake. How the evaluator reads those
+reads the Lead session's messages as OpenCode serves them, every page in one list (a page with a next cursor
+is refused), and keeps each AEW wake. `lead` and `held` are refused a second time too, without `--replace`. How the evaluator reads those
 messages from a live, contained Lead is still open: the Lead's server password stays in the broker.
 
 ## Regression and cost record

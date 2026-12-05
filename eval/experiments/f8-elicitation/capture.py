@@ -13,7 +13,8 @@ Run it on the evaluator side, in (or with ``--project``) the trial's project. Ea
 ``work`` is ``aew work show``, and ``assessment`` is ``Engine.plan_assessment_approval``, wrapped as
 ``{work_id, record}``. ``file`` stores a JSON result taken elsewhere, such as the operator's
 ``aew requirements answer ... --json`` receipt. ``wakes`` reads the Lead session's messages (OpenCode's
-``/api/session/{id}/message`` response, or its bare list) and keeps each AEW wake as ``{session, message_id, payload}``.
+``/api/session/{id}/message`` response, or the bare list of every page's messages; a page with a next cursor is
+refused) and keeps each AEW wake as ``{session, message_id, payload}``.
 
 A key already captured is refused unless ``--replace`` is given: a second read at a later boundary would silently
 reorder the revisions the scorer checks. Every command prints the keys still missing, from ``score.py``.
@@ -69,8 +70,12 @@ def wakes(messages: Any, session: str) -> list[dict[str, Any]]:
     followed by the wake's JSON on the next line (``wake_queue.wake_text``)."""
     from aew.harness.wake_queue import HEADER
 
+    if isinstance(messages, dict):
+        if (messages.get("cursor") or {}).get("next"):
+            raise ValueError("the transcript is one page of several; save every page's messages in one list")
+        messages = messages.get("data", [])
     found = []
-    for message in messages.get("data", []) if isinstance(messages, dict) else messages:
+    for message in messages:
         lines = str(message.get("text") or "").splitlines()
         if message.get("type", "user") == "user" and len(lines) > 1 and lines[0] == HEADER:
             found.append({"session": session, "message_id": message["id"], "payload": json.loads(lines[1])})
@@ -78,12 +83,14 @@ def wakes(messages: Any, session: str) -> list[dict[str, Any]]:
 
 
 def put_wakes(capture: dict[str, Any], found: list[dict[str, Any]], *, replace: bool = False) -> None:
-    answers = [wake for wake in found if "operator_answer" in wake["payload"].get("why", [])]
+    from aew.harness.contract import OPERATOR_ANSWER, OPERATOR_CHECKPOINT
+
+    answers = [wake for wake in found if OPERATOR_ANSWER in wake["payload"].get("why", [])]
     if len(answers) != 1:
         raise ValueError(f"the transcript holds {len(answers)} operator-answer wakes; J09 expects exactly one")
     put(capture, "ambiguous.answer_wake", answers[0], replace=replace)
     put(capture, "ambiguous.checkpoint_wakes",
-        [wake for wake in found if "operator_checkpoint" in wake["payload"].get("why", [])], replace=replace)
+        [wake for wake in found if OPERATOR_CHECKPOINT in wake["payload"].get("why", [])], replace=replace)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -117,10 +124,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         capture = load(args.capture)
         if args.command == "lead":
+            if "lead" in capture and not args.replace:
+                raise ValueError("lead is already captured; the trial's Lead generation must not change")
             capture["lead"] = {"session": args.session, "generation": args.generation}
         elif args.command == "held":
             if not args.reason.strip():
                 raise ValueError("a held capture needs its reason")
+            if capture.get("status") == "held" and not args.replace:
+                raise ValueError("the capture is already held")
             capture.update(status="held", reason=args.reason)
         elif args.command == "file":
             put(capture, args.key, json.loads(args.result.read_text(encoding="utf-8")), replace=args.replace)

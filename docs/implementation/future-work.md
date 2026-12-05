@@ -60,7 +60,7 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 26 | closed: E156 | Refuse a launch with no provider key, close the Lead's OpenCode provider, and Lead permission tightening, closed by #340 |
 | 27 | closed: E157 | `report_write`, its separate store and explicit CLI read. The dashboard goes to the frontend build |
 | 28 | E158 | The consult: the Lead spawns a read-only card on a question in one call, in two PRs |
-| 29 | E164, E165 | The models the Lead may pin: the operator's allow command, and `--model` held to profiles plus the allow-list, always bounded |
+| 29 | E164, E165 | The models the Lead may pin: the operator's allow command, and `--model` held to profiles plus the allow-list, always bounded (E164 held: it waits for I-6's settings door, 2026-11-30) |
 | 30 | E159, E166 | The Lead change, with the light review, requested gates and `review_triggers` levels, and first configuration proposing those levels and keyed profiles |
 | 31 | E160 | The plan assessment gate and the `plan_assessor` card, with planner staffing in the Lead's text |
 | 32 | E161 | The Lead's skills, after E127 |
@@ -86,6 +86,8 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 **The limit on half-built work** (the operator, 2026-11-06): N = 12. A system counts when it is partly built, built but off, built but not wired, or staged, and its recommendation is finish or switch on (the designer's ruling of 2026-11-10). Systems marked keep, cut or freeze don't count, since no work is owed on them. `tools/systems.py` computes the count and `systems.py check` enforces it. No new system starts while the count is above N, or would be with it added, unless an allowance in the operator's own dated words covers it.
 
 **The feature freeze** (the operator, 2026-11-27): "Well yeah I can mostly agree with that we can freeze new features after we get everything in thr queue clear. Then we can work on a plan for cleanup, optimization, efficiency, etc. Makes sense?" *The coordinator's reading of the operator's words, not a quote:* the queue is the set of pull requests in flight when they said it: #658 (E87), #660 (E101), #661 (E168's first PR) and #662 (E185), all merged by `129bbaf4` on 2026-11-28, when the freeze began. #562 and #632 are drafts the operator holds, outside that set. From the freeze, Now items that add features (E168's second PR, E185's follow-ons and the like) wait; fixes, cleanup, efficiency, the runbook and a rehearsal for the personal alpha's gate run (E117), and E188's O-IDS work, which the operator asked to finish ("finish ids", 2026-11-28), continue. The freeze lasts until the operator lifts it; the plan for cleanup, optimization and efficiency comes next.
+
+**The wire's wave 1, an exception to the feature freeze** (the operator, 2026-11-30, design workspace record `2026-11-30-operator-start-wire-wave-1.md`, `b1a43a4`): "start wave 1 now, how are we at 10 i thought after this week we were at like 6?, E181 confirmed". *The designer's reading, recorded with the decision, not a quote:* #632's wave 1 (its PRs W0, A1, F1, F2, B1a, C1a, D1 and E181-R1) starts now under #632's constraint: dormant and additive, each PR with its pin test, and nothing the operator or the Lead uses changes before the UAT. E181's lift (the D-01 production reads, built now in their own lane) is confirmed. On the limit on half-built work, the designer counted 9 of 12 at `3975994f`; wave 1 opens SYS-29, SYS-46 and a system for E181, which takes the count to 12, within the limit, so no allowance is needed while nothing else opens. The rest of the freeze stands.
 
 **The systems generator** (item 39; the operator, 2026-11-06, "Now, PR 1 first"): its PR 1 takes the next free slot after the first-use one-offs in flight, and PRs 2 and 3 follow it. It doesn't delay first use.
 
@@ -758,6 +760,18 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 **Notes:** One row per build stage, and each slice notes on it (designer, D-CS1-12, 2026-10-23).
 
 *Later notes: `notes.d/STG-15/`, oldest first (`python tools/register.py show STG-15`).*
+
+### STG-26
+
+**Work:** The host assessor (A-51, AP5): the installed, hash-pinned, independently reviewed suite that runs on a host from the actual identities and records whether its deployed profile meets each adopted row (`AP5-01`, `AP5-R01`). Until a profile has its qualified record, every profile is unmet (`AP5-R02`), so `APPROVE_INTEGRATION` (W09, V01-01 step 7) and `DELEGATE_NEW_WORKER` (step 6, which also waits for the resource-ceilings row) stay held. None is built: the repository holds no assessor, only the `HOST_ASSESSOR` value in the vendored D-01 read schema. Done when a Linux host's deployed profile has a qualified assessment, and V-01's strict cases that reach steps 6 and 7 run on it
+
+**Source (governing):** A-51, the AP5 position (`AP5-01`, `AP5-R01`, `AP5-R02`); the operator's decision of 2026-11-30 (design workspace record `2026-11-30-operator-build-the-host-assessor.md`, `91522c4`): "oh yeah build it this is basically a preflight. doctor is staticvc this would actively go out and test if aew can work in the enviroment yup makes sense"
+
+**Belongs to or gated by:** **Stage.** STG-26; V-01's strict cases that reach V01-01 steps 6 and 7 wait for it, and are not excused (the operator, 2026-11-30). Its own design session comes after the designer's V-01 wire design (the Lead's reading: as a new system, it starts under the limit on half-built work, §1)
+
+**Notes:** Filed by the register PR of 2026-11-30. One row per build stage, and each slice notes on it (designer, D-CS1-12, 2026-10-23). The operator's framing for the design, as the record words it (not a quote): an active preflight that goes out and tests whether AEW can work in the environment, beside `aew doctor`'s static checks. E308 records assessments and does not qualify a host
+
+*Later notes: `notes.d/STG-26/`, oldest first (`python tools/register.py show STG-26`).*
 
 ### HOLD-04
 
@@ -1834,11 +1848,11 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E164
 
-**Work:** `aew policy model allow <provider/model>`, and a profile add beside it: each is one command at the operator's terminal, refused in a Lead session and attributed through `require_operator_attribution`, that writes and adopts the execution policy's change in one step, with its surface-map entry. With them, `aew policy route <archetype> <provider/model>`: one typed operator action that routes an archetype to a model, reusing or adding that model's profile, and adopts the validated policy through the operator-terminal adopt (E331), with the displayed diff bound to the decision; the model must already be allowed, no restart is needed, and its record is functional, `NOT_ESTABLISHED` under IF13-10. The site's settings editor gets the same lever when the dashboard's settings work reaches the execution policy
+**Work:** `aew policy model allow <provider/model>`, and a profile add beside it: each is one command at the operator's terminal, refused in a Lead session and attributed through `require_operator_attribution`, that writes and adopts the execution policy's change in one step, with its surface-map entry. With them, `aew policy route <archetype> <provider/model>`: one typed operator action that routes an archetype to a model, reusing or adding that model's profile, and adopts the validated policy through the operator-terminal adopt (E331), with the displayed diff bound to the decision; the model must already be allowed, no restart is needed, and its record is functional, `NOT_ESTABLISHED` under IF13-10. The site's settings editor gets the same lever when the dashboard's settings work reaches the execution policy. The one-step write-and-adopt shape is superseded: the operator's ruling of 2026-11-30 delivers these as typed settings through I-6's settings door (notes.d/E164)
 
 **Source:** The operator's decision of 2026-11-06, more leeway for the Lead (design workspace `9ed0eb2`), its pointer on the models the Lead may pin; the designer's decision of 2026-11-06, the Lead's consult (v2), its pointer on adding a model; the operator's answers of 2026-11-10 on the alpha's G3-held steps (design workspace record `2026-11-11-operator-alpha-g3-steps.md`), question 3, which adds the route command and revises the 2026-11-06 STG-14 disposition for the alpha's terminal path
 
-**When:** **Now.** Item 29 of the Now list, beside E158's second PR, for its allow half. Its route half (`aew policy route`) adopts through E331 and comes last in the seat and settings chain (E336, E330, E331, E164)
+**When:** **Now.** Item 29 of the Now list, its placement held: it waits for I-6's settings door (the operator, 2026-11-30; its note of that day). Before that: beside E158's second PR, for its allow half; its route half (`aew policy route`) adopts through E331 and comes last in the seat and settings chain (E336, E330, E331, E164)
 
 **Notes:** Filed by the Lead. Without it, an allow-list that is empty by default only moves friction onto the operator
 
@@ -2354,7 +2368,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Source:** Serves the requirements the hold match routes to this row: D-01 0.3.4's 16 reads (`GET /v1/read/assurance/{subject_kind}/{subject_id}`, `GET /v1/read/attachments`, `GET /v1/read/attachments/{attachment_id}`, `GET /v1/read/attention`, `GET /v1/read/capabilities`, `GET /v1/read/coverage`, `GET /v1/read/holds/{hold_id}/recovery`, `GET /v1/read/knowledge`, `GET /v1/read/knowledge/{knowledge_id}/versions/{version_id}`, `GET /v1/read/knowledge/{knowledge_id}/versions/{version_id}/activity`, `GET /v1/read/research/claims/{claim_id}`, `GET /v1/read/resolve`, `GET /v1/read/runs`, `GET /v1/read/work`, `GET /v1/read/work/{work_kind}/{work_id}`, `GET /v1/read/work/{work_kind}/{work_id}/packages`) and `AOI-02.a`, `AOI-02.b`, `AOI-02.c`, `AOI-02.d`, `AOI-03.a`, `AOI-03.b`, `AOI-03.c`, `AOI-03.d`, `AOI-04.a`, `AOI-04.b`, `AOI-04.c`, `AOI-04.d`, `AOI-04.e`, `AOI-04.g`, `AOI-04.h`, `AOI-05.a`, `AOI-05.c`, `AOI-10.a`, `AOI-10.b`, `D01-WR-02`, `D01-WR-03`, `D01-WR-04`, `D01-WR-06`, `D01-WR-07`, `D01-WR-08`, `D01-WR-08.b`, `D01-WR-08.c`, `D01-WR-08.d`, `D01-WR-08.e`, `D01-WR-09`, `D01-WR-10`, `D01-WR-11`, `D01-WR-12`, `D01-WR-13`, `D01-WR-14`, `D01-WR-15`, `D01-WR-18`, `D01-WR-19`, `D01-WR-20`, `D01-WR-21`, `D01-WR-22`, `D01-WR-24`, `D01-WR-25`, `D01-WR-26`, `D01-WR-27`, `D01-WR-28`, `D01-WR-29`, `D01-WR-30`, `O01-16`, `OP-01`, `OP-02`, `OP-04`, `OP-05`, `OP-06`, `OP-07`, `OP-09`, `OP-10`, `OW-01`, `OW-02`, `OW-04`, `OW-05`; position A-12; the operator's decision of 2026-11-06 on the hold match, `2026-11-06-operator-hold-match-batches.md` (design workspace `cffb1ee`), item 4 ("V-01, after I-6"). The A-22 extension's rules routed here, `D01-EXT-01`, `D01-EXT-02`, `D01-EXT-03`, `D01-EXT-04`, `D01-EXT-05`, `D01-EXT-06`, `D01-EXT-07`, `D01-EXT-08`, `D01-EXT-09`, `D01-EXT-10`, `D01-EXT-11`, `D01-EXT-12`, wait for its selection
 
-**When:** **V-01.** After I-6 (STG-14) (operator, 2026-11-06)
+**When:** **V-01.** Built now, in its own lane, as part of the wire's wave 1: its lift from after I-6 (STG-14; operator, 2026-11-06) was confirmed by the operator on 2026-11-30 (§1, the wave 1 exception)
 
 **Notes:** Filed by the hold match as the one new row HOLD-12's match owes; the match's other new-row routes are the designer's row specs to write
 
@@ -3898,11 +3912,11 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E379
 
-**Work:** The operator's publish approval covers a compatible rebuild of the same change: the rebuilt candidate on a moved head is re-verified (new evidence, as "reuse work product, not proof" requires), and AEW publishes it without a second question. Today the PUBLISH decision binds the validated candidate (`src/aew/surface/projection.py:270-289`), and the rebuilt one raises a new PUBLISH that the Lead asks again
+**Work:** A compatible rebuild of the same change needs a fresh publish approval, and the vertical expects it: the rebuilt candidate on a moved head is re-verified (new evidence, as "reuse work product, not proof" requires), and its publish is approved again, since an approval binds the exact package (I4-05, AOI-07.c, unchanged). Today the PUBLISH decision binds the validated candidate (`src/aew/surface/projection.py:270-289`) and the rebuilt one raises a new PUBLISH, which the ruling keeps. The work is the amendment of `vertical-uat.md` §4, the operator's own threshold, so that V1 compatible-move expects the second publish PIN within its budget rather than counting it as a breach. Done when V1 compatible-move reads that way
 
-**Source:** The V-01 burn-down plan (`docs/implementation/v01-burn-down.md`, C10), from the vertical's re-measure of 2026-11-26 at `3640b585`; `vertical-uat.md` §4, the compatible counterpart of the semantic conflict
+**Source:** The V-01 burn-down plan (`docs/implementation/v01-burn-down.md`, C10), from the vertical's re-measure of 2026-11-26 at `3640b585`; `vertical-uat.md` §4, the compatible counterpart of the semantic conflict; the operator's answer of 2026-11-30 to the plan's Q3 (design workspace record `2026-11-30-operator-fresh-publish-pin-and-batched-publishing.md`, `4f6ac51`), option (a): "a, keep the fresh PIN for now. on teh condition that this is on a push/publish and not every ticket or commit"
 
-**When:** **V-01**, the strict track of the burn-down; it waits for the designer's answer to the plan's Q3 on what a publish approval binds (W09, G3's approval binding)
+**When:** **V-01**, the strict track of the burn-down; Q3 answered by the operator on 2026-11-30
 
 **Notes:** Filed by the V-01 burn-down PR of 2026-11-26
 
@@ -4075,6 +4089,18 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 **Notes:** Filed by the register PR of 2026-11-28, as E168's note of 2026-11-27 asked
 
 *Later notes: `notes.d/E405/`, oldest first (`python tools/register.py show E405`).*
+
+### E406
+
+**Work:** Batched publishing: finished Tickets' packages are published together under one `APPROVE_INTEGRATION` consent. The confirmer lists every Ticket and its diff, and one PIN publishes the batch. Its design decides what forms a batch (operator-triggered, or a Story boundary), how a rebuild of one member affects the batch, and what the consent binds. Done when the designer's design is recorded and built, and one PIN publishes several Tickets' packages
+
+**Source:** The operator's decision of 2026-11-30 on the V-01 burn-down's Q3 (design workspace record `2026-11-30-operator-fresh-publish-pin-and-batched-publishing.md`, `4f6ac51`), item 3: "2, batched publishing with one PIN."
+
+**When:** **Unscheduled**, after V-01, which publishes one Ticket per case and is unchanged by it; the designer designs it before anything is built
+
+**Notes:** Filed by the register PR of 2026-11-30. The record names batching the main lever against the operator's concern about approval fatigue (E381's note of 2026-11-30)
+
+*Later notes: `notes.d/E406/`, oldest first (`python tools/register.py show E406`).*
 
 ## 7. Operator acceptance session (UAT, 2026-09-30)
 

@@ -134,6 +134,19 @@ A driver declares `capabilities`. A scenario needing one it lacks (for example `
    `python tools/lead_probe --analyse <capture-dir> --out <fresh-dir>`. The split, result rows and route labels
    come from the verified code at `analysed_with`. The original measurement keeps its `aew_commit`.
 
+8. **A live model call for each login (operator, 2026-12-05).** The scripted checks in steps 5 to 7 replace the
+   provider with a loopback model, so a relay that sends a login to the wrong endpoint passes them all. Before a
+   version pin merges, run on Linux, with AEW installed from the bump's clean checkout and the operator's own
+   credentials, `python tools/live_reach --binary <opencode> --out <fresh-dir> --lead-model <provider/model>
+   --worker-model <provider/model> --login key` with the API key exported (`--key-env`, default `OPENAI_API_KEY`),
+   and again with `--login plan` after signing in to the plan login with the operator's own OpenCode. The Lead leg
+   launches the kit's Lead (`python -m aew.kit`) as the operator does; the worker leg runs one supervised worker on
+   the key; a worker plan login is recorded as not run while `PLAN_LOGIN_QUALIFIED_VERSIONS` leaves the version out.
+   Each leg passes only on a model call that the real provider answered 2xx in full through the relay, read from
+   the run's `relay-requests.jsonl`, and fails with its status and redacted excerpt otherwise. Record each
+   `record.json`'s commit, binary SHA-256 and leg results with the bump. A failed leg holds the pin: reviews, CI and
+   scripted checks are not a substitute.
+
 ## 5. Watch list for the OpenCode adapter (designer, 2026-09-27)
 
 Where each concern is verified. "Fake V2" means `tests/integration/test_opencode_adapter.py` (CI); "live" means `tests/live/test_opencode_live.py` on OpenCode 2.0.18.

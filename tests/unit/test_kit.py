@@ -21,6 +21,7 @@ from aew.engine.conflicts import overlapping_scopes
 from aew.errors import UsageError
 from aew.harness import runlog
 from aew.harness.containment import netns
+from aew.harness.opencode import lead
 from aew.kit import CHECK_COMMAND, DATES_SCOPE, MONEY_SCOPE, OPENING_REQUEST, git, launch_argv, prepare
 from aew.kit import __main__ as kit_main
 from aew.kit import receipt as receipt_module
@@ -140,6 +141,12 @@ def test_launch_argv_uses_this_python_and_only_named_provider_variables(tmp_path
     assert launch_argv(tmp_path, (), LEAD_MODEL) == prefix + model
     assert launch_argv(tmp_path, ("ONE", "TWO"), LEAD_MODEL) == prefix + [
         "--provider-env", "ONE", "--provider-env", "TWO"] + model
+
+
+def test_the_kits_lead_model_is_configured_and_never_passed_to_the_tui(tmp_path):
+    # `aew opencode` takes the --model after `--` for the Lead agent's configuration: the pinned TUI refuses one
+    argv = launch_argv(tmp_path, ("ONE",), LEAD_MODEL)
+    assert lead.tui_args(argv[argv.index("--"):]) == ([], LEAD_MODEL)
 
 
 def test_seed_is_a_packaged_resource():

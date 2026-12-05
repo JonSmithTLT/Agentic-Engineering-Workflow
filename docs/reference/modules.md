@@ -1927,6 +1927,7 @@ None.
 - `aew.harness.containment.shim`
 - `aew.harness.dashboard_autostart`
 - `aew.harness.lead_broker`
+- `aew.harness.models`
 - `aew.harness.opencode.adapter`
 - `aew.harness.opencode.capabilities`
 - `aew.harness.opencode.client`
@@ -2230,7 +2231,7 @@ Imports from the groups:
 - `aew.engine.first_configuration`
 - `aew.errors`
 - `aew.harness.models`
-- `aew.harness.opencode.projection`
+- `aew.harness.opencode.lead`
 - `aew.maps.service`
 - `aew.policy.checks`
 - `aew.util`

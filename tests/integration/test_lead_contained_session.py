@@ -33,6 +33,7 @@ from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VE
 # Every Lead's provider deny, written out: the designer's ruling of 2026-11-06 (both of OpenCode's own providers)
 DENY = [{"action": "provider.use", "resource": "opencode", "effect": "deny"},
         {"action": "provider.use", "resource": "opencode-go", "effect": "deny"}]
+LEAD_MODEL = "anthropic/lead-model"  # `aew opencode -- --model`: in the Lead's configuration, never the TUI's argv
 
 pytestmark = [pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
                                  reason="the Lead is contained on Linux (bubblewrap); Windows runs it labelled not "
@@ -60,9 +61,9 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
             {"do": "aew", "args": ["lead", "handoff", "offer", ]},
             {"do": "aew", "args": ["resume", "--json"]},
             {"do": "read", "path": str(home / ".local/share/opencode/opencode.db")}]))
-        done = at_the_terminal(lab, home, extra={"XDG_RUNTIME_DIR": str(tmp_path / "operator-runtime"),
-                                                 "XDG_CURRENT_DESKTOP": "operator-desktop",
-                                                 "XDG_DATA_DIRS": str(tmp_path / "operator-data-dirs")})
+        operator = {"XDG_RUNTIME_DIR": str(tmp_path / "operator-runtime"), "XDG_CURRENT_DESKTOP": "operator-desktop",
+                    "XDG_DATA_DIRS": str(tmp_path / "operator-data-dirs")}
+        done = at_the_terminal(lab, home, "--", "--model", LEAD_MODEL, extra=operator)
         assert done["code"] == 0, done["stderr"][-3000:]
         out = done["result"]
         transcript = (tui / "tui.jsonl").read_text() if (tui / "tui.jsonl").exists() else ""
@@ -111,7 +112,7 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
         at = lead.lead_skills_at(lab, start.name)
         assert config == projection.lead_config(guide_of(lab), contained=label, relays=relays,
                                                 tools=capability.placed(label, contained=True), push_wake=True,
-                                                skills_dir=at, skills_planned=label["skills"])
+                                                skills_dir=at, skills_planned=label["skills"], model=LEAD_MODEL)
         assert config["experimental"]["policies"] == DENY  # OpenCode's own providers off (2026-11-06)
         assert wake_queue.HEADER in config["agents"][projection.LEAD_AGENT]["system"]  # no key names it: it is on
         assert "your OpenCode configuration is not loaded in the contained Lead; its MCP servers are left out: docs" \

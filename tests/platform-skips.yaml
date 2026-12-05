@@ -1339,5 +1339,9 @@ skipped:
     tests/integration/test_opencode_lead.py::test_a_provider_key_reaches_the_lead_only_when_passed_explicitly: >-
       the Lead runs not contained only where there is no bubblewrap (Windows); on Linux it runs contained (STG-05
       CS-4), and tests/integration/test_lead_contained_session.py covers this guarantee there. Covered on Windows.
+    tests/integration/test_opencode_lead.py::test_the_uncontained_lead_runs_with_its_model_configured_and_no_model_argv: >-
+      the Lead runs not contained only where there is no bubblewrap (Windows); on Linux it runs contained, and
+      tests/integration/test_lead_contained_session.py starts the contained Lead with `--model` in its configuration and
+      no model argv. Covered on Windows.
 # Pinned xfail/xpass outcomes (platform -> nodeid -> reason). None: M1 has no known failures.
 xfail: {}

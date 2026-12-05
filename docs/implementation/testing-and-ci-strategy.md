@@ -155,6 +155,13 @@ The `static` job runs on Linux, independent of the test lanes, and `assurance` r
   expected effect: replayed over the last 100 merged pull requests, it flags 36, mostly slice pull requests on rows
   that stay open, which would each have needed a `**What remains**` note. Locally:
   `python tools/register.py cited --base origin/main --title "<the title>"`.
+- **Tracker ids in `src/`'s docstrings and comments only fall.** `python tools/ci/tracker_ids.py check` counts, per
+  file, the register rows, plan and stage labels, review findings and pull-request numbers in docstrings and comments
+  (one regex, its kinds and exclusions in the module), against `tests/tracker-id-allowance.json`. A count above its
+  allowance fails; a count below it fails until the same change lowers it (`python tools/ci/tracker_ids.py write`,
+  which refuses a rise). The fast lane's `tests/unit/test_tracker_ids.py` holds the counts; `static` runs the same
+  check and, on a pull request, `--base <base sha>`, which fails an allowance entry that rose against the base.
+  `python tools/ci/tracker_ids.py report` prints the total and the counts per package.
 - **The generated reference's counts.** `static` also runs `python tools/reference.py counts` and puts the counts in the run's summary: reported, never gating (`continue-on-error`). The reference's index is not committed (operator, 2026-11-05), so this is where each pull request's counts are measured; the fast lane's `check` gates the pages.
 - **A finding is fixed, not suppressed.** A `# noqa` is allowed only for a reviewed false positive and names the rule and the reason on that line or the one above (for example the history index's SQL, whose clauses are fixed strings with bound values).
 - **What the first run found and fixed:** the OpenCode client sent the server password to whatever address the server announced, now refused unless it is `http://127.0.0.1:<port>` (S310); several values that could be `None` reaching code that cannot take one (a guardrail check on a workspace without a base commit, a dependency to a unit that vanished, a role slot with no default card, a worktree sync entry with no target); closures binding loop variables late (B023).

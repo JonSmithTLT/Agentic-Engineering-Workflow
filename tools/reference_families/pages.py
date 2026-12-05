@@ -298,10 +298,10 @@ def state_maps_page(index: Mapping[str, Any]) -> str:
 
 
 def readme(index: Mapping[str, Any], pages: Mapping[str, str]) -> str:
-    listing = []
+    listing, packages = [], []
     for name in sorted(pages):
         title = pages[name].splitlines()[0].removeprefix("# ").strip()
-        listing.append(f"- [{name}]({name}): {title}")
+        (packages if "/" in name else listing).append(f"- [{name}]({name}): {title}")
     return "\n".join([
         "# As-built reference (generated)", "",
         "What the code is, enumerated from the code. It states what the code is, never what it should be, and holds "
@@ -310,6 +310,13 @@ def readme(index: Mapping[str, Any], pages: Mapping[str, str]) -> str:
         "not edit these files by hand.", "",
         "## Files", "",
         *listing, "",
+        "## Packages", "",
+        "One page per second-level package of `src/aew` (and `aew.md` for the top and the modules directly under it), "
+        "quoted from the docstrings: the package's, each module's, and the first paragraph of each public class's and "
+        "function's, sorted by name. A docstring the code lacks is shown as missing and listed at the end of its page; "
+        "a requirement or register ID in one is shown as `{id}`, as these files hold none; a docstring holding an "
+        "absolute path or a timestamp is said to be not shown. A change to a docstring re-renders its own lines.", "",
+        *packages, "",
         "## The machine index", "",
         "`index.json` is rendered on demand and not committed: `python tools/reference.py render` writes it here, "
         "where git ignores it, and `python tools/reference.py counts` prints its `counts`, as CI does for every pull "
@@ -331,9 +338,9 @@ def readme(index: Mapping[str, Any], pages: Mapping[str, str]) -> str:
         "list is. A list fact with no entry is `unknown`, and an empty list never means none.",
         "- A `modules` record also has `imports`, a top-level key: the AEW modules it imports, statically.", "",
         "## When a change moves it", "",
-        "A pull request that changes enumerated code (a module, its imports, an entry point, a spawn site, a place "
-        "that writes under `.aew`, a CLI command's handler) runs `python tools/reference.py render` and commits "
-        "the pages under `docs/reference/` (the index is rendered on demand, and git ignores it). A new "
+        "A pull request that changes enumerated code (a module, its imports, a docstring, an entry point, a spawn "
+        "site, a place that writes under `.aew`, a CLI command's handler) runs `python tools/reference.py render` and "
+        "commits the pages under `docs/reference/` (the index is rendered on demand, and git ignores it). A new "
         "directory or file directly under `.aew` is declared first (`TOP_LEVEL` in "
         "`tools/reference_families/writers.py`); until it is, its writes are listed as unresolved. After a merge "
         "conflict here, run `python tools/reference.py resolve`: the output is a function of the code, so the second "

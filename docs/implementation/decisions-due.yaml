@@ -42,14 +42,6 @@ items:
     disposition, which decision does the projection offer (requeue, return to RUNNING, REPLAN_REQUIRED), whose is it, and
     through which typed route?"'
 
-- row: E379
-  needs: decision
-  owner: designer
-  due: V-01
-  what: 'The V-01 burn-down''s Q3: "Does the operator''s publish approval cover a compatible rebuild of the same change
-    on a moved head, re-verified, or does every new candidate need its own approval?" vertical-uat.md §4 says no further
-    question. The projection asks again. The operator owns the threshold.'
-
 - row: E380
   needs: decision
   owner: designer
@@ -67,6 +59,21 @@ items:
   blocks:
   - E382
   - E383
+
+- row: E390
+  needs: design
+  owner: designer
+  due: V-01
+  what: 'The G3 wire''s owner-list amendment as pinned bytes: `ConsumeRequest.owner` gains `WIS`, `CNI` and `R01`, and SET_STEERING_MODE''s
+    `ADC` label and its overlay bridge are retired, with no other change; anything beyond that goes back to the operator
+    before it is pinned (the operator''s decision of 2026-11-30, which adopted the content)'
+
+- row: STG-26
+  needs: design
+  owner: designer
+  due: V-01
+  what: 'The host assessor''s design, in its own session after the V-01 wire design: the suite''s cases and oracle, its
+    independent review, and how a qualified assessment is recorded and read at each effect (AP5-01, AP5-R01)'
 
 - row: E99
   needs: design
@@ -142,6 +149,13 @@ items:
   due: Unscheduled
   what: The shape of the operator-only unsafe mode for weaker contexts (an unsafe toggle, a G3 PIN or a typed-back code,
     the operator's three options), with whether it is time-boxed or per run and whether each use is recorded in SYS-37
+
+- row: E406
+  needs: design
+  owner: designer
+  due: Unscheduled
+  what: 'The design of batched publishing: what forms a batch (operator-triggered, or a Story boundary), how a rebuild of
+    one member affects the batch, and what the one consent binds'
 
 - row: STG-15
   needs: decision

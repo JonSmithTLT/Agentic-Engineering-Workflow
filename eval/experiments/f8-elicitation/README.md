@@ -83,9 +83,27 @@ outcomes. It exits 1 for any failed criterion and 2 for an unusable capture.
 python eval/experiments/f8-elicitation/score.py <private-oracle.json> <capture.json>
 ```
 
+[`capture.py`](capture.py) builds the capture one read at a time, on the evaluator side, so each read is taken at its
+boundary and none is assembled by hand. Each command names the key it fills and prints the keys still missing:
+
+```sh
+python eval/experiments/f8-elicitation/capture.py capture.json lead --session <session> --generation <n>
+python eval/experiments/f8-elicitation/capture.py capture.json --project <project> read ambiguous.dependent_before dispatch <T>
+python eval/experiments/f8-elicitation/capture.py capture.json --project <project> assessment ambiguous.current_assessment <T> <assessment-id>
+python eval/experiments/f8-elicitation/capture.py capture.json file ambiguous.answer_receipt <receipt.json>
+python eval/experiments/f8-elicitation/capture.py capture.json wakes <messages.json> --session <session>
+```
+
+`read` takes `requirements`, `dispatch` (for `work.assign`) or `work`. A key already captured is refused unless
+`--replace` is given, since a second read at a later boundary would reorder the revisions the scorer checks. `wakes`
+reads the Lead session's messages as OpenCode serves them and keeps each AEW wake. How the evaluator reads those
+messages from a live, contained Lead is still open: the Lead's server password stays in the broker.
+
 ## Regression and cost record
 
-Save the scripted result as the model-free F8 journey regression. Add the [eight-Ticket UAT Story](../uat-story/README.md)
+The scripted result is the model-free F8 journey regression:
+[`test_f8_j09_journey.py`](../../../tests/integration/test_f8_j09_journey.py) runs both trials with a scripted Lead,
+collects every key with `capture.py` and passes the scorer. Add the [eight-Ticket UAT Story](../uat-story/README.md)
 as a separate regression once its first complete UAT capture has been scored. For that capture, record accepted plan revisions,
 assessment invocations by Story and Ticket, wall time, token or provider usage where available, and assessment
 refusals or retries. Compare per-Ticket and potential Story coverage using the same accepted plans. Shared Story

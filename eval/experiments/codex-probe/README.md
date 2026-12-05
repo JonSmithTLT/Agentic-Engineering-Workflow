@@ -38,7 +38,7 @@ a read-only sandbox, hooks off and no inherited shell environment.
    `openai/codex`. Check the SHA-256 is
    `c354d08714521549f1b7f68de00c1eceab1672ef621f421e803ba056a7a51013` (measured 2026-12-05), and verify the bundle
    with `cosign verify-blob` if cosign is installed. Unpack it into its own folder, not on `PATH`.
-2. From a checkout of this branch, with any Python 3.11 or later (the probe uses only the standard library):
+2. From an AEW checkout that has this folder, with any Python 3.11 or later (the probe uses only the standard library):
 
    ```bash
    python eval/experiments/codex-probe/probe.py --codex <unpacked>/bin/codex --out ~/codex-probe-$(date +%Y%m%d) --no-network

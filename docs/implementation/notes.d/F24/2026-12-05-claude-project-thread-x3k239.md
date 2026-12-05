@@ -47,6 +47,9 @@ now keeps the whole listing.
 model. Until a supported switch is found, the adapter must refuse it when called; how such a call reaches the
 client was not probed, and the qualification pack checks both.
 
-**What remains.** All of F24's Work: with the row moved off Unscheduled by the operator, the
+**What remains.** All of F24's Work. Of the probe F24.1 filed, this run covers the Rocky 8 VM under a bare
+`bwrap --unshare-net`, not under AEW's own containment layout, and not Windows; both runs are still to do, and its
+thread-loss question was measured only as a clean restart and `thread/resume`, not as a server killed mid-turn. Then,
+with the row moved off Unscheduled by the operator, the
 Codex qualification pack, the worker adapter, credential and doctor parity, the Lead session and messaging, and the
 kit and live lane.

@@ -9,7 +9,7 @@ script and logs every request body. Nothing here is product code; the record it 
 Cases (``--only`` takes a comma list of these names):
 
 - ``facts``: version, binary SHA-256, ``app-server --help``, ``features list``, the generated app-server JSON schema
-  (with experimental methods where the flag exists) and the client methods it names.
+  (with experimental methods where the flag exists) and how often it names each method and field the cases use.
 - ``tools.baseline``: what the first model request carries with Codex's defaults (tools, namespaces, instructions).
 - ``tools.lockdown``: the same with every sub-agent, collaboration, code-mode, app, plugin and memory feature that
   ``features list`` names switched off, and every listed skill disabled through ``skills/config/write``.
@@ -450,18 +450,21 @@ class Lab:
 
 def case_facts(lab: Lab) -> dict[str, Any]:
     out: dict[str, Any] = {"sha256": hashlib.sha256(Path(lab.codex).read_bytes()).hexdigest()}
-    (lab.work / "facts-home").mkdir(exist_ok=True)  # Codex refuses a CODEX_HOME that does not exist (0.174.0)
+    home = lab.work / "facts-home"
+    home.mkdir(exist_ok=True)  # Codex refuses a CODEX_HOME that does not exist (0.174.0)
+    # The same filtered environment as every app-server the probe starts: no operator home, no provider variable.
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "USER", "LANG", "TERM", "TMPDIR")}
+    env.update({"HOME": str(home.parent), "CODEX_HOME": str(home)})
     for key, argv in {"version": ["--version"], "app_server_help": ["app-server", "--help"],
                       "features_list": ["features", "list"], "remote_help": ["--help"]}.items():
-        p = subprocess.run([lab.codex, *argv], capture_output=True, text=True, timeout=60,
-                           env={**os.environ, "CODEX_HOME": str(lab.work / "facts-home")})
+        p = subprocess.run([lab.codex, *argv], capture_output=True, text=True, timeout=60, env=env)
         text = (p.stdout or p.stderr).strip()
         out[key] = text if key == "features_list" else text[:6000]  # 0.174.0's feature list alone passes 6,000
     schema = lab.out / "schema"
     for flags in (["--experimental"], []):
         shutil.rmtree(schema, ignore_errors=True)
         p = subprocess.run([lab.codex, "app-server", "generate-json-schema", "--out", str(schema), *flags],
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, env=env)
         if p.returncode == 0:
             out["schema_flags"] = flags
             break

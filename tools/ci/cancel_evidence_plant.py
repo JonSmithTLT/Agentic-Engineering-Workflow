@@ -14,6 +14,13 @@ from flake_register import _pages  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/helpers"))
 from session_deadline import SENTINEL_READY_S  # noqa: E402
 
+# How long the poll waits for the target to enter its lane. The last read can start just before the window closes and
+# take flake_register.GH_READ_WORST_S, so the cancel-ready jobs' timeout-minutes in evidence-proof.yml covers POLL_S
+# plus that read and leaves at least SETUP_S for checkout, setup-python and pip (tests/unit/test_cancel_evidence.py
+# holds it).
+POLL_S = 600
+SETUP_S = 75  # what the jobs left for setup when one read was at most GH_TIMEOUT_S: 12 min - 600 s - 45 s
+
 
 def ready_job(target, jobs, delay):
     job = next((job for job in jobs if job["name"] == target), None)
@@ -32,7 +39,7 @@ def main(runner: str) -> None:
     target = f"plant ({runner}, cancel, none)"
     endpoint = (f"actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/"
                 f"{os.environ['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100")
-    until = time.monotonic() + 600  # inside this polling job's 12-minute bound, including setup and one API timeout
+    until = time.monotonic() + POLL_S
     while time.monotonic() < until:
         jobs = list(_pages(os.environ["GITHUB_REPOSITORY"], endpoint, "jobs"))
         if ready_job(target, jobs, SENTINEL_READY_S):

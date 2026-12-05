@@ -59,6 +59,13 @@ if sys.argv[1:2] == ["serve"]:  # the Lead's server: it announces an address, an
 for name in ("OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"):  # the real server removes them (--stdio, measured)
     os.environ.pop(name, None)
 (here / "tui-argv.json").write_text(json.dumps(sys.argv[1:]))
+# the pinned release's top-level options only, as recorded from it (fake_opencode.tui_refusal)
+sys.path.insert(0, {helpers!r})
+import fake_opencode
+refused = fake_opencode.tui_refusal(sys.argv[1:])
+if refused:
+    print("ERROR" + chr(10) + "  " + refused, file=sys.stderr)
+    sys.exit(1)
 if (here / "mode").read_text().strip() == "agent":
     sys.argv = ["fake_agent", "--script", str(here / "tui-script.json"), "--transcript", str(here / "tui.jsonl")]
     sys.path.insert(0, {helpers!r})

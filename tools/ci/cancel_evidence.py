@@ -213,7 +213,10 @@ def attach_reasons(repo, run, jobs):
 
 def collect_reason(root: Path, label: str):
     # The hosted check runner can add annotations after cleanup completes. Assurance/recorder will query them again.
-    result = {"kind": "unresolved", "detail": "cancellation annotation unavailable at collection"}
+    # The unavailable observation is written before the lookups, so a lookup the parent's timeout kills (a stalled or
+    # retried read) still leaves it for the later recorder; a resolved one replaces it.
+    unresolved = {"kind": "unresolved", "detail": "cancellation annotation unavailable at collection"}
+    (root / REASON_FILE).write_text(json.dumps(unresolved) + "\n", encoding="utf-8")
     repo, run_id = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_RUN_ID")
     if repo and run_id and os.environ.get("GH_TOKEN"):
         try:
@@ -222,9 +225,9 @@ def collect_reason(root: Path, label: str):
             target = next((job for job in jobs if job["name"] == label), None)
             if target:
                 result = observe(repo, run, target, jobs)
+                (root / REASON_FILE).write_text(json.dumps(result) + "\n", encoding="utf-8")
         except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            pass  # persist the explicit unavailable observation for the later recorder
-    (root / REASON_FILE).write_text(json.dumps(result) + "\n", encoding="utf-8")
+            pass  # the unavailable observation stays for the later recorder
 
 
 if __name__ == "__main__":

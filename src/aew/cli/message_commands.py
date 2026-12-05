@@ -1,7 +1,7 @@
-"""`aew message`: operator thread reads and run-scoped worker commands (register F9, F9-A MS2/MS4; ADR-0017).
+"""`aew message`: operator thread reads and run-scoped worker commands.
 
 Registered only while the project's switch is on or a thread exists (``main.coordination_reads_for``), and never inside
-a worker's run, so no worker is offered a command that reads other threads (D-21). Worker commands register only with
+a worker's run, so no worker is offered a command that reads other threads. Worker commands register only with
 an enabled run's presentation environment; the bridge checks the immutable snapshot and current authority again.
 """
 

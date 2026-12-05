@@ -1,9 +1,9 @@
-"""The structural generator (T5-A; design v0.5 §2.2 to §2.4; plan §2, §3).
+"""The structural generator.
 
 A pure function of a tracked tree and the rule table. It imports no process, file, stream or workspace module and
 never calls ``open`` (``tests/unit/test_structural_map.py`` walks this module's AST), so no repository byte reaches it
 except through ``Tree.read``, which logs every input it serves: the record's ``inputs.metadata`` is the tracker's log,
-never a hand-maintained list (PMP-27, decision 3).
+never a hand-maintained list.
 
 What it reads: the descriptors with a bounded parser at depth <= 2 and every ``.gitattributes``, regular blobs only (a
 symlink is listed, never read or followed; a gitlink is a path plus its object id, never traversed). A blob over
@@ -11,7 +11,7 @@ symlink is listed, never read or followed; a gitlink is a path plus its object i
 logged ``capped_total``. An LFS pointer is recorded as such and not parsed. A parse failure is recorded, never raised.
 
 Every section is bounded and deterministic: sorted, capped, with what was cut counted. Every repository-derived string
-is a rendered name or ``render_text`` (escaped and bounded): map text is data (T5-INV-07).
+is a rendered name or ``render_text`` (escaped and bounded): map text is data.
 
 ``VERSION`` is part of the generator's identity with the rule table's sha256: a change here that alters any output
 bytes must bump it (the golden test fails until it does), so freshness reports older maps ``STALE (generator)``.
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 SCHEMA = "aew/codebase-map/v1"
 NAME = "structural"
-VERSION = 2  # 2: the listing leaves `.aew/` out (register E184, ADR-0015 amended 2026-11-11)
+VERSION = 2  # 2: the listing leaves `.aew/` out
 
 BLOB_LIMIT = 256 * 1024
 METADATA_LIMIT = 2 * 1024 * 1024
@@ -230,7 +230,7 @@ def _read_metadata(tree: Tree, r: dict[str, Any]) -> _Facts:
             continue
         if e.regular:
             candidates.append(e)
-        else:  # a symlink: listed, never read or followed (PMP-28)
+        else:  # a symlink: listed, never read or followed
             f.status[e.path] = "symlink"
             f.unsupported.append({"path": e.path, "reason": "symlink"})
     candidates.sort(key=lambda c: c.path)
@@ -281,7 +281,7 @@ def _read_metadata(tree: Tree, r: dict[str, Any]) -> _Facts:
 def directory_rows(entries: tuple[Entry, ...] | list[Entry], r: dict[str, Any]) -> list[dict[str, Any]]:
     """The root's row and every directory's at depth <= DIRECTORY_DEPTH, by file count (most first) and then path: the
     section's rows before its cap. A slice reads the rows of a Ticket's scope from here when the cap left some of
-    them out of the record (register E293: the cap bounds the global view, never the Ticket's own directories)."""
+    them out of the record: the cap bounds the global view, never the Ticket's own directories."""
     files = [e for e in entries if e.type == "blob"]
     gitlinks = [e for e in entries if e.gitlink]
     count: Counter[str] = Counter()

@@ -1,4 +1,4 @@
-"""Out-of-band operator authorization (ambiguity report A2, decision D-op-3).
+"""Out-of-band operator authorization (ADR-0005).
 
 Authorization is obtained by the engine itself from the **controlling terminal**
 (``/dev/tty`` on POSIX, the console on Windows). It is never read from argv,
@@ -7,9 +7,9 @@ self-authorize by supplying a flag or boolean. The operator must type back a
 one-time challenge code displayed on that terminal.
 
 With no controlling terminal (the normal case for a harness tool call) the
-request is refused. Residual risk, accepted for M1 by review: a same-UID agent
-that deliberately fabricates a pseudo-terminal is outside the M1 threat model;
-future designs (operator-issued one-time token held outside the agent's reach,
+request is refused. The check trusts the terminal it observes: a process under
+the same user account that deliberately fabricates a pseudo-terminal passes it.
+Future designs (operator-issued one-time token held outside the agent's reach,
 approval artifact, or formal lease expiry) close that gap.
 """
 
@@ -28,7 +28,7 @@ from aew.util import IS_WINDOWS
 DEFAULT_TIMEOUT_S = 300.0
 REQUESTER_LIMIT = 400
 
-# Where a credential this authorization releases will go; the CLI sets it from `--print-credential` (ADR-0009).
+# Where a credential this authorization releases will go; the CLI sets it from `--print-credential`.
 TERMINAL_ONLY = "this terminal only"
 credential_destination: ContextVar[str] = ContextVar("aew_credential_destination", default=TERMINAL_ONLY)
 
@@ -58,7 +58,7 @@ def challenge(code: str, text: str | list[str], *, requested_by: str | None = No
               warning: str | None = None) -> str:
     """The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types
     back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session
-    (F20.3), naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
+    naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
     that releases no credential: it names what changes, in place of the credential's destination. ``warning`` replaces
     :data:`RELAY_WARNING` for a prompt that asks no code (:data:`PLAIN_WARNING`). Pass preview lines separately when a
     field within a line can itself contain a newline."""
@@ -85,9 +85,9 @@ def challenge(code: str, text: str | list[str], *, requested_by: str | None = No
 
 
 # The code is the authorization; a model that can run `aew dashboard open` from a shell with a terminal could ask the
-# human for it in chat (lead developer's review of F20.3). The prompt says so, every time.
+# human for it in chat. The prompt says so, every time.
 RELAY_WARNING = "Type it only into a terminal you opened yourself. Never give it to an agent or paste it into a chat."
-# The plain confirmation's form of it (register E331; review of #641, point 7): no code to give away, but the answer is
+# The plain confirmation's form of it: no code to give away, but the answer is
 # the authorization all the same.
 PLAIN_WARNING = "Answer only in a terminal you opened yourself. Never let an agent answer it for you."
 
@@ -119,9 +119,9 @@ def ask(prompt: str, *, timeout: float = DEFAULT_TIMEOUT_S) -> str:
 
 
 def ask_hidden(prompt: str, *, what: str, timeout: float = DEFAULT_TIMEOUT_S) -> str:
-    """:func:`ask` for a secret: what the operator types is never echoed (CS-4 addendum 12, the Lead credential's
-    prompt). The Windows console read never echoes; on POSIX the terminal's echo is off while it reads. ``what`` names
-    the secret in the refusal when the prompt times out or the terminal closes (review of #316, m6)."""
+    """:func:`ask` for a secret: what the operator types is never echoed. The Windows console read never echoes;
+    on POSIX the terminal's echo is off while it reads. ``what`` names
+    the secret in the refusal when the prompt times out or the terminal closes."""
     ends = (f"the prompt for {what} timed out", f"terminal closed before {what} was entered")
     return _ask_windows(prompt, timeout, ends=ends) if IS_WINDOWS else _ask_posix(prompt, timeout, hidden=True,
                                                                                   ends=ends)
@@ -140,7 +140,7 @@ def answer(text: str, *, timeout: float = DEFAULT_TIMEOUT_S, instruction: str | 
     code as ``{code}``. Raises ``PermissionDenied`` on anything else typed, a timeout or a closed terminal, and
     ``OperatorAuthorizationRequired`` with no terminal: none of those is an answer. The one approval site, so G3's
     later in-process adapter finds it here. Input already queued isn't an answer to a prompt nobody has seen: Enter is
-    a remembered no here, so it is discarded first (review of the switch offer, point 6)."""
+    a remembered no here, so it is discarded first."""
     discard_typed_ahead()
     return _answered(text, timeout=timeout, instruction=instruction, purpose=purpose)
 
@@ -169,8 +169,8 @@ PLAIN_YES = "yes"
 
 def confirm(text: list[str], *, purpose: str, code_because: str | None,
             timeout: float = DEFAULT_TIMEOUT_S) -> dict[str, str]:
-    """The operator's confirmation at their own terminal where the caller decides whether a code is asked (register
-    E331: the register of weaker contexts decides it). With ``code_because`` None the operator confirms plainly, by
+    """The operator's confirmation at their own terminal where the caller decides whether a code is asked (the
+    register of weaker contexts decides it). With ``code_because`` None the operator confirms plainly, by
     typing ``yes``; otherwise they type back a one-time code, and the prompt says why (``code_because`` names the weaker
     run). Input already queued is dropped first, so nothing typed before the prompt answers it. Raises
     ``PermissionDenied`` on any other answer, a timeout or a closed terminal, and ``OperatorAuthorizationRequired``
@@ -318,10 +318,10 @@ def _ask_windows(prompt: str, timeout: float, *,
 
 def require_operator_attribution(claimed: bool, authorization: dict[str, str] | None, what: str) -> None:
     """A record that says the operator decided needs the operator's own confirmation, typed back at their terminal
-    (:func:`authorize`): a flag says who decided, it never proves it (operator, 2026-10-06: "if my name is attached to
-    it I should have actually approved"). The guarantee is the CLI's prompt, which asks before it calls the engine,
+    (:func:`authorize`): a flag says who decided, it never proves it. The guarantee is the CLI's prompt, which
+    asks before it calls the engine,
     and the Lead broker's refusal of the flag in a Lead session. This check only makes the engine refuse a caller that
-    did not ask: an in-process Python caller could supply the record itself (PR #103 re-review, N2)."""
+    did not ask: an in-process Python caller could supply the record itself."""
     if claimed and (authorization or {}).get("authorized_by") != "operator-tty":
         raise OperatorAuthorizationRequired(
             f"{what} recorded as the operator's needs the operator's confirmation at their own terminal: the "

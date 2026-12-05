@@ -1,4 +1,4 @@
-"""How a command gets the Lead credential (STG-05 CS-4 addendum 12, ruling 2): never as a command-line value.
+"""How a command gets the Lead credential: never as a command-line value.
 
 A value on a command line lands in the shell's history file, and so does an ``export`` line holding one. So:
 
@@ -7,12 +7,11 @@ A value on a command line lands in the shell's history file, and so does an ``ex
   is typed for that command only;
 * off a terminal it refuses, and the refusal gives the per-session form for each shell (:data:`SECURE_FORMS`), which
   echoes nothing and leaves nothing in history. No text AEW shows offers a persistent variable or a startup-file line
-  (the designer, 2026-10-30): :data:`PER_SESSION_WHY` says why;
+  :data:`PER_SESSION_WHY` says why;
 * ``--token`` with a value is refused (:func:`token_value_refusal`), naming the prompt and the variable.
 
 This covers the Lead credential. A provider key's refusal gives the same per-session forms for its own name
-(:func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value: a
-known limit, tracked in the register.
+(:func:`forms`, ``agentenv.env_fix``). ``--invocation-token`` (a scripted role's credential) still takes a value.
 
 Inside an AEW session (a Lead session, the contained Lead, a worker's run: :func:`in_session`) nothing asks: the
 contained Lead's harness has a terminal of its own, the relay's, and a prompt there would ask the operator to type the
@@ -22,7 +21,7 @@ The variables :func:`session_kind` reads are how AEW's own processes behave, nev
 the prompt also needs standard input to be the terminal, and it names who asked, as the operator's authorization
 prompt does (:func:`operator.challenge`).
 
-This module is the one place a command gets the credential from the operator (ITEMS 54 reuses it).
+This module is the one place a command gets the credential from the operator.
 """
 
 from __future__ import annotations
@@ -37,9 +36,7 @@ ENV = "AEW_LEAD_TOKEN"
 
 def forms(name: str = ENV, label: str = "Lead token") -> dict[str, str]:
     """The per-session forms that set the secret variable ``name``, one per shell, asking with ``label``. The one
-    owner of these forms: the Lead credential's (:data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``).
-    Each was run once as written, with a synthetic value, before it went into this text where the shell was at hand
-    (Lead log #94)."""
+    owner of these forms: the Lead credential's (:data:`SECURE_FORMS`) and a provider key's (``agentenv.env_fix``)."""
     return {
         "bash": f"read -rsp '{label}: ' {name}; echo; export {name}",
         "PowerShell 7": f'$env:{name} = Read-Host "{label}" -MaskInput',
@@ -111,7 +108,7 @@ def required(*, instead: str = "", force_prompt: bool = False) -> str:
         return token
     alternative = f" Or {instead}." if instead else ""
     kind = session_kind()
-    if kind == "worker":  # a worker's run has no broker and no terminal of its own (review of #316, m6)
+    if kind == "worker":  # a worker's run has no broker and no terminal of its own
         raise UsageError("Lead credential required, and nothing asks for it inside an AEW session: this is a worker's "
                          "run, and a Lead-authenticated command is the Lead's, not this run's. Say what it is needed "
                          "for in the evidence this run submits, and the Lead decides.",

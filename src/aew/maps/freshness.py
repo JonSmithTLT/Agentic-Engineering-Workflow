@@ -1,4 +1,4 @@
-"""Structural-map freshness against a commit (design v0.5 §2.4; PMP-07, PMP-29, T5-INV-02; plan §4.3).
+"""Structural-map freshness against a commit.
 
 Computed on read and never written into the artifact. The order of the checks:
 
@@ -15,11 +15,11 @@ Computed on read and never written into the artifact. The order of the checks:
 Cached in this process's memory only, keyed by ``(artifact_sha256, B's tree, generator identity)``: there is no
 persisted cache, so nothing a reader writes can relabel a map, and two records of one tree under different rulesets
 are never confused. The cache is a bounded LRU (:data:`CACHE_MAX`), since a long-lived dashboard server sees a new
-tree with every new head (register F20.8).
+tree with every new head.
 
 ``timeout`` bounds each git process (the default is ``gitobjects``' own): the dashboard passes a short one, because
 its projections are built one at a time, and a git that does not answer within it gives ``UNKNOWN`` (``timeout``),
-never an error (the change note §4.1). Without it the CLI's behaviour is unchanged.
+never an error. Without it the CLI's behaviour is unchanged.
 """
 
 from __future__ import annotations

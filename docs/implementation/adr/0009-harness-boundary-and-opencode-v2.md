@@ -2524,8 +2524,9 @@ relay amendment, and the 2026-11-11 worker plan-login amendment. They were measu
   The qualification and the tests used a fake upstream at AEW's own path, so they could not show it.
 - **The upstream.** `netns.REFRESHING_UPSTREAMS["openai"]` is `https://api.openai.com/v1`. The relay's path rule is
   unchanged in kind: a target outside `/v1/` is refused 403 before anything is connected (in place of
-  `/backend-api/codex/`). `aew doctor`'s plan-login row lists models at `/v1/models`, as the plugin does, with no
-  `client_version`.
+  `/backend-api/codex/`). `aew doctor`'s plan-login row lists models at `/v1/models`, where the plugin defines its
+  listing (unused at 2.2.6, called at 2.4.5), with no `client_version`; a model call through the Lead is the deciding
+  check.
 - **The sign-in method.** The relay serves only a login of the pinned sign-in (`login.PLAN_METHODS`). A login of
   another method, such as 2.0.18's `chatgpt-browser`, carries a token this upstream refuses. It is never relayed: the
   Lead's start line says so and names `opencode auth login openai`, the relay's resolver refuses it 401 with cause
@@ -2535,5 +2536,9 @@ relay amendment, and the 2026-11-11 worker plan-login amendment. They were measu
   compaction apply. The provider-level `baseURL` still takes every request to the relay (measured, as before). The
   `chatgpt-account-id` header stays a header the grant alone sets; a token sharing login stores no account id, so
   none is sent.
+- **A known limit: uncompressed bodies.** The plugin turns zstd request bodies on only when no `baseURL` is
+  configured, and AEW always configures one, so plan-login bodies go uncompressed. The plugin's comment says ChatGPT
+  sign-in rejects uncompressed bodies over about 1 MiB, so a very long session may be refused upstream. Not yet
+  measured; tracked on register E355.
 - **A version bump re-reads the plugin.** A move of the pin checks the plugin's method and base against the fixture,
   and a new fixture names the version.

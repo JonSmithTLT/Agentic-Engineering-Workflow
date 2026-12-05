@@ -165,6 +165,8 @@ def test_each_api_key_login_of_a_known_provider_is_relayed_and_the_others_say_wh
 
 
 def chatgpt(access: str, expires_s: float, account: str = "synthetic-account-0007") -> dict[str, Any]:
+    """A synthetic ChatGPT login of the pinned sign-in. Its ``accountID`` exercises the relay's login headers
+    (``login.LOGIN_HEADERS``), which a real token-sharing login, storing ``{clientID, scopes}``, leaves unused."""
     return {"type": "oauth", "methodID": PLAN, "refresh": "synthetic-refresh-0005", "access": access,
             "expires": int(expires_s * 1000), "metadata": {"accountID": account}}
 
@@ -1549,40 +1551,53 @@ def test_a_lead_that_falls_back_with_another_provider_says_once_that_it_cannot_u
         assert "runs NOT contained" in err
 
 
-CHATGPT_LOGIN = json.loads((Path(__file__).parents[1] / "fixtures" / "opencode" /
-                            f"chatgpt-login-{TESTED_VERSIONS[0]}.json").read_text(encoding="utf-8"))
+def chatgpt_login_fixture() -> dict[str, Any]:
+    """The pinned OpenCode's ChatGPT sign-in, as its plugin's source fixes it (one fixture per pinned version)."""
+    return json.loads((Path(__file__).parents[1] / "fixtures" / "opencode" /
+                       f"chatgpt-login-{TESTED_VERSIONS[0]}.json").read_text(encoding="utf-8"))
 
 
 def test_a_plan_login_is_relayed_where_the_pinned_opencode_sends_it_and_never_to_the_codex_backend():
     """The pinned OpenCode's ChatGPT sign-in, as its plugin's source fixes it (the fixture): the relay's upstream is the
     base its token is issued for and its requests go to, and the method the relay serves is that sign-in's. The ChatGPT
     Codex backend answers that token 401 (measured), so a plan login sent there never reaches a model."""
-    assert netns.REFRESHING_UPSTREAMS["openai"] == CHATGPT_LOGIN["base_url"] == CHATGPT_LOGIN["token_resource"]
-    assert login.PLAN_METHODS["openai"] == CHATGPT_LOGIN["method_id"]
+    fixture = chatgpt_login_fixture()
+    assert netns.REFRESHING_UPSTREAMS["openai"] == fixture["base_url"] == fixture["token_resource"]
+    assert login.PLAN_METHODS["openai"] == fixture["method_id"]
     assert not netns.REFRESHING_UPSTREAMS["openai"].startswith("https://chatgpt.com/")
 
 
 def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_log_in_again(tmp_path, at_a_terminal,
                                                                                            monkeypatch):
     """A stored ChatGPT login of a sign-in the pinned OpenCode no longer makes (2.0.18's) carries a token the relay's
-    upstream refuses: the Lead's start line says it is not relayed and what to do, the relay's resolver refuses it
-    before anything is connected (cause ``method_changed``), and a worker's plan login is refused at launch. Names
-    only; no value."""
+    upstream refuses: the Lead's start line and `aew doctor`'s Lead row say it is not relayed and what to do, the
+    relay's resolver refuses it before anything is connected (cause ``method_changed``), and a worker's plan login is
+    refused at launch. Once the operator logs in again, the resolver's next read grants the new login, with no
+    restart. Names only; no value."""
     from aew.errors import HarnessIncompatible
+    from aew.harness import doctor_relay
     from aew.harness.containment import relay
 
-    legacy = {**chatgpt("synthetic-access-legacy", time.time() + 3600), "methodID": CHATGPT_LOGIN["legacy_method_id"]}
-    store(tmp_path, [("openai", CHATGPT_LOGIN["legacy_method_id"], 1, legacy, 1)])
+    old = chatgpt_login_fixture()["legacy_method_id"]
+    legacy = {**chatgpt("synthetic-access-legacy", time.time() + 3600), "methodID": old}
+    db = store(tmp_path, [("openai", old, 1, legacy, 1)])
     session = contained(tmp_path)
     assert session.refreshing == {}
     out = io.StringIO()
     session.announce(out)
     text = out.getvalue()
-    assert ("openai (oauth): not relayed; your stored login is from an earlier OpenCode's sign-in (chatgpt-browser)"
-            in text)
+    assert f"openai (oauth): not relayed; your stored login is from an earlier OpenCode's sign-in ({old})" in text
     assert "`opencode auth login openai`" in text and "synthetic" not in text
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("OPENCODE_DB", "XDG_DATA_HOME"):  # the store is the one under HOME, as `contained` reads it
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(lead, "contained_here", lambda: True)
+    [row] = doctor_relay.lead_rows(SimpleNamespace(execution_policy=lambda: (None, None)))
+    assert row["status"] == "FAIL" and row["detail"].startswith("default Lead openai: stored login not relayed")
+    assert "`opencode auth login openai`" in row["detail"] and "synthetic" not in row["detail"]
+    resolve = login.StoredLogin("openai", {"HOME": str(tmp_path)})
     with pytest.raises(relay.Unavailable) as refused:
-        login.StoredLogin("openai", {"HOME": str(tmp_path)})()
+        resolve()
     assert refused.value.cause == "method_changed" and "`opencode auth login openai`" in str(refused.value)
     assert "synthetic" not in str(refused.value)
     profile = {"profile": "impl", "provider": "openai", "credential": "plan_login"}
@@ -1590,3 +1605,10 @@ def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_l
     with pytest.raises(HarnessIncompatible) as failure:
         netns.check_plan_login(profile, {}, {"HOME": str(tmp_path)}, on_relay_route=True)
     assert failure.value.details["reason"] == "plan_login_method_changed"
+    con = sqlite3.connect(db)  # the operator logs in again: their OpenCode adds an active row of the pinned sign-in
+    con.execute("UPDATE credential SET active = 0")
+    con.execute("INSERT INTO credential VALUES ('cred_new', 'openai', 'OpenAI 2', ?, NULL, ?, 1, 2, 2)",
+                (json.dumps(chatgpt("synthetic-access-fresh", time.time() + 3600)), PLAN))
+    con.commit()
+    con.close()
+    assert resolve()[0] == "synthetic-access-fresh"

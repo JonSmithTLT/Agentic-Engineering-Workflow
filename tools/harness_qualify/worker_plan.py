@@ -75,7 +75,7 @@ def check(ctx: Context, *, fake_upstream: Callable[..., model.ResponsesModel] = 
     now = int(time.time() * 1000)
 
     def value(access: str, account: str, expires: int) -> str:
-        return json.dumps({"type": "oauth", "methodID": "chatgpt-token-sharing", "access": access,
+        return json.dumps({"type": "oauth", "methodID": login.PLAN_METHODS["openai"], "access": access,
                            "refresh": login.RELAY_NO_REFRESH, "expires": expires, "metadata": {"accountID": account}})
 
     login.own_store(worker_db, ctx.work)
@@ -90,7 +90,7 @@ def check(ctx: Context, *, fake_upstream: Callable[..., model.ResponsesModel] = 
             with db:
                 db.execute(login.CREDENTIAL_INSERT, (
                     "cred_aew_openai", "openai", "AEW relay", value(access, account, now + 86400_000),
-                    "chatgpt-token-sharing", 1, now, now,
+                    login.PLAN_METHODS["openai"], 1, now, now,
                 ))
     resolver = login.StoredLogin("openai", {"OPENCODE_DB": str(host_db)})
     request_headers: list[tuple[bool, bool]] = []

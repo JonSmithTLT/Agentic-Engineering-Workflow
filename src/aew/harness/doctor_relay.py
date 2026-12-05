@@ -41,7 +41,9 @@ def request(network: netns.RunNetwork, provider: str, *, route: str, source: str
             headers["x-goog-api-key"] = token
         else:
             headers["Authorization"] = f"Bearer {token}"
-    path = service.upstream.path + "/models"  # a plan login's too: the pinned OpenCode lists its models there
+    # A plan login's too: its plugin defines the listing at the same base (``fetchModels``, unused at 2.2.6 and
+    # called at 2.4.5), so this row is a check of the login; a model call through the Lead decides.
+    path = service.upstream.path + "/models"
     label = f"{source}, GET models through the relay"
     timeout = min(relay.HEAD_TIMEOUT, until - time.monotonic())
     if timeout <= 0:
@@ -88,19 +90,22 @@ def lead_rows(engine: Any) -> list[dict[str, str]]:
     if not lead.contained_here() or netns.mode(policy) != netns.PROXY_ONLY:
         return []
     chosen = lead.LeadProviders(policy, [], os.environ)
+    # A stored login of a sign-in the pinned OpenCode no longer makes is never relayed: say so, with its remedy.
+    stale = [result(f"default Lead {e.integration}", "FAIL", f"stored login not relayed: it {issue}")
+             for e in chosen.logins if e.kind == "oauth" and (issue := login.plan_method_issue(e)) is not None]
     routes = sorted({*chosen.keys, *chosen.refreshing, *chosen.certified})
     if not routes:
-        return [result("default Lead", "WARN", "no login or client certificate selected for a provider relay")]
+        return stale or [result("default Lead", "WARN", "no login or client certificate selected for a provider relay")]
     state = engine.aew_root / lead.LEAD_DIR
     try:
         surviving = login.surviving_login_providers(state / login.STORE_REL, state)
     except (AEWError, OSError, sqlite3.Error, ValueError):
-        return [result(f"default Lead {p}", "WARN", "could not verify logins in the project's OpenCode store")
-                for p in routes]
+        return stale + [result(f"default Lead {p}", "WARN", "could not verify logins in the project's OpenCode store")
+                        for p in routes]
     # An OAuth route seeds its own active row. On the other routes a surviving project login may override the key.
     conflicts = surviving.difference(chosen.refreshing).intersection(routes)
-    rows = [result(f"default Lead {p}", "WARN", "the project's OpenCode store has its own login; "
-                   "the credential a launch would send could not be verified") for p in sorted(conflicts)]
+    rows = stale + [result(f"default Lead {p}", "WARN", "the project's OpenCode store has its own login; "
+                           "the credential a launch would send could not be verified") for p in sorted(conflicts)]
     routes = [p for p in routes if p not in conflicts]
     if not routes:
         return rows

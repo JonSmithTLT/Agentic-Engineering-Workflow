@@ -279,7 +279,8 @@ def test_every_provider_in_the_stored_login_has_its_own_relay_and_the_sandbox_ho
 
 
 def chatgpt(access: str, expires_s: float) -> dict[str, Any]:
-    """A synthetic ChatGPT login's stored value (OpenCode 2.0.18's shape)."""
+    """A synthetic ChatGPT login's stored value, of the pinned sign-in. Its ``accountID`` exercises the relay's login
+    headers (``login.LOGIN_HEADERS``), which a real token-sharing login (``{clientID, scopes}``) leaves unused."""
     return {"type": "oauth", "methodID": "chatgpt-token-sharing", "refresh": "synthetic-refresh-0005", "access": access,
             "expires": int(expires_s * 1000), "metadata": {"accountID": "synthetic-account-0007"}}
 

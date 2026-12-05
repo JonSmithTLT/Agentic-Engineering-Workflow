@@ -15,6 +15,7 @@ import os
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -115,6 +116,12 @@ def test_plan_worker_uses_a_synthetic_store_through_the_fake_upstream(lab, tmp_p
         result = worker.launch(contract, {})
         assert label["network"]["provider_key_source"] == "plan login"
         assert result["health"]["stored_credentials"] == 1
+        from aew.harness.opencode import login
+
+        # the seed is of the pinned sign-in, the only one the inside OpenCode's ChatGPT plugin serves
+        with closing(sqlite3.connect(worker.state_dir / login.STORE_REL)) as con:
+            [(method, value)] = con.execute("SELECT method_id, value FROM credential").fetchall()
+        assert method == json.loads(value)["methodID"] == login.PLAN_METHODS["openai"]
         deadline = time.monotonic() + 10
         while not lab.provider.seen and time.monotonic() < deadline:
             time.sleep(0.05)

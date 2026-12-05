@@ -455,7 +455,8 @@ def case_facts(lab: Lab) -> dict[str, Any]:
                       "features_list": ["features", "list"], "remote_help": ["--help"]}.items():
         p = subprocess.run([lab.codex, *argv], capture_output=True, text=True, timeout=60,
                            env={**os.environ, "CODEX_HOME": str(lab.work / "facts-home")})
-        out[key] = (p.stdout or p.stderr).strip()[:6000]
+        text = (p.stdout or p.stderr).strip()
+        out[key] = text if key == "features_list" else text[:6000]  # 0.174.0's feature list alone passes 6,000
     schema = lab.out / "schema"
     for flags in (["--experimental"], []):
         shutil.rmtree(schema, ignore_errors=True)

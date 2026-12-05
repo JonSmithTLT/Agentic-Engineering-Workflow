@@ -36,9 +36,17 @@ Measured, not inferred:
   write to (Codex requires an owner-only parent, as AEW's run directories are), and `features list` ran before its
   home existed. With `shell_environment_policy.inherit = "none"` the shell had no `PATH`; the probe now sets one.
 
-**Reading: a go for building on a 0.174.x pin**, subject to a re-run of `facts`, `tools.lockdown`, `progress` and
-`listen` with the fixes, and to finding an off switch for `request_user_input`.
+**Re-run with the fixes (same day, same VM, no network):** `--listen unix://` now creates its socket, mode 0600, so
+the Lead launch shape (AEW hosts the app-server, the operator runs `codex --remote`) holds on this pin. With a `PATH`
+set, the shell call completes with exit code 0, its output, duration and start and end times on the item. Adding
+`[agents].enabled = false` leaves the same 4 tools. `features list` names no flag that removes `request_user_input`
+in the part read (`default_mode_request_user_input` is a separate, under-development flag, off by default); the probe
+now keeps the whole listing.
 
-**What remains.** All of F24's Work: the re-run above; then, with the row moved off Unscheduled by the operator, the
+**Reading: a go for building on a 0.174.x pin.** One residual for the adapter: `request_user_input` reaches the
+model. Until a supported switch is found, the adapter must refuse it when called; how such a call reaches the
+client was not probed, and the qualification pack checks both.
+
+**What remains.** All of F24's Work: with the row moved off Unscheduled by the operator, the
 Codex qualification pack, the worker adapter, credential and doctor parity, the Lead session and messaging, and the
 kit and live lane.

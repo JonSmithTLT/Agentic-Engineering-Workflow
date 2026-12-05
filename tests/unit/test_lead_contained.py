@@ -1592,6 +1592,7 @@ def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_l
     for name in ("OPENCODE_DB", "XDG_DATA_HOME"):  # the store is the one under HOME, as `contained` reads it
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(lead, "contained_here", lambda: True)
+    monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))  # the relay and plan routes are Linux's
     [row] = doctor_relay.lead_rows(SimpleNamespace(execution_policy=lambda: (None, None)))
     assert row["status"] == "FAIL" and row["detail"].startswith("default Lead openai: stored login not relayed")
     assert "`opencode auth login openai`" in row["detail"] and "synthetic" not in row["detail"]
@@ -1601,7 +1602,6 @@ def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_l
     assert refused.value.cause == "method_changed" and "`opencode auth login openai`" in str(refused.value)
     assert "synthetic" not in str(refused.value)
     profile = {"profile": "impl", "provider": "openai", "credential": "plan_login"}
-    monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))  # the plan route is Linux's
     with pytest.raises(HarnessIncompatible) as failure:
         netns.check_plan_login(profile, {}, {"HOME": str(tmp_path)}, on_relay_route=True)
     assert failure.value.details["reason"] == "plan_login_method_changed"

@@ -124,6 +124,23 @@ def test_the_command_ratchets_end_to_end(tmp_path, monkeypatch, capsys):
     assert "rose from 1 to 2" in capsys.readouterr().err
 
 
+def test_a_refused_write_lists_only_the_files_that_rose(tmp_path, monkeypatch, capsys):
+    """A file that fell beside the one that rose is not why the write is refused, so the refusal names only the rise."""
+    rising, falling = tmp_path / "src" / "aew" / "up.py", tmp_path / "src" / "aew" / "down.py"
+    rising.parent.mkdir(parents=True)
+    rising.write_text('"""Built for E1."""\n', encoding="utf-8")
+    falling.write_text('"""Built for E1 and E2."""\n', encoding="utf-8")
+    monkeypatch.setattr(T, "ROOT", tmp_path)
+    assert T.main(["write"]) == 0
+    rising.write_text('"""Built for E1 and E2."""\n', encoding="utf-8")
+    falling.write_text('"""Reads the file."""\n', encoding="utf-8")
+    capsys.readouterr()
+    assert T.main(["write"]) == 1
+    err = capsys.readouterr().err
+    assert "src/aew/up.py: 2 tracker id(s), its allowance is 1" in err
+    assert "down.py" not in err and "below its allowance" not in err
+
+
 def test_check_base_passes_while_the_base_has_no_allowance_and_refuses_a_ref_that_is_no_commit(
         tmp_path, monkeypatch, capsys):
     (tmp_path / "src").mkdir()

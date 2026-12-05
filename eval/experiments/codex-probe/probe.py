@@ -400,8 +400,12 @@ class Lab:
                  'wire_api = "responses"', 'env_key = "PROBE_API_KEY"', "request_max_retries = 0",
                  "stream_max_retries = 0", "", "[features]", "hooks = false"]
         if lockdown:
-            lines += [f"{f} = false" for f in self.lockdown()[0]]
-        lines += ["", "[shell_environment_policy]", 'inherit = "none"', "", "[history]", f'persistence = "{history}"']
+            # 0.174.0 deprecates `multi_agent` for sub-agents and names `[agents].enabled` instead (its own warning).
+            lines += [f"{f} = false" for f in self.lockdown()[0]] + ["", "[agents]", "enabled = false"]
+        # With nothing inherited the shell has no PATH (0.174.0's first run: `grep: command not found`), so the probe
+        # sets one, as an adapter's curated environment would.
+        lines += ["", "[shell_environment_policy]", 'inherit = "none"',
+                  'set = { PATH = "/usr/local/bin:/usr/bin:/bin" }', "", "[history]", f'persistence = "{history}"']
         (home / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
         return home
 
@@ -446,12 +450,12 @@ class Lab:
 
 def case_facts(lab: Lab) -> dict[str, Any]:
     out: dict[str, Any] = {"sha256": hashlib.sha256(Path(lab.codex).read_bytes()).hexdigest()}
+    (lab.work / "facts-home").mkdir(exist_ok=True)  # Codex refuses a CODEX_HOME that does not exist (0.174.0)
     for key, argv in {"version": ["--version"], "app_server_help": ["app-server", "--help"],
                       "features_list": ["features", "list"], "remote_help": ["--help"]}.items():
         p = subprocess.run([lab.codex, *argv], capture_output=True, text=True, timeout=60,
                            env={**os.environ, "CODEX_HOME": str(lab.work / "facts-home")})
         out[key] = (p.stdout or p.stderr).strip()[:6000]
-    (lab.work / "facts-home").mkdir(exist_ok=True)
     schema = lab.out / "schema"
     for flags in (["--experimental"], []):
         shutil.rmtree(schema, ignore_errors=True)
@@ -699,6 +703,8 @@ def case_model_list(lab: Lab) -> dict[str, Any]:
 def case_listen(lab: Lab) -> dict[str, Any]:
     home = lab.home("listen", lockdown=True)
     sock = lab.work / "listen" / "app.sock"
+    # 0.174.0 refuses a socket whose parent other users could write to, as AEW's own 0700 run directories are not.
+    sock.parent.chmod(0o700)
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "USER", "LANG")}
     env.update({"HOME": str(home.parent), "CODEX_HOME": str(home), "PROBE_API_KEY": KEY})
     log = (lab.out / "logs" / "listen.log").open("wb")

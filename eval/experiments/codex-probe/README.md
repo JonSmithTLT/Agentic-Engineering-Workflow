@@ -1,7 +1,9 @@
 # Codex app-server probe (register F24, Phase 0)
 
-**Status:** script written 2026-12-05 and checked against a stand-in app-server only. It has not yet run against a
-real Codex binary: the first real run is the operator's, on the Rocky 8 VM, with the steps below.
+**Status:** first run on 2026-12-05 against Codex 0.174.0 on the operator's Rocky 8 VM, under `--no-network`. Its
+reading is F24's note of that day (`docs/implementation/notes.d/F24/`). That run found two probe defects, since fixed
+(the `listen` socket directory and the `features list` home); `facts`, `tools.lockdown`, `progress` and `listen` are
+due a re-run with the fixes.
 
 ## What it is for
 

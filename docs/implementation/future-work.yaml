@@ -4725,8 +4725,8 @@ sections:
       It is A-17''s row, with A-18. What it is not: the first handlers stay STG-14''s (I-6, A-39, Now item 15): IF-13 recording
       a successor revision and requesting its transition (I6-04, with IF13-03), the LOWERS_ADOPTED_FLOOR refusal (I6-04.b),
       EFFECT_CONFIRMED never meaning effective (I6-04.e) and the revocation (I6-08). Qualifying a host''s deployed profile
-      from outside the measured lineage (IF13-05, IF13-07, S01-09) is the host assessor''s build (A-51, STG-26), which has
-      no register row yet; this row records assessments and does not qualify a host. Likewise S01-02''s observed reachability
+      from outside the measured lineage (IF13-05, IF13-07, S01-09) is the host assessor''s build (A-51, STG-26), whose register
+      row is STG-26; this row records assessments and does not qualify a host. Likewise S01-02''s observed reachability
       digest needs S01-09''s independent completeness basis, which is the host assessor''s (A-51, STG-26): this row records
       that basis and does not produce it. IF13-13 is F31''s (HOLD-17, V-01); IF13-18 is E129''s, after first use; S01-12
       to S01-14 and S01-28 are E97 with E98 (V-01); S01-29 is E123''s. IF13-17''s last sentence, data migration on its own

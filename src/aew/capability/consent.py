@@ -1,4 +1,4 @@
-"""The operator's consent to download a tool (the operator's decision of 2026-11-05; the designer's rulings, STG-15).
+"""The operator's consent to download a tool.
 
 AEW downloads no tool unless the operator chooses it. One screen asks, whoever asks: `aew init` on a terminal, the
 Lead's start (`aew opencode`) when a needed tool is missing and the operator hasn't declined it, and `aew capability
@@ -19,8 +19,8 @@ Lead session, or an agent's own `aew`, is never asked.
 **A "no" is remembered** per tool and pinned payload, in the register's ``declined`` (:func:`status.declined`): AEW
 doesn't ask again until the pin changes or the operator runs `aew capability fetch`, and the tool stays visible as
 declined, with when and the command, wherever its status is read (`aew doctor`, `aew capability list`, a run's
-record). **A missing tool is logged, not voided** (the operator's condition): every run's record keeps it with its
-closed reason, and the run goes on (CAPR-12).
+record). **A missing tool is logged, not voided**: every run's record keeps it with its
+closed reason, and the run goes on.
 """
 
 from __future__ import annotations
@@ -99,14 +99,14 @@ def binds_here() -> bool:
     return containment.supported()
 
 
-# Said once where AEW places no tools, in place of calling one needed (review of #343, m3)
+# Said once where AEW places no tools, in place of calling one needed
 NOT_PLACED = "this host runs no contained context, so AEW places none of its tools: OpenCode's own lookup serves"
 
 
 def offers(directory: Path | None = None) -> list[Offer]:
     """Every tool in force whose pinned payload for this platform is not on this host, needed ones first, then by
     name. A tool whose record is refused, or has no payload for this platform, has nothing to download, and its status
-    says why. Derived from the status (review of #343, m3): a tool is needed only where AEW places its tools
+    says why. Derived from the status: a tool is needed only where AEW places its tools
     (:func:`binds_here`), and a copy the host has that serves meanwhile is named."""
     state = store.read(directory)
     bound = binds_here()
@@ -189,7 +189,7 @@ def ask(shown: list[Offer], read: Callable[[str], str]) -> Decision:
     """The screen, on the operator's terminal through ``read`` (it shows a prompt and returns the line typed, or
     raises when the terminal ends or the prompt times out). A "no" is recorded only for a tool the screen listed in
     full, a needed one, that was not chosen: an optional tool shown as a count is never declined by an answer that
-    did not name it, and a pick that names nothing declines nothing (review of #343, m2)."""
+    did not name it, and a pick that names nothing declines nothing."""
 
     def decided(chosen: list[Offer], said: str) -> Decision:
         return Decision(tuple(chosen), tuple(o for o in shown if o.needed and o not in chosen), True, said)
@@ -255,7 +255,7 @@ def read_terminal(prompt: str) -> str:
 
 def _never_here() -> str | None:
     """Why this process may not ask or download, or None: a Lead session, or an agent's own `aew`. Getting a payload is
-    installing, which no agent's surface has (CAPR-05)."""
+    installing, which no agent's surface has."""
     from aew.engine.custody_ops import LEAD_SESSION_VARS
 
     if process_kind.kind() == process_kind.NON_WRITER:
@@ -311,7 +311,7 @@ def outcome(decision: Decision | None, done: dict[str, list[str]], left: list[Of
 
 def declined_lines(directory: Path | None = None) -> list[str]:
     """One line per tool the operator declined, while the "no" holds: when, and the command that downloads it. What
-    `aew init`'s ``next`` adds, and what the readiness surface (E125) is to list."""
+    `aew init`'s ``next`` adds, and what the readiness surface is to list."""
     try:
         shown = offers(directory)
     except AEWError:
@@ -363,14 +363,14 @@ def at_init(fetch_tools: list[str] | None, directory: Path | None = None) -> dic
         decline(decision.declined, directory)
         done = get(decision.chosen, directory) if decision.chosen else {}
         return outcome(decision, done, offers(directory), directory)
-    except AEWError as exc:  # the project is initialized: a tool is never why `aew init` fails (CAPR-12)
+    except AEWError as exc:  # the project is initialized: a tool is never why `aew init` fails
         return {"error": exc.message}
 
 
 def init_keys(next_step: str, tools: dict[str, Any], directory: Path | None = None) -> dict[str, Any]:
     """What `aew init`'s result gains: its own ``tools`` key (what was downloaded, declined and is still missing), and
-    in ``next`` a line for each tool the operator declined, with when and the command (the designer's ruling: a "no"
-    stays visible). With none declined, ``next`` is what it always was."""
+    in ``next`` a line for each tool the operator declined, with when and the command (a "no" stays visible).
+    With none declined, ``next`` is what it always was."""
     return {"tools": tools, "next": next_step + "".join(f". Also: {line}" for line in declined_lines(directory))}
 
 
@@ -381,9 +381,9 @@ def at_lead_start(out: Any = None, directory: Path | None = None, *, asking: boo
     `aew doctor`. With no terminal, nothing is asked or said, as a launch's flag says nothing there
     (:func:`ops.flag_missing`): no operator reads it, and the run's record and `aew doctor` keep it. ``asking=False``
     is a Lead AEW binds no tools into (not contained): nothing is asked, no tool is called needed or a download
-    recommended, and one line, also logged, says AEW places no tools there and OpenCode's own lookup serves (review of
-    #343, m3). A tool the launch's own flag is about to name (:func:`ops.will_flag`) is not named here too (n6). Never
-    stops the start (CAPR-12). Returns the lines written."""
+    recommended, and one line, also logged, says AEW places no tools there and OpenCode's own lookup serves. A
+    tool the launch's own flag is about to name (:func:`ops.will_flag`) is not named here too. Never
+    stops the start. Returns the lines written."""
     out = out if out is not None else sys.stderr
     said: list[str] = []
     try:

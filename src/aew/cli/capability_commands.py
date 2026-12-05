@@ -1,9 +1,9 @@
-"""`aew capability`: the capability register's commands (STG-15, A-38: CAPR-05, CAPR-13; the designer's CAP-1 ruling 1).
+"""`aew capability`: the capability register's commands.
 
 * `list` reads every capability's status on this host. `check` checks each payload against its pin and runs the
   health checks, downloading a missing payload only for a provider it names; it changes no record or setting.
-  `fetch` downloads the tools the operator chooses, at the one consent screen or by name (the operator, 2026-11-05;
-  :mod:`aew.capability.consent`). None needs authorization; `check` and `fetch` are still never a Lead session's
+  `fetch` downloads the tools the operator chooses, at the one consent screen or by name through
+  `aew.capability.consent`. None needs authorization; `check` and `fetch` are still never a Lead session's
   commands (:func:`refuse_lead_session`), and never an agent's own `aew`'s.
 * `import`, `add`, `remove` and `host-copies` change what every contained context gets, so they are the operator's:
   each sends one request to the project's operator endpoint (`aew operator serve --dev`), whose console shows the
@@ -75,7 +75,7 @@ def lead_session_refusal(command: str) -> str:
 
 
 def refuse_lead_session(command: str, environ: dict[str, str] | None = None) -> None:
-    """A register command is never a Lead session's (CAPR-05). Keyed on the session's environment, so it is a
+    """A register command is never a Lead session's. Keyed on the session's environment, so it is a
     keep-out, not authorization: the four changes take the operator endpoint's code besides."""
     from aew.engine.custody_ops import refuse_in_lead_session
 
@@ -120,7 +120,7 @@ def _add(a: argparse.Namespace) -> Any:
             raw = fh.read(ops.MAX_RECORD_TEXT + 1)  # one past the limit is enough to refuse it
     except OSError as exc:
         raise UsageError(f"cannot read the record file {a.record_file}: {exc}", path=a.record_file) from None
-    ops.check_record_size(raw, str(path))  # before anything is sent: the endpoint's request is bounded (F12)
+    ops.check_record_size(raw, str(path))  # before anything is sent: the endpoint's request is bounded
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:

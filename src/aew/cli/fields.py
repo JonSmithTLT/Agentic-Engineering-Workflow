@@ -1,8 +1,8 @@
-"""``--fields FILE|-``: any command's option values as data (M3 hardening B1; ``AEW-INV-INTENT-001``).
+"""``--fields FILE|-``: any command's option values as data.
 
 Free text that a person or a model authors (titles, goals, contract clauses, scopes, reasons, notes) is rewritten
-by any shell it passes through: ``"-$15.00"`` loses ``$1``, backticks run commands, ``*`` globs. A model Lead in
-the M3 dogfood stored a corrupted Ticket goal exactly that way. With ``--fields``, the values come from a YAML (or
+by any shell it passes through: ``"-$15.00"`` loses ``$1``, backticks run commands, ``*`` globs. With
+``--fields``, the values come from a YAML (or
 JSON) mapping in a file or on stdin, typically a quoted heredoc (``<<'EOF'``) that no shell expands, and each one
 becomes a ``--name=value`` argument before the command's arguments are parsed, so no shell ever sees it.
 
@@ -11,7 +11,7 @@ The mapping is parsed as data, not taken byte for byte. Scalars are read with YA
 JSON). Every YAML form that would silently change authored text is refused, with a hint: a ``#`` comment after an
 unquoted value (``Finish #1`` would be stored ``Finish``), an unquoted value continued on another line (the line
 break would become a space), a repeated key or two spellings of one option (only the last would be kept), and
-anchors, aliases and tags (independent audit I5).
+anchors, aliases and tags.
 
 Inside a Lead session the expansion happens in the ``aew`` client, so the broker receives the values as argument
 data, never as shell text.
@@ -85,7 +85,7 @@ def _refuse(what: str, at: Any) -> UsageError:
 
 
 def _text(node: Any, source: list[str], key: str) -> str:
-    """One authored value; refused where YAML would change the text as written (independent audit I5)."""
+    """One authored value; refused where YAML would change the text as written."""
     if not isinstance(node, yaml.ScalarNode):
         raise UsageError(f"--fields: {key} must be text or a list of texts, not a nested structure")
     if node.style is None:  # unquoted
@@ -151,7 +151,7 @@ def _scalar(value: Any, key: str) -> str:
 def expand(argv: list[str], parser: argparse.ArgumentParser, *,
            read: Callable[[str], str] = read_text_input) -> list[str]:
     """Replace ``--fields FILE|-`` with ``--name=value`` arguments, one per value, never through a shell. ``read`` gets
-    the mapping's text: D2's O-CMD gives it a printed heredoc's body, on whatever thread judges the output."""
+    the mapping's text. The command printer supplies the heredoc's body on the thread that judges the output."""
     at = [i for i, a in enumerate(argv) if a == OPTION or a.startswith(OPTION + "=")]
     if not at:
         return argv
@@ -177,7 +177,7 @@ def expand(argv: list[str], parser: argparse.ArgumentParser, *,
             raise UsageError(f"--fields: {REFUSED[name]}")
         option = f"--{name}"
         action = command._option_string_actions.get(option)
-        if action is None:  # M3 audit X1: say which option was meant, not only that this one does not exist
+        if action is None:  # Suggest a nearby known option when one matches.
             known = [o for o in command._option_string_actions if o.startswith("--") and o not in {OPTION, "--help"}]
             close = difflib.get_close_matches(option, known, n=1)
             raise UsageError(f"--fields: this command has no option {option}"

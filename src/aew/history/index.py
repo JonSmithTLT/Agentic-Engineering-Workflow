@@ -1,4 +1,4 @@
-"""The derived history lookup index: ``local/history.sqlite`` (ADR-0011; investigation §3.3).
+"""The derived history lookup index: ``local/history.sqlite``.
 
 It is never authoritative. It records the root it was built against; ``sync`` brings it to a newer root by walking
 only the entries appended since (when the newer root extends the recorded one), and rebuilds it from the manifest
@@ -7,7 +7,7 @@ process holds its write lock past the timeout) is never mistaken for damage: tha
 is kept. Both walks check the hash chain (``History.walk``), so the index is built only from entries whose
 membership in the history the current root pins has been established.
 
-The index is a locator, never a voucher (independent P3 review, P3-1). The file sits in the project and is not covered
+The index is a locator, never a voucher. The file sits in the project and is not covered
 by any hash, so whatever a query returns is authenticated before it is used: each entry is checked against the entry
 the root pins at its position (``History.authenticate``, reading each history file once per query), and against the
 query's own condition, so a row that names another entry, or holds other columns, or other links, than its entry is
@@ -88,12 +88,12 @@ class HistoryIndex:
 
         ``private_when_busy``: when another process holds the shared index, build a private one from the history
         instead of failing. A transaction that needs a cold fact uses this, so a derived file never fails an
-        authoritative commit (area 5 F3).
+        authoritative commit.
         """
         try:
             out = self._sync(root)
         except (sqlite3.DatabaseError, OSError) as exc:
-            if _read_only(exc, self.path):  # a read-only view of the project (a contained run, M4-B)
+            if _read_only(exc, self.path):  # a read-only view of the project (including a contained run)
                 self._use_private_copy()
                 out = self._sync(root)
                 self.upto = root["count"]
@@ -117,7 +117,7 @@ class HistoryIndex:
 
     def _use_private_copy(self, *, copy: bool = True) -> None:
         """Continue on a private copy of the index (derived data, re-verified against the history on every use), for
-        a process that may read the project but not write it: a contained run's own `aew` commands (M4-B). Without
+        a process that may read the project but not write it: a contained run's own `aew` commands. Without
         ``copy`` the private index starts empty and is built from the history (the shared file may be mid-write)."""
         folder = tempfile.mkdtemp(prefix="aew-history-index-")
         atexit.register(shutil.rmtree, folder, ignore_errors=True)
@@ -250,7 +250,7 @@ class HistoryIndex:
              ) -> list[dict[str, Any]]:
         """Entries by kind and a date range (``at`` compares as ISO-8601 text), newest first. ``max_seq`` pins the
         newest entry a page may hold and ``before_seq`` excludes everything from that number up: together they page
-        a history that keeps growing without the pages shifting (register F20.2, the dashboard's pinned cursors)."""
+        a history that keeps growing without the pages shifting."""
         where: list[str] = ["seq <= ?"]
         args: list[Any] = [self._upto()]
         for clause, value in (("kind = ?", kind), ("at >= ?", since), ("at <= ?", until), ("seq <= ?", max_seq),

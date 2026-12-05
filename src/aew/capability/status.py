@@ -1,8 +1,8 @@
-"""Each capability's status on this host, in S-01's terms (STG-15, A-38: CAPR-03, CAPR-04, CAPR-12).
+"""Each capability's status on this host, in S-01's terms.
 
 The status is derived on every read from the records, the register's state and the payloads on disk, never stored
 as a verdict, so ``aew capability list``, ``aew doctor`` and (later) the agents' catalogs and D-01's capabilities read
-all say the same (S01-21). AEW's copy of a provider is, in order:
+all say the same. AEW's copy of a provider is, in order:
 
 * ``REFUSED``: its record fails validation, its payload does not match its pin, or, while no payload is installed,
   its last fetch or import was;
@@ -15,7 +15,7 @@ all say the same (S01-21). AEW's copy of a provider is, in order:
   qualification record (none exists yet).
 
 Where AEW's copy is absent, refused, unsupported or failing, a copy the host has on its PATH serves on its own,
-named as an unpinned provider, with its own status beside the cause for AEW's copy (CAPR-04), unless the operator
+named as an unpinned provider, with its own status beside the cause for AEW's copy, unless the operator
 turned host copies off. With no copy at all, the capability reads AEW's copy's status, with its cause.
 """
 
@@ -40,7 +40,7 @@ from aew.stg02 import adopted
 D01_SCHEMA = "aew-d01-read-v0.3.4-FULL.schema.json"
 QUALIFIED, FUNCTIONAL_ONLY, NOT_ESTABLISHED = "QUALIFIED", "FUNCTIONAL_ONLY", "NOT_ESTABLISHED"
 UNSUPPORTED, UNAVAILABLE, STALE, REFUSED = "UNSUPPORTED", "UNAVAILABLE", "STALE", "REFUSED"
-# S01-04's seven, from their owner, the adopted D-01 read schema; each name above is one of them (review F5)
+# Use the seven capability status codes defined by the adopted read schema.
 STATUSES = tuple(adopted.load(D01_SCHEMA)["$defs"]["CapabilityData"]["properties"]["observed_status"]["enum"])
 USABLE = frozenset({QUALIFIED, FUNCTIONAL_ONLY})  # "usable means checked" (CAPR-03, AEW-FR-34.b)
 NOT_SERVING = frozenset({UNAVAILABLE, REFUSED, UNSUPPORTED})  # AEW's copy cannot serve: a host copy may
@@ -60,12 +60,12 @@ HEALTH_TIMEOUT_S = 30.0  # one step of a health check: `--version`, or the fixtu
 
 CHECK = "aew capability check"
 FETCH = "aew capability fetch"  # with the provider's own name: AEW downloads only what the operator chooses
-IMPORT = "aew capability import"  # given the operator's bundle: a path, never a placeholder in a fix (D2 O-IDS)
+IMPORT = "aew capability import"  # given the operator's bundle: a path, never a placeholder in a fix
 
 
 def fetch_fix(name: str) -> str:
-    """The fix for AEW's copy that is not on this host: the operator's own choice to download it (the operator,
-    2026-11-05), or their offline bundle."""
+    """The fix for AEW's copy that is not on this host: the operator's own choice to download it, or their
+    offline bundle."""
     return f"`{FETCH} {name}` downloads it (online), or `{IMPORT}` imports it from the operator's bundle (offline)"
 
 
@@ -87,7 +87,7 @@ class Copy:
                 "checked_at": self.checked_at, "limitations": self.limitations, "reason": self.reason}
 
 
-# Why AEW's pinned copy does not serve, in AEW's own words: what the operator's flag says (the designer's rule 1)
+# Why AEW's pinned copy does not serve, in AEW's own words: what the operator's flag says
 NOT_SERVING_WHY = {
     "record_refused": "its record is refused",
     "no_payload_for_platform": "its record has no payload for this platform",
@@ -106,7 +106,7 @@ NOT_SERVING_WHY = {
 
 
 def host_facts() -> dict[str, str | None]:
-    """The host changes that make a check STALE (CAPR-03): the kernel, the C library and the harness."""
+    """The host changes that make a check STALE: the kernel, the C library and the harness."""
     libc = None
     if sys.platform.startswith("linux"):
         libc = " ".join(p for p in platform.libc_ver() if p) or None
@@ -119,7 +119,7 @@ def harness_identity() -> str | None:
     harness version is a new binary); None where there is none. Not its ``--version``: every read of a status would
     start it.
 
-    The limit (review F9): this follows the reading process's environment (the adapter's ``AEW_OPENCODE_BIN``), not a
+    The limit: this follows the reading process's environment (the adapter's ``AEW_OPENCODE_BIN``), not a
     host fact with one owner, so a process that would launch another harness than the check's reads it STALE, and the
     cause says it is the harness this process would launch."""
     from aew.harness.opencode.adapter import binary_command
@@ -139,7 +139,7 @@ def _changed(then: dict[str, Any], now: dict[str, str | None]) -> list[str]:
 
 
 def effective(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Every provider in force: AEW's shipped records under the operator's, which override by name (CAPR-04). Each is
+    """Every provider in force: AEW's shipped records under the operator's, which override by name. Each is
     ``{record, layer, problem, upgrade}``: ``problem`` is why an operator record is refused (its record is then None,
     and ``held`` is the record as the register holds it); ``upgrade`` lists where the shipped record now differs from
     the one the override was made over."""
@@ -179,21 +179,21 @@ def aew_copy(name: str, record: dict[str, Any] | None, problem: str | None, stat
     refused = (state.get("refused") or {}).get(f"{name}:{key}")
     if refused and refused.get("sha256") == pinned["sha256"] and not path.exists():
         # Only while no payload is installed: one that is installed is judged by its own pin, just below, so a
-        # refused import or fetch never makes a payload that matches its pin read REFUSED (review F4)
+        # refused import or fetch never makes a payload that matches its pin read REFUSED
         return Copy(AEW_COPY, REFUSED, f"its payload was refused at {refused.get('at')}: {refused.get('reason')}",
                     fetch_fix(name), str(path), reason="refused")
     done = (state.get("checks") or {}).get(f"{AEW_COPY}:{name}")
-    # A "no" to the new pin reads declined, everywhere the status is read (review of #343, m1)
+    # A "no" to the new pin reads declined, everywhere the status is read
     if not path.exists() and done is not None and done.get("sha256") != pinned["sha256"] \
             and not (state.get("fetch_failures") or {}).get(f"{name}:{key}") \
             and declined(state, name, pinned, key) is None:
-        # A new pin (CAPR-03): checked before under another one, and this one's payload is not here yet
+        # A new pin: checked before under another one, and this one's payload is not here yet
         return Copy(AEW_COPY, STALE, f"its pin changed since it was checked (checked {str(done.get('sha256'))[:16]}, "
                     f"now pinned {pinned['sha256'][:16]}), and the newly pinned payload is not on this host yet",
                     fetch_fix(name), str(path), done.get("at"), reason="pin_changed")
     if not path.exists():
         failed = (state.get("fetch_failures") or {}).get(f"{name}:{key}")
-        # AEW downloads no tool unless the operator chooses it (the operator, 2026-11-05): a launch never fetches, so
+        # AEW downloads no tool unless the operator chooses it: a launch never fetches, so
         # a failed fetch is only ever the operator's own choice's
         failed = failed if failed and failed.get("sha256") == pinned["sha256"] else None
         no = declined(state, name, pinned, key)  # a "no" holds for its pin only: a new pin asks again
@@ -213,7 +213,7 @@ def aew_copy(name: str, record: dict[str, Any] | None, problem: str | None, stat
 
 def declined(state: dict[str, Any], name: str, pinned: dict[str, Any], key: str | None = None) -> dict[str, Any] | None:
     """The operator's "no" to downloading ``name``'s pinned payload, while it holds: per tool and pinned payload, so a
-    new pin asks again (the designer's ruling, STG-15, 2026-11-05). None where there is none."""
+    new pin asks again. None where there is none."""
     entry = (state.get("declined") or {}).get(f"{name}:{key or records.platform_key()}")
     return entry if isinstance(entry, dict) and entry.get("sha256") == pinned["sha256"] else None
 

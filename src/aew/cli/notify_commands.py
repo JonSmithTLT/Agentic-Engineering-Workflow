@@ -1,4 +1,4 @@
-"""`aew notify`: the notifiers AEW ships (register E104, minimal). The operator endpoint runs the execution policy's
+"""`aew notify`: the notifiers AEW ships. The operator endpoint runs the execution policy's
 ``notify.command`` with one notify event on stdin; `aew notify desktop` is the default `aew init` writes there, and
 `aew notify file PATH` the headless one for an endpoint with no desktop session."""
 

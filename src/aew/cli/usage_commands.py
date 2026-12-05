@@ -1,4 +1,4 @@
-"""`aew usage`: the cost and usage ledger's read surface (F25, the cost and usage ledger design v0.2 R9)."""
+"""`aew usage`: the cost and usage ledger's read surface."""
 
 from __future__ import annotations
 

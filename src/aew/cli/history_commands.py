@@ -1,4 +1,4 @@
-"""`aew history`: the history surface and the integrity audit (ADR-0011; implementation plan §3)."""
+"""`aew history`: the history surface and the integrity audit."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def _audit(a: argparse.Namespace):
     return _engine(a).history_audit(full=a.full, token=_lead_token(a))
 
 
-# What `aew record body` prints and how (register E170), as its own help says it.
+# What `aew record body` prints and how, as its own help says it.
 BODY_HELP = ("Print the body of a work unit's record, of one of its plan revisions (--plan N), of an evidence record "
              "(a report, a review, a research or discovery record) or of a decision record (D-0001), current or "
              "archived, as it was recorded: line breaks and quotes as they are, not as an escaped string inside "
@@ -37,12 +37,12 @@ def _body(a: argparse.Namespace) -> Any:
     from aew.util import escape_display_controls
 
     found = _engine(a).record_body(a.record_id, plan=a.plan)
-    # A decision without a body answers with its record itself, its fields as written (E170).
+    # A decision without a body answers with its record itself, its fields as written.
     return found if a.json else escape_display_controls(found["body"] if "body" in found else found["record"])
 
 
 def register(sub: argparse._SubParsersAction, *, recall_search: bool = False) -> None:
-    """``recall_search``: register `history search` (register F21, Arm B), which exists only while the adopted execution
+    """``recall_search``: register `history search`, which exists only while the adopted execution
     policy switches it on (``aew.engine.recall.recall_search_enabled``, computed by the caller). Off, the parser is
     exactly the one without it: its help, usage and invalid-choice list do not name it."""
     p = sub.add_parser("history", help="finished work: show, list, follow links, load as reference, audit")
@@ -125,9 +125,8 @@ def register(sub: argparse._SubParsersAction, *, recall_search: bool = False) ->
         q.set_defaults(handler=lambda a: _engine(a).history_search(a.terms, kinds=a.kind, since=a.since,
                                                                   until=a.until, limit=a.limit))
 
-    # Register E170 (SYS-45): any record's body, current or archived, printed as written. A read: it takes no
-    # credential and grants nothing. `aew evidence show`, the structured and bounded Evidence read the designer's
-    # decision of 2026-10-06 names, is a follow-on and keeps its name.
+    # Any record's body, current or archived, printed as written. A read: it takes no credential and grants
+    # nothing. The name `aew evidence show` is kept for a later, structured and bounded Evidence read.
     p = sub.add_parser("record", help="a record's body, as it was written")
     rsub = p.add_subparsers(dest="record_cmd", required=True)
     q = rsub.add_parser("body", help="print a work unit's, a plan revision's, an evidence record's or a decision's "

@@ -1,4 +1,4 @@
-"""Git mechanics for controlled integration (WC §8.1, §13; ADR-0004, D-op-2).
+"""Git mechanics for controlled integration (Workflow Contract §8.1 and §13, and ADR-0004).
 
 validate, then publish:
 
@@ -16,8 +16,8 @@ index and of the working copy against H and M — never only blob content, and
 never through ``git diff`` (which honours assume-unchanged/skip-worktree flags
 and could hide a local edit). Every path is classified before anything is
 written: a path whose index entry or working copy is neither H's nor M's
-belongs to someone else and the whole sync is refused (review 2026-09-26 B2,
-M6). Sync is idempotent from every intermediate {H, M} state a crash can leave.
+belongs to someone else and the whole sync is refused. Sync is idempotent from every intermediate {H, M} state a
+crash can leave.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ TREE: Entry = ("040000", "tree")
 GITLINK_MODE = "160000"
 SYMLINK_MODE = "120000"
 # How many commits between a published candidate and the current ref a reconcile looks through for paths they
-# already settled (register E34). Beyond it a path is classified against H and M only, and refused if foreign.
+# already settled. Beyond it a path is classified against H and M only, and refused if foreign.
 LATER_COMMITS = 256
 
 
@@ -53,7 +53,7 @@ def commit_workspace(workspace: Path, message: str, *, cache_patterns: tuple[tup
     Refuses, before touching the index, when committing would lose work:
 
     * paths flagged assume-unchanged/skip-worktree — `git add` would silently leave their edits out of
-      the Ticket commit (re-review B1); the flags are reported, never cleared on the user's behalf;
+      the Ticket commit; the flags are reported, never cleared on the user's behalf;
     * staged content that matches neither HEAD nor the working copy — `git add` would overwrite it, and
       it exists nowhere else (foundation review).
     """
@@ -114,7 +114,7 @@ def merge_candidate(repo_root: Path, int_path: Path, ticket_commit: str, message
 
 def case_only_renames(repo_root: Path, paths: list[str]) -> list[list[str]]:
     """Groups of ``paths`` that differ only by letter case, when ``repo_root`` is on a case-insensitive filesystem
-    (where they name one file): ``[]`` otherwise (area 4 F4)."""
+    (where they name one file): ``[]`` otherwise."""
     groups: dict[str, list[str]] = {}
     for p in paths:
         groups.setdefault(p.casefold(), []).append(p)
@@ -250,7 +250,7 @@ def worktree_entries(repo_root: Path, paths: list[str]) -> dict[str, Entry | Non
     for p in paths:
         target = repo_root / p
         try:
-            st = os.lstat(target)  # one call per path: the sync's lock hold grows with the path count (E34)
+            st = os.lstat(target)  # one call per path: the sync's lock hold grows with the path count
         except (FileNotFoundError, NotADirectoryError):
             found[p] = None
             continue
@@ -421,11 +421,11 @@ def _superseded(repo_root: Path, head: str | None, new: str, st: _PathStates, pa
     between ``new`` and ``head`` (which contains ``new``), and it differs from ``new``'s. ``new`` stays in the
     lineage; whether the later commit kept its change on those paths is its own business, so they are reported, never
     rewritten. Any commit in between counts, not only ``head``: more than one publisher may have moved the ref since
-    (register E34, note 1), up to ``LATER_COMMITS`` of them.
+    up to ``LATER_COMMITS`` of them.
 
     Only a path whose index differs from ``new`` can have been settled later, and only by an entry some later commit
     recorded (:func:`later_entries`), so the work is one ``git log`` over the range, never a tree read per commit and
-    path: this runs while the control lock is held (independent review of PR #65)."""
+    path: this runs while the control lock is held."""
     if not head or head == new:
         return []
     open_paths = {p for p in paths if st.index[p] != st.new[p]}

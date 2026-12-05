@@ -20,23 +20,22 @@ from aew.errors import IntegrityError, PermissionDenied, ValidationFailed
 from aew.schemas import validate, validate_property
 from aew.util import parse_frontmatter, render_frontmatter, sha256_file, sha256_text
 
-# E160 (SYS-43; the designer's decision of 2026-11-06 on planner staffing and the plan assessor, Q2): the plan
-# assessment, a record kind of the reviewer archetype that challenges an accepted plan revision: a requirement trace,
-# the premises challenged, and findings. The schema holds its producer to this archetype. Only an invocation the
-# assessor entrypoint (`aew plan assess`, E160 slice 2) dispatched submits one: its scope is ``ASSESSMENT_SCOPE``, and
+# The plan assessment, a record kind of the reviewer archetype that challenges an accepted plan revision: a
+# requirement trace, the premises challenged, and findings. The schema holds its producer to this archetype. Only an
+# invocation the assessor entrypoint (`aew plan assess`) dispatched submits one: its scope is ``ASSESSMENT_SCOPE``, and
 # a reviewer dispatched to review a change never may (``kinds_for``). The entrypoint's default card is
 # ``ASSESSOR_CARD``; any card of the archetype that lists the kind among its outputs may be named instead.
 PLAN_ASSESSMENT = "plan_assessment"
 ASSESSOR_ARCHETYPE = "reviewer"
 ASSESSMENT_SCOPE = "plan_assessment"
 ASSESSOR_CARD = "plan_assessor"
-# The Lead's typed route to a plan assessor (E160 slice 2b): the tool, its choice and the subject that names a unit's
+# The Lead's typed route to a plan assessor: the tool, its choice and the subject that names a unit's
 # accepted plan, `<W>#plan`. The catalog's choice is this one (``contract.RESOLVE_CHOICE_PRIMITIVE``), and the engine's
 # next steps, which never import the surface, print the call from here (``assessor_call``).
 ASSESS_TOOL = "resolve"
 ASSESS_CHOICE = "assess_plan"
 PLAN_ITEM = "#plan"
-# Register E168 (SYS-45; the designer's decision of 2026-11-06, (d)): a review of a named local ref, the deliverable of
+# A review of a named local ref, the deliverable of
 # a non-mutating Ticket that names one (``review_ref``). A record kind of the investigator archetype, beside the
 # discovery record, pinned as an attempt's output only for such a Ticket (``execute_kind``); the default card for its
 # execute slot is ``REF_REVIEW_CARD``. Not source-bound: its freshness compares its ref's current commit with the one
@@ -51,7 +50,7 @@ ROLE_KINDS = {
     "implementer": {"implementation_report"},
     "reviewer": {"review", PLAN_ASSESSMENT},  # a plan assessment only at its own scope (``kinds_for``)
     "verifier": {"verification"},
-    # Non-mutating execute records (ADR-0008): each read-only archetype writes exactly one kind.
+    # Non-mutating execute records: each read-only archetype writes exactly one kind.
     "investigator": {"discovery_record", REF_REVIEW},  # a ref review only for a Ticket naming a ref (``kinds_for``)
     "researcher": {"research_record"},
     "planner": {"plan_proposal"},
@@ -68,14 +67,14 @@ SHORT = {"implementation_report": "impl", "review": "review", "verification": "v
 # silently overwritten, so forged bindings or control decisions are visible failures.
 ENGINE_OWNED = {"schema", "id", "kind", "work_unit", "created_at", "evaluated_snapshot", "plan_revision",
                 "seq", "integrity", "sealed_by", "attempt", "subject",
-                "coordination_inputs", "coordination_through", "coordination_rev",  # F9-A D-35 and MS5b
-                "reviewed_ref", "verdict"}  # a ref review's pin and the verdict its findings give (E168)
-# Producer fields the engine records from control state (ADR-0010): identity, the pinned execution, and
+                "coordination_inputs", "coordination_through", "coordination_rev",  # its thread as of submission
+                "reviewed_ref", "verdict"}  # a ref review's pin and the verdict its findings give
+# Producer fields the engine records from control state: identity, the pinned execution, and
 # the credential and harness run that presented the submission. A submitter may only *declare* the rest.
 ENGINE_OWNED_PRODUCER = {"kind", "role", "invocation", "role_card", "execution_profile", "run", "credential",
                          "validation_run"}
 DECLARED_PRODUCER = {"model", "provider", "harness"}
-# Reserved for per-card output contracts (ADR-0006, post-M1): a card-declared contract name and a
+# Reserved for per-card output contracts (ADR-0006): a card-declared contract name and a
 # payload validated against that contract's schema. Rejected until contracts are implemented.
 RESERVED_FOR_CONTRACTS = {"contract", "payload"}
 CONTROL_FIELDS = {"state", "next_state", "transition", "classification", "remediation", "decision",
@@ -192,7 +191,7 @@ def _scan(aew_root: Path, work_id: str) -> tuple[list[dict[str, Any]], list[str]
 
 
 def locate(aew_root: Path, work_ids: Iterable[str], evidence_id: str) -> list[tuple[str, Path]]:
-    """Each unit whose evidence directory lists a record of this id, with the record's file (register E170); one, for
+    """Each unit whose evidence directory lists a record of this id, with the record's file; one, for
     a record AEW wrote, and none when no unit holds it. The file is found by listing each directory, never by a path
     built from ``evidence_id`` (an id is a caller's text). The caller reads it (:func:`read`) and holds it to its
     unit."""
@@ -213,7 +212,7 @@ def next_seq(aew_root: Path, work_id: str) -> int:
 # saying. The refusals and the packs' report formats both read these.
 IMPLEMENTATION_RESULTS: dict[str, str | None] = {"pass": "complete", "blocked": None}
 RECORD_RESULTS: dict[str, str | None] = {"pass": "the question is answered", "blocked": None, "inconclusive": None}
-# A ref review's results are a record's, with what ``pass`` means for it: findings never fail the record (E168).
+# A ref review's results are a record's, with what ``pass`` means for it: findings never fail the record.
 REF_REVIEW_RESULTS: dict[str, str | None] = {**RECORD_RESULTS, "pass": "the review is done, whatever it found"}
 
 
@@ -233,9 +232,9 @@ def assessor_call(work_id: str, rationale: str) -> tuple[str, dict[str, Any]]:
 def kinds_for(role: str, scope: str | None, expected: str | None = None) -> set[str]:
     """The evidence kinds an invocation of ``role`` dispatched at ``scope`` may submit: its archetype's, where a plan
     assessment belongs to the assessor's scope alone. So a plan-assessor dispatch submits a plan assessment and nothing
-    else, and a reviewer of a change never submits one (E160 slice 2). A non-mutating executor submits the one kind its
+    else, and a reviewer of a change never submits one. A non-mutating executor submits the one kind its
     attempt was pinned to (``expected``; without one, its archetype's own): an investigator is never offered a ref
-    review, and a branch reviewer never a discovery record (E168). The one owner of what a run is expected to produce,
+    review, and a branch reviewer never a discovery record. The one owner of what a run is expected to produce,
     too (``harness_ops.expected_kinds``)."""
     kinds = set(ROLE_KINDS.get(role, set()))
     if role == ASSESSOR_ARCHETYPE and scope == ASSESSMENT_SCOPE:
@@ -249,7 +248,7 @@ def submit_operations(operations: Iterable[str], role: str, scope: str | None,
                       expected: str | None = None) -> list[str]:
     """``operations`` less each ``submit.<kind>`` an invocation of ``role`` at ``scope`` (pinned to ``expected``, for a
     non-mutating executor) may not use (``kinds_for``): what a pack lists and a run's bridge offers, so a reviewer of a
-    change is never told it may submit a plan assessment (#581 review, F1). The grant itself is the archetype's; this
+    change is never told it may submit a plan assessment. The grant itself is the archetype's; this
     narrows only what is offered."""
     allowed = kinds_for(role, scope, expected)
     return [op for op in operations if not op.startswith("submit.") or op.removeprefix("submit.") in allowed]
@@ -258,7 +257,7 @@ def submit_operations(operations: Iterable[str], role: str, scope: str | None,
 # The capability a configured check's evidence names as its method (``check_run``, and a validation run's checks):
 # running one is targeted test execution, sealed and bound to the snapshot. So the operation that runs a check serves
 # that capability for a role that holds it, and such a role is never sent to its shell for it: a shell run records
-# nothing it can cite (register E368, the worker-pack audit's F3: the verifier was told to use its shell).
+# nothing it can cite.
 CHECK_CAPABILITY = "targeted_test_execution"
 OPERATION_CAPABILITIES: dict[str, tuple[str, ...]] = {"check.run": (CHECK_CAPABILITY,)}
 
@@ -316,7 +315,8 @@ def plan_assessment_binding(work_id: str, plan: dict[str, Any] | None, submitted
     """The engine's part of a plan assessment of ``work_id``, whose accepted plan is ``plan``: the submitted
     ``assessment`` checked, its blocker and major findings made required, and the ``result`` they give. The
     ``plan_revision`` binding is the one every record carries (``plan_binding``), set by the submission path; the schema
-    refuses a plan assessment without it. E160 slice 2's submission path calls this, as it does the review checks.
+    refuses a plan assessment without it. The plan assessment's submission path calls this, as it does the review
+    checks.
 
     Refused, with ``reason`` in the details: no accepted plan (``no_accepted_plan``: there is nothing to assess), a
     finding id used twice (``duplicate_finding``), and a gap left silent (``gap_without_finding``): a requirement the
@@ -349,7 +349,7 @@ def plan_assessment_binding(work_id: str, plan: dict[str, Any] | None, submitted
     return {"assessment": assessment, "result": "fail" if failed else "pass"}
 
 
-# A ref review's verdict, which the engine derives from its findings (E168): ``findings`` when one is required.
+# A ref review's verdict, which the engine derives from its findings: ``findings`` when one is required.
 VERDICT_CLEAR, VERDICT_FINDINGS = "clear", "findings"
 
 
@@ -357,7 +357,7 @@ def ref_review_binding(pin: dict[str, Any], submitted: dict[str, Any]) -> dict[s
     """The engine's part of a ref review whose attempt pinned ``pin`` (``execution.ref_pin``): the submitted
     ``ref_review`` section checked, its blocker and major findings made required (``mark_required``), the ``verdict``
     they give, and ``reviewed_ref``, the pin less what it noticed about uncommitted work. Findings never fail the
-    record: its ``result`` says whether the review was done, so a review with a blocker is a complete one (E168)."""
+    record: its ``result`` says whether the review was done, so a review with a blocker is a complete one."""
     raw = submitted.get(REF_REVIEW)
     if isinstance(raw, dict) and isinstance(raw.get("findings"), list):
         raw = {**raw, "findings": [{"required": False, **f} if isinstance(f, dict) else f for f in raw["findings"]]}

@@ -1,9 +1,9 @@
-"""The frontend's production build, served from the package (design note §4.13, §4.14 R23; F20.5).
+"""The frontend's production build, served from the package.
 
 ``src/aew/dashboard/static/`` holds the build the main line imported (``tools/dashboard/import_build.py``):
 ``index.html``, ``favicon.svg``, ``assets/*`` and ``BUILD.json``, which binds the frontend source commit, the
 contract digest, the builder and every file's SHA-256. ``aew dashboard serve --static DIR`` serves an unpacked build
-instead (the web agent's local runs); F20.6's acceptance uses the packaged build only.
+instead.
 
 Resolution. A request path is percent-decoded once and must then be a plain relative path: no ``..`` or ``.``
 segment, no backslash, no encoded separator (``%2F``, ``%5C``), no NUL, no empty segment (refused, ``400``). A path
@@ -25,7 +25,7 @@ INDEX = "index.html"
 BUILD_JSON = "BUILD.json"
 ASSETS_PREFIX = "/assets/"
 # Withheld by the resolved file's own name, so any casing a case-insensitive filesystem (Windows, macOS) resolves to
-# them is withheld too (lead developer's review of PR #90).
+# them is withheld too.
 NEVER_SERVED = frozenset({"mockserviceworker.js", BUILD_JSON.casefold()})
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json; charset=utf-8",

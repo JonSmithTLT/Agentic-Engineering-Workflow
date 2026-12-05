@@ -452,7 +452,7 @@ def case_facts(lab: Lab) -> dict[str, Any]:
     out: dict[str, Any] = {"sha256": hashlib.sha256(Path(lab.codex).read_bytes()).hexdigest()}
     home = lab.work / "facts-home"
     home.mkdir(exist_ok=True)  # Codex refuses a CODEX_HOME that does not exist (0.174.0)
-    # The same filtered environment as every app-server the probe starts: no operator home, no provider variable.
+    # The same filtered environment as `AppServer`: no operator home, no provider variable.
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "USER", "LANG", "TERM", "TMPDIR")}
     env.update({"HOME": str(home.parent), "CODEX_HOME": str(home)})
     for key, argv in {"version": ["--version"], "app_server_help": ["app-server", "--help"],

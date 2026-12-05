@@ -33,7 +33,7 @@ def store(tmp_path):
 
 def put(env, value):
     with sqlite3.connect(env["OPENCODE_DB"]) as con:
-        con.execute("INSERT INTO credential VALUES ('openai', 'chatgpt-browser', 1, 1, ?)", (json.dumps(value),))
+        con.execute("INSERT INTO credential VALUES ('openai', 'chatgpt-token-sharing', 1, 1, ?)", (json.dumps(value),))
 
 
 def oauth(hours=120):

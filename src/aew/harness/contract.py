@@ -50,6 +50,7 @@ ADAPTER_REASON_CODES = frozenset({PROVIDER_AUTH_FAILED})  # what an adapter repo
 PLAN_LOGIN_FAILURES = {
     "plan_login_expired": "expired",
     "plan_login_kind_changed": "changed to an API key",
+    "plan_login_method_changed": "is from a sign-in the pinned OpenCode no longer uses",
     "plan_login_unknown_shape": "has a shape AEW doesn't read",
     "plan_login_missing": "is missing",
     "plan_login_unreadable": "could not be read",

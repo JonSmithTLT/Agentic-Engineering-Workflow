@@ -765,6 +765,8 @@ class LeadProviders:
                                   f"{login.unknown_remedy(entry.integration)}")
             elif entry.integration in netns.CATALOG_ADDRESSED:
                 self.lines.append(f"{entry.integration} ({entry.kind}): {_not_served(entry.integration)}")
+            elif entry.kind == "oauth" and (issue := login.plan_method_issue(entry)) is not None:
+                self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; your stored login {issue}")
             elif entry.kind != "key" and entry.integration in netns.REFRESHING_UPSTREAMS:
                 self.refreshing[entry.integration] = entry
                 self.lines.append(f"{entry.integration} ({entry.kind}): relayed as stored, {_left(entry)}; AEW never "

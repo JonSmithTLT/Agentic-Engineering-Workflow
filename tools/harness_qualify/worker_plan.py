@@ -25,7 +25,7 @@ from aew.harness.opencode.adapter import declared_only
 from . import model
 from .core import FAIL, PASS, Context, Outcome, network_state
 
-PATH = "/backend-api/codex"
+PATH = relay.Upstream(netns.REFRESHING_UPSTREAMS["openai"]).path  # where the pinned OpenCode sends its plan login
 ACCESS = "synthetic-qualify-plan-access"
 ACCOUNT = "synthetic-qualify-plan-account"
 FACT = "login.worker_plan_route"
@@ -75,7 +75,7 @@ def check(ctx: Context, *, fake_upstream: Callable[..., model.ResponsesModel] = 
     now = int(time.time() * 1000)
 
     def value(access: str, account: str, expires: int) -> str:
-        return json.dumps({"type": "oauth", "methodID": "chatgpt-browser", "access": access,
+        return json.dumps({"type": "oauth", "methodID": login.PLAN_METHODS["openai"], "access": access,
                            "refresh": login.RELAY_NO_REFRESH, "expires": expires, "metadata": {"accountID": account}})
 
     login.own_store(worker_db, ctx.work)
@@ -90,7 +90,7 @@ def check(ctx: Context, *, fake_upstream: Callable[..., model.ResponsesModel] = 
             with db:
                 db.execute(login.CREDENTIAL_INSERT, (
                     "cred_aew_openai", "openai", "AEW relay", value(access, account, now + 86400_000),
-                    "chatgpt-browser", 1, now, now,
+                    login.PLAN_METHODS["openai"], 1, now, now,
                 ))
     resolver = login.StoredLogin("openai", {"OPENCODE_DB": str(host_db)})
     request_headers: list[tuple[bool, bool]] = []

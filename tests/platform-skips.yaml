@@ -959,6 +959,9 @@ skipped:
     tests/integration/test_containment.py::test_row_8_fails_a_sandbox_whose_process_holds_a_capability: >-
       Linux bubblewrap containment (a contained process holds no capability, the self-test's row 8); Windows has no OS
       filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_semantic_map.py::test_the_real_contained_extractor_starts_and_a_failure_names_bubblewraps_own_complaint: >-
+      The syntax extractor runs only under Linux bubblewrap; elsewhere map.symbol reports it unsupported. Covered on
+      Linux (CI and the Rocky 8 lane).
     tests/integration/test_containment.py::test_a_work_unit_that_is_not_an_id_refuses_the_independent_roles_launch: >-
       Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
       filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).

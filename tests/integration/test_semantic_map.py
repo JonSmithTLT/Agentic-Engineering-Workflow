@@ -1,6 +1,9 @@
 """UAT slice for committed, scope-bounded syntax reads."""
 
 import json
+import shutil
+import sys
+import time
 from dataclasses import replace
 
 import pytest
@@ -137,3 +140,35 @@ def test_opted_in_cli_and_typed_lead_share_the_same_python_map_facts(tmp_path, m
         assert cli["items"] == typed["result"]["items"]
         assert cli["basis"]["commit"] == typed["result"]["basis"]["commit"]
     assert calls == [("plus", None, ()), ("plus", None, ()), (None, "calc/core.py", ()), (None, "calc/core.py", ())]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
+                    reason="the contained extractor runs under Linux bubblewrap")
+def test_the_real_contained_extractor_starts_and_a_failure_names_bubblewraps_own_complaint(tmp_path):
+    """The real ``_run``, with the real bubblewrap: every option it passes is accepted (bubblewrap refuses an unknown
+    one before it runs anything), and the extractor, here bytes no kernel can execute, fails with bubblewrap's own
+    line in the cause instead of a bare failure."""
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs" / "a.c").write_text("int a;\n")
+    (tmp_path / "ctags").write_bytes(b"not an executable\n")
+    (tmp_path / "ctags").chmod(0o500)
+    with pytest.raises(semantic.ExtractorFailed) as failed:
+        semantic._run(shutil.which("bwrap"), tmp_path, ["a.c"], time.monotonic() + semantic.SECONDS)
+    assert failed.value.reason.startswith("bwrap: execvp /ctags: "), failed.value.reason
+    assert "Unknown option" not in failed.value.reason
+
+
+def test_a_failed_extractor_is_named_in_the_symbols_cause(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path / "repo", {"src/main.c": b"int run_job(void) { return 1; }\n"})
+    binary = tmp_path / "provider"
+    binary.write_bytes(b"fixture extractor")
+    monkeypatch.setattr(semantic, "_sandbox", lambda: "/unused")
+    monkeypatch.setattr(semantic, "_provider", lambda: (binary, {"id": "fixture", "version": "1",
+                                                                  "sha256": sha256(binary.read_bytes())}))
+
+    def run(*_args):
+        raise semantic.ExtractorFailed("bwrap: Unknown option --example")
+
+    monkeypatch.setattr(semantic, "_run", run)
+    got = semantic.definitions(repo, g("rev-parse", "HEAD", cwd=repo))
+    assert got.items == [] and got.cause == "the contained extractor failed: bwrap: Unknown option --example"

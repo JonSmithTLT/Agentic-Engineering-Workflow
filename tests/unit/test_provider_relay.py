@@ -1496,6 +1496,54 @@ def test_the_usage_record_reads_only_the_supported_final_event(endpoint, events,
     assert usage["tokens"]["input"] == "unavailable"
 
 
+@pytest.mark.parametrize("requested", ["gpt-5-pro", "o3-pro", "gpt-5-pro-20260101"])
+def test_model_and_usage_metadata_are_not_filtered_by_public_key_prefixes_or_placeholders(requested):
+    placeholder = "aew-relay-2026010123456789abcdefabcd123456"
+    key = "sk-proj-" + "S9vWkz" * 5
+    event = _responses_usage({"output_tokens": 12345}, model=requested, id="resp_ffab2026")
+    entries = []
+    request = _model_request("responses", requested, Authorization=f"Bearer {placeholder}")
+    _model_answer(request, b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" + event,
+                  credentials={placeholder: key}, record=entries.append)
+    [entry] = entries
+    assert entry["swap"] == "swapped" and entry["model"] == requested
+    assert entry["usage"]["model"] == requested and entry["usage"]["tokens"]["output"] == 12345
+    assert entry["usage"]["response_id"] == "resp_ffab2026"
+
+
+@pytest.mark.parametrize(("path_model", "recorded"), [
+    ("gemini-2.5-pro", "gemini-2.5-pro"),
+    ("aew-relay-2026010123456789abcdefabcd123456", None),
+    ("g" * 129, None),
+])
+def test_the_gemini_path_names_the_requested_model_and_uses_the_identifier_guard(path_model, recorded):
+    entries = []
+    request = _model_request(f"models/{path_model}:streamGenerateContent", "body-model")
+    credentials = {"aew-relay-2026010123456789abcdefabcd123456": "Zx6Pv8Yq" * 4}
+    assert _model_answer(request, OK, record=entries.append, credentials=credentials).endswith(b"ok")
+    [entry] = entries
+    assert entry["model"] == recorded
+
+
+def test_a_large_responses_completion_with_output_and_tools_keeps_its_final_usage():
+    paragraph = ("The inventory check compared artifact identifiers, recorded source revisions and verified checks "
+                 "with the proposed release. It lists discrepancies separately from completed checks.\n")
+    output = [{"type": "message", "role": "assistant",
+               "content": [{"type": "output_text", "text": paragraph * 400}]}]
+    tools = [{"type": "function", "name": f"lookup_{i}", "description": paragraph,
+              "parameters": {"type": "object", "properties": {"id": {"type": "string", "description": paragraph}}}}
+             for i in range(80)]
+    event = _responses_usage({"output_tokens": 317, "input_tokens": 20000}, output=output, tools=tools)
+    # The completed event repeats the generated answer and the tool declarations.
+    assert 96 * 1024 < len(event) < 128 * 1024
+    entries = []
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+    answer = _model_answer(_model_request("responses", "requested-model"), head + event, record=entries.append)
+    assert answer == relay._close_head(head) + event
+    [entry] = entries
+    assert entry["ended"] == "complete" and entry["usage"]["tokens"]["output"] == 317
+
+
 @pytest.mark.parametrize("mode", ["absent", "truncated", "oversized", "failed", "compressed", "non_stream",
                                  "bad_json", "bad_chunk", "final_missing", "wrong_types"])
 def test_unobserved_final_usage_is_unavailable_and_the_answer_is_unchanged(mode, monkeypatch):
@@ -1514,7 +1562,7 @@ def test_unobserved_final_usage_is_unavailable_and_the_answer_is_unchanged(mode,
                         b""),
     }[mode]
     if mode == "oversized":
-        monkeypatch.setattr(relay, "USAGE_EVENT_BYTES", 256)
+        monkeypatch.setattr(relay, "RESPONSES_EVENT_BYTES", 256)
     media = b"application/json" if mode == "non_stream" else b"text/event-stream"
     head = b"HTTP/1.1 " + status + b"\r\nContent-Type: " + media + b"\r\n" + extra + b"\r\n"
     entries = []

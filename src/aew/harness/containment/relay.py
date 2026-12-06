@@ -122,6 +122,7 @@ from aew.harness.containment.http1 import HOP_BY_HOP, TOKEN, BadField, fields
 from aew.harness.containment.http1 import chunk_size as _chunk_size
 from aew.harness.containment.http1 import close_head as _close_head
 from aew.harness.containment.http1 import head as _head
+from aew.harness.contract import credential_secret
 from aew.http_close import REFUSAL_DRAIN_S, close_after_response
 
 if TYPE_CHECKING:
@@ -227,8 +228,10 @@ POLICY_OPERATION = "policy_listed"
 # Implementation bound: how much of a failed answer's body the record keeps. A provider's error is a short JSON object
 # (OpenAI's 401 for a wrong key is about 250 bytes); the record is for "why", not the whole answer.
 EXCERPT_BYTES = 512
-# A diagnostic may inspect one SSE event up to this size. It never holds any bytes back from the client.
+# An event exceeds the diagnostic's bound before it is parsed. Neither limit holds back the client stream.
 USAGE_EVENT_BYTES = 64 * 1024
+# A Responses completion carries output and tool schemas as well as usage. Give those events a separate bound.
+RESPONSES_EVENT_BYTES = 256 * 1024
 UNAVAILABLE = "unavailable"
 # The headers a provider SDK carries its key in: OpenAI's and most others' bearer token, Anthropic's, Azure OpenAI's
 # and Google's. The relay puts a credential nowhere else.
@@ -426,7 +429,7 @@ def listed_operations(entries: Collection[str], *, resolved: bool = False) -> fr
 
 # The model-call endpoints of each provider route (:func:`_operation`), relative to the upstream's prefix
 _MODEL_ENDPOINTS = ("/responses", "/chat/completions", "/completions", "/messages")
-_GOOGLE_MODEL_CALL = r"/models/[^/:]+:(?:generateContent|streamGenerateContent)"
+_GOOGLE_MODEL_CALL = r"/models/(?P<model>[^/:]+):(?:generateContent|streamGenerateContent)"
 
 
 def _default_operation(method: str, endpoint: str, *, fold: bool = False) -> str | None:
@@ -854,7 +857,7 @@ class ProviderRelay(Service):
                 raise ValueError(f"the JSON nests deeper than {MAX_NESTING} levels")
             document = _document(body)
             fields = body_fields(endpoint, document)
-            if sum(_key(key) == "model" for key in document) == 1:
+            if _route(endpoint) != "gemini" and sum(_key(key) == "model" for key in document) == 1:
                 entry["model"] = journal_identifier(document.get("model"), sensitive)
         except (ValueError, RecursionError) as exc:
             raise _Refused(400, BODY_UNREADABLE, f"the provider relay holds a model call's body to the operations "
@@ -941,9 +944,9 @@ class ProviderRelay(Service):
             endpoint = ""
             sensitive: list[str] = []
             if entry["operation"] == "model":  # its body is held to its scope: read whole, before anything connects
-                # Include a client's directly supplied key as well as host grants and issued placeholders.
-                sensitive = [*held, *self.own, *self.foreign,
-                             *(v for k, v in headers if k.lower() in CREDENTIAL_HEADERS)]
+                # Compare secrets from the host and client, excluding the relay's public placeholder values.
+                supplied = (v for k, v in headers if k.lower() in CREDENTIAL_HEADERS and SENTINEL_PREFIX not in v)
+                sensitive = [*(credential_secret(v) for v in held), *(credential_secret(v) for v in supplied)]
                 if any(k.lower() == "content-encoding" and v.strip().lower() not in ("", "identity")
                        for k, v in headers):
                     raise _Refused(400, BODY_UNREADABLE, "the provider relay holds a model call's body to the "
@@ -959,6 +962,8 @@ class ProviderRelay(Service):
             if entry["operation"] == "model":
                 body = self._read_whole(conn, framing, early, reserve)
                 endpoint = target.partition("?")[0][len(self.upstream.path):]
+                if match := re.fullmatch(_GOOGLE_MODEL_CALL, endpoint):
+                    entry["model"] = journal_identifier(match["model"], sensitive)
                 self._check_body(endpoint, body, entry, reserve, release, sensitive)
                 # Sent as it was read, framed by its length: the request's own framing is not sent on
                 rewritten = [(k, v) for k, v in rewritten if k.lower() not in ("content-length", "transfer-encoding")]
@@ -1345,8 +1350,8 @@ class ProviderRelay(Service):
     def _stream(self, conn: socket.socket, upstream: socket.socket, reader: _Reader, body: _Body,
                 excerpt: _Excerpt | None = None, deadline: float | None = None, clean: _Clean | None = None,
                 usage: _Usage | None = None) -> str:
-        """The response's body as it streams, until the upstream ends it. A client that goes away ends it at once,
-        and so do :meth:`close` and ``deadline`` (:data:`STREAM_TIMEOUT`). ``excerpt`` sees the body's first bytes as
+        """Send the response body until it ends, the relay closes, or the deadline expires. If the client disconnects
+        with upstream data ready, up to two nonblocking reads check for completion. ``excerpt`` sees the first bytes as
         they pass (a failed answer's). ``clean`` is what takes a failed answer's credentials out as it goes
         (:meth:`_failed_answer`), and ends it once its framing says it has ended. Returns how it ended
         (:data:`STREAM_ENDS`): ``upstream_broken`` when the upstream's connection failed, or closed before the end its
@@ -1481,6 +1486,7 @@ class _Usage:
 
     def __init__(self, route: str, sensitive: Collection[str]) -> None:
         self.route, self.sensitive = route, sensitive
+        self.event_bytes = RESPONSES_EVENT_BYTES if route == "responses" else USAGE_EVENT_BYTES
         self.pending = bytearray()
         self.failed = False
         self.stopped = route in ("responses", "gemini")
@@ -1511,7 +1517,7 @@ class _Usage:
         self.pending.extend(payload)
         start = 0
         for match in _SSE_BOUNDARY.finditer(self.pending, look_from):
-            if match.start() - start > USAGE_EVENT_BYTES:
+            if match.start() - start > self.event_bytes:
                 self.failed = True
                 break
             self._event(self.pending[start:match.start()])
@@ -1519,7 +1525,7 @@ class _Usage:
                 break
             start = match.end()
         del self.pending[:start]
-        if self.failed or len(self.pending) > USAGE_EVENT_BYTES + 3:
+        if self.failed or len(self.pending) > self.event_bytes + 3:
             self.failed = True
             self.pending.clear()
 

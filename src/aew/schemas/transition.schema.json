@@ -562,6 +562,9 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "instance_id": {
+                      "type": "string"
                     }
                   }
                 }

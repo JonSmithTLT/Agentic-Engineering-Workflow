@@ -1065,8 +1065,8 @@ sections:
       server started for the run id and all its sessions from server start, relaunches included), the close at every source
       final or 60 s after shutdown begins, late samples never changing the figure, and no experiment semantics in F25 (MIC-01).
       The plan''s slice L7 records the ruling''s content (ledger CMB), amending EVC-14''s cost-block source for M4-H only;
-      with G1 approved, no decisions-due item is needed for it. The Lead part held for F31 (v0.2 §5.7, this row''s item
-      in [decisions due](decisions-due.md)) is a different question and stays open.'
+      with G1 approved, no decisions-due item is needed for it. The Lead attachment usage ledger remains open and depends
+      on F31 (v0.2 §5.7). E97 owns the earlier cooperative relay observations.'
 
   - '#': F30
     Work: 'Requirement impact analysis and the Project Profile: `aew impact <work-id>`, one deterministic operation with

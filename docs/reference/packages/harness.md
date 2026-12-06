@@ -732,6 +732,7 @@ messages with (``REDACTION_FORMS``). No other module in ``src/`` holds a credent
 
 - `def at_token_boundary`: ``pattern`` matched only where rule 8's token boundary allows it to start.
 - `def continuation_text`: *No docstring.*
+- `def credential_secret`: The secret portion of a known credential, excluding the public HTTP scheme and key type marker.
 - `def credential_shaped`: Whether ``text`` contains a provider-key shape (``CREDENTIAL_PATTERNS``) at a token boundary.
 - `def fields_block`: ``fields_command`` with several options, a list for a repeatable one. Each value is single-quoted; one holding a line break or another unprintable character is a double-quoted scalar with those characters escaped, so each body line is one option and no body line can be ``EOF`` (#313 review, {id}).
 - `def fields_command`: A printed command whose free text goes through ``--fields -``, as a fenced block: the heredoc on its own lines, ``EOF`` alone on the last, and the value on one line. A code span would run the terminator into the sentence and a Markdown renderer would join its lines (the convention of ``evidence_ops``; #313 review, {id}).

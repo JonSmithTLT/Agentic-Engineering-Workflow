@@ -1711,6 +1711,7 @@ None.
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.egress`
 - `aew.harness.containment.http1`
+- `aew.harness.contract`
 - `aew.harness.defects`
 - `aew.harness.opencode.lead`
 - `aew.harness.opencode.login`

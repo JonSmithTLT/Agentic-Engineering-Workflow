@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
 import socket
 import struct
@@ -71,7 +72,7 @@ from aew.harness import g3_adapter, notify, procs
 from aew.harness.bridge import private_address
 from aew.harness.operator_client import (
     CHALLENGE_TIMEOUT_S,
-    ENDPOINT_LOG,
+    LIFECYCLE_LOG,
     LOCATOR_SCHEMA,
     LOCK_NAME,
     MAX_MESSAGE,
@@ -91,6 +92,7 @@ from aew.harness.operator_client import (
 from aew.util import utc_now_precise
 
 Console = Callable[[str], None]
+log = logging.getLogger(__name__)
 CLAIM_TIMEOUT_S = 0.5  # long enough to ride out another starter's failed claim, never a wait for a live endpoint
 # A claim rides out an endpoint that is stopping: `close`'s three bounded waits, then the ordinary claim. A flush adds
 # nothing here: it comes before the decision to stop, with the locator in place, and a hand-over ends it.
@@ -174,6 +176,7 @@ class OperatorEndpoint:
         self._lock: FileLock | None = None
         self._thread: threading.Thread | None = None
         self._recorded_start = False
+        self._watcher_started = False
         self.watcher: notify.Watcher | None = None
         self.address = ""
         self.family = ""
@@ -196,6 +199,7 @@ class OperatorEndpoint:
             self._thread = threading.Thread(target=self._serve, name="aew-operator-endpoint", daemon=True)
             self._thread.start()
             self.watcher.start()
+            self._watcher_started = True
         except BaseException:
             self.close(reason="startup_failed")
             raise
@@ -235,7 +239,7 @@ class OperatorEndpoint:
             return
         self._closed.set()
         try:
-            if self.watcher is not None:
+            if self._watcher_started and self.watcher is not None:
                 self.watcher.close(WAKE_TIMEOUT_S)  # bounded: a delivery in flight is killed, never waited for
             if self._thread is not None and self._thread.is_alive():
                 # The serving thread observes the closure only after an accept. Wake it on its own thread so
@@ -257,6 +261,9 @@ class OperatorEndpoint:
             try:
                 if self._recorded_start:
                     self._lifecycle("stop", reason=reason)
+            except OSError as exc:
+                log.warning("operator endpoint %s could not record its stop (errno=%s, winerror=%s)",
+                            self.instance_id, exc.errno, getattr(exc, "winerror", None))
             finally:
                 self._release()
 
@@ -265,8 +272,8 @@ class OperatorEndpoint:
         entry = {"schema": "aew/operator-endpoint-lifecycle/v1", "event": event, "at": utc_now_precise(),
                  "instance_id": self.instance_id, "pid": self.pid, "started_at": self.started_at,
                  "address": self.address, "family": self.family, "reason": reason}
-        with self._locator.with_name(ENDPOINT_LOG).open("ab") as log:
-            log.write((json.dumps(entry) + "\n").encode("utf-8"))
+        with self._locator.with_name(LIFECYCLE_LOG).open("ab") as journal:
+            journal.write((json.dumps(entry) + "\n").encode("utf-8"))
 
     def _release(self) -> None:
         """Remove this endpoint's locator and release the lock; only the lock's holder ever wrote the locator."""

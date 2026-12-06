@@ -333,18 +333,23 @@ def _kind(policy: dict[str, Any], lead_labels: list[dict[str, Any]], versions: l
     return "not_recorded"
 
 
-def _lead_models(aew_root: Path) -> list[str] | str:
-    """The distinct request model identifiers supported by successful Lead relay records."""
+def _lead_models(aew_root: Path) -> dict[str, Any]:
+    """Report requested models and the completeness of the successful Lead relay records."""
     models: set[str] = set()
+    no_model = 0
 
     def observe(_provider: str, row: dict[str, Any], raw: dict[str, Any]) -> None:
+        nonlocal no_model
         status = row["status"]
         if row["operation"] == "model" and row["outcome"] == "forwarded" and status is not None and 200 <= status < 300:
             if (model := relay.journal_identifier(raw.get("model"))) is not None:
                 models.add(model)
+            else:
+                no_model += 1
 
-    relay_status.visit(aew_root, observe, role="lead")
-    return sorted(models) if models else _missing("no Lead relay request records a model with a successful answer")
+    partial = relay_status.visit(aew_root, observe, role="lead")
+    return {"models": sorted(models) if models else _missing("no successful Lead request records a requested model"),
+            "successful_requests_without_recordable_model": no_model, "partial": partial}
 
 
 def write_receipt(dest: Path, *, readable: str | None = None) -> Path:
@@ -414,7 +419,7 @@ def write_receipt(dest: Path, *, readable: str | None = None) -> Path:
                    else "outside the enforced platforms", "opencode": version, **observed_models,
                    "workers_launched": sum(bool(run.get("launch")) for run in runs) or "no worker launched",
                    "init_tools_screen": "not shown",
-                   "lead_ran_on": _lead_models(aew_root),
+                   "lead_requested_models": _lead_models(aew_root),
                    "free": "not ruled out (id rule only; catalog not read)"},
         "no_wake": {"push_wake_policy_at_receipt": push_wake(policy), "ended_without_later_lead_commit": no_step,
                     "live_reach": _missing("wakes_reach_lead is live and was not sampled during the session"),

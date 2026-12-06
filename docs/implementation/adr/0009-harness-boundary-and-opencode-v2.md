@@ -2542,3 +2542,24 @@ relay amendment, and the 2026-11-11 worker plan-login amendment. They were measu
   measured; tracked on register E355.
 - **A version bump re-reads the plugin.** A move of the pin checks the plugin's method and base against the fixture,
   and a new fixture names the version.
+
+## Amendment 2026-12-06 — generic readers read neutral run events; an adapter says where a message wait is offered
+
+The Registry decision above says a new adapter needs no engine change. That was not yet true: the engine's message
+delivery check read OpenCode's own step and inbox events from a run's `events.jsonl`, and the worker preamble offered
+`aew message wait` only when the harness was named `opencode`. Both now go through the adapter. Other engine
+couplings to OpenCode remain (the Lead's readiness check and its sign-in remedy, the Lead's launch and projection)
+and are removed by later amendments; until then the statement above holds only for these two readers.
+
+- **Neutral run events** (`aew.harness.run_events`). A generic reader reads three facts from a run's log: a step
+  started, a step ended (each carrying the step's id as `step`), and an input the adapter posted reached the session
+  (carrying the adapter's reference for the post as `ref`). An adapter either logs the neutral names itself or
+  declares how its own events map onto them (`HarnessAdapter.NEUTRAL_EVENTS`). The reader passes every row through
+  the merged map of the built-in adapters, so a log written before the map existed reads the same; two adapters that
+  map one event name differently are refused rather than resolved by order.
+- **Where a message wait is offered** (`HarnessAdapter.offers_message_wait`). The worker preamble asks the run's
+  adapter, which says whether its step and shell-call lifetimes are qualified on the platform; the started binary's
+  own version is still checked at use. The default is no. OpenCode's lifetime tracking and its qualification moved
+  from the neutral `wait_binding` module to `aew.harness.opencode.waits`; `wait_binding` keeps the binding record
+  and, for now, the wait's upper bound, which is OpenCode's measured one. No other adapter offers a wait yet; the
+  bound moves to the adapter before one does.

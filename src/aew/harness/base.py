@@ -75,6 +75,11 @@ class HarnessAdapter(ABC):
     # which a compaction keeps. An adapter that does not gets them in the run's first message (``contract.preamble``),
     # so every run is told them, whatever its harness.
     SYSTEM_RULES = False
+    # How this adapter's own logged events map onto the neutral step and delivery events generic readers use
+    # (``aew.harness.run_events``): its event name -> (the neutral name, {its field: the neutral field}). An adapter
+    # that logs the neutral names itself declares nothing. Only built-in adapters' maps are read (the engine does not
+    # read the Lead's environment), so an adapter added through ``AEW_HARNESS_ADAPTERS`` logs the neutral names itself.
+    NEUTRAL_EVENTS: Mapping[str, tuple[str, Mapping[str, str]]] = {}
     # The steering capabilities this adapter provides (``aew.harness.harness_capabilities``): each capability's
     # support, and for a gap the register row that holds it. Every registered adapter's column is listed by
     # ``harness_capabilities.declarations``; an adapter that declares nothing has every capability as a gap.
@@ -114,6 +119,12 @@ class HarnessAdapter(ABC):
         process runs with. The supervisor's start deadline is derived from it, so it never cuts off a start that is
         still within the adapter's own bounds (ADR-0009 amendment 2026-10-09)."""
         return cls.LAUNCH_BOUND_S
+
+    @classmethod
+    def offers_message_wait(cls, platform: str) -> bool:
+        """Whether a worker on this harness and ``platform`` is offered ``aew message wait`` in its first message: only
+        where the adapter's step and call lifetime reporting is qualified (``reports_steps``, checked again at use)."""
+        return False
 
     @classmethod
     def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:

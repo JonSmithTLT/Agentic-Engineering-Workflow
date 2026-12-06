@@ -823,6 +823,7 @@ None.
 - `aew.engine.store`
 - `aew.errors`
 - `aew.harness.contract`
+- `aew.harness.run_events`
 - `aew.harness.runlog`
 - `aew.harness.told_messages`
 - `aew.harness.wake_queue`
@@ -1897,8 +1898,10 @@ None.
 - `aew.harness.opencode.login`
 - `aew.harness.opencode.model_pricing`
 - `aew.harness.opencode.projection`
+- `aew.harness.opencode.waits`
 - `aew.harness.procs`
 - `aew.harness.progress`
+- `aew.harness.run_events`
 - `aew.harness.runlog`
 - `aew.harness.usage`
 - `aew.harness.usage_live`
@@ -1981,6 +1984,11 @@ None.
 - `aew.surface`
 - `aew.surface.contract`
 
+### `aew.harness.opencode.waits`
+
+- `aew.harness.opencode.capabilities`
+- `aew.harness.wait_binding`
+
 ### `aew.harness.operator_autostart`
 
 - `aew.harness.contract`
@@ -2042,6 +2050,10 @@ None.
 - `aew.harness.containment.relay`
 - `aew.harness.defects`
 - `aew.harness.runlog`
+
+### `aew.harness.run_events`
+
+- `aew.harness.registry`
 
 ### `aew.harness.runlog`
 
@@ -2145,7 +2157,8 @@ None.
 
 ### `aew.harness.wait_binding`
 
-- `aew.harness.opencode.capabilities`
+- `aew.errors`
+- `aew.harness.registry`
 
 ### `aew.harness.wake_queue`
 

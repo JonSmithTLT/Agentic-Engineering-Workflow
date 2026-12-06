@@ -36,12 +36,12 @@ from aew.harness.contract import CREATE_TICKET
 CLASS_TEXT = {  # WC §7.4: name, definition and example, verbatim in substance; then the core's one-line shortening
     "0": ("eligible mechanical work", "work for which the Class 0 eligibility predicate holds (below)",
           "a mechanical edit, or a behaviour fix whose acceptance is a deterministic check",
-          "eligible mechanical work, its acceptance a deterministic check"),
+          "eligible mechanical work or a behaviour fix, its acceptance a deterministic check"),
     "1": ("routine engineering", "ownership and design are understood; bounded normal work",
           "several straightforward related Tickets in a Story", "routine work, its ownership and design understood"),
     "2": ("substantial brownfield", "meaningful codebase understanding or cross-component effects are required",
           "even a tiny diff on a public ABI or a security boundary",
-          "cross-component effects, or any diff on a public ABI or a security boundary"),
+          "deep codebase understanding, cross-component effects, or any diff on a public ABI or a security boundary"),
     "3": ("architectural/high-risk", "ownership, security, compatibility or design choices need explicit resolution",
           "a bounded objective with architectural ambiguity",
           "architectural: ownership, security, compatibility or design needs resolving"),
@@ -442,11 +442,14 @@ class Guide(NamedTuple):
 # The words `aew guide` takes: the core, and the sections' names. A section empty for a project (no staffing line) is
 # not offered.
 CORE = "core"
-SECTION_NAMES = ("classes", "gates", "setup", "steps", "staffing", "recovery", "non-mutating", "stories", "maps",
+SECTION_NAMES = ("classes", "setup", "steps", "staffing", "recovery", "non-mutating", "stories", "maps",
                  "history")
 
 
-def _classes() -> Section:
+def _classes(paths: dict[str, Any], checks: str, post_verify: bool) -> Section:
+    guarantees = [_gate(g, checks) for g in list(paths.get("0") or [])]
+    if post_verify:
+        guarantees.append("the post-integration verification")
     lines = [
         "A risk class is about the change's surface and ambiguity, not its size (WC §7.4). A class sets the minimum "
         "ceremony; it is not a statement of how careful you are.",
@@ -470,12 +473,18 @@ def _classes() -> Section:
         "inputs_complete --class0-assert no_consequential_boundary`. To raise a Ticket's class, use "
         "`aew work reclassify <T> --class <0-4> --reason <reason>` (at least any inherited minimum; the "
         "inherited gates stay required), or make it eligible.",
+        "",
+        "**Class 0 is still evidenced.** It skips the independent review and the Ticket verification, not evidence: "
+        + ("; ".join(guarantees) + ", " if guarantees else "")
+        + "the guardrails, and an accepted plan all still apply. Choose it when the change fits Class 0's definition, "
+        "not to save effort, and do not avoid it to collect more evidence than the class requires.",
     ]
-    return Section("classes", "Choosing a risk class", "Class 0 eligibility and examples",
-                   "a Ticket may be Class 0, or a Class 0 Ticket is refused", tuple(lines))
+    return Section("classes", "Choosing a risk class", "Class 0 eligibility, its evidence and examples",
+                   "a Ticket may be Class 0, a Class 0 Ticket is refused, or you raise a Ticket's class",
+                   tuple(lines))
 
 
-def _classes_core(paths: dict[str, Any], checks: str, post_verify: bool) -> list[str]:
+def _classes_core(paths: dict[str, Any], checks: str, post_verify: bool, unconfigured: list[str]) -> list[str]:
     """The core's block on the classes: each class in one line, then what each requires in this project, from its
     gates policy (the only place the per-class requirements are written)."""
     lines = ["## Classes and what each requires here", "",
@@ -484,23 +493,9 @@ def _classes_core(paths: dict[str, Any], checks: str, post_verify: bool) -> list
     for label, gates in _grouped(paths):
         required = "; ".join(_gate(g, checks) for g in gates) or "no gate beyond the ones every class has"
         lines.append(f"- **{label}:** {required}. Runs: {_roles(gates, post_verify)}.")
-    return lines
-
-
-def _gates(paths: dict[str, Any], checks: str, post_verify: bool, unconfigured: list[str]) -> Section:
-    guarantees = [_gate(g, checks) for g in list(paths.get("0") or [])]
-    if post_verify:
-        guarantees.append("the post-integration verification")
-    lines = [
-        "**Class 0 is still evidenced.** It skips the independent review and the Ticket verification, not evidence: "
-        + ("; ".join(guarantees) + ", " if guarantees else "")
-        + "the guardrails, and an accepted plan all still apply. Choose it when the change fits Class 0's definition, "
-        "not to save effort, and do not avoid it to collect more evidence than the class requires.",
-    ]
     if unconfigured:
         lines += ["", f"Checks not configured yet (their gates stay blocked): {', '.join(unconfigured)}."]
-    return Section("gates", "What Class 0 still requires, and checks not configured",
-                   "Class 0's evidence and unconfigured checks", "a gate blocks a Ticket", tuple(lines))
+    return lines
 
 
 def _setup() -> Section:
@@ -679,7 +674,7 @@ def document(gates_policy: dict[str, Any], checks_policy: dict[str, Any], stages
     post = gates_policy.get("post_integration") or {}
     post_verify, post_checks = bool(post.get("verification")), list(post.get("checks") or [])
     unconfigured = [k for k, v in (checks_policy.get("checks") or {}).items() if not v.get("configured")]
-    built = [_classes(), _gates(paths, checks, post_verify, unconfigured), _setup(), _steps(stages, post_verify),
+    built = [_classes(paths, checks, post_verify), _setup(), _steps(stages, post_verify),
              _staffing(), _recovery(), _non_mutating(gates_policy, checks), _stories(), _maps(), _history()]
     assert [s.name for s in built] == list(SECTION_NAMES), "SECTION_NAMES is the sections' order"
     sections = {s.name: s for s in built if s.lines}
@@ -729,7 +724,7 @@ def document(gates_policy: dict[str, Any], checks_policy: dict[str, Any], stages
         lines += ["", "Whatever the state:", "", *(f"- `{u.tool}`: {u.when}." for u in uses),
                   *([f"- An independent assessment of a unit's accepted plan: {plan_assessment}."]
                     if plan_assessment else [])]
-    lines += ["", *_classes_core(paths, checks, post_verify)]
+    lines += ["", *_classes_core(paths, checks, post_verify, unconfigured)]
     lines += ["", "## Rules that always hold", "", *(f"- {rule}" for rule in rules)]
     if coordination:
         lines += ["", "## Coordination messages", "", *(f"- {rule}" for rule in coordination)]

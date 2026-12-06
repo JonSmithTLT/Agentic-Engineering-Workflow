@@ -68,9 +68,10 @@ def test_each_class_lists_exactly_the_gates_this_projects_policy_requires():
 
 def test_class_0_is_explained_as_evidenced_and_the_implementation_is_accepted_by_transition():
     doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
-    gates = doc.sections["gates"].text()
-    assert "**Class 0 is still evidenced.**" in gates  # X4b
-    assert "the post-integration verification, the guardrails, and an accepted plan all still apply" in gates
+    classes = doc.sections["classes"].text()
+    assert "**Class 0 is still evidenced.**" in classes  # X4b
+    assert "the post-integration verification, the guardrails, and an accepted plan all still apply" in classes
+    assert "**Class 0 is still evidenced.**" not in doc.core and "gates" not in doc.sections
     assert "**Accept the implementation by transition**" in doc.core  # the most refused command in the dogfood
     assert "(`aew evidence ingest` is for non-mutating Tickets only.)" in doc.core
     assert "--class <0-4>" in doc.full() and "--class 1 " not in doc.full()  # X4a: no anchoring example
@@ -300,8 +301,12 @@ def test_the_core_holds_every_classs_line_and_this_projects_requirements_for_eac
     gates["risk_paths"]["2"] = gates["risk_paths"]["2"] + ["review_security"]
     doc = lead_text.document(gates, CONFIGURED, switches=switches)
     block = doc.core.split("## Classes and what each requires here\n", 1)[1].split("\n## ", 1)[0]
-    for c, (*_, line) in guide.CLASS_TEXT.items():
-        assert f"- **Class {c}:** {line}." in block, c
+    assert "- **Class 0:** eligible mechanical work or a behaviour fix, its acceptance a deterministic check." in block
+    assert "- **Class 1:** routine work, its ownership and design understood." in block
+    assert "- **Class 2:** deep codebase understanding, cross-component effects, or any diff on a public ABI or a " \
+           "security boundary." in block
+    assert "- **Class 3:** architectural: ownership, security, compatibility or design needs resolving." in block
+    assert "- **Class 4:** frontier: the design or root cause is unresolved, or attempts keep failing." in block
     for label, required in guide._grouped(gates["risk_paths"]):
         [entry] = [ln for ln in block.splitlines() if ln.startswith(f"- **{label}:** ") and "Runs:" in ln]
         for gate in required:
@@ -312,3 +317,21 @@ def test_the_core_holds_every_classs_line_and_this_projects_requirements_for_eac
     assert "an independent `security` review passes" not in default  # control: only the planted policy shows it
     for section in doc.sections.values():
         assert "Runs: an implementer" not in section.text(), section.name
+
+
+@pytest.mark.parametrize("switches", SWITCHES.values(), ids=SWITCHES.keys())
+def test_the_core_names_the_checks_not_configured_and_says_nothing_when_all_are(switches):
+    """The Lead reads the core for every draft, and every class's requirements name `unit`: so the core says when a
+    check cannot run yet, not a section read only after a gate blocks."""
+    line = "Checks not configured yet (their gates stay blocked): unit."
+    core = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS, switches=switches).core
+    block = core.split("## Classes and what each requires here\n", 1)[1].split("\n## ", 1)[0]
+    assert line in block
+    assert "Checks not configured yet" not in lead_text.document(DEFAULT_GATES, CONFIGURED, switches=switches).core
+
+
+def test_the_classes_pointer_fires_when_a_ticket_may_be_class_0_is_refused_or_is_raised():
+    """`aew work reclassify` is written only in the classes section, so its trigger names raising a class."""
+    doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
+    assert "when a Ticket may be Class 0, a Class 0 Ticket is refused, or you raise a Ticket's class." in doc.core
+    assert "`aew work reclassify <T> --class <0-4> --reason <reason>`" in doc.sections["classes"].text()

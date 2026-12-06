@@ -366,7 +366,9 @@ def test_the_first_thread_writes_the_project_marker_first_and_fsyncs_it(w, monke
     monkeypatch.setattr(util, "create_exclusive", create)
     monkeypatch.setattr(util, "fsync_dir", sync)
     w.send()
-    assert events[:3] == [("create", L.MARKER_REL, False), ("sync", L.COORDINATION_DIR, False), ("sync", ".", False)]
+    # Creating `coordination/` syncs `.aew/` first (util.make_dirs); then the marker's directory and `.aew/` again.
+    assert events[:4] == [("create", L.MARKER_REL, False), ("sync", ".", False), ("sync", L.COORDINATION_DIR, False),
+                          ("sync", ".", False)]
     record = util.load_yaml(marker.read_text(encoding="utf-8"))
     assert record["schema"] == L.MARKER_SCHEMA and record["first_thread"] == w.inv and record["created_at"]
     assert "recreated" not in record
@@ -435,7 +437,8 @@ def test_a_retry_after_a_crashed_first_attempt_still_syncs_every_directory_entry
         monkeypatch.setattr(C, "_append_line", append_then_die)
         with pytest.raises(Crash):
             w.send(body)
-        assert events == [(d, False) for d in syncs] + [("append", False)]  # synced before the first line existed
+        # synced before the first line existed; the first sync is `.aew/`, as `coordination/` is created (make_dirs)
+        assert events == [(".", False)] + [(d, False) for d in syncs] + [("append", False)]
         monkeypatch.setattr(C, "_append_line", lambda path, line: (events.append(("append", complete())),
                                                                    real_append(path, line)))
         events.clear()

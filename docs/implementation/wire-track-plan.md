@@ -117,7 +117,7 @@ The repository's ledger holds none, by design (STG-12; AGENTS.md §7). Each PR n
    E379 (a rebuild's second publish PIN, answer R3), F8's cut-over (A-60) and the SSC build (A-59, SSC-R07), each with
    the operator's change to `vertical-uat.md`. The Ticket-plan decision of 2026-12-06 changes practice for Ticket plans
    through its UAT fix on main, not the oracle or the gate: step 5 stays as adopted until F8's cut-over (A-60 PLA-13.g;
-   §9.3 question 7). The setup policy PIN is never counted (answer R8).
+   §9.1). The setup policy PIN is never counted (answer R8).
 
 ---
 
@@ -137,7 +137,7 @@ no register row yet (the Lead's register PR, §6).
 | **E381** ATTACH_LEAD + F31's record | 3 | **AFTER** the successor origin (WD A4). One PIN per act until SSC is built | answer R1, WD A12, A-59, A-63 |
 | **E382** REATTACH_LEAD | 10 | **AFTER** E381 and the reopen reads | answers R1, R9b, R9d; A-59; A-63; the operator's record of 2026-12-05 on V2's reaffirm (not in the repo; note owed) |
 | **E383** APPROVE_INTEGRATION | 7 | **AFTER** STG-26's qualified record, HAS-B3's fence owners (the ADC grant store, ATTACH's generation), CNI in the enum (with A3), AEV's TB01, the `packages` and `assurance` reads, and STG-37 | answers R2, R3, R4; WD A12 |
-| **E390** DECIDE_WORK_PROPOSAL | 5 | **AFTER** A3 vendors the pinned g3-0.6.2 bytes (WIS), and in step with F8's cut-over (A-60). Step 5 is unchanged before the cut-over (A-60 PLA-13.g): the Ticket-plan decision of 2026-12-06 changes practice for Ticket plans, not the oracle or the gate, and the scoping of `aew operator confirm plan` to Story and Epic plans is carried by that UAT fix on main, not by this track. What step 5 proves before F8 is the operator's question (§9.3 question 7) | answers R4, R5, R7; A-60; the Ticket-plan decision of 2026-12-06 |
+| **E390** DECIDE_WORK_PROPOSAL | 5 | **AFTER** A3 vendors the pinned g3-0.6.2 bytes (WIS), and in step with F8's cut-over (A-60). Step 5 is unchanged before the cut-over (A-60 PLA-13.g): the Ticket-plan decision of 2026-12-06 changes practice for Ticket plans, not the oracle or the gate, and the scoping of `aew operator confirm plan` to Story and Epic plans is carried by that UAT fix on main, not by this track. F8's cut-over joins V1's critical path (the operator's answer of 2026-12-06 (option a), §9.1) | answers R4, R5, R7; A-60; the Ticket-plan decision of 2026-12-06 |
 | **E391** CREATE_PROPOSED_WORK | 4 | **AFTER** the successor origin and the instruction record | answer R6; WD A3, A4, A7 |
 | **The instruction record** and `aew instruct` (F8's first piece) | 4 | **ROW OWED.** Its capture verification is a verification task, and it gates the record's build; the record's adoption waits first on **the operator's answer to its question 1**, then on the designer | answer R6 (notes on E391 and F8); the operator's decisions of 2026-12-05 on admission through the local channel and on single use |
 | **E392** DELEGATE_NEW_WORKER (+ CONTINUE_ELIGIBLE_WORK's real owner) | 6 | **AFTER** the successor origin (WD A4), the ADC grant store and delegated issuer, STG-26 with HAS-B5, and A-52 RHC's row | answer R2; WD A13 |
@@ -367,7 +367,7 @@ chains after item 2:
    allows (§9.3), in parallel;
 3. the successor origin (WD A4), then F31 + ATTACH (step 3);
 4. the operator's answer to the instruction record's question 1 and the capture verification, then the instruction
-   record and E391 (step 4); E390 (step 5) at F8's cut-over, so V1 green waits on F8 (§9.3 question 7);
+   record and E391 (step 4); E390 (step 5) at F8's cut-over, so V1 green waits on F8 (§9.1);
 5. the ADC grant store and delegated issuer, and STG-26's qualified result with HAS-B5, then E392 (step 6);
 6. STG-37's reads and HAS-B3's fence owners (the grant store, ATTACH's generation), then E383 (step 7) and the step-8
    reads: V1 green, with item 4's E390 at F8's cut-over;
@@ -558,6 +558,10 @@ its cost for, answered class by class on 2026-11-30 (the operator's standing-sea
 answer R9d; A-59), with A-60's PLA-15 moving W01 and W16 below Class 3. What remains, which further approvals move to
 G3 and the typed bindings, is E403: the designer's, best taken after V-01's PIN counts are measured.
 
+**What V-01's step 5 proves before F8, given the 12-06 Ticket-plan decision:** the operator chose on 2026-12-06 that,
+as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are unchanged (the operator's answer of
+2026-12-06 (option a)).
+
 **Standing as-built notes:**
 - **C4.** SET_STEERING_MODE's owner label is `ADC` (`g3_adapter.py:39`), a recorded bridge. It ends at A3's batched
   reinstall (answer R7).
@@ -611,9 +615,6 @@ G3 and the typed bindings, is E403: the designer's, best taken after V-01's PIN 
    no cache.
 6. **The instruction record's question 1.** It gates E391. The designer recommends (b): carried forward, within the
    same Lead generation only.
-7. **What V-01's step 5 proves before F8, given the 12-06 Ticket-plan decision:** (a) as adopted, F8 joins V1's
-   critical path; (b) the tier reading brought forward for Tickets, in the operator's words; (c) a hard-trigger V1
-   variant keeps a plan PIN. The designer brings it to the operator.
 
 The dashboard's write door is the designer's, after V-01 and I-6's settings door (§7 item 5). The operator's other
 open questions (E400, E367, I7-R06, policy-bounded Lead waivers) do not block the wire.

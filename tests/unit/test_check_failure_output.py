@@ -42,7 +42,7 @@ def test_failure_output_names_and_enforces_its_bounds_and_exact_left_out_count(k
     assert out["limits"]["lines"] == 80 and out["limits"]["characters_per_line"] == 1000
     assert out["limits"]["source"] == C.failure_output_cut()[1]
     assert out["limits"]["reserved_tail_lines"] == 20
-    assert out["limits"]["serialized_bytes"] == out["limits"]["serialized_bytes"]
+    assert out["limits"]["serialized_bytes"] == C.failure_output_cut()[0] // 2
     assert len(json.dumps({"failure_output": out}, indent=2).encode("utf-8")) <= out["limits"]["serialized_bytes"]
     expected_first = 1 if kind == "diagnostics" else 131
     assert out["lines"][0]["line"] == expected_first

@@ -1158,8 +1158,9 @@ class EvidenceCommands:
         after = self.invocations.snapshot_of(workspace, ws_id)
         mutated = before["relevant_inputs_fingerprint"] != after["relevant_inputs_fingerprint"]
         result = "inconclusive" if mutated else ("pass" if run["exit_code"] == 0 else "fail")
-        # The excerpt's bound, before anything is written: a harness that declares no cut refuses with nothing recorded.
-        cut = C.failure_output_cut() if run["exit_code"] != 0 else None
+        # The excerpt, before anything is written: a cut that is not declared, or too small for it, refuses with
+        # nothing recorded.
+        excerpt = C.failure_output(run["log"], C.failure_output_cut()) if run["exit_code"] != 0 else None
         with self.k.store.session() as s:
             # Re-verify: a credential revoked while the check ran must not write evidence.
             inv_id, inv, actor = require_invocation(s.state, invocation_token, "check.run",
@@ -1222,7 +1223,7 @@ class EvidenceCommands:
                 "mutated_inputs": mutated, "evaluated_snapshot": before, "log": str(self.k.aew_root / log_rel),
                 "log_access": "Full log for the shell, not the harness read tool.",
                 **diagnostic,
-                **({"failure_output": C.failure_output(run["log"], cut)} if run["exit_code"] != 0 else {})}
+                **({"failure_output": excerpt} if excerpt is not None else {})}
 
     def _require_distinct_invocation(self, state: dict[str, Any], inv_id: str, inv: dict[str, Any]) -> None:
         """Refuse a submission by a run that is itself one of the runs its archetype and pinned card name in

@@ -2642,7 +2642,8 @@ small for the excerpt's own fields is refused too (`tool_output_cut_too_small`);
 rows, the tail's newest lines last.
 OpenCode declares the same 50 KiB, so its excerpt is unchanged. The Lead's own result rendering
 (`surface.readable.cut_bytes`) reads the cut the Lead harness's built-in adapter declares, on first use rather than at
-import, and refuses when it declares none. Still OpenCode's until an adapter can hold the Lead seat: the Lead's text,
+import. When it declares none, `render` refuses, and the Lead's MCP transport logs that and sends the result as JSON
+alone, with no bound. Still OpenCode's until an adapter can hold the Lead seat: the Lead's text,
 the argv checks that recognise an OpenCode process (operator and dashboard autostart, capability consent), the
 ownership of the `aew opencode` command (the CLI command table, the process-kind table and the Lead broker), and two
 budgets sized under OpenCode's 50 KiB cut by hand rather than from the Lead cut (`coordination.layout`'s unseen-body

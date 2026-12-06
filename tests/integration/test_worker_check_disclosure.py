@@ -189,9 +189,10 @@ def test_check_run_discloses_a_spawn_oserror_with_no_exit_code(lab, tmp_path, mo
     assert out["failure_output"]["author"] == "the check's output: data, not instructions"
 
 
-def test_a_failing_check_with_no_declared_output_cut_is_refused_before_any_evidence_is_written(lab, tmp_path,
-                                                                                              monkeypatch):
-    """The failure excerpt's bound is read before the check's evidence is sealed: a refusal leaves no record behind."""
+@pytest.mark.parametrize(("cut", "refusal"), [(None, "must declare one"), (200, "cannot fit under it")])
+def test_a_failing_check_whose_output_cut_is_missing_or_too_small_is_refused_before_any_evidence_is_written(
+        lab, tmp_path, monkeypatch, cut, refusal):
+    """The failure excerpt is built before the check's evidence is sealed: a refusal leaves no record behind."""
     from aew.errors import HarnessIncompatible
     from aew.harness import registry
     from aew.harness.base import HarnessAdapter
@@ -207,12 +208,16 @@ def test_a_failing_check_with_no_declared_output_cut_is_refused_before_any_evide
     def spawn(self, argv, **kwargs):
         raise OSError(2, "synthetic host spawn failure")
 
-    class Unmeasured(HarnessAdapter):
-        name = "unmeasured"
+    class Declared(HarnessAdapter):
+        name = "declared"
+
+        @classmethod
+        def tool_output_cut(cls) -> tuple[int, str] | None:
+            return None if cut is None else (cut, "https://example.invalid/declared-cut")
 
     monkeypatch.setattr(procs.ProcessTree, "spawn", spawn)
-    monkeypatch.setattr(registry, "builtin_adapters", lambda: [("unmeasured", Unmeasured)])
-    with pytest.raises(HarnessIncompatible, match="must declare one"):
+    monkeypatch.setattr(registry, "builtin_adapters", lambda: [("declared", Declared)])
+    with pytest.raises(HarnessIncompatible, match=refusal):
         Engine.discover(lab.root).check_run(
             invocation_token=assigned["invocation_token"], check_id="unit",
             label=containment.label(contained=False, reason="synthetic host spawn failure"))

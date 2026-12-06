@@ -57,7 +57,8 @@ JSON_MARKER = "For the Lead, the result as JSON on the next line."
 def cut_bytes() -> int:
     """The Lead harness's tool-output cut, as its built-in adapter declares it (``tool_output_cut``): over it, the
     JSON's line does not arrive. Read on first use, not at import, so the transport loads no harness adapter until a
-    result is rendered. Raises ``HarnessIncompatible`` (``no_tool_output_cut``) when the adapter declares none."""
+    result is rendered. Raises ``HarnessIncompatible`` (``no_tool_output_cut``) when the adapter declares none, so
+    ``render`` raises; the Lead's MCP transport then logs the failure and sends the result as JSON alone."""
     from aew.harness import registry
 
     cut = registry.load_builtin(registry.LEAD_HARNESS).tool_output_cut()

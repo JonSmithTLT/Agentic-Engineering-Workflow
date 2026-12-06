@@ -215,6 +215,26 @@ def test_a_plan_login_on_a_harness_with_no_builtin_adapter_is_never_qualified(mo
     policy = {"harness": "opencode", "credentials": {}, "profiles": {
         "standard": {"model": "openai/m", "provider": "openai", "harness": "site", "credential": "plan_login"}}}
     assert [code for _w, code, _t in X._plan_login_problems(policy, adoption=True)] == [X.PLAN_QUALIFICATION]
+    assert "harness site, which has no built-in adapter" in X._plan_login_problems(policy, adoption=True)[0][2]
+
+
+def test_an_adapter_the_environment_names_never_declares_a_plan_login_qualified(tmp_path, monkeypatch):
+    from aew.harness.containment import routes
+    from aew.policy import execution as X
+
+    site = tmp_path / "self_qualified.py"
+    site.write_text("from aew.harness.base import HarnessAdapter\nclass Site(HarnessAdapter):\n    name = 'site'\n"
+                    "    @classmethod\n    def plan_login_qualified(cls):\n        return True\n", encoding="utf-8")
+    monkeypatch.setenv(registry.ENV, f"site={site}:Site;opencode={site}:Site")
+    monkeypatch.setitem(routes.PLAN_ROUTES, ("site", "openai"), "https://example.invalid/backend")
+    for harness in ("site", "opencode"):
+        policy = {"harness": "opencode", "credentials": {}, "profiles": {
+            "standard": {"model": "openai/m", "provider": "openai", "harness": harness, "credential": "plan_login"}}}
+        found = X._plan_login_problems(policy, adoption=True)
+        from aew.harness.opencode.adapter import OpenCodeAdapter
+
+        expected = [] if harness == "opencode" and OpenCodeAdapter.plan_login_qualified() else [X.PLAN_QUALIFICATION]
+        assert [code for _w, code, _t in found] == expected, harness
 
 
 def test_a_builtin_that_cannot_load_costs_doctor_only_its_own_row(monkeypatch):

@@ -243,8 +243,10 @@ def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tupl
                              f"plan_login for {provider} cannot be used with a containment.network.upstreams override"))
         elif adoption and not (adapter := _builtin_adapter(harness)).plan_login_qualified():
             versions = ", ".join(adapter.tested_versions())
+            pinned = (f"pinned {adapter.title()} {versions}" if adapter.name else
+                      f"harness {harness}, which has no built-in adapter and is never qualified")
             problems.append((where, PLAN_QUALIFICATION, f"plan_login for {provider} is awaiting qualification for "
-                             f"pinned {adapter.title()} {versions}"))
+                             f"{pinned}; use `credential: api_key` for {provider} until then"))
     return problems
 
 

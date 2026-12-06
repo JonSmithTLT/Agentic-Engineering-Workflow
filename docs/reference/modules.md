@@ -825,7 +825,9 @@ None.
 - `aew.knowledge.context`
 - `aew.knowledge.evidence`
 - `aew.knowledge.records`
+- `aew.maps.service`
 - `aew.maps.slices`
+- `aew.policy.execution`
 - `aew.process_kind`
 - `aew.roles`
 - `aew.skills`

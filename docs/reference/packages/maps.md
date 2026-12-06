@@ -109,8 +109,10 @@ The sealed root lists the exact paths and fact hashes. The relational projection
 map reads find definitions without running the parser or rewriting the root.
 ```
 
-- `def build`: Build one complete snapshot of eligible paths. A failure leaves previous roots queryable.
+- `def build`: Build one complete snapshot of eligible paths. Parsed units are committed in batches as the walk goes, so a build that runs out of time (:class:`TimeBudget`) keeps them for the next one. The snapshot and its members publish in one transaction after ``authorize``: a refused or failed publication publishes nothing, and earlier snapshots stay queryable.
 - `def definitions`: Look up a committed snapshot in read-only mode, filtering membership before returning matches.
+- `def missing`: The cause a read at a commit with no stored snapshot gives: the step is the Lead's, at that commit.
+- `class TimeBudget`: A build that ran out of its time. The facts it parsed are kept, so the next build continues from them.
 
 ## `aew.maps.query`
 
@@ -214,7 +216,7 @@ What the ``aew map`` commands do (plan §4.4; ADR-0015). The CLI only parses and
 - `def lead_actor`: A Lead as the map registry's log names it, from ``require_lead``'s actor.
 - `def read_context`: The Lead's and the operator's map read context (register {id}): ``commit``, else the authoritative head, and with ``work`` that Ticket's scope paths. ``aew map show --scope ticket``, ``aew map search`` and the Lead's typed ``map`` tool (PR {id}) all read here, so they answer at the same basis; a worker's basis is its invocation's (``harness_ops.map_read_basis``). ``arguments``: how its refusals name an argument (``query.argument``).
 - `def refresh_at_dispatch`: The map of ``base``, made for a pack whose selected map is STALE or absent (ADR-0015, amended 2026-11-11 for register {id}/{id}: refreshed at use, never at publish). Only a Lead's dispatch calls it, under the control lock the dispatch holds, with ``actor`` the Lead its transaction authenticated: it writes the artifact and, with ``select`` (the base is the authoritative head), selects it as that Lead. A base that is not the head is stored and pinned only, so the project's selection never moves back to an older commit and two bases never trade it. A map already stored for ``base`` by this generator is used as it is (``store.find_structural``): a base that is not the head is never selected, so the next dispatch at it, in any process, finds its map there instead of making it again.
-- `def refresh_symbol_index`: Build derived index data at init or on explicit generation, outside dispatch and read paths.
+- `def refresh_symbol_index`: The Python index's snapshot of ``commit`` (default: the authoritative head), built or found stored: at init, by ``aew map generate``, and by a Lead's dispatch for the work's base (``seconds``: its bound there). Never raises: anything that stops it is one ``unavailable`` answer with its reason, so init, generation and the dispatch go on. No read path builds it.
 - `def select_architecture`: Record ``evidence_id`` as the architecture navigation reference (plan §5.2): it must exist and be discovery evidence; nothing else about it is checked or asserted.
 - `def show`: *No docstring.*
 

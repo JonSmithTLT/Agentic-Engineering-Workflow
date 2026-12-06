@@ -86,7 +86,15 @@ def _exclusive(path: Path) -> Iterator[None]:
         else:
             import fcntl
 
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            deadline = time.monotonic() + LOCK_TIMEOUT_S
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > deadline:
+                        raise Invalid(f"{path.name} stayed locked for {LOCK_TIMEOUT_S:.0f} s") from None
+                    time.sleep(0.01)
             try:
                 yield
             finally:

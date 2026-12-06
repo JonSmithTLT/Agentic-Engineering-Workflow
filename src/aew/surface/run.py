@@ -476,7 +476,7 @@ def record_message_result(engine: Any, result: dict[str, Any], token: str | None
         return
     from aew.surface import readable
 
-    if len(readable.render(result).encode()) > readable.CUT_BYTES:
+    if len(readable.render(result).encode()) > readable.cut_bytes():
         return  # the model's tool-output cut may remove the JSON line: never claim its bodies were carried
     if not any(isinstance(result.get(key), dict) and result[key].get("coordination", {}).get("awaiting_lead")
                for key in ("result", "projection")):

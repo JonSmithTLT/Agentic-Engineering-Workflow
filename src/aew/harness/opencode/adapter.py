@@ -500,6 +500,12 @@ class OpenCodeAdapter(HarnessAdapter):
         return set(cls.tested_versions()).issubset(capabilities.PLAN_LOGIN_QUALIFIED_VERSIONS)
 
     @classmethod
+    def tool_output_cut(cls) -> tuple[int, str] | None:
+        """``packages/core/src/tool-output.ts``: MAX_BYTES is 50 KiB as UTF-8 on v2.2.6 (and v2.0.18); truncate keeps
+        only whole lines up to it."""
+        return 50 * 1024, "https://github.com/anomalyco/opencode/blob/v2.2.6/packages/core/src/tool-output.ts#L14"
+
+    @classmethod
     def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
         """Every place AEW's host side reads the operator's OpenCode from (``login.operator_masks`` and
         ``operator_files``, their one owner): the Lead's view holds no operator credential."""

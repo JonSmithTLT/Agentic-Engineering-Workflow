@@ -2523,6 +2523,7 @@ None.
 - `aew.harness.containment.layout`
 - `aew.harness.contract`
 - `aew.harness.procs`
+- `aew.harness.registry`
 - `aew.workspace.git`
 
 ### `aew.policy.classes`
@@ -2828,7 +2829,9 @@ None.
 
 ### `aew.surface.readable`
 
+- `aew.errors`
 - `aew.harness.contract`
+- `aew.harness.registry`
 - `aew.owners`
 - `aew.surface.contract`
 - `aew.surface.scrubbing`

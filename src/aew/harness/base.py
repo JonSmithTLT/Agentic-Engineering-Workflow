@@ -162,6 +162,14 @@ class HarnessAdapter(ABC):
         return False
 
     @classmethod
+    def tool_output_cut(cls) -> tuple[int, str] | None:
+        """Where this harness cuts a tool call's output before its model reads it: ``(bytes, source)``, measured as
+        UTF-8, with where that was read. None where it is not measured. Only built-in adapters are read
+        (``registry.builtin_adapters``): a bound sized for the cut (``policy.checks.failure_output``) holds for the
+        built-in harnesses that declare one, and an adapter registered through the environment is never consulted."""
+        return None
+
+    @classmethod
     def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
         """Where the operator's own state for this harness is (its logins and configuration), as ``(path, what names
         it, what it is)`` read from ``env``: masked from every contained run, whatever that run's harness

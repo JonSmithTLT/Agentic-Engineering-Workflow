@@ -34,6 +34,8 @@ def test_init_publishes_a_repo_wide_index_and_reads_it_without_extracting(tmp_pa
     policy, _ = engine.execution_policy()
     assert maps_reads_snapshot(policy) == {"maps": {"reads": "structural", "symbols": "python-ast"}}
 
+    # The in-process reads below (query.serve and the typed tool) prove a read parses nothing: the CLI reads run in a
+    # subprocess this patch does not reach, and are checked here for their answers only.
     def unexpected_parse(_source):
         pytest.fail("map queries must not parse source")
 

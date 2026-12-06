@@ -104,6 +104,7 @@ import secrets
 import selectors
 import socket
 import ssl
+import threading
 import time
 import urllib.parse
 import zlib
@@ -654,7 +655,8 @@ class ProviderRelay(Service):
     ``resolve`` gives that map and the headers to set for each request (raising :class:`Unavailable` when it has
     none to give); ``proxy`` is the operator's HTTP proxy, if any. ``tls`` is the upstream's context: a provider's
     client certificate's (``client_cert.context``, with ``client`` the files it was read from, for the answers on a
-    failed handshake), else the system's default verifying context; tests give their own. ``connect`` is a seam for
+    failed handshake), else the system's default verifying context, built once per process (:func:`_tls_context`);
+    tests give their own. ``connect`` is a seam for
     tests (a plain connect to the upstream's name). ``record`` takes each request's entry (see the module's "The
     record"), with ``route`` (the provider) and ``login`` (``key``, ``oauth`` or ``none``) in it; a record that fails
     is counted (``record_failed``) and never fails the request. ``operations`` are the operations the operator's
@@ -1632,11 +1634,24 @@ class RequestLog:
             out.write(line)
 
 
+_DEFAULT_TLS: ssl.SSLContext | None = None  # built by the first upstream request with no context of its own
+_DEFAULT_TLS_LOCK = threading.Lock()
+
+
 def _tls_context() -> ssl.SSLContext:
     """The system's default verifying context, with its floor stated: TLS 1.2 is already the default's minimum on every
-    interpreter AEW supports, set here so that a reader, or a scanner, need not know that (#257's quick check, Q2)."""
-    context = ssl.create_default_context()
-    context.minimum_version = TLS_MINIMUM
+    interpreter AEW supports, set here so that a reader, or a scanner, need not know that. It is built once per
+    process, on first use, and shared by every relay's requests without a context of their own: it reads the system's
+    trusted CAs then, and is never changed after it is published (``wrap_socket`` only reads it)."""
+    global _DEFAULT_TLS
+    context = _DEFAULT_TLS
+    if context is None:
+        with _DEFAULT_TLS_LOCK:
+            context = _DEFAULT_TLS
+            if context is None:
+                context = ssl.create_default_context()
+                context.minimum_version = TLS_MINIMUM
+                _DEFAULT_TLS = context
     return context
 
 

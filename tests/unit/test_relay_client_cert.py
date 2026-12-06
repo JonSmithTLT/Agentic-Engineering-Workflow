@@ -430,6 +430,60 @@ def test_a_ca_file_swapped_at_the_same_path_is_picked_up_by_the_next_start(pki):
     assert answer.startswith(b"HTTP/1.1 200"), answer
 
 
+# ---------------------------------------------------------------------------------------------- the default context
+
+@pytest.fixture
+def built(monkeypatch) -> list[ssl.SSLContext]:
+    """The relay's process-wide default context reset to unbuilt, and each default context the relay builds."""
+    made: list[ssl.SSLContext] = []
+    real = ssl.create_default_context
+
+    def counting(*args: Any, **kwargs: Any) -> ssl.SSLContext:
+        made.append(real(*args, **kwargs))
+        return made[-1]
+
+    monkeypatch.setattr(relay, "_DEFAULT_TLS", None)
+    monkeypatch.setattr(relay.ssl, "create_default_context", counting)
+    return made
+
+
+def test_requests_without_a_certificate_share_one_default_context_built_once(pki, built):
+    used: list[ssl.SSLContext] = []
+    real_wrap = ssl.SSLContext.wrap_socket
+
+    def wrap(context: ssl.SSLContext, *args: Any, **kwargs: Any) -> ssl.SSLSocket:
+        if not kwargs.get("server_side"):  # the provider's own wrap is not the relay's
+            used.append(context)
+        return real_wrap(context, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ssl.SSLContext, "wrap_socket", wrap)
+        for _ in range(2):
+            with provider(pki) as (port, _):
+                ask(port, tls=None, client=None)
+    assert len(built) == 1 and len(used) == 2 and used[0] is used[1] is built[0], (built, used)
+
+
+def test_a_request_with_a_client_certificate_never_uses_the_default_context(pki, built):
+    found = pki.files()
+    tls = client_cert.context(found)
+    with provider(pki) as (port, _):
+        answer, _ = ask(port, tls=tls, client=found)
+    assert answer.startswith(b"HTTP/1.1 200"), answer
+    assert built == [] and relay._DEFAULT_TLS is None
+
+
+def test_the_default_context_verifies_the_provider_and_refuses_one_the_system_does_not_trust(pki, built):
+    with provider(pki) as (port, _):  # the test CA is in no system store
+        answer, _ = ask(port, tls=None, client=None)
+    assert b" 502 " in answer.split(b"\r\n")[0] and b"X-AEW-Refusal: upstream_untrusted" in answer, answer
+    assert b"the system's trusted CAs" in answer, answer
+    context = relay._tls_context()
+    assert [context] == built
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert context.minimum_version == relay.TLS_MINIMUM
+
+
 # ---------------------------------------------------------------------------------------------- refusing to start
 
 def _expired(pki: Pki) -> dict[str, bytes]:

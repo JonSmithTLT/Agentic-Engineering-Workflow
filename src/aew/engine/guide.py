@@ -530,8 +530,8 @@ def planner_text() -> str:
     card = roles.default_card("planner")
     return (f"Staff a planner (a non-mutating Ticket, `--card {card}`) when the work is a Story or Epic to split "
             "into Tickets, or the plan would rest on code you have not read (or an investigator first); say which in "
-            "the plan. Then `aew plan adopt <W> --evidence <id> --from <T>`, with the plan's assurance, and accept it. "
-            "Otherwise write the plan yourself.")
+            "the plan. Then `aew plan adopt <unit> --evidence <id> --from <T>`, with the plan's assurance, and accept "
+            "it. Otherwise write the plan yourself.")
 
 
 def _staffing() -> Section:

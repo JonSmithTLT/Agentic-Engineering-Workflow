@@ -201,7 +201,7 @@ def test_a_lead_with_a_story_to_plan_is_told_to_staff_a_planner(monkeypatch):
     assert "Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic" in staffing
     assert "the plan would rest on code you have not read" in staffing and "write the plan yourself" in staffing
     [adopt] = re.findall(r"`(aew plan adopt [^`]+)`", staffing)
-    assert build_parser().parse_args(adopt.replace("<W>", "S-0001").replace("<id>", "EV-1")
+    assert build_parser().parse_args(adopt.replace("<unit>", "S-0001").replace("<id>", "EV-1")
                                      .replace("<T>", "T-0001").split()[1:] + ["--assurance", "none"])
     monkeypatch.setattr(guide, "staffing_text", lambda: "")
     assert lead_text.document(DEFAULT_GATES, CONFIGURED).read("staffing").strip().endswith(

@@ -56,6 +56,7 @@ def _due() -> dict:
     """The decisions due as parsed, shared read-only with the other modules that read it."""
     return RD.parsed(register.DUE_YAML)
 
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the same data as safe_load, faster
 

@@ -195,11 +195,38 @@ def test_real_lead_receipt_without_worker_launches(tmp_path):
     receipt = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))
     assert receipt["kind"] == "real"
     assert receipt["header"]["workers_launched"] == "no worker launched"
+    assert receipt["header"]["lead_ran_on"].startswith("not recorded:")
     assert receipt["systems"]["SYS-09"] == "not seen"
     assert receipt["no_wake"]["live_reach"].startswith("not recorded:")
     # No Lead call log: its stops are not recorded, never an empty list that reads as none
     gates = receipt["dead_end_gates"]
     assert gates["recorded_stops"] == gates["recorded_stop_counts"] == "not recorded: the Lead's call log holds no line"
+
+
+def test_receipt_names_only_successfully_answered_lead_models_from_the_relay(tmp_path):
+    from aew.harness.containment.relay import RequestLog
+
+    engine = prepare(tmp_path, MODEL, LEAD_MODEL)
+    ok = {"at": "2026-01-01T00:00:00Z", "route": "openai", "login": "key", "swap": "swapped",
+          "operation": "model", "outcome": "forwarded", "status": 200}
+    for run, entries in (
+        ("lead-20260101T000000Z-abcdef", [
+            {**ok, "model": "model-a"}, {**ok, "model": "alias/model-b"}, {**ok, "model": "model-a"},
+            {**ok, "model": "refused-model", "outcome": "refused", "status": None},
+            {**ok, "model": "failed-model", "status": 401},
+            {**ok, "model": "not-a-model-list-entry", "operation": "models_list"},
+            {**ok, "model": "/synthetic/private/path"}, ok,
+        ]),
+        ("R-INV-0001-1", [{**ok, "model": "worker-model"}]),
+    ):
+        directory = runlog.run_dir(engine.aew_root, run)
+        directory.mkdir(parents=True)
+        write = RequestLog(directory / runlog.RELAY_REQUESTS)
+        for entry in entries:
+            write(entry)
+    header = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))["header"]
+    assert header["lead_model"] == LEAD_MODEL
+    assert header["lead_ran_on"] == ["alias/model-b", "model-a"]
 
 
 def test_receipt_dead_end_gates_count_the_typed_and_shell_stops_the_call_log_recorded(tmp_path, monkeypatch):

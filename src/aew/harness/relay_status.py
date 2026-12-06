@@ -9,7 +9,7 @@ import re
 import stat
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from aew.engine.configuration import model_id_problem
 from aew.harness import defects, runlog
@@ -78,8 +78,8 @@ def _regular_dir(path: Path) -> bool:
 
 
 def visit(aew_root: Path, observe: Callable[[str, dict[str, Any], dict[str, Any]], None], *,
-          on_run: Callable[[Path], bool] | None = None) -> bool:
-    """Read each eligible run and its complete journal rows. Return true if any retained evidence was unreadable."""
+          on_run: Callable[[Path], bool] | None = None, role: Literal["lead", "worker"] | None = None) -> bool:
+    """Read complete journal rows for each eligible run, optionally for one role; return true on unreadable evidence."""
     partial = False
     try:
         parent = aew_root / runlog.RUNS_REL
@@ -88,6 +88,8 @@ def visit(aew_root: Path, observe: Callable[[str, dict[str, Any], dict[str, Any]
         for directory in parent.iterdir():
             run = directory.name
             if not _RUN.fullmatch(run):
+                continue
+            if role is not None and role != ("lead" if run.startswith("lead-") else "worker"):
                 continue
             try:
                 if not _regular_dir(directory):

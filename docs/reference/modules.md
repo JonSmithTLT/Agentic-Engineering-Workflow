@@ -2221,6 +2221,7 @@ Imports from the groups:
 - `aew.capability`
 - `aew.engine`
 - `aew.harness`
+- `aew.knowledge`
 - `aew.maps`
 - `aew.policy`
 
@@ -2231,6 +2232,8 @@ Imports from the groups:
 - `aew.errors`
 - `aew.harness.models`
 - `aew.harness.opencode.lead`
+- `aew.harness.runlog`
+- `aew.knowledge.manifest`
 - `aew.maps.service`
 - `aew.policy.checks`
 - `aew.util`

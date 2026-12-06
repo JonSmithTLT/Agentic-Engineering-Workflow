@@ -166,6 +166,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.harness.opencode.lead:ContainedLead._retire`: shutil.rmtree of a path this reading cannot place: the attribute `layout.net_dir` is not a value this reading can follow
 - `aew.harness.opencode.lead:ContainedLead._seed_logins`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.lead:ContainedLead._seed_models`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.harness.opencode.lead:StartLines._append`: open of a path this reading cannot place: `run_dir` of `StartLines.keep`, which no static call binds
 - `aew.harness.opencode.lead:deliver_lead_skills`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.lead:serve_spec`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.login:StoredLogin._deciding_row`: sqlite3.connect of a path this reading cannot place: a relative path, `{}?mode=ro`, with no root this reading can name
@@ -199,6 +200,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.harness.weaker_register:sweep`: atomic_write of a path this reading cannot place: a relative path, `aew/weaker-contexts/{}.json`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.history.store:History.append`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.history.store:prewrite`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.kit:before_launch`: Path.write_text of a path this reading cannot place: `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit:prepare`: Path.mkdir of a path this reading cannot place: `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit:prepare`: Path.write_text of a path this reading cannot place: `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit.receipt:write_receipt`: Path.mkdir of a path this reading cannot place: `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it

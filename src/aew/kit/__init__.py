@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 from importlib.resources import files
@@ -22,6 +23,7 @@ from aew.util import utc_now
 
 CHECK_COMMAND = "{python} -m pytest -q tests/unit"
 KIT_RECORD = "kit.json"
+OPENING_REQUEST_FILE = "opening-request.txt"
 MONEY_SCOPE = ("ledger/money.py", "tests/unit/test_money.py")
 DATES_SCOPE = ("ledger/dates.py", "tests/unit/test_dates.py")
 OPENING_REQUEST = (
@@ -108,3 +110,20 @@ def launch_argv(dest: Path, provider_env: tuple[str, ...], lead_model: str) -> l
     provider_args = [arg for name in provider_env for arg in ("--provider-env", name)]
     return [sys.executable, "-m", "aew", "-C", str(dest.resolve() / "repo"), "opencode", "--acquire",
             *provider_args, "--", "--model", model]
+
+
+def before_launch(dest: Path, argv: list[str]) -> str:
+    """Write the opening request to :data:`OPENING_REQUEST_FILE` in the kit, and return the lines printed under it
+    before the Lead's TUI takes the terminal: where the request is, the command that starts the Lead again
+    (``argv``, from :func:`launch_argv`), and where ``aew opencode``'s own start lines are kept."""
+    from aew.harness import runlog
+    from aew.knowledge.manifest import AEW_DIR
+
+    dest = dest.resolve()
+    request = dest / OPENING_REQUEST_FILE
+    request.write_text(OPENING_REQUEST + "\n", encoding="utf-8", newline="\n")
+    runs = dest / "repo" / AEW_DIR / runlog.RUNS_REL
+    return "\n".join([
+        f"The request is also in {request}: paste it into the Lead once its TUI opens.",
+        f"To start the Lead again: {shlex.join(argv)}",
+        f"aew opencode's start lines are kept in {runlog.START_LINES} in the Lead session's directory under {runs}."])

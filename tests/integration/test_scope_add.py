@@ -103,8 +103,44 @@ def test_an_existing_test_that_names_no_module_in_scope_is_refused(tmp_path):
     wid = create_planned_ticket(p, tmp_path, scope=("calc/__init__.py",))
     error = refusal(add(p, wid, "tests/test_core.py"))
     assert error["details"]["reason"] == "names_no_scope_module", error
+    # The refusal names the ways forward, in its text and its details, so the Lead and the operator are not left
+    # without one: a test declared in scope at the draft, or a follow-on Ticket whose scope holds the test and module.
+    assert error["details"]["remedies"] == list(SC.NO_SCOPE_MODULE_REMEDIES)
+    assert all(remedy in error["message"] for remedy in SC.NO_SCOPE_MODULE_REMEDIES)
+    assert "follow-on Ticket" in error["message"] and "drafted" in error["message"]
     # A new test file under a test directory names nothing yet, and is admitted.
     assert add(p, wid, "tests/test_init.py")["ok"]
+
+
+def test_the_follow_on_ticket_the_refusal_names_takes_the_test(tmp_path):
+    """The refusal's second remedy, followed: a follow-on Ticket whose scope holds the test and the module it exercises
+    lets its implementer change the test with no guardrail violation."""
+    p = sample_project(tmp_path)
+    first = create_planned_ticket(p, tmp_path, scope=("calc/__init__.py",))
+    error = refusal(add(p, first, "tests/test_core.py"))
+    assert error["details"]["reason"] == "names_no_scope_module"
+    assert error["details"]["remedies"] == list(SC.NO_SCOPE_MODULE_REMEDIES)
+    follow_on = create_planned_ticket(p, tmp_path, title="Extend the core test",
+                                      scope=("calc/core.py", "tests/test_core.py"))
+    impl = assign(p, follow_on)
+    impl.write({"tests/test_core.py": "from calc.core import add\n\n\ndef test_add():\n    assert add(2, 3) == 5\n\n\n"
+                                      "def test_add_zero():\n    assert add(0, 0) == 0\n"})
+    violations = Engine.discover(p.root).gate_show(follow_on)["guardrails"]["violations"]
+    assert violations == [], violations
+
+
+def test_a_follow_on_whose_scope_overlaps_the_live_ticket_takes_the_test(tmp_path):
+    """The refused test reaches the first Ticket's own module through an import: the follow-on's scope holds that
+    module and the test while the first Ticket is still live."""
+    p = sample_project(tmp_path)
+    first = create_planned_ticket(p, tmp_path, scope=("calc/__init__.py",))
+    assert refusal(add(p, first, "tests/test_core.py"))["details"]["reason"] == "names_no_scope_module"
+    follow_on = create_planned_ticket(p, tmp_path, title="Extend the core test",
+                                      scope=("calc/__init__.py", "tests/test_core.py"))
+    impl = assign(p, follow_on)
+    impl.write({"tests/test_core.py": "from calc import core\n\n\ndef test_add():\n    assert core.add(2, 3) == 5\n"})
+    violations = Engine.discover(p.root).gate_show(follow_on)["guardrails"]["violations"]
+    assert violations == [], violations
 
 
 def test_a_ticket_no_one_else_reads_is_refused_pointing_at_reclassify(tmp_path):

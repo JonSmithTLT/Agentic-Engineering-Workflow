@@ -66,6 +66,11 @@ DECISION_TYPE = "scope_correction"
 OBLIGATION = "SCOPE_CORRECTION_ADDED"  # recorded on every add, in ACCEPTANCE_INPUT_IN_SCOPE's shape
 SIGNOFF = "test_signoff_needed"  # the violation: a stop that needs a sign-off
 MAX_TEXT = 2000
+# The ways forward for an existing test that names no module in a Ticket's scope, which a scope add refuses: its
+# refusal's text and its details name both.
+NO_SCOPE_MODULE_REMEDIES = (
+    "declare the test in the Ticket's scope when the Ticket is drafted",
+    "create a follow-on Ticket whose scope includes both the test and the module it exercises")
 LEAD_REPORT = "the Lead's report: nothing proves a sign-off before the wire"
 SIGNED_OFF = f"signed off ({LEAD_REPORT.split(':')[0]})"  # how a listing names a sign-off: claimed, never proved
 _GLOB = set("*?[]{}")
@@ -529,8 +534,11 @@ class ScopeCorrections:
             if named is None:
                 raise ValidationFailed(
                     f"`{path}` exists at {work_id}'s base commit and names no module in its scope: its text there "
-                    "contains no file name (without its extension) the Ticket's scope matches. Add the test that "
-                    "exercises this Ticket's change", work_id=work_id, path=path, reason="names_no_scope_module")
+                    "contains no file name (without its extension) the Ticket's scope matches, even if it reaches one "
+                    f"through an import, so a scope add does not take it. Add the test that exercises this Ticket's "
+                    f"change; or {NO_SCOPE_MODULE_REMEDIES[0]}; or {NO_SCOPE_MODULE_REMEDIES[1]}",
+                    work_id=work_id, path=path, reason="names_no_scope_module",
+                    remedies=list(NO_SCOPE_MODULE_REMEDIES))
         # Rule 4: not protected or generated, and not an acceptance input of any live Ticket.
         policy = self.k.policy("guardrails")
         if glob_any(path, GR.ALWAYS_PROTECTED + list(policy.get("protected_paths") or [])):

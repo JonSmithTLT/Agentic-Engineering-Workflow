@@ -14,7 +14,16 @@ from pathlib import Path
 
 import printed_commands as P
 import pytest
-from aewflow import Role, create_planned_ticket, create_unit, implement, plan_unit, sample_project
+from aewflow import (
+    Role,
+    complete_investigation,
+    create_investigation,
+    create_planned_ticket,
+    create_unit,
+    implement,
+    plan_unit,
+    sample_project,
+)
 from conftest import run_aew
 from fake_harness import AGENT, HarnessLab
 from invariants import assert_control_invariants
@@ -93,6 +102,26 @@ def test_a_plan_assessor_of_a_ticket_is_pinned_to_its_accepted_revision_and_reco
     sealed = [r for r in E.scan(p.root / ".aew", wid)[0] if r["id"] == rec["evidence"]][0]
     assert sealed["kind"] == E.PLAN_ASSESSMENT and sealed["plan_revision"] == E.plan_binding(plan)
     assert sealed["producer"]["role_card"]["id"] == E.ASSESSOR_CARD
+    assert_control_invariants(p)
+
+
+def test_a_plan_adopted_from_a_planners_proposal_is_assessed_by_a_run_other_than_that_planner(tmp_path):
+    p = sample_project(tmp_path)
+    planning = create_investigation(p, tmp_path, title="Plan subtraction", card="planner")
+    proposal = complete_investigation(p, planning, kind="plan_proposal")
+    planner = p.ok("work", "show", planning)["control"]["invocations"][0]
+    target = create_unit(p, "ticket", "Add subtract()", cls=1, extra=(
+        "--goal", "calc.core.subtract(5, 3) == 2", "--scope", "calc/**", "--scope", "tests/**"))
+    revision = p.lead("plan", "adopt", "--assurance", "none", target, "--evidence", proposal, "--from", planning,
+                      "--reason", "the planner's proposal")["revision_number"]
+    p.lead("plan", "accept", target, "--revision", str(revision))
+    engine = Engine(p.root, p.root / ".aew")
+    unit = engine._k.store.current()["work"][target]
+    assert engine._evidence._accepted_plan_author(unit)["invocation"] == planner  # what the check compares against
+    role, out = assess(p, target)
+    assert out["invocation"] != planner
+    rec = role.submit(E.PLAN_ASSESSMENT, assessment(), "Read the adopted plan against the requirement.\n")
+    assert rec["result"] == "pass"
     assert_control_invariants(p)
 
 

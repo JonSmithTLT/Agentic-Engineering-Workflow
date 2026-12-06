@@ -97,6 +97,22 @@ def validate_card(meta: dict[str, Any], *, source: str) -> None:
             f"{source}: authority-sensitive capabilities exceed the {base_name} envelope: {escalating}")
     if meta.get("specialty") and base_name != "reviewer":
         raise ValidationFailed(f"{source}: specialty is only meaningful on reviewer cards")
+    unknown = sorted(set(_distinct_roles(meta)) - set(ARCHETYPES))
+    if unknown:
+        raise ValidationFailed(f"{source}: independence.requires_distinct_invocation_from names no archetype: "
+                               f"{unknown}; archetypes are {', '.join(ARCHETYPES)}", reason="unknown_independence_role")
+
+
+def _distinct_roles(meta: dict[str, Any] | None) -> list[str]:
+    return list(((meta or {}).get("independence") or {}).get("requires_distinct_invocation_from") or [])
+
+
+def distinct_from(archetype_name: str, card: dict[str, Any] | None) -> tuple[str, ...]:
+    """The archetypes whose runs on the same unit a run of ``archetype_name`` with ``card`` (its pinned content, or
+    None) may not be: the archetype's ``independence.requires_distinct_invocation_from``, then the card's, each once.
+    A card only adds to the archetype's list, so it narrows. The engine refuses a submission by such a run
+    (``EvidenceCommands._require_distinct_invocation``)."""
+    return tuple(dict.fromkeys([*_distinct_roles(archetype(archetype_name)), *_distinct_roles(card)]))
 
 
 def _read_card(text: str, *, source: str, origin: str, path: str) -> Card:

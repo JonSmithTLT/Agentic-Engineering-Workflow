@@ -255,12 +255,13 @@ def test_the_cards_name_the_shipped_skills_with_their_versions_moved():
     # and `technical_writer` (E167) starts at 1. Its fourth moves the four cards it offers a skill to one more:
     # code_reviewer to 6, verifier and investigator to 4, researcher to 2. The foundational skills then move the four
     # cards that gain one in `skills:` once more: engineer and investigator to 5, planner to 4, plan_assessor to 3.
-    # The dedicated foundations and optional security skills move the four affected cards once more.
+    # The dedicated foundations and optional security skills move the four affected cards once more. The plan
+    # assessor's declared independence from the planner moves it to 5.
     assert {c: cards[c].meta["version"] for c in ("code_reviewer", "verifier", "engineer", "python_engineer",
                                                   "c_engineer", "investigator", "planner", "technical_writer",
                                                   "researcher", "plan_assessor", "security_reviewer")} == {
         "code_reviewer": 6, "verifier": 4, "engineer": 6, "python_engineer": 3, "c_engineer": 3, "investigator": 5,
-        "planner": 4, "technical_writer": 1, "researcher": 3, "plan_assessor": 4, "security_reviewer": 2}
+        "planner": 4, "technical_writer": 1, "researcher": 3, "plan_assessor": 5, "security_reviewer": 2}
 
 
 # Cards whose foundations were assigned or replaced in the E136 batches and E396–E398.

@@ -419,11 +419,15 @@ Both lists are lower bounds. The writes the writers family could not place, and 
   - Written by
     - `aew.engine.lock:FileLock._join_queue`
     - `aew.engine.lock:FileLock._open`
+    - `aew.maps.python_index:build`
     - `aew.maps.service:_remember_failure`
     - `aew.maps.service:forget_failure`
     - `aew.maps.store:_append_log`
     - `aew.maps.store:select`
     - `aew.maps.store:write_artifact`
+- `local/maps/semantic` (git-ignored, masked by containment); read by `aew.maps.python_index`: `definitions`
+  - Written by
+    - `aew.maps.python_index:build`
 - `local/maps/structural` (git-ignored, masked by containment); named by `aew.maps.store`: `STRUCTURAL_REL`; read by `aew.dashboard.reader`: `MapsReader.roots`; `aew.maps.store`: `find_structural`, `lstat_regular`, `read_bounded`
   - Written by
     - `aew.maps.store:write_artifact`

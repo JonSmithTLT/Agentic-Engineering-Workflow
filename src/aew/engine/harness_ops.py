@@ -393,8 +393,10 @@ class Harness:
                          or [])
         except Exception:  # noqa: BLE001 - a record that cannot be read: the answer says its scope is unknown (m9)
             scope = None
+        profile = X.symbol_profile(inv["runs"][-1] if inv.get("runs") else None)
+        symbols = X.MAPS_SYMBOLS_PYTHON if profile == X.MAPS_SYMBOLS_PYTHON else profile == X.MAPS_SYMBOLS_CTAGS
         return {"workspace": str(workspace), "base": base, "scope_paths": scope,
-                "symbols": bool(inv.get("runs") and X.maps_symbols(inv["runs"][-1])),
+                "symbols": symbols,
                 "recipient": {"kind": "worker", "invocation": inv_id, "role": inv["role"],
                               "work_unit": inv["work_unit"]}}
 

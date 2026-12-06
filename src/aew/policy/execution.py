@@ -42,6 +42,7 @@ NEW_PROJECT_PACK_SLICES = PACK_SLICES_STRUCTURAL
 # PR B adds ``facts`` above ``structural``.
 MAPS_READS_OFF, MAPS_READS_STRUCTURAL = "off", "structural"
 MAPS_SYMBOLS_OFF, MAPS_SYMBOLS_CTAGS = "off", "ctags"
+MAPS_SYMBOLS_PYTHON = "python-ast"
 NEW_PROJECT_MAPS_READS = MAPS_READS_STRUCTURAL
 MESSAGING_DISABLED, MESSAGING_ENABLED = "disabled", "enabled"
 NEW_PROJECT_MESSAGING = MESSAGING_ENABLED
@@ -338,8 +339,14 @@ def maps_reads(policy: dict[str, Any] | None) -> str:
 
 def maps_symbols(policy: dict[str, Any] | None) -> bool:
     """Select the experimental syntax profile for a project that enables map reads."""
-    return (maps_reads(policy) == MAPS_READS_STRUCTURAL and
-            ((policy or {}).get("maps") or {}).get("symbols") == MAPS_SYMBOLS_CTAGS)
+    return symbol_profile(policy) != MAPS_SYMBOLS_OFF
+
+
+def symbol_profile(policy: dict[str, Any] | None) -> str:
+    value = ((policy or {}).get("maps") or {}).get("symbols")
+    if maps_reads(policy) == MAPS_READS_STRUCTURAL and value in (MAPS_SYMBOLS_CTAGS, MAPS_SYMBOLS_PYTHON):
+        return str(value)
+    return MAPS_SYMBOLS_OFF
 
 
 def raw_history_search(policy: dict[str, Any] | None) -> str:

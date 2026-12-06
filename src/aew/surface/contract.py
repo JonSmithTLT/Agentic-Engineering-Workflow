@@ -511,7 +511,9 @@ def catalog(switches: frozenset[str] = frozenset(), *, presentation: str = "stan
     if MAPS in switches and MAP_SYMBOLS in switches:
         row = rows["map"]
         rows["map"] = row._replace(
-            description=row.description + " Symbol and outline read approximate C/C++ and Python syntax.",
+            description=row.description + (" Symbol and outline read stored Python definitions and outlines."
+                                            if MAP_PYTHON_AST in switches
+                                            else " Symbol and outline read approximate C/C++ and Python syntax."),
             input_schema=_map_schema(symbols=True),
         )
     if presentation == "compact":

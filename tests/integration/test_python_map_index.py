@@ -12,8 +12,10 @@ from conftest import Project, git, make_git_repo
 from test_map_query import ctx
 
 from aew.engine.api import Engine
+from aew.harness import contract as K
 from aew.harness.contract import maps_reads_snapshot
 from aew.maps import python_index, query, service
+from aew.surface import contract as surface_contract
 from aew.surface.context import SurfaceContext, switches_for
 from aew.surface.run import run_tool
 
@@ -40,6 +42,8 @@ def test_init_publishes_a_repo_wide_index_and_reads_it_without_extracting(tmp_pa
     assert all_rows["freshness"]["semantic"]["index_root"] == index["root"]
     assert all_rows["coverage"]["complete"]
     assert len(all_rows["items"][0]["at"]["fact_sha256"]) == 64
+    absent = project.ok("map", "symbol", "Absent", "--json")  # only Python here: an absent name is NOT_FOUND
+    assert absent["terminal"] == "NOT_FOUND" and absent["coverage"]["complete"]
     context = replace(ctx(repo, engine.aew_root, scope=("src/**",)), symbols="python-ast")
     scoped = query.serve(context, "map.symbol", {"text": "Handler.run"})
     assert [row["path"] for row in scoped["items"]] == ["src/run.py"]
@@ -126,3 +130,25 @@ def test_a_build_out_of_time_keeps_what_it_parsed_and_the_next_one_continues(tmp
     monkeypatch.undo()
     second = python_index.build(aew_root, repo, head)
     assert (second["status"], second["parsed"], second["reused"]) == ("built", 1, 1)
+
+
+def test_python_ast_names_only_what_it_reads_and_answers_a_c_name_as_not_supported(tmp_path):
+    repo = make_git_repo(tmp_path / "repo", {"lib/impl.c": "int cfunc(void) { return 0; }\n",
+                                             "src/run.py": "def pyfunc():\n    pass\n"})
+    project = Project(repo)
+    assert project.ok("init", "--map-symbols", "python-ast", "--fetch-tool", "none")["symbol_index"][
+        "other_sources"] == 1
+    c_name = project.ok("map", "symbol", "cfunc", "--json")
+    assert c_name["terminal"] == "NOT_SUPPORTED" and not c_name["coverage"]["complete"]
+    assert "1 C/C++ source files are not read" in c_name["coverage"]["cause"]
+    assert "macro expansion" not in c_name["coverage"]["unsupported"]
+    assert c_name["freshness"]["semantic"]["configuration"] == "stored Python definitions and outlines"
+    assert project.ok("map", "symbol", "pyfunc", "--json")["terminal"] == "SATISFIED"
+    description = surface_contract.tool("map", switches_for(Engine.discover(repo))).description
+    assert "stored Python definitions and outlines" in description and "C/C++" not in description
+    rules = "\n".join(K.run_rules(K.LaunchContract(
+        run="R-1", invocation="INV-1", work_unit="T-1", role="investigator", scope="observation", card=None,
+        execution_profile={"harness": "fake"}, workspace="/w", expected_kinds=["discovery_record"],
+        operations=["map.show", "map.search", "map.symbol", "map.outline"], pack_path="/p", pack_sha256="1" * 64,
+        pack_text="PACK", continuation=None, run_dir="/r", extra={K.MAP_SYMBOLS: "python-ast"}, scratch="/r/s")))
+    assert "stored Python definitions and outlines" in rules and "C/C++" not in rules

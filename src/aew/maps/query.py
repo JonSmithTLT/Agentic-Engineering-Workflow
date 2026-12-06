@@ -226,7 +226,7 @@ def capabilities(*, symbols: bool | str = False) -> dict[str, Any]:
            "evaluation": "unevaluated"}
     if symbols:
         out["operations"].update(dict.fromkeys(MAP_SEMANTIC_OPERATIONS, "EXPERIMENTAL"))
-        out["observations"][STATIC_INFERENCE] = ("stored Python AST definitions and outlines"
+        out["observations"][STATIC_INFERENCE] = ("stored Python definitions and outlines"
                                                 if symbols == MAPS_SYMBOLS_PYTHON
                                                 else "C/C++ and Python definitions and outlines, approximate")
     return out
@@ -596,6 +596,7 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
     selection = {"path": text} if op == "map.outline" else {"name": text}
     limits = {"limit": limit, "files": semantic.MAX_FILES, "seconds": semantic.SECONDS}
     languages = list(semantic.LANGUAGES)
+    configuration, unsupported = "unconfigured syntax", ["types", "call resolution", "macro expansion"]
     if not ctx.symbols:
         result = semantic.Symbols([], cause="the project has not enabled the syntax profile")
     elif ctx.scope_paths is None:
@@ -607,6 +608,7 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
                                           scope=ctx.scope_paths, **selection)
         limits = {"limit": limit, "seconds": python_index.QUERY_SECONDS}
         languages = ["Python"]
+        configuration, unsupported = "stored Python definitions and outlines", ["types", "call resolution"]
     else:
         result = semantic.definitions(ctx.repo_root, basis["commit"], scope=ctx.scope_paths, **selection)
     omitted: dict[str, Any] = {"by_cap": result.omitted + max(0, len(result.items) - limit),
@@ -618,7 +620,7 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
     terminal = (SATISFIED if result.items else NOT_FOUND if complete else
                 EXHAUSTED_BUDGET if result.exhausted or budget_only else NOT_SUPPORTED)
     provenance = {"status": F.CURRENT if result.provider and not result.cause else F.UNKNOWN,
-                  "tree": basis["tree"], "extractor": result.provider, "configuration": "unconfigured syntax"}
+                  "tree": basis["tree"], "extractor": result.provider, "configuration": configuration}
     if result.index_root is not None:
         provenance["index_root"] = result.index_root
     return _answer(ctx, op, subject, terminal, basis=basis, record=record, why=why, fresh=fresh,
@@ -628,7 +630,7 @@ def syntax(ctx: Context, op: str, text: str, raw_limit: str | int | None) -> dic
                              "complete": complete,
                              "files": result.files, "skipped": result.skipped,
                              "languages": languages, "quality": "approximate",
-                             "unsupported": ["types", "call resolution", "macro expansion"], "cause": result.cause},
+                             "unsupported": unsupported, "cause": result.cause},
                    semantic_freshness=provenance)
 
 

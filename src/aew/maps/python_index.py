@@ -16,12 +16,12 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from aew.maps import gitobjects, store
 from aew.maps.canonical import canonical_json, render_text, seal, sha256
-from aew.maps.semantic import LFS_PREFIX, MAX_BLOB_BYTES, MAX_ROWS, Symbols
+from aew.maps.semantic import LFS_PREFIX, MAX_BLOB_BYTES, MAX_ROWS, SUFFIXES, Symbols
 from aew.policy.execution import MAPS_SYMBOLS_PYTHON
 from aew.util import glob_any
 
@@ -35,6 +35,9 @@ QUERY_SECONDS = 2.0
 # How long parsed units wait for their commit during a build: a commit per unit doubled the measured cold build above,
 # and a batch held longer keeps another build out of the store for longer.
 COMMIT_SECONDS = 1.0
+# Source the ctags profile reads and this one does not: counted, so a name lookup that finds nothing can say a name
+# from those files is outside this profile rather than absent.
+OTHER_SUFFIXES = SUFFIXES - {".py"}
 REL = f"{store.MAPS_REL}/semantic/python-ast.sqlite3"
 EXTRACTOR = {"id": MAPS_SYMBOLS_PYTHON, "version": str(VERSION), "runtime": sys.implementation.name,
              "python": ".".join(map(str, sys.version_info[:3]))}
@@ -112,12 +115,12 @@ def _reused(existing: tuple[Any, ...], tree: gitobjects.TrackedTree, started: fl
     return {"status": "reused", "root": existing[0], "commit": tree.commit, "tree": tree.tree,
             "files": len(existing_root["units"]), "reused": len(existing_root["units"]),
             "parsed": 0, "bytes_read": 0, "omitted": existing_root["omitted"],
-            "seconds": round(time.monotonic() - started, 3)}
+            "other_sources": existing_root.get("other_sources", 0), "seconds": round(time.monotonic() - started, 3)}
 
 
 def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], object] | None = None) -> dict[str, Any]:
-    """Build one complete snapshot of eligible paths. Each parsed unit is committed as it is made, so a build that runs
-    out of time (:class:`TimeBudget`) keeps them for the next one. The snapshot and its members publish in one
+    """Build one complete snapshot of eligible paths. Parsed units are committed in batches as the walk goes, so a build
+    that runs out of time (:class:`TimeBudget`) keeps them for the next one. The snapshot and its members publish in one
     transaction after ``authorize``: a refused or failed publication publishes nothing, and earlier snapshots stay
     queryable."""
     started = time.monotonic()
@@ -134,7 +137,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
                 return _reused(existing, tree, started)
             units = []
             omitted: Counter[str] = Counter()
-            parsed = bytes_read = 0
+            parsed = bytes_read = other = 0
             committed = time.monotonic()
             try:
                 for entry in tree.entries:
@@ -142,6 +145,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
                         raise TimeBudget(f"the Python index build ran out of its {SECONDS:g} s after parsing "
                                          f"{parsed} files, which are kept")
                     if not entry.path.endswith((".py", ".pyi")):
+                        other += int(PurePosixPath(entry.path).suffix in OTHER_SUFFIXES)
                         continue
                     digest, problem = None, None
                     if not entry.regular or not entry.utf8 or entry.size is None:
@@ -163,7 +167,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
                     db.commit()
             root, data = seal({"schema": "aew/python-ast-map/v1", "capability": "map.syntax.python",
                                "source_revision": tree.commit, "source_tree": tree.tree, "extractor": EXTRACTOR,
-                               "units": units, "omitted": dict(omitted)})
+                               "units": units, "omitted": dict(omitted), "other_sources": other})
             if time.monotonic() >= deadline:
                 raise TimeBudget(f"the Python index build ran out of its {SECONDS:g} s before publishing")
             with db:  # the publication: members and snapshot together, after authorize, or nothing
@@ -178,7 +182,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
                 result = {"status": "built", "root": root, "commit": tree.commit, "tree": tree.tree,
                           "files": len(units), "parsed": parsed,
                           "reused": sum(unit["sha256"] is not None for unit in units) - parsed,
-                          "bytes_read": bytes_read, "omitted": dict(omitted),
+                          "bytes_read": bytes_read, "omitted": dict(omitted), "other_sources": other,
                           "seconds": round(time.monotonic() - started, 3)}
                 db.execute("INSERT INTO snapshot VALUES (?, ?, ?, ?, ?, ?)",
                            (KEY, tree.commit, tree.tree, root, data, json.dumps(result, sort_keys=True)))
@@ -201,11 +205,12 @@ def definitions(aew_root: Path, commit: str, tree: str, *, path: str | None = No
             patterns = list(scope)
             db.create_function("in_scope", 1, lambda file: int(not patterns or glob_any(file, patterns)),
                                deterministic=True)
-            snapshot = db.execute("SELECT digest FROM snapshot WHERE extractor = ? AND revision = ? AND tree = ?",
-                                  (KEY, commit, tree)).fetchone()
+            snapshot = db.execute("SELECT digest, build FROM snapshot "
+                                  "WHERE extractor = ? AND revision = ? AND tree = ?", (KEY, commit, tree)).fetchone()
             if snapshot is None:
                 return Symbols([], cause="no Python index is stored for this commit; run aew map generate")
-            result = _lookup(db, commit, path=path, name=name)
+            other = int(json.loads(snapshot[1]).get("other_sources") or 0)
+            result = _lookup(db, commit, path=path, name=name, other=other)
             return replace(result, provider=EXTRACTOR, index_root=str(snapshot[0]))
     except sqlite3.Error:
         if time.monotonic() >= deadline:
@@ -213,7 +218,7 @@ def definitions(aew_root: Path, commit: str, tree: str, *, path: str | None = No
         return Symbols([], cause="the stored Python index could not be read")
 
 
-def _lookup(db: sqlite3.Connection, commit: str, *, path: str | None, name: str | None) -> Symbols:
+def _lookup(db: sqlite3.Connection, commit: str, *, path: str | None, name: str | None, other: int = 0) -> Symbols:
     if path is not None and not path.endswith((".py", ".pyi")):
         return Symbols([], cause="the file type is outside the Python index")
     basis = (KEY, commit, path, path)
@@ -238,5 +243,10 @@ def _lookup(db: sqlite3.Connection, commit: str, *, path: str | None, name: str 
     items = [{"path": file, "at": {"commit": commit, "blob": blob, "fact_sha256": digest}, "name": render_text(symbol),
               "scope": render_text(scope), "kind": kind, "line": line, "end_line": end_line, "language": "Python"}
              for file, blob, digest, symbol, scope, kind, line, end_line in rows[:MAX_ROWS]]
+    if name is not None and not items and other:  # the name may be defined where this profile does not read
+        return Symbols([], files=counts.pop(None, 0), skipped=counts, out_of_scope=outside,
+                       cause=f"no Python definition has this name, and the python-ast profile reads Python only: "
+                             f"this commit's {other} C/C++ source files are not read, so a name defined there is not "
+                             "supported here")
     return Symbols(items, files=counts.pop(None, 0), skipped=counts, out_of_scope=outside,
                    omitted=max(0, len(rows) - MAX_ROWS))

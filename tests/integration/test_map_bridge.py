@@ -214,6 +214,8 @@ def test_worker_syntax_reads_use_the_launch_basis_and_reject_an_override(tmp_pat
                 assert answered["freshness"]["semantic"]["index_root"] == indexed["root"]
         refused = lab.step(run, 2)
         assert refused["exit"] and "worker_basis" in refused["stdout"] + refused["stderr"]
+        # the run's rules name the profile its launch snapshot took, so they describe what its reads cover
+        assert lab.record(run)["contract"]["extra"].get(K.MAP_SYMBOLS) == profile
     finally:
         lab.cleanup()
 

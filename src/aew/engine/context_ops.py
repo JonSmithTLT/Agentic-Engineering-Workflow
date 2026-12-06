@@ -242,7 +242,8 @@ class ContextPacks:
                 head = None
             entry, lines = slices.pin(self.k.aew_root, self.k.repo_root, base, scope_paths, lead=lead, head=head,
                                       deadline=deadline, index=index if indexing else None)
-        told = [slices.index_source(answers[0])] if answers and slices.index_source(answers[0]) else kept
+        source = slices.index_source(answers[0]) if answers else None
+        told = [source] if source is not None else kept
         return [*([entry] if entry is not None else []), *told], lines
 
     def _symbol_index(self, policy: dict[str, Any] | None, base: str, lead: dict[str, Any],

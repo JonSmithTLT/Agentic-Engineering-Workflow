@@ -382,6 +382,7 @@ class Queue:
         held = OD.held(self.k.aew_root, OD.PUBLISH, work_id)
         if not kept or held is None or held["binds"] != kept:
             return False
+
         def check() -> None:
             assert self.regrantable is not None
             self.regrantable(state, work_id)

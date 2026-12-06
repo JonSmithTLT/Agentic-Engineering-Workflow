@@ -2152,7 +2152,13 @@ module owns everything about that except the post itself, which is a harness's (
 - **No stale wakes.** A wake is checked when it is gathered and again immediately before the post, because input the
   harness has admitted can't be withdrawn. ``progress.holds`` is the rule for what a digest detects; this module adds
   the rest: a ``quiet`` wake gives way to any other wake for that run, and a ``run_ended`` wake to a later attempt of
-  the same Ticket and role. What fails is dropped, and named in the next wake's ``since_last_wake``.
+  the same Ticket and role. What fails is dropped. A stale run trigger is named in the next wake's ``since_last_wake``
+  (the queue's ``folded``), except a ``run_ended``, whose end the Lead already has or a later attempt replaced; a loop
+  stop that moved on, or that another wake told, is named nowhere.
+- **`dropped` counts withheld reasons, not lost events.** The queue's file and its status hold ``dropped``: how many
+  reasons the check before a post took out of a wake (each stale run trigger, and each loop stop dropped as above),
+  since the file was made. It is never reset. Nothing it counts was an event the Lead still needed: each was already
+  told, superseded or no longer true.
 - **An ended run is told once.** Its invocation stays active until the Lead accepts or cancels it, so its mark stays
   too, recording that the end was told (``ended_told``), and goes once the run is no longer its invocation's live one.
   An end the Lead already has is no wake: its own wait returned it (``runlog.end_returned``: the typed wait, or a

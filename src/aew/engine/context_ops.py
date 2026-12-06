@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from aew import process_kind, roles
+from aew.engine import disposition_ops as DO
 from aew.engine import ref_review as R
 from aew.engine import scope_ops as SC
 from aew.engine.archive_ops import evidence_reference, held_evidence, reference_summary
@@ -350,6 +351,7 @@ class ContextPacks:
         if impl:
             i = impl[-1].get("implementation") or {}
             summary = {k: i.get(k, []) for k in ("files_changed", "checks_run", "deviations", "unexpected_findings")}
+            summary["report"] = impl[-1]["id"]
         failure = None
         if role == "implementer" and unit.get("failure_evidence"):
             fe = next((e for e in evidence if e["id"] == unit["failure_evidence"]), None)
@@ -380,7 +382,7 @@ class ContextPacks:
                             "exit_code": e["check"]["exit_code"], "log": (e.get("evidence") or [{}])[0].get("path")}
                            for e in on_snapshot if e["kind"] == "check_result"],
             implementation_summary=summary,
-            open_findings=[f for f in unit.get("findings", []) if f["status"] == "open"],
+            open_findings=DO.shown_findings(unit),
             failure_evidence=failure,
             card=(card or {}).get("content"),
             history=history, codebase_map=map_lines, scope_added=SC.pack_entries(self.k.aew_root, unit),
@@ -393,7 +395,7 @@ class ContextPacks:
         sources = [
             *self._base_sources(pb, role, unit, "current_ticket"),
             {"name": "snapshot", "path": None, "sha256": None, "base": base, "tree": fp},
-            *[{"name": f"evidence:{e['id']}", "path": e["_path"], "sha256": e["_sha256"]} for e in on_snapshot],
+            *self._shown_evidence(inputs, evidence),
             *([{"name": "verification_requirements", "path": None,
                 "sha256": inv["verification_requirements"]["digest"]}] if inv.get("verification_requirements") else []),
             *self._history_sources(history),
@@ -402,6 +404,28 @@ class ContextPacks:
             *self._recovery_sources(inv.get("recovery")),
         ]
         return inputs, sources
+
+    @staticmethod
+    def _shown_evidence(p: ctxmod.PackInputs, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The evidence records the pack's text shows, each pinned by its path and hash, and no other: read from the
+        sections the pack renders (``ctxmod.sections``), so a record pinned is one a section prints. The check results
+        (their section), the implementation report the facts or the revision name, the failure evidence, and the
+        review that recorded each finding listed. ``evidence``: the unit's records up to the pack's cutoff; an id not
+        among them is not pinned."""
+        shown = {s.name for s in ctxmod.sections(p)}
+        ids: list[str] = []
+        if "check-results" in shown:
+            ids += [c["id"] for c in p.check_results]
+        if shown & {"implementation-facts", "implementation-revision"} and (p.implementation_summary or {}).get(
+                "report"):
+            ids.append(p.implementation_summary["report"])  # type: ignore[index]
+        if "failure-evidence" in shown and p.failure_evidence:
+            ids.append(p.failure_evidence["id"])
+        if "open-findings" in shown:
+            ids += [f["source"] for f in p.open_findings if f.get("source")]
+        by_id = {e["id"]: e for e in evidence}
+        return [{"name": f"evidence:{i}", "path": by_id[i]["_path"], "sha256": by_id[i]["_sha256"]}
+                for i in dict.fromkeys(ids) if i in by_id]
 
     def _m2_pack_inputs(self, state: dict[str, Any], inv_id: str, *,
                         fresh_map: bool = False, lead: dict[str, Any] | None = None
@@ -424,7 +448,7 @@ class ContextPacks:
             snapshot=inv["snapshot"], record_meta=record.meta, record_body=record.body, plan=plan,
             plan_text=pb.plan_text, guardrails_text=pb.guard_raw.decode("utf-8"), checks=pb.checks,
             authority=self.k.manifest["authority"]["accepted"],
-            open_findings=[f for f in unit.get("findings", []) if f["status"] == "open"],
+            open_findings=DO.shown_findings(unit),
             card=(card or {}).get("content"), history=history,
             codebase_map=map_lines, recovery=inv.get("recovery"),
             assessment_requirements=inv.get("assessment_requirements"), **extras)
@@ -443,6 +467,8 @@ class ContextPacks:
                 "sha256": inv["assessment_requirements"]["digest"]}] if inv.get("assessment_requirements") else []),
             *[{"name": f"child:{c['id']}", "path": c.get("completion_record"), "sha256": c.get("completion_sha256")}
               for c in extras.get("children", [])],
+            *self._shown_evidence(inputs, [e for e in E.scan(self.k.aew_root, wid)[0]
+                                           if e.get("seq", 0) <= inv.get("evidence_seq_cutoff", 0)]),
             *self._history_sources(history),
             *([dict(map_source)] if map_source is not None else []),
             *self._recovery_sources(inv.get("recovery")),

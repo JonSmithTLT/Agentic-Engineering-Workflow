@@ -798,6 +798,7 @@ None.
 
 - `aew.engine.archive_ops`
 - `aew.engine.base`
+- `aew.engine.disposition_ops`
 - `aew.engine.gates`
 - `aew.engine.hierarchy`
 - `aew.engine.ports`
@@ -1318,6 +1319,7 @@ None.
 - `aew.engine.base`
 - `aew.engine.coverage`
 - `aew.engine.dependencies`
+- `aew.engine.disposition_ops`
 - `aew.engine.gate_ops`
 - `aew.engine.gates`
 - `aew.engine.guide`

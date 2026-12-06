@@ -322,6 +322,30 @@ def test_sys39_non_overlapping_mutating_runs_do_not_count(tmp_path):
     assert systems["SYS-39"]["overlapping_mutating_runs"] == []
 
 
+def test_receipt_reports_the_skills_each_run_loaded_and_says_where_none_was_recorded(tmp_path):
+    """A synthetic run record per case: the OpenCode adapter's ``loaded`` and ``skill_other`` (an empty ``loaded`` is
+    recorded: none was loaded); an OpenCode run with no whole session read, and a run of another harness, which no
+    adapter records, are each "not recorded", with the reason."""
+    plan = {"skills": {"requested": ["python-style"], "offered": ["python-style"], "exposed": ["python-style"],
+                       "delivered": ["python-style"]}}
+
+    def run(n: int, harness: str, result: dict) -> dict:
+        return {"run": f"R-INV-000{n}-1", "harness": harness, "result": result,
+                "contract": {"role": "implementer", "work_unit": f"T-000{n}", "extra": plan}}
+
+    runs = [run(1, "opencode", {"loaded": {"python-style": 2}, "skill_other": 1}),
+            run(2, "opencode", {"loaded": {}, "skill_other": 0}),
+            run(3, "opencode", {"steps": 4}),
+            run(4, "fake", {"loaded": None})]
+    loaded = receipt_module._system_facts(tmp_path, runs, [], [], None, {}, {}, [])["SYS-22"]["loaded"]
+    assert loaded["R-INV-0001-1"] == {"harness": "opencode", "skills": {"python-style": 2}, "other_calls": 1,
+                                      "withheld": 0}
+    assert loaded["R-INV-0002-1"] == {"harness": "opencode", "skills": {}, "other_calls": 0, "withheld": 0}
+    assert loaded["R-INV-0003-1"].startswith("not recorded: the OpenCode adapter")
+    assert loaded["R-INV-0004-1"] == ("not recorded: the fake harness adapter records no skill loads "
+                                      "(only OpenCode's does)")
+
+
 def test_windows_main_prints_install_check_first(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "argv", ["kit", "start", str(tmp_path), "--model", MODEL, "--lead-model", LEAD_MODEL])

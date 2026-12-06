@@ -11,8 +11,11 @@ it passes one or is classified, and a row whose calls have gone, or whose count 
 
 Only the keyword's presence is checked, not its value: ``operator_autostart`` passes ``CREATE_NEW_CONSOLE`` with a
 hidden window on purpose. What the scan does not see: a start reached through a value (``getattr(subprocess, "run")``,
-``functools.partial``, a start bound to an attribute or passed as an argument), ``os`` starts (``os.system``,
-``os.startfile``, ``os.spawn*``) and ``multiprocessing`` or ``concurrent.futures`` workers.
+``functools.partial``, a start bound to an attribute or passed as an argument), a plain alias of a start
+(``run = subprocess.run`` then ``run([...])``), a flags dict rebound in the same scope (``flags = {"creationflags":
+...}`` then ``flags = {}`` then ``Popen(..., **flags)``, which passes because any binding in the scope counts),
+``os`` starts (``os.system``, ``os.startfile``, ``os.spawn*``) and ``multiprocessing`` or
+``concurrent.futures`` workers.
 """
 
 from __future__ import annotations

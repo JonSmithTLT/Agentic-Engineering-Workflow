@@ -803,8 +803,9 @@ that tool first, with the shell command as its fallback.
 The guide is a short core and named sections ({id}; the operator, 2026-11-25: "harshly strip down anything given to
 agents all the time to just a simple table of contents or simple explanation with pointers to where the full verbose
 info is"). The core goes on every request: who the Lead is, every authority and safety rule, the typed tools and when
-to reach for each, and one pointer per section. A section is read on demand with ``aew guide <section>``. Both come
-from :func:`document`, so each fact has one owner. A rule is marked where it is written (:class:`Rule`) and goes in
+to reach for each, each risk class in a line with what each class requires in this project (a Lead reads them for
+every Ticket it drafts), and one pointer per section. A section is read on demand with ``aew guide <section>``. Both
+come from :func:`document`, so each fact has one owner. A rule is marked where it is written (:class:`Rule`) and goes in
 the core only: a test derives the list from the marks.
 ```
 

@@ -219,6 +219,8 @@ class Server:
             bearer = "not-the-sentinel" if self.behaviour.get("plan_wrong_bearer") else tokens["access_token"]
             if self.behaviour.get("plan_side_call"):
                 self.side_call("wham/usage")
+            if self.behaviour.get("plan_settings_read"):
+                self.side_call("wham/settings/user")
         else:
             bearer = os.environ.get(provider["env_key"], "")
         conn = http.client.HTTPConnection(url.hostname or "127.0.0.1", url.port or 80, timeout=120)
@@ -390,7 +392,7 @@ def write_launcher(directory: Path, **behaviour: Any) -> Path:
     """A ``codex`` entry point (the pack runs a ``.py`` binary with the current Python), with ``behaviour`` switches:
     ``ignore_lockdown``, ``inject_as_user``, ``never_compact``, ``rui_switch_works``, ``web_search_builtin``,
     ``summary_in_base`` (the default base prompt mentions a summary, as a real one may), ``plan_wrong_bearer``,
-    ``plan_side_call``, ``plan_no_tunnel``."""
+    ``plan_side_call``, ``plan_settings_read`` (the user-settings read 0.174.0 makes), ``plan_no_tunnel``."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "fake-codex.py"
     path.write_text(LAUNCHER.format(helpers=str(HERE), behaviour=behaviour), encoding="utf-8")

@@ -122,6 +122,12 @@ def test_a_default_base_prompt_that_mentions_a_summary_is_never_read_as_a_compac
     assert record.facts["compaction.declared_window"]["compacts_past_a_larger_window"] is False
 
 
+def test_a_known_side_call_passes_and_stays_in_the_fact(tmp_path):
+    record, *_ = qualify(tmp_path, ["login.plan_synthetic"], plan_settings_read=True)
+    assert status(record) == {"login.plan_synthetic": core.PASS}
+    assert record.facts["login.plan_synthetic"]["side_paths"] == ["GET /backend-api/wham/settings/user"]
+
+
 def test_the_plan_login_checks_never_run_on_a_network_that_is_not_blocked(tmp_path):
     record, *_ = qualify(tmp_path, ["login.plan_destination", "login.plan_synthetic"], network="not blocked: test")
     rows = {c["id"]: c for c in record.checks if c["id"].startswith("login.")}

@@ -75,8 +75,9 @@ LOCKDOWN = ("multi_agent", "multi_agent_v2", "collab", "collaboration_modes", "c
 # Web search is a mode, not only a feature: with no `web_search` set, 0.174.0 resolves the mode "cached" and offers
 # the Responses `web_search` built-in. The lockdown sets the mode, at the top level of the config.
 WEB_SEARCH_OFF = 'web_search = "disabled"'
-# What the lockdown may leave. `request_user_input` had no feature switch on 0.174.0: an adapter residual, refused by
-# the adapter when called, so it is allowed here and its presence is a fact the diff watches.
+# What the lockdown may leave. No feature name removes `request_user_input`; its tools switch does (the
+# `tools.request_user_input_switch` fact). The pack's lockdown leaves it on so that check can measure the switch
+# apart, and the adapter sets the switch and still refuses a call should one arrive.
 LOCKDOWN_ALLOWED = frozenset({"exec_command", "write_stdin", "view_image", "request_user_input"})
 
 # What the adapter's path uses, by kind; `schema.fields` records each one's presence.
@@ -742,6 +743,14 @@ def check_resume(ctx: Context) -> Outcome:
 PLAN_SENTINEL = "aew-qualify-plan-sentinel-not-a-token"
 PLAN_TYPE = "plus"  # a known non-managed plan, so no managed-policy bundle is fetched
 REFRESH_VAR = "CODEX_REFRESH_TOKEN_URL_OVERRIDE"
+# Calls to ``chatgpt_base_url`` that no switch turns off, each with what it is. The check allows only these (the fact
+# still lists every call, so a new or a gone one shows in the diff); AEW's sandbox points ``chatgpt_base_url`` at a
+# host that resolves nowhere, so such a call fails there and never reaches a real host.
+KNOWN_SIDE_PATHS = {
+    "GET /backend-api/wham/settings/user": "Codex's user-settings read (the backend client's get_user_settings: its "
+                                           "commit-attribution policy); 0.174.0 makes it with plugins, apps and "
+                                           "analytics off, and has no switch for it",
+}
 
 
 def _b64(obj: Any) -> str:
@@ -922,6 +931,7 @@ def check_plan_synthetic(ctx: Context) -> Outcome:
         for r in (route, refresh, proxy, side):
             r.close()
     calls = [h for h in route.hits if h["method"] != "CONNECT"]
+    unknown = [p for p in _side(side) if p not in KNOWN_SIDE_PATHS]
     fact = {"route_paths": sorted({f"{h['method']} {str(h['target']).split('?')[0]}" for h in calls}),
             "bearer_is_sentinel": bool(calls) and all(h["bearer_is_sentinel"] for h in calls),
             "account_id_header": any(h["account_id_header"] for h in calls),
@@ -930,13 +940,15 @@ def check_plan_synthetic(ctx: Context) -> Outcome:
             "refresh_attempts": len(refresh.hits),
             "side_calls": sorted({str(_target_host(h) or h["target"]) for h in proxy.hits}),
             "side_paths": _side(side),
+            "side_bearer_is_sentinel": all(h["bearer_is_sentinel"] for h in side.hits if h.get("headers")
+                                           and "authorization" in h["headers"]),
             "side_switches_off": [f for f in ("plugins", "remote_plugin", "apps")
                                   if f in features(ctx)["lockdown_off"]], **run}
     notes = [n for ok, n in ((bool(calls), "nothing reached the plan route: the synthetic login was not used"),
                              (fact["bearer_is_sentinel"] or not calls, "a bearer other than the sentinel was sent"),
                              (not fact["side_calls"], f"side calls tried: {', '.join(fact['side_calls'])}"),
-                             (not fact["side_paths"],
-                              f"side calls to chatgpt_base_url: {', '.join(fact['side_paths'])}"),
+                             (not unknown, f"side calls to chatgpt_base_url: {', '.join(unknown)}"),
+                             (fact["side_bearer_is_sentinel"], "a side call sent a bearer other than the sentinel"),
                              (not fact["compressed"], "a compressed body was sent"),
                              (not fact["websocket_attempted"], "a websocket was tried")) if not ok]
     return Outcome(FAIL if notes else PASS, {"login.plan_synthetic": fact}, notes)

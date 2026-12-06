@@ -46,6 +46,16 @@ register = importlib.util.module_from_spec(_spec)
 sys.modules["register"] = register
 _spec.loader.exec_module(register)
 
+
+def _reg() -> dict:
+    """The register as parsed, shared read-only with the other modules that read it."""
+    return RD.parsed(register.YAML)
+
+
+def _due() -> dict:
+    """The decisions due as parsed, shared read-only with the other modules that read it."""
+    return RD.parsed(register.DUE_YAML)
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the same data as safe_load, faster
 
@@ -130,15 +140,15 @@ def register_files(data: dict[str, Any] | None = None, due: dict[str, Any] | Non
     rendered."""
     if data is None and due is None:
         return dict(_real_register_files())
-    data = register.normalize(copy.deepcopy(RD.data() if data is None else data))
-    due = register.normalize_due(copy.deepcopy(RD.due() if due is None else due))
+    data = register.normalize(copy.deepcopy(_reg() if data is None else data))
+    due = register.normalize_due(copy.deepcopy(_due() if due is None else due))
     return {REG_YAML: register.dump(data), REG_MD: register.render_markdown(data),
             DUE_YAML: register.dump(due), DUE_MD: register.render_due(due)}
 
 
 @functools.cache
 def _real_register_files() -> tuple[tuple[str, str], ...]:
-    return tuple(register_files(RD.data(), RD.due()).items())
+    return tuple(register_files(_reg(), _due()).items())
 
 
 def section(data: dict[str, Any], number: int) -> dict[str, Any]:
@@ -173,11 +183,11 @@ def merged_register(files: dict[str, str]) -> dict[str, Any]:
 def test_changes_to_neighbouring_register_rows_merge_and_equal_the_render_of_the_merged_yaml(repo):
     """The closest two changes to different rows can be: the last cell of one row and the first cell after the next
     row's heading."""
-    first, second = neighbours(RD.data(), 2)
-    columns = section(RD.data(), 2)["columns"]
+    first, second = neighbours(_reg(), 2)
+    columns = section(_reg(), 2)["columns"]
     base = repo.commit(register_files())
-    ours_data = changed(RD.data(), first, columns[-1], " Changed on our side.")
-    theirs_data = changed(RD.data(), second, columns[1], " Changed on their side.")
+    ours_data = changed(_reg(), first, columns[-1], " Changed on our side.")
+    theirs_data = changed(_reg(), second, columns[1], " Changed on their side.")
     ours = repo.commit(register_files(ours_data), base)
     theirs = repo.commit(register_files(theirs_data), base)
     conflicts, files = repo.merge(ours, theirs)
@@ -190,26 +200,26 @@ def test_changes_to_neighbouring_register_rows_merge_and_equal_the_render_of_the
 def test_closing_a_row_or_adding_one_beside_a_changed_neighbour_merges(repo):
     """The other everyday changes: a row moved to §Closed while its neighbour changes, and a row appended to a section
     whose last row changes."""
-    first, second = neighbours(RD.data(), 2)
-    closed = section(RD.data(), 9)
+    first, second = neighbours(_reg(), 2)
+    closed = section(_reg(), 9)
     base = repo.commit(register_files())
-    closing = copy.deepcopy(RD.data())
+    closing = copy.deepcopy(_reg())
     section(closing, 2)["rows"].remove(row(closing, first))
     section(closing, 9)["rows"].append(dict(zip(closed["columns"], [first, "Moved here", "2026-10-09", "This test"],
                                                 strict=True)))
-    neighbour = changed(RD.data(), second, section(RD.data(), 2)["columns"][1], " Changed beside the closing.")
+    neighbour = changed(_reg(), second, section(_reg(), 2)["columns"][1], " Changed beside the closing.")
     conflicts, files = repo.merge(repo.commit(register_files(closing), base),
                                   repo.commit(register_files(neighbour), base))
     assert conflicts == []
     assert files[REG_MD] == register.render_markdown(merged_register(files))
     assert row(merged_register(files), second) == row(neighbour, second)
 
-    rows = section(RD.data(), 2)["rows"]
-    last_id, columns = next(iter(rows[-1].values())), section(RD.data(), 2)["columns"]
-    adding = copy.deepcopy(RD.data())
+    rows = section(_reg(), 2)["rows"]
+    last_id, columns = next(iter(rows[-1].values())), section(_reg(), 2)["columns"]
+    adding = copy.deepcopy(_reg())
     section(adding, 2)["rows"].append({c: "" for c in columns} | {columns[0]: "F999", columns[1]: "New work",
-                                                                   section(RD.data(), 2)["target_column"]: "**M6**"})
-    last_changed = changed(RD.data(), last_id, next(c for c in reversed(columns) if rows[-1][c]),
+                                                                   section(_reg(), 2)["target_column"]: "**M6**"})
+    last_changed = changed(_reg(), last_id, next(c for c in reversed(columns) if rows[-1][c]),
                            " Changed at the end.")
     conflicts, files = repo.merge(repo.commit(register_files(adding), base),
                                   repo.commit(register_files(last_changed), base))
@@ -220,13 +230,13 @@ def test_closing_a_row_or_adding_one_beside_a_changed_neighbour_merges(repo):
 
 def test_neighbouring_decisions_due_items_merge(repo):
     """The closest two changes to different items: the last field of one and the first field of the next."""
-    items = RD.due()["items"]
+    items = _due()["items"]
     base = repo.commit(register_files())
-    ours_due, theirs_due = copy.deepcopy(RD.due()), copy.deepcopy(RD.due())
+    ours_due, theirs_due = copy.deepcopy(_due()), copy.deepcopy(_due())
     ours_due["items"][0]["blocks"] = [*(items[0].get("blocks") or []), "F3"]  # the item's last field
     theirs_due["items"][1]["needs"] = next(n for n in register.NEEDS if n != items[1]["needs"])  # its first field
-    conflicts, files = repo.merge(repo.commit(register_files(RD.data(), ours_due), base),
-                                  repo.commit(register_files(RD.data(), theirs_due), base))
+    conflicts, files = repo.merge(repo.commit(register_files(_reg(), ours_due), base),
+                                  repo.commit(register_files(_reg(), theirs_due), base))
     assert conflicts == []
     merged = load(files[DUE_YAML])
     assert merged["items"][0] == ours_due["items"][0] and merged["items"][1] == theirs_due["items"][1]
@@ -234,11 +244,11 @@ def test_neighbouring_decisions_due_items_merge(repo):
 
 
 def test_the_same_cell_changed_on_both_sides_still_conflicts(repo):
-    first, _ = neighbours(RD.data(), 2)
-    last = section(RD.data(), 2)["columns"][-1]
+    first, _ = neighbours(_reg(), 2)
+    last = section(_reg(), 2)["columns"][-1]
     base = repo.commit(register_files())
-    conflicts, _ = repo.merge(repo.commit(register_files(changed(RD.data(), first, last, " Ours.")), base),
-                              repo.commit(register_files(changed(RD.data(), first, last, " Theirs.")), base))
+    conflicts, _ = repo.merge(repo.commit(register_files(changed(_reg(), first, last, " Ours.")), base),
+                              repo.commit(register_files(changed(_reg(), first, last, " Theirs.")), base))
     assert sorted(conflicts) == [REG_MD, REG_YAML]
 
 
@@ -266,17 +276,17 @@ def test_two_branches_noting_the_same_row_merge_with_no_conflict(repo):
 def test_the_table_layout_conflicted_on_the_same_neighbouring_changes(repo):
     """The control: the layout this replaced, one table line per row, conflicts on exactly the changes the block
     layout merges. Without it the merge tests above could pass for a reason other than the layout."""
-    first, second = neighbours(RD.data(), 2)
-    columns = section(RD.data(), 2)["columns"]
+    first, second = neighbours(_reg(), 2)
+    columns = section(_reg(), 2)["columns"]
 
     def table(data: dict[str, Any]) -> dict[str, str]:
         rows = section(data, 2)["rows"]
         return {"table.md": "\n".join(["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
                                       + ["| " + " | ".join(r[c] for c in columns) + " |" for r in rows]) + "\n"}
 
-    base = repo.commit(table(RD.data()))
-    conflicts, _ = repo.merge(repo.commit(table(changed(RD.data(), first, columns[-1], " Ours.")), base),
-                              repo.commit(table(changed(RD.data(), second, columns[1], " Theirs.")), base))
+    base = repo.commit(table(_reg()))
+    conflicts, _ = repo.merge(repo.commit(table(changed(_reg(), first, columns[-1], " Ours.")), base),
+                              repo.commit(table(changed(_reg(), second, columns[1], " Theirs.")), base))
     assert conflicts == ["table.md"]
 
 
@@ -327,12 +337,12 @@ def test_resolve_finishes_merging_main_into_a_branch_from_before_the_block_layou
     """The pull requests open when the layout changed were written in the old one, so merging main into one conflicts
     in the register's page and YAML once. `register.py resolve` merges each YAML file again from its three sides, each
     in the canonical layout, and renders: both sides' changes, no conflict, nothing to merge by hand."""
-    first, second = neighbours(RD.data(), 2)
-    columns = section(RD.data(), 2)["columns"]
+    first, second = neighbours(_reg(), 2)
+    columns = section(_reg(), 2)["columns"]
     due = {k: v for k, v in register_files().items() if k in (DUE_YAML, DUE_MD)}
-    base = repo.commit(old_layout(RD.data()) | due)
-    branch = repo.commit(old_layout(changed(RD.data(), first, columns[-1], " The branch's change.")) | due, base)
-    main_data = changed(RD.data(), second, columns[1], " Main's change.")
+    base = repo.commit(old_layout(_reg()) | due)
+    branch = repo.commit(old_layout(changed(_reg(), first, columns[-1], " The branch's change.")) | due, base)
+    main_data = changed(_reg(), second, columns[1], " Main's change.")
     main = repo.commit(register_files(main_data), base)
     repo.git("checkout", "-q", "-f", "-B", "branch", branch)
     assert repo.git("merge", "-q", "--no-edit", main, check=False).returncode != 0, "the merge stops on the register"
@@ -374,14 +384,14 @@ def test_rows_closed_into_the_same_gap_conflict_in_git_and_resolve_merges_them(r
     order are two insertions at one place, which git always conflicts on, on GitHub's merge button too (as do two new
     rows appended at one place, or two new decisions-due items in one gap). `resolve` merges the YAML row by row
     instead, so one command settles it: both rows closed, nothing marked."""
-    a, b = same_gap(RD.data())
-    ours, theirs = closed_into(RD.data(), a), closed_into(RD.data(), b)
+    a, b = same_gap(_reg())
+    ours, theirs = closed_into(_reg(), a), closed_into(_reg(), b)
     base = repo.commit(register_files())
     conflicts, _ = repo.merge(repo.commit(register_files(ours), base), repo.commit(register_files(theirs), base))
     assert REG_YAML in conflicts and REG_MD in conflicts, "git conflicts on two insertions at one place"
     stopped_merge(repo, register_files(), register_files(ours), register_files(theirs))
     assert register.resolve(repo.path) == 0, capsys.readouterr().out
-    for rel, text in register_files(closed_into(RD.data(), a, b)).items():
+    for rel, text in register_files(closed_into(_reg(), a, b)).items():
         assert (repo.path / rel).read_text(encoding="utf-8") == text, rel
 
 
@@ -389,11 +399,11 @@ def test_resolve_marks_only_a_real_conflict_and_never_overwrites_a_resolution(re
     """The same cell changed on both sides is the one thing `resolve` leaves: marked in the YAML, and only there (a
     neighbouring change and a closing into the same gap merge). Run again after the YAML was fixed by hand, `resolve`
     keeps the fix (review of PR #151, 2)."""
-    first, second = neighbours(RD.data(), 6)  # §6, so that neither row is one the closings move
-    columns = section(RD.data(), 6)["columns"]
-    a, b = same_gap(RD.data())
-    ours = closed_into(changed(RD.data(), first, columns[-1], " Ours."), a)
-    theirs = closed_into(changed(changed(RD.data(), first, columns[-1], " Theirs."), second, columns[1],
+    first, second = neighbours(_reg(), 6)  # §6, so that neither row is one the closings move
+    columns = section(_reg(), 6)["columns"]
+    a, b = same_gap(_reg())
+    ours = closed_into(changed(_reg(), first, columns[-1], " Ours."), a)
+    theirs = closed_into(changed(changed(_reg(), first, columns[-1], " Theirs."), second, columns[1],
                                  " Theirs too."), b)
     stopped_merge(repo, register_files(), register_files(ours), register_files(theirs))
     assert register.resolve(repo.path) == 1
@@ -401,7 +411,7 @@ def test_resolve_marks_only_a_real_conflict_and_never_overwrites_a_resolution(re
     assert f"1 conflict(s) left, marked: sections 6 rows {first} {columns[-1]}" in out, out
     marked = (repo.path / REG_YAML).read_text(encoding="utf-8")
     assert marked.count("<<<<<<< ours") == 1 and " Theirs too." in marked
-    fixed = changed(changed(RD.data(), first, columns[-1], " Ours."), second, columns[1], " Theirs too.")
+    fixed = changed(changed(_reg(), first, columns[-1], " Ours."), second, columns[1], " Theirs too.")
     fixed = closed_into(fixed, a, b)
     (repo.path / REG_YAML).write_text(register.dump(fixed), encoding="utf-8", newline="\n")
     assert register.resolve(repo.path) == 0
@@ -421,20 +431,20 @@ def test_resolve_keeps_a_row_moved_on_either_side_and_marks_two_different_moves(
     """The open sections are ordered by hand, and a merge keeps a move made on one side, as git does (review of PR #151
     at 1546799, 1). With a same-gap closing on each side, so that `resolve` has to run: a row moved to the end of §6 on
     their side stays moved while ours edits another row; two different moves of the same section conflict."""
-    rows = [next(iter(r.values())) for r in section(RD.data(), 6)["rows"]]
+    rows = [next(iter(r.values())) for r in section(_reg(), 6)["rows"]]
     mover, edited, other = rows[0], rows[2], rows[1]
-    column = section(RD.data(), 6)["columns"][1]
-    a, b = same_gap(RD.data())
-    ours = closed_into(changed(RD.data(), edited, column, " Edited."), a)
-    theirs = closed_into(moved_to_end(RD.data(), 6, mover), b)
+    column = section(_reg(), 6)["columns"][1]
+    a, b = same_gap(_reg())
+    ours = closed_into(changed(_reg(), edited, column, " Edited."), a)
+    theirs = closed_into(moved_to_end(_reg(), 6, mover), b)
     stopped_merge(repo, register_files(), register_files(ours), register_files(theirs))
     assert register.resolve(repo.path) == 0, capsys.readouterr().out
-    expected = closed_into(moved_to_end(changed(RD.data(), edited, column, " Edited."), 6, mover), a, b)
+    expected = closed_into(moved_to_end(changed(_reg(), edited, column, " Edited."), 6, mover), a, b)
     assert load((repo.path / REG_YAML).read_text(encoding="utf-8")) == expected
 
     other_repo = Repo(repo.path.parent / "other")
-    stopped_merge(other_repo, register_files(), register_files(closed_into(moved_to_end(RD.data(), 6, mover), a)),
-                  register_files(closed_into(moved_to_end(RD.data(), 6, other), b)))
+    stopped_merge(other_repo, register_files(), register_files(closed_into(moved_to_end(_reg(), 6, mover), a)),
+                  register_files(closed_into(moved_to_end(_reg(), 6, other), b)))
     assert register.resolve(other_repo.path) == 1
     assert "marked: sections 6 rows order" in capsys.readouterr().out
 
@@ -464,7 +474,7 @@ def test_like_named_gates_are_matched_by_content_so_nothing_is_lost(repo, capsys
     """§1 has two gates named alike and §9 several rows whose first cell is `Gate`: `resolve` matches such rows by
     content, not position (review of PR #151 at 1546799, 2). Closing one like-named gate while the other is edited
     merges, and two gates closed on different sides are both closed, with both §9 records kept: nothing is deleted."""
-    base = like_named_gates(RD.data())
+    base = like_named_gates(_reg())
     column, condition = section(base, 1)["columns"][:2]
     name = Counter(r[column] for r in section(base, 1)["rows"]).most_common(1)[0][0]
     a, b = same_gap(base)
@@ -500,7 +510,7 @@ def test_like_named_rows_that_cannot_be_told_apart_are_marked_never_guessed(repo
     def gate(data: dict[str, Any], was: str) -> dict[str, str]:
         return next(r for r in section(data, 9)["rows"] if r["#"] == "Gate" and r["Was"].startswith(was))
 
-    base = twins(RD.data())
+    base = twins(_reg())
     a, b = same_gap(base)
     reworded = copy.deepcopy(base)
     gate(reworded, "Twin A")["Was"] += ", reworded"
@@ -535,10 +545,10 @@ def test_resolve_refuses_outside_a_merge(repo, capsys):
 def test_a_failed_git_merge_file_writes_nothing(repo, capsys, monkeypatch):
     """`git merge-file` reports an error as exit 255 with nothing on stdout; `resolve` must not write that over the
     YAML (review of PR #151, 3)."""
-    first, _ = neighbours(RD.data(), 2)
-    last = section(RD.data(), 2)["columns"][-1]
-    stopped_merge(repo, register_files(), register_files(changed(RD.data(), first, last, " Ours.")),
-                  register_files(changed(RD.data(), first, last, " Theirs.")))
+    first, _ = neighbours(_reg(), 2)
+    last = section(_reg(), 2)["columns"][-1]
+    stopped_merge(repo, register_files(), register_files(changed(_reg(), first, last, " Ours.")),
+                  register_files(changed(_reg(), first, last, " Theirs.")))
     before = (repo.path / REG_YAML).read_text(encoding="utf-8")
     git = register._git
 
@@ -556,14 +566,14 @@ def test_a_failed_git_merge_file_writes_nothing(repo, capsys, monkeypatch):
 def test_resolve_stops_before_parsing_a_side_would_lose_its_text(repo, capsys):
     """Review of #225, U2: `resolve` parses each side, so a comment authored on one ("see #999") was gone before the
     conflict was shown. It now names the side and line and writes nothing."""
-    first, _ = neighbours(RD.data(), 6)
-    last = section(RD.data(), 6)["columns"][-1]
-    theirs = register_files(changed(RD.data(), first, last, " Theirs."))
+    first, _ = neighbours(_reg(), 6)
+    last = section(_reg(), 6)["columns"][-1]
+    theirs = register_files(changed(_reg(), first, last, " Theirs."))
     lines = theirs[REG_YAML].split("\n")
     [at] = [i for i, line in enumerate(lines) if line.rstrip("'").endswith(" Theirs.")]
     lines[at] += " #999"  # a comment, valid YAML after a plain or a quoted cell alike
     theirs[REG_YAML] = "\n".join(lines)
-    stopped_merge(repo, register_files(), register_files(changed(RD.data(), first, last, " Ours.")), theirs)
+    stopped_merge(repo, register_files(), register_files(changed(_reg(), first, last, " Ours.")), theirs)
     before = (repo.path / REG_YAML).read_text(encoding="utf-8")
     assert register.resolve(repo.path) == 2
     err = capsys.readouterr().err
@@ -575,14 +585,14 @@ def test_resolve_stops_before_parsing_a_side_would_lose_its_text(repo, capsys):
 def test_a_side_that_is_not_valid_yaml_is_named_and_nothing_is_written(repo, capsys, broken):
     """Review of #225, X1: a side that is not YAML at all reaches the load's own refusal (exit 2, "not valid YAML",
     nothing written), never a traceback from the side guard's scan, and never the guard's "text it would lose"."""
-    first, _ = neighbours(RD.data(), 6)
-    last = section(RD.data(), 6)["columns"][-1]
-    theirs = register_files(changed(RD.data(), first, last, " Theirs."))
+    first, _ = neighbours(_reg(), 6)
+    last = section(_reg(), 6)["columns"][-1]
+    theirs = register_files(changed(_reg(), first, last, " Theirs."))
     lines = theirs[REG_YAML].split("\n")
     [at] = [i for i, line in enumerate(lines) if line.rstrip("'").endswith(" Theirs.")]
     lines[at] += broken
     theirs[REG_YAML] = "\n".join(lines)
-    stopped_merge(repo, register_files(), register_files(changed(RD.data(), first, last, " Ours.")), theirs)
+    stopped_merge(repo, register_files(), register_files(changed(_reg(), first, last, " Ours.")), theirs)
     before = (repo.path / REG_YAML).read_text(encoding="utf-8")
     assert register.resolve(repo.path) == 2
     err = capsys.readouterr().err
@@ -593,9 +603,9 @@ def test_a_side_that_is_not_valid_yaml_is_named_and_nothing_is_written(repo, cap
 def test_resolve_merges_but_does_not_render_over_text_a_render_would_lose(repo, capsys):
     """`resolve` renders last; when a file it did not merge holds lost text, the render refuses and says so (the
     merged YAML is written, the pages are not, and quoting the cell then `render` finishes)."""
-    a, b = same_gap(RD.data())
-    stopped_merge(repo, register_files(), register_files(closed_into(RD.data(), a)),
-                  register_files(closed_into(RD.data(), b)))
+    a, b = same_gap(_reg())
+    stopped_merge(repo, register_files(), register_files(closed_into(_reg(), a)),
+                  register_files(closed_into(_reg(), b)))
     due = repo.path / DUE_YAML
     due.write_text(due.read_text(encoding="utf-8").replace("schema: aew/decisions-due/v1\n",
                                                             "schema: aew/decisions-due/v1 #x\n", 1),
@@ -606,9 +616,9 @@ def test_resolve_merges_but_does_not_render_over_text_a_render_would_lose(repo, 
 
 def test_resolve_reports_bad_board_and_renders_after_it_is_fixed(repo, capsys):
     systems = register._systems(ROOT)
-    a, b = same_gap(RD.data())
-    stopped_merge(repo, register_files(), register_files(closed_into(RD.data(), a)),
-                  register_files(closed_into(RD.data(), b)))
+    a, b = same_gap(_reg())
+    stopped_merge(repo, register_files(), register_files(closed_into(_reg(), a)),
+                  register_files(closed_into(_reg(), b)))
     path = repo.path / systems.SYSTEMS
     path.write_text("<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n", encoding="utf-8", newline="\n")
     pages = {rel: (repo.path / rel).read_bytes() for rel in (REG_MD, DUE_MD)}
@@ -616,7 +626,7 @@ def test_resolve_reports_bad_board_and_renders_after_it_is_fixed(repo, capsys):
     out = capsys.readouterr().out
     assert "merged, but not rendered" in out and systems.SYSTEMS in out and "fix it" in out
     assert all((repo.path / rel).read_bytes() == text for rel, text in pages.items())
-    assert load((repo.path / REG_YAML).read_text(encoding="utf-8")) == closed_into(RD.data(), a, b)
+    assert load((repo.path / REG_YAML).read_text(encoding="utf-8")) == closed_into(_reg(), a, b)
     path.write_text("schema: aew/systems/v1\nwip_limit: 12\nunowned: {}\nsystems: []\n", encoding="utf-8", newline="\n")
     assert register.resolve(repo.path) == 0
     assert "resolved:" in capsys.readouterr().out
@@ -705,7 +715,7 @@ def test_a_capability_built_in_slices_names_a_register_row_for_its_later_slices(
     paragraph whose body names another slice; an unlabelled paragraph; a **Later slices** paragraph missing, not last,
     or naming no existing row. This checks shapes, not meaning: a paragraph in prose about what comes next ("the stage
     tools come next") passes. One author per paragraph is a convention that review keeps."""
-    ids = {r["id"] for r in register.rows(RD.data(), open_only=False) if r["id"]}
+    ids = {r["id"] for r in register.rows(_reg(), open_only=False) if r["id"]}
     sliced = {name: paragraphs for name, paragraphs in capabilities(STATUS_TEXT).items()
               if any(p.startswith("**Later slices:**") for p in paragraphs)}
     assert len(sliced) >= 6, "the slice-built capabilities (outbox, F4, dashboard, M4-E, F25, F9)"

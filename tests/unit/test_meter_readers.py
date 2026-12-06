@@ -179,19 +179,49 @@ def test_pushed_calls_reach_the_digest_in_the_order_they_were_pushed(tmp_path: P
     assert digest is not None and "second, in s-a" in json.dumps(digest["last_message"])
 
 
-def test_what_is_pushed_for_a_session_the_meter_cannot_track_is_not_kept(tmp_path: Path):
-    """A session past the meter's bound makes the source truncated, and the reader keeps nothing pushed for it."""
+def test_what_is_pushed_for_a_session_the_meter_cannot_track_is_forgotten_at_each_commit(tmp_path: Path):
+    """A session past the meter's bound makes the source truncated, and each commit forgets what was pushed for it."""
     reader = L.PushReader("fakeharness")
     m = meter(tmp_path, reader)
     reader.connect(VERSION)
     for n in range(L.MAX_SESSIONS):
         reader.totals(f"s-{n:04d}", L.Totals(tokens=tokens(1)))
     reader.call("s-zzzz", call(1, 1))  # sorts last: the 257th session
+    reader.call("s" * (L.MAX_ID + 1), call(1, 1))  # an id the meter cannot keep
     assert valid(m.poll())["truncated"]
+    assert not [k for k in reader._calls if k[0] == "s-zzzz" or len(k[0]) > L.MAX_ID]
     reader.call("s-zzzz", call(1, 1))
     reader.totals("s-zzzz", L.Totals(tokens=tokens(5)))
     assert valid(m.poll())["steps"] == 0
     assert ("s-zzzz", "assistant") not in reader._calls and "s-zzzz" not in reader._totals
+
+
+def test_a_dropped_read_at_the_session_bound_never_costs_a_tracked_session_its_calls(tmp_path: Path):
+    """A read whose stale base gives the last slot to another session is dropped, and the session the committed state
+    tracks keeps every call pushed for it: only a committed state decides what can never be held."""
+    reader = L.PushReader("fakeharness")
+    m = meter(tmp_path, reader)
+    reader.connect(VERSION)
+    for n in range(L.MAX_SESSIONS - 1):
+        reader.totals(f"s-{n:04d}", L.Totals(tokens=tokens(1)))
+    assert not valid(m.poll())["truncated"]
+    real = reader.read
+    nested = []
+
+    def read_after_another_commit(meter_: L.Meter, state: dict[str, Any]) -> set[str]:
+        if not nested:  # the outer poll's base has 255 sessions; another poll commits s-x as the 256th first
+            nested.append(True)
+            reader.call("s-x", call(1, 1))
+            m.poll()
+            reader.call("s-w", call(1, 1))  # sorts before s-x: the stale read gives it the last slot
+        return real(meter_, state)
+
+    reader.read = read_after_another_commit  # type: ignore[method-assign]
+    m.poll()
+    reader.read = real  # type: ignore[method-assign]
+    reader.call("s-x", call(1, 1, created=5000.0))
+    sample = valid(m.poll())
+    assert sample["steps"] == 2 and sample["truncated"]  # both of s-x's calls; s-w is past the bound
 
 
 def test_a_read_overtaken_by_a_commit_that_trimmed_the_reader_counts_nothing_twice(tmp_path: Path):

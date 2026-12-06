@@ -678,8 +678,9 @@ class PushReader:
     it has ended (never one still in progress), and ``active(sessions)`` for the sessions in flight. Each poll counts
     the calls pushed since the state's own cursor, in the order they were pushed (so the digest's last words and
     command are the latest), so a read the meter drops counts nothing, and the next read counts those calls again from
-    the committed state. A call the meter has committed is forgotten, and so is everything pushed for a session the
-    meter refused to track (past :data:`MAX_SESSIONS`, or an id it cannot keep): the source is ``truncated`` already.
+    the committed state. A call the meter has committed is forgotten, and at each commit so is everything pushed for a
+    session the committed state cannot hold (past :data:`MAX_SESSIONS`, or an id it cannot keep): the source is
+    ``truncated`` already.
 
     The cursor names this reader's epoch: a meter restarted with its persisted state and a new reader counts the new
     reader's calls from its first, and the calls the old reader had not committed are lost to the counted sums (the
@@ -695,7 +696,6 @@ class PushReader:
         self._totals: dict[str, Totals] = {}
         # (session, kind): (index of the first call kept, [(push order, call), ...])
         self._calls: dict[tuple[str, str], tuple[int, list[tuple[int, Call]]]] = {}
-        self._refused: set[str] = set()  # sessions the meter will never track: nothing pushed for them is kept
         self._active: set[str] = set()
 
     def connect(self, version: str | None) -> None:
@@ -704,15 +704,12 @@ class PushReader:
 
     def totals(self, session: str, totals: Totals) -> None:
         with self._lock:
-            if session not in self._refused:
-                self._totals[session] = totals
+            self._totals[session] = totals
 
     def call(self, session: str, call: Call) -> None:
         if call.kind not in TYPES:
             raise ValueError(f"a call is one of {TYPES}, not {call.kind!r}")
         with self._lock:
-            if session in self._refused:
-                return
             _first, calls = self._calls.setdefault((session, call.kind), (0, []))
             self._seq += 1
             calls.append((self._seq, call))
@@ -742,12 +739,10 @@ class PushReader:
             calls = {key: (first, list(log)) for key, (first, log) in self._calls.items()}
         if meter.server_version is None and version is not None:
             meter.server_version = U.identifier(version, MAX_VERSION) or "unknown"
-        refused: set[str] = set()
         pending: list[tuple[int, dict[str, Any], dict[str, Any], Call]] = []
         for sid in sorted(set(totals) | {sid for sid, _ in calls}):
             s, _new = tracked(state, sid)
             if s is None:
-                refused.add(sid)  # the meter's sessions only grow: a session refused once is refused for good
                 continue
             if sid in totals:
                 observe_totals(state, s, totals[sid])
@@ -760,22 +755,25 @@ class PushReader:
         for _seq, s, st, call in sorted(pending, key=lambda item: item[0]):
             if not copied(s, call):
                 count_call(state, st, call, meter.progress)
-        if refused:
-            with self._lock:
-                self._refused |= refused
-                for sid in refused:
-                    self._totals.pop(sid, None)
-                    for kind in TYPES:
-                        self._calls.pop((sid, kind), None)
         return active
 
     def committed(self, state: Mapping[str, Any]) -> None:
-        """Forget the calls the committed state has counted."""
+        """Forget the calls the committed state has counted, and what was pushed for a session it can never hold. Only
+        a committed state decides that: its sessions only grow, so one it cannot hold now it never will."""
         sessions = state.get("sessions") or {}
+        full = len(sessions) >= MAX_SESSIONS
+
+        def never(sid: str) -> bool:
+            return sid not in sessions and (full or U.identifier(sid, MAX_ID) is None)
+
         with self._lock:
+            for sid in [sid for sid in self._totals if never(sid)]:
+                del self._totals[sid]
             for (sid, kind), (first, log) in list(self._calls.items()):
                 s = sessions.get(sid)
                 if s is None:
+                    if never(sid):
+                        del self._calls[(sid, kind)]
                     continue
                 done = self._start(s["types"][kind]["cursor"])
                 if done > first:

@@ -52,9 +52,11 @@ def full_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[Any, ...]:
 
 def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_read(full_run):
     record, diff, _fixtures, _adopt, pack, _where = full_run
-    assert set(status(record)) == {c.id for c in pack.checks()}
+    # a unix socket has no Windows form, so that check is skipped there, and says why
+    platform_skips = {"attach.listen_unix"} if sys.platform == "win32" else set()
+    assert set(status(record)) == {c.id for c in pack.checks()} - platform_skips
     assert set(status(record).values()) == {core.PASS}, [(c["id"], c["notes"]) for c in record.checks]
-    measured = {f for c in pack.checks() for f in c.measures}
+    measured = {f for c in pack.checks() if c.id not in platform_skips for f in c.measures}
     assert measured <= set(record.facts), sorted(measured - set(record.facts))
     facts = record.facts
     assert facts["tools.lockdown"]["beyond_allowed"] == []

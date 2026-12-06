@@ -1183,6 +1183,7 @@ def test_doctor_names_the_harness_a_host_prerequisite(tmp_path, monkeypatch):
     assert row["status"] == "WARN" and "harness launches are refused" in row["detail"] and BIN_ENV in row["detail"]
     present = tmp_path / "opencode-cli"
     present.write_bytes(b"")
+    present.chmod(0o700)  # the adapter runs it directly, so it must be executable to count as present
     monkeypatch.setenv(BIN_ENV, str(present))
     row = next(c for c in doctor.environment_checks() if c["check"] == "harness")
     assert row["status"] == "PASS" and str(present) in row["detail"]

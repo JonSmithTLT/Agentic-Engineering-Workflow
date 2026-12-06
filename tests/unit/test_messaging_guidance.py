@@ -86,7 +86,7 @@ def test_on_cost_line_is_owned_once_and_off_system_and_guide_never_gain_it(push,
     assert K.MESSAGE_READ_COST not in off and "`worker_message`" not in off and "`message_send`" not in off
 
 
-def test_off_posted_wake_text_is_byte_identical_to_the_pre_messaging_shape():
+def test_off_posted_wake_text_keeps_the_pre_messaging_json_and_lines():
     shape = progress.wake(["run_ended"], {"R-INV-0001-1": {"state": "ended", "steps": 2}})
     assert wake_queue.wake_text("wake-off", shape) == (
         'AEW wake (not the operator)\nA run ended (R-INV-0001-1).\n'

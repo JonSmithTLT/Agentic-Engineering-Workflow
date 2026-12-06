@@ -283,7 +283,7 @@ def _when(at: Any) -> str:
     return datetime.fromtimestamp(float(at), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-_REASON = re.compile(r"[A-Z][A-Z0-9_]*(?=:)")  # a loop stop's message that opens with its reason code
+_REASON = re.compile(r"[A-Z][A-Z0-9_]*(?=:)")  # a loop stop message's reason code, after any subject it opens with
 
 
 def plain_line(clean: Mapping[str, Any], by_run: Mapping[str, Collection[str]] | None = None) -> str:
@@ -296,7 +296,8 @@ def plain_line(clean: Mapping[str, Any], by_run: Mapping[str, Collection[str]] |
     for why in clean.get("why") or []:
         if why == K.LOOP_WAITING and clean.get("loop"):
             loop = clean["loop"]
-            reason = _REASON.match(str(loop.get("message") or ""))
+            # A Ticket's stop message opens with its subject: "T-0002: GATE_UNSATISFIED: ..."
+            reason = _REASON.match(str(loop.get("message") or "").removeprefix(f"{loop.get('subject')}: "))
             part = "the steering loop stopped: " + " is ".join(
                 str(v) for v in (loop.get("subject"), loop.get("code")) if v)
             parts.append(part + (f" ({reason.group()})" if reason else ""))

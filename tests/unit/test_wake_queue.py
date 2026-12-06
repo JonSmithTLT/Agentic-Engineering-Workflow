@@ -534,6 +534,21 @@ def test_a_wake_reads_as_a_plain_line_first_and_its_json_is_unchanged() -> None:
     assert Q.wake_text("wake-1", shape).splitlines()[1] == "The steering loop stopped: T-0002 is BLOCKED."
 
 
+def test_a_tickets_own_blocked_stop_as_the_loop_selects_it_names_its_reason_code() -> None:
+    """The steering loop's own stop for a blocked Ticket (``steering_loop.select``), whose message opens with the
+    Ticket, and a project's, whose message opens with the code: each plain line names the blocker's code."""
+    from aew.harness import steering_loop as L
+
+    for units, project, line in [
+            ([{"subject": "T-0002", "blockers": [{"code": "GATE_UNSATISFIED", "message": "integration verification"}],
+               "actions": []}], {}, "The steering loop stopped: T-0002 is BLOCKED (GATE_UNSATISFIED)."),
+            ([], {"blockers": [{"code": "FILES_CONFLICT", "message": "held"}]},
+             "The steering loop stopped: project is BLOCKED (FILES_CONFLICT).")]:
+        stop = L.select(project, units)
+        loop = {"code": stop.code, "subject": stop.subject, "message": stop.message}
+        assert Q.wake_text("wake-1", P.wake([K.LOOP_WAITING], {}, loop=loop)).splitlines()[1] == line
+
+
 def test_every_reason_renders_one_plain_line_of_aews_own_values() -> None:
     """Each ``why`` reads as its wake-guide meaning, on one line that never opens like the JSON, and nothing a wake
     quotes (a worker's words, a path, a command, a credential) reaches it."""

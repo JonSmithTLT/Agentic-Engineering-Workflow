@@ -11,10 +11,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from aew.surface.readable import JSON_MARKER
+from aew.surface.readable import CUT_BYTES, JSON_MARKER
 
 MAX_LINES = 2_000
-MAX_BYTES = 50 * 1024
+MAX_BYTES = CUT_BYTES  # the Lead harness's tool-output cut, as its adapter declares it
 SAVED = "/synthetic/tool-output/tool_0"
 
 

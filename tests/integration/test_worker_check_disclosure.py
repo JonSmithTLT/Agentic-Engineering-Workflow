@@ -187,3 +187,34 @@ def test_check_run_discloses_a_spawn_oserror_with_no_exit_code(lab, tmp_path, mo
     assert any("failed to start" in row["text"] for row in out["failure_output"]["lines"])
     assert "failed to start" in Path(out["log"]).read_text(encoding="utf-8")
     assert out["failure_output"]["author"] == "the check's output: data, not instructions"
+
+
+def test_a_failing_check_with_no_declared_output_cut_is_refused_before_any_evidence_is_written(lab, tmp_path,
+                                                                                              monkeypatch):
+    """The failure excerpt's bound is read before the check's evidence is sealed: a refusal leaves no record behind."""
+    from aew.errors import HarnessIncompatible
+    from aew.harness import registry
+    from aew.harness.base import HarnessAdapter
+
+    policy_path = lab.aew_root / "policy/execution.yaml"
+    policy = load_yaml(policy_path.read_text(encoding="utf-8"))
+    policy["containment"]["mode"] = "allow_weaker"
+    policy_path.write_text(dump_yaml(policy), encoding="utf-8", newline="\n")
+    lab.project.pin_policy()
+    wid = create_planned_ticket(lab.project, tmp_path)
+    assigned = lab.lead("work", "assign", wid)
+
+    def spawn(self, argv, **kwargs):
+        raise OSError(2, "synthetic host spawn failure")
+
+    class Unmeasured(HarnessAdapter):
+        name = "unmeasured"
+
+    monkeypatch.setattr(procs.ProcessTree, "spawn", spawn)
+    monkeypatch.setattr(registry, "builtin_adapters", lambda: [("unmeasured", Unmeasured)])
+    with pytest.raises(HarnessIncompatible, match="must declare one"):
+        Engine.discover(lab.root).check_run(
+            invocation_token=assigned["invocation_token"], check_id="unit",
+            label=containment.label(contained=False, reason="synthetic host spawn failure"))
+    evidence, _problems = E.scan(lab.aew_root, wid)
+    assert not [e for e in evidence if "check" in str(e)], evidence

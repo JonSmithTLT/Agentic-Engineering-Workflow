@@ -2638,5 +2638,7 @@ was read; the default is not measured), and the excerpt takes half of the smalle
 since a worker of any of them may read it. A harness that declares none is not covered by the bound until it is
 measured; when no built-in declares one, the excerpt is refused (`no_tool_output_cut`) rather than left unbounded.
 OpenCode declares the same 50 KiB, so its excerpt is unchanged. The Lead's own result rendering
-(`surface.readable.CUT_BYTES`), the Lead's text and the wording that names `aew opencode` stay OpenCode's until an
-adapter can hold the Lead seat.
+(`surface.readable.CUT_BYTES`) reads the cut the Lead harness's built-in adapter declares, and refuses at import when it
+declares none. Still OpenCode's until an adapter can hold the Lead seat: the Lead's text, the argv checks that
+recognise an OpenCode process (operator and dashboard autostart, capability consent), and the ownership of the
+`aew opencode` command (the CLI command table, the process-kind table and the Lead broker).

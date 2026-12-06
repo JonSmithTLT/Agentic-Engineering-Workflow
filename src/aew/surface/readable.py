@@ -42,12 +42,27 @@ ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, 
 ROWS = 3  # a value takes at most this many, so one long value cannot fill the view: room for why a call stopped, or a
 #           hint (one ran to five rows, 362 characters, in the sizing corpus); the JSON keeps all of it
 WHY_ROWS = 2 * ROWS  # the reason, up to this many rows, when the outcome line had to shorten it
+
+
+def _lead_cut() -> int:
+    from aew.harness import registry
+
+    cut = registry.load_builtin(registry.LEAD_HARNESS).tool_output_cut()
+    if cut is None:
+        from aew.errors import HarnessIncompatible
+
+        raise HarnessIncompatible(f"the Lead harness {registry.LEAD_HARNESS!r} declares no tool-output cut; its "
+                                  "adapter must declare one in its tool_output_cut hook", reason="no_tool_output_cut")
+    return cut[0]
+
+
 # What the content needs: the longest stage's steps, from the catalog. Only a stage repeating steps per card goes past
 # it; such a list keeps this many lines and says how many it left out. The other lists below the head borrow the number:
 # none has a catalog of its own, and a list longer than a stage's steps is not read at the Lead's speed. All are in the
 # JSON.
 MAX_LISTED = max(len(t.expands_to) for t in contract.TOOLS.values())
-CUT_BYTES = 50 * 1024  # OpenCode's cut (`core/src/tool-output.ts:14`): over it, the JSON's line does not arrive
+# The Lead harness's tool-output cut (its adapter's ``tool_output_cut``): over it, the JSON's line does not arrive.
+CUT_BYTES = _lead_cut()
 JSON_MARKER = "For the Lead, the result as JSON on the next line."
 # Only a text over the cut says how to reach the rest, so that no other call pays for it. `read` clamps a line to 2,000
 # characters (`core/src/tool/read-filesystem.ts:18, 327`), and `for_the_lead` starts the line with what it acts on.

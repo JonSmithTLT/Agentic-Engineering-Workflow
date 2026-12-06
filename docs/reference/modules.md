@@ -2829,7 +2829,9 @@ None.
 
 ### `aew.surface.readable`
 
+- `aew.errors`
 - `aew.harness.contract`
+- `aew.harness.registry`
 - `aew.owners`
 - `aew.surface.contract`
 - `aew.surface.scrubbing`

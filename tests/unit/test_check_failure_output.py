@@ -113,7 +113,10 @@ def test_the_whole_serialized_excerpt_stays_under_the_channel_budget_including_e
     from aew.surface.readable import CUT_BYTES
 
     out = C.failure_output("\n".join("ERROR " + character * 1000 for _ in range(100)))
-    assert C.failure_output_max_bytes() == CUT_BYTES // 2 == 25 * 1024  # OpenCode's cut is the smallest declared
+    from aew.harness.opencode.adapter import OpenCodeAdapter
+
+    # OpenCode's declared cut is the smallest; the Lead's render cut is the same declaration.
+    assert C.failure_output_max_bytes() == OpenCodeAdapter.tool_output_cut()[0] // 2 == CUT_BYTES // 2 == 25 * 1024
     assert out["limits"]["source"] == (
         "https://github.com/anomalyco/opencode/blob/v2.2.6/packages/core/src/tool-output.ts#L14")
     for ensure_ascii in (True, False):
@@ -163,3 +166,13 @@ def test_the_excerpt_is_bounded_by_the_smallest_cut_any_builtin_harness_declares
     monkeypatch.setattr(registry, "builtin_adapters", lambda: [("unmeasured", Unmeasured)])
     with pytest.raises(HarnessIncompatible, match="no built-in harness declares"):
         C.failure_output("ERROR x")
+
+
+def test_a_cut_too_small_for_every_row_sheds_rows_and_still_names_a_non_kib_cut_in_bytes():
+    out = C.failure_output("\n".join("ERROR " + "x" * 1000 for _ in range(100)),
+                           (10_001, "https://example.invalid/odd-cut", "Odd"))
+    assert out["limits"]["serialized_bytes"] == 5_000
+    assert "half of Odd's 10001 byte cut" in out["limits"]["budget"]
+    assert len(json.dumps({"failure_output": out}, indent=2).encode("utf-8")) <= 5_000
+    assert 0 < len(out["lines"]) < C.FAILURE_OUTPUT_MAX_LINES and out["lines"][-1]["line"] == 100
+    assert out["omitted_lines"] == 100 - len(out["lines"]) and out["notice"]

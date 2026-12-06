@@ -1,6 +1,6 @@
 ARG AEW_FRONTEND_BASE=aew-web-builder-base:14e051132580
 FROM ${AEW_FRONTEND_BASE}
-ARG AEW_FRONTEND_LOCK_SHA256
+ARG AEW_FRONTEND_LOCK_SHA256=ad4bb4d5c69d06de1207c4e99479a806713ffaf576a4e24ec99d54d92cdd6093
 LABEL org.opencontainers.image.title="AEW Node22 dependency maintenance offline builder"
 LABEL org.aew.frontend.lock-sha256="${AEW_FRONTEND_LOCK_SHA256}"
 # Replace only this derivative's inputs; historical image IDs remain immutable.

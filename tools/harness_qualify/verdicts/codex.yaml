@@ -1,0 +1,52 @@
+# Codex feature verdicts, by the version they were read on (the owner of this record; register F24 keeps the Codex
+# adapter's work). Each: the feature, the verdict (adopt, consume, deny, hold, hold -> consume, ignore), its reason,
+# and the register row that carries it, or null. Read by tools/harness_qualify, whose report names the verdicts
+# recorded for the version it measured. 0.174.0's were read by the probe in eval/experiments/codex-probe/; the
+# Codex pack re-measures each before any adapter pins the version.
+schema: aew/harness-verdicts/v1
+harness: codex
+versions:
+  '0.174.0':
+    rules: Never hand authority, containment, credentials or evidence to the harness; the Codex adapter consumes only
+      what the pack measures; every feature that adds model-visible surface AEW did not ask for is switched off.
+    verdicts:
+      - feature: 'Dynamic tools (`dynamicTools`, `item/tool/call`)'
+        verdict: 'consume'
+        reason: 'AEW''s typed tools reach the model as direct function tools and are called back to the client, which owns their execution and evidence.'
+        row: 'F24'
+      - feature: '`baseInstructions`'
+        verdict: 'consume'
+        reason: 'It replaces Codex''s own base prompt, so AEW''s role prompt is the one the model reads.'
+        row: 'F24'
+      - feature: 'Declared `model_context_window`'
+        verdict: 'consume'
+        reason: 'Codex compacts at the declared window, so declaring one past the real window lets AEW''s own context budget run first.'
+        row: 'F24'
+      - feature: '`turn/steer` and `turn/interrupt`'
+        verdict: 'consume'
+        reason: 'Steer lands at the next step without cancelling the in-flight call; interrupt ends the turn and the thread takes another.'
+        row: 'F24'
+      - feature: '`thread/inject_items` (developer role)'
+        verdict: 'consume'
+        reason: 'Non-operator input reaches the model marked as developer, never as the operator.'
+        row: 'F24'
+      - feature: '`app-server --listen unix://`'
+        verdict: 'hold'
+        reason: 'It works with an owner-only parent folder, but the attach path is not designed yet; stdio stays the adapter''s transport.'
+        row: 'F24'
+      - feature: 'Sub-agents, collaboration modes, code mode, apps, plugins, goals, memories, web search, image generation, browser and computer use'
+        verdict: 'deny'
+        reason: 'Each adds model-visible surface or work outside AEW''s control engine; each is switched off by name, and `[agents].enabled = false`.'
+        row: 'F24'
+      - feature: 'Bundled skills'
+        verdict: 'deny'
+        reason: 'Each listed skill is disabled through `skills/config/write`; AEW''s own skills are the only ones a role reads.'
+        row: 'F24'
+      - feature: '`request_user_input`'
+        verdict: 'hold'
+        reason: 'No feature switch removed it on 0.174.0; the adapter refuses the call until a measured switch takes it away.'
+        row: 'F24'
+      - feature: '`model/list`'
+        verdict: 'ignore'
+        reason: 'It answers from Codex''s bundled OpenAI catalog, not the configured provider; AEW''s own catalog stays the owner.'
+        row: null

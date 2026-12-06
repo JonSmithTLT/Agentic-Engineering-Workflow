@@ -1,0 +1,123 @@
+"""tools/harness_qualify's Codex pack against the Codex stand-in (tests/helpers/fake_codex.py): every check runs and
+reads what it should, each unsafe reading fails its check, the lockdown switches only names the binary knows, and the
+record carries no key. Passing here shows the pack's logic only: the facts it pins come from a run against the real
+binary (tests/fixtures/codex/README.md)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import fake_codex
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOL = ROOT / "tools" / "harness_qualify"
+if str(TOOL.parent) not in sys.path:
+    sys.path.append(str(TOOL.parent))
+
+import harness_qualify as HQ  # noqa: E402
+from harness_qualify import codex as CX  # noqa: E402
+from harness_qualify import core  # noqa: E402
+
+from aew.harness.harness_capabilities import CODEX  # noqa: E402
+
+
+def qualify(tmp_path: Path, only: list[str] | None = None, **behaviour: Any) -> tuple[Any, ...]:
+    binary = fake_codex.write_launcher(tmp_path / "bin", **behaviour)
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir(exist_ok=True)
+    pack = HQ.pack_for("codex", fixtures)
+    return (*HQ.run(pack, binary, out=tmp_path / "out", fixtures=fixtures, only=only), pack, fixtures)
+
+
+def status(record: Any) -> dict[str, str]:
+    return {c["id"]: c["status"] for c in record.checks if c["status"] != core.SKIPPED}
+
+
+@pytest.fixture(scope="module")
+def full_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[Any, ...]:
+    return qualify(tmp_path_factory.mktemp("codex"))
+
+
+def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_read(full_run):
+    record, diff, _fixtures, _adopt, pack, _where = full_run
+    assert set(status(record)) == {c.id for c in pack.checks()}
+    assert set(status(record).values()) == {core.PASS}, [(c["id"], c["notes"]) for c in record.checks]
+    measured = {f for c in pack.checks() for f in c.measures}
+    assert measured <= set(record.facts), sorted(measured - set(record.facts))
+    facts = record.facts
+    assert facts["tools.lockdown"]["beyond_allowed"] == []
+    assert facts["tools.lockdown"]["request_user_input_offered"] is True
+    assert facts["steer.next_step"]["cancels_in_flight"] is False
+    assert facts["steer.next_step"]["busy_turn_start"] == "steers"
+    assert facts["usage.token_usage"]["input_includes_cached"] is True
+    assert facts["provider.request"]["compressed"] is False
+    assert facts["provider.request"]["websocket_attempts"] == 0
+    assert facts["features.list"]["lockdown_unknown"] == ["agent_message_board", "unbounded_connection_retries"]
+
+
+def test_a_codex_run_records_no_key_and_no_host_path(full_run, tmp_path):
+    record, diff, fixtures, adopt, _pack, _where = full_run
+    text = json.dumps(core.document(record, diff, fixtures, adopt), default=str)
+    assert CX.SYNTHETIC_KEY not in text
+    assert "Bearer" not in text
+    assert str(Path.home()) not in json.dumps(record.facts)
+    assert "cwd" not in record.facts["thread.start_reply"]["settled"]
+
+
+def test_the_fixtures_a_codex_run_writes_are_its_pin_on_the_next_run(full_run, tmp_path):
+    record, _diff, _fixtures, _adopt, pack, _where = full_run
+    written = core.write_fixtures(pack, record.version, record.facts, tmp_path)
+    assert written == [f"facts-{record.version}.json", f"schema-{record.version}.json"]
+    version, pinned = pack.pinned(tmp_path)
+    assert version == CX.PINNED == record.version
+    diff = core.fact_diff(record.facts, pinned)
+    assert diff.changed == [] and diff.new == []
+
+
+@pytest.mark.parametrize(("behaviour", "check", "says"), [
+    ({"ignore_lockdown": True}, "tools.lockdown", "offered beyond the lockdown: spawn_agent"),
+    ({"inject_as_user": True}, "input.inject_developer", "reached the model as 'user'"),
+    ({"never_compact": True}, "compaction.declared_window", "no compaction at the declared window"),
+])
+def test_each_unsafe_codex_reading_fails_its_check(tmp_path, behaviour, check, says):
+    record, *_ = qualify(tmp_path, [check], **behaviour)
+    row = next(c for c in record.checks if c["id"] == check)
+    assert row["status"] == core.FAIL
+    assert any(says in n for n in row["notes"]), row["notes"]
+
+
+def test_the_request_user_input_switch_is_a_reading_either_way(tmp_path):
+    record, *_ = qualify(tmp_path, ["tools.request_user_input_switch"], rui_switch_works=True)
+    assert status(record) == {"tools.request_user_input_switch": core.PASS}
+    assert record.facts["tools.request_user_input_switch"]["removes_request_user_input"] is True
+
+
+def test_the_lockdown_switches_off_only_the_feature_names_the_binary_lists():
+    text = CX.config_toml("http://127.0.0.1:1/v1", lockdown=("apps", "goals"))
+    assert "apps = false" in text and "goals = false" in text
+    assert "multi_agent = false" not in text
+    assert "[agents]\nenabled = false" in text
+    assert "[features]" in CX.config_toml(None, lockdown=None) and "[agents]" not in CX.config_toml(None, lockdown=None)
+    listing = "apps          stable   false\nGoals is not a name\n\nmulti_agent   removed  false\n"
+    assert CX.features_from(listing) == ["apps", "multi_agent"]
+
+
+def test_codex_releases_are_stable_tags_with_a_sha256_on_the_linux_package():
+    asset = {"name": CX.ASSET, "browser_download_url": "https://example.invalid/c.tar.gz", "digest": "sha256:ab",
+             "size": 3}
+    feed = [{"tag_name": "rust-v0.175.0-alpha.1", "prerelease": True, "assets": [asset]},
+            {"tag_name": "rust-v0.174.0", "assets": [asset]},
+            {"tag_name": "rust-v0.173.0", "assets": [{**asset, "digest": None}]}]
+    got = CX.parse_releases(json.dumps(feed))
+    assert [(r.version, r.digest, r.algorithm) for r in got] == [("0.174.0", "ab", "sha256")]
+
+
+def test_the_codex_pack_keys_its_checks_by_the_capabilities_codex_declares():
+    pack = HQ.pack_for("codex")
+    named = {cap for c in pack.checks() for cap in c.capabilities}
+    assert named <= set(CODEX), sorted(named - set(CODEX))
+    assert set(pack.declared()) == set(CODEX)

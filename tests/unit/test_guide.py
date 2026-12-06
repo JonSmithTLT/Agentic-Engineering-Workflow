@@ -35,7 +35,7 @@ def full(gates: dict = DEFAULT_GATES, checks: dict = CONFIGURED) -> str:
 def test_the_workflow_contracts_classes_are_explained_with_their_examples():
     doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
     classes = doc.sections["classes"].text()
-    for c, (name, meaning, example) in guide.CLASS_TEXT.items():
+    for c, (name, meaning, example, _) in guide.CLASS_TEXT.items():
         assert f"**Class {c}, {name}:** {meaning}. For example: {example}." in classes
     assert "not its size" in doc.core and "lowering it needs a recorded decision" in doc.core
     # Class 0 eligibility is the amendment's predicate, enforced at dispatch since M4-A (Q10 decided 2026-10-03).
@@ -59,7 +59,7 @@ def test_the_guide_says_how_many_mutating_tickets_run_at_once_as_the_cap_says_an
 def test_each_class_lists_exactly_the_gates_this_projects_policy_requires():
     gates = copy.deepcopy(DEFAULT_GATES)
     gates["risk_paths"]["2"] = gates["risk_paths"]["2"] + ["review_security"]
-    text = lead_text.document(gates, CONFIGURED).sections["gates"].text()
+    text = lead_text.document(gates, CONFIGURED).core.split("Before a mutating Ticket can reach COMMIT_READY")[1]
     assert "- **Class 0:** the implementer's local checks pass on the change as submitted (`unit`). Runs: an " \
            "implementer, a post-integration verifier." in text
     assert "- **Class 1:**" in text and "- **Classes 3 and 4:**" in text  # 2 now differs, so it stands alone
@@ -288,3 +288,27 @@ def test_the_core_is_a_fraction_of_the_whole_guide():
     measured bytes and the cap are the pool record's (tests/unit/test_lead_context_pool.py)."""
     doc = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS, switches=frozenset({contract.MESSAGING}))
     assert len(doc.core.encode("utf-8")) * 3 < len(doc.full().encode("utf-8")) * 2
+
+
+@pytest.mark.parametrize("switches", SWITCHES.values(), ids=SWITCHES.keys())
+def test_the_core_holds_every_classs_line_and_this_projects_requirements_for_each(switches):
+    """A Lead reads the classes and what each requires for every Ticket it drafts, so the core carries both: each
+    class in one line, and the per-class gates rendered from this project's policy, not AEW's defaults (planted: a
+    policy where Class 2 also needs a security review shows that review on Class 2's line in the core). No section
+    repeats the per-class lines: the core is their one owner."""
+    gates = copy.deepcopy(DEFAULT_GATES)
+    gates["risk_paths"]["2"] = gates["risk_paths"]["2"] + ["review_security"]
+    doc = lead_text.document(gates, CONFIGURED, switches=switches)
+    block = doc.core.split("## Classes and what each requires here\n", 1)[1].split("\n## ", 1)[0]
+    for c, (*_, line) in guide.CLASS_TEXT.items():
+        assert f"- **Class {c}:** {line}." in block, c
+    for label, required in guide._grouped(gates["risk_paths"]):
+        [entry] = [ln for ln in block.splitlines() if ln.startswith(f"- **{label}:** ") and "Runs:" in ln]
+        for gate in required:
+            assert guide._gate(gate, "`unit`") in entry, (label, gate)
+    [class2] = [ln for ln in block.splitlines() if ln.startswith("- **Class 2:** ") and "Runs:" in ln]
+    assert "an independent `security` review passes" in class2
+    default = lead_text.document(DEFAULT_GATES, CONFIGURED, switches=switches).core
+    assert "an independent `security` review passes" not in default  # control: only the planted policy shows it
+    for section in doc.sections.values():
+        assert "Runs: an implementer" not in section.text(), section.name

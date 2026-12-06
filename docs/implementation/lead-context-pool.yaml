@@ -68,14 +68,18 @@ allocations:
     bytes: 769
     kind: measured
     source: "F15.8's PR A2, the Lead's typed `map` tool, which O2 approved with an allocation under the pool cap (the operator, 2026-11-25; F15.8's notes), from operator_reserve. The operator approved taking the measured 769 B from operator_reserve on 2026-11-27 ('yes the map.tool can use some reserved room'). Measured with the pool gate's own render against main c9d99d16, maps.reads on as a new project holds it. Messaging on: MCP 11084 -> 11784 B (+700, the compact row, 17 tools) and guide 9404 -> 9473 B (+69, the core's line for `map`), so 26684 -> 27453 B. Messaging off: MCP 11174 -> 11950 B (+776, the standard row, 16 tools) and guide 9184 -> 9253 B (+69), so 26384 -> 27229 B. The system and join byte counts are unchanged. With maps.reads off the row and its line are absent and the pool is byte for byte what it was."
-  # The room between the derived ceiling (baseline 24797 + the allocations above 6534 = 31331 B) and the operator's
+  classes_and_gates_in_core:
+    bytes: 1082
+    kind: measured
+    source: "The guide's core carries each risk class in one line and what each class requires in this project (the per-class gate lines, moved from the gates section). The first real-model UAT run logged `aew guide classes` and `aew guide gates` read together in both working Lead sessions, each time just before a Ticket was created. The operator approved the move on 2026-12-06 ('so yes if you also agree adding those 2 into teh core makes sense then do so'), taken from operator_reserve. Measured with the pool gate's own render against main 6970e1de: messaging on, guide 9473 -> 10555 B (+1082), so 27901 -> 28983 B; messaging off, guide 9253 -> 10335 B (+1082), so 27677 -> 28759 B. With maps.reads off the growth is the same 1082 B (on 9404 -> 10486, off 9184 -> 10266). The system, join and MCP byte counts are unchanged."
+  # The room between the derived ceiling (baseline 24797 + the allocations above 7616 = 32413 B) and the operator's
   # 40000 B cap: unallocated, kept by the operator's decision of 2026-11-26.
   # Under that fixed cap, a later measured saving grows this reserve, under the same quoted words and date, rather
   # than lowering the cap; any change to the cap itself is the operator's.
   operator_reserve:
-    bytes: 8669
+    bytes: 7587
     kind: reserve
-    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B. The operator approved moving up to 235 B to E157 on 2026-11-26; its measured 128 B leaves 9566 - 128 = 9438 B. F15.8's PR A2 takes its measured 769 B, which the operator approved on 2026-11-27, leaving 9438 - 769 = 8669 B."
+    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B. The operator approved moving up to 235 B to E157 on 2026-11-26; its measured 128 B leaves 9566 - 128 = 9438 B. F15.8's PR A2 takes its measured 769 B, which the operator approved on 2026-11-27, leaving 9438 - 769 = 8669 B. The guide core's classes and gates take their measured 1082 B, which the operator approved on 2026-12-06, leaving 8669 - 1082 = 7587 B."
     operator: "For now put the cap at 40k or 42k or something the amount doesnt matter as much as ensuring its a guard against bloat"
     date: '2026-11-26'
 # Current cap: the operator's 40000 B (2026-11-26). The cap stays an anti-bloat guard. E231's guide core and pointers
@@ -152,11 +156,14 @@ approval_history:
 # F15.8's PR A2: the core's line for the typed `map` tool, shown while maps.reads is on (now in the fixture), adds 69 B,
 # messaging on and off, in before and after alike, so E231's saving stands; its bytes are in the F15.8_map_tool
 # allocation.
+# The core's block on the classes and what each requires here adds 1082 B, messaging on and off, to `after`; its bytes are
+# in the classes_and_gates_in_core allocation. `before` (the whole guide the core replaced) stays, so the saving falls by
+# the same 1082 B.
 guide_core:
-  measured: '2026-11-27'
-  messaging_on: {before: 17713, after: 9473}
-  messaging_off: {before: 17535, after: 9253}
-  saving_bytes: 8240
+  measured: '2026-12-06'
+  messaging_on: {before: 17713, after: 10555}
+  messaging_off: {before: 17535, after: 10335}
+  saving_bytes: 7158
 # When approved, a raise takes the systems board's wip_allowance shape.
 # wip_allowance:
 #   count: <approved byte ceiling>

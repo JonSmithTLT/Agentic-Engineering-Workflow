@@ -16,8 +16,9 @@ that tool first, with the shell command as its fallback.
 The guide is a short core and named sections (E231; the operator, 2026-11-25: "harshly strip down anything given to
 agents all the time to just a simple table of contents or simple explanation with pointers to where the full verbose
 info is"). The core goes on every request: who the Lead is, every authority and safety rule, the typed tools and when
-to reach for each, and one pointer per section. A section is read on demand with ``aew guide <section>``. Both come
-from :func:`document`, so each fact has one owner. A rule is marked where it is written (:class:`Rule`) and goes in
+to reach for each, each risk class in a line with what each class requires in this project (a Lead reads them for
+every Ticket it drafts), and one pointer per section. A section is read on demand with ``aew guide <section>``. Both
+come from :func:`document`, so each fact has one owner. A rule is marked where it is written (:class:`Rule`) and goes in
 the core only: a test derives the list from the marks.
 """
 
@@ -32,17 +33,21 @@ from aew.engine import transitions as T
 from aew.errors import NotFound
 from aew.harness.contract import CREATE_TICKET
 
-CLASS_TEXT = {  # WC §7.4 definitions and §7.4 examples, verbatim in substance
+CLASS_TEXT = {  # WC §7.4: name, definition and example, verbatim in substance; then the core's one-line shortening
     "0": ("eligible mechanical work", "work for which the Class 0 eligibility predicate holds (below)",
-          "a mechanical edit, or a behaviour fix whose acceptance is a deterministic check"),
+          "a mechanical edit, or a behaviour fix whose acceptance is a deterministic check",
+          "eligible mechanical work, its acceptance a deterministic check"),
     "1": ("routine engineering", "ownership and design are understood; bounded normal work",
-          "several straightforward related Tickets in a Story"),
+          "several straightforward related Tickets in a Story", "routine work, its ownership and design understood"),
     "2": ("substantial brownfield", "meaningful codebase understanding or cross-component effects are required",
-          "even a tiny diff on a public ABI or a security boundary"),
+          "even a tiny diff on a public ABI or a security boundary",
+          "cross-component effects, or any diff on a public ABI or a security boundary"),
     "3": ("architectural/high-risk", "ownership, security, compatibility or design choices need explicit resolution",
-          "a bounded objective with architectural ambiguity"),
+          "a bounded objective with architectural ambiguity",
+          "architectural: ownership, security, compatibility or design needs resolving"),
     "4": ("frontier", "normal workflow cannot confidently resolve the design or root cause, or repeated attempts fail "
-          "without new evidence", "a cross-layer feature or unresolved architecture"),
+          "without new evidence", "a cross-layer feature or unresolved architecture",
+          "frontier: the design or root cause is unresolved, or attempts keep failing"),
 }
 
 GATE_TEXT = {
@@ -447,7 +452,7 @@ def _classes() -> Section:
         "ceremony; it is not a statement of how careful you are.",
         "",
         *(f"- **Class {c}, {name}:** {meaning}. For example: {example}."
-          for c, (name, meaning, example) in CLASS_TEXT.items()),
+          for c, (name, meaning, example, _) in CLASS_TEXT.items()),
         "",
         "Say in the plan why you chose the class.",
         "",
@@ -466,20 +471,27 @@ def _classes() -> Section:
         "`aew work reclassify <T> --class <0-4> --reason <reason>` (at least any inherited minimum; the "
         "inherited gates stay required), or make it eligible.",
     ]
-    return Section("classes", "Choosing a risk class", "Risk classes and Class 0 eligibility",
-                   "you choose or change a Ticket's class, or a Class 0 Ticket is refused", tuple(lines))
+    return Section("classes", "Choosing a risk class", "Class 0 eligibility and examples",
+                   "a Ticket may be Class 0, or a Class 0 Ticket is refused", tuple(lines))
 
 
-def _gates(paths: dict[str, Any], checks: str, post_verify: bool, unconfigured: list[str]) -> Section:
-    lines = ["Before a mutating Ticket can reach COMMIT_READY, the engine requires:", ""]
+def _classes_core(paths: dict[str, Any], checks: str, post_verify: bool) -> list[str]:
+    """The core's block on the classes: each class in one line, then what each requires in this project, from its
+    gates policy (the only place the per-class requirements are written)."""
+    lines = ["## Classes and what each requires here", "",
+             *(f"- **Class {c}:** {line}." for c, (*_, line) in CLASS_TEXT.items()),
+             "", "Before a mutating Ticket can reach COMMIT_READY, the engine requires:", ""]
     for label, gates in _grouped(paths):
         required = "; ".join(_gate(g, checks) for g in gates) or "no gate beyond the ones every class has"
         lines.append(f"- **{label}:** {required}. Runs: {_roles(gates, post_verify)}.")
+    return lines
+
+
+def _gates(paths: dict[str, Any], checks: str, post_verify: bool, unconfigured: list[str]) -> Section:
     guarantees = [_gate(g, checks) for g in list(paths.get("0") or [])]
     if post_verify:
         guarantees.append("the post-integration verification")
-    lines += [
-        "",
+    lines = [
         "**Class 0 is still evidenced.** It skips the independent review and the Ticket verification, not evidence: "
         + ("; ".join(guarantees) + ", " if guarantees else "")
         + "the guardrails, and an accepted plan all still apply. Choose it when the change fits Class 0's definition, "
@@ -487,8 +499,8 @@ def _gates(paths: dict[str, Any], checks: str, post_verify: bool, unconfigured: 
     ]
     if unconfigured:
         lines += ["", f"Checks not configured yet (their gates stay blocked): {', '.join(unconfigured)}."]
-    return Section("gates", "What each class requires in this project", "What each class requires here",
-                   "you plan a Ticket or choose its class, or a gate blocks it", tuple(lines))
+    return Section("gates", "What Class 0 still requires, and checks not configured",
+                   "Class 0's evidence and unconfigured checks", "a gate blocks a Ticket", tuple(lines))
 
 
 def _setup() -> Section:
@@ -717,6 +729,7 @@ def document(gates_policy: dict[str, Any], checks_policy: dict[str, Any], stages
         lines += ["", "Whatever the state:", "", *(f"- `{u.tool}`: {u.when}." for u in uses),
                   *([f"- An independent assessment of a unit's accepted plan: {plan_assessment}."]
                     if plan_assessment else [])]
+    lines += ["", *_classes_core(paths, checks, post_verify)]
     lines += ["", "## Rules that always hold", "", *(f"- {rule}" for rule in rules)]
     if coordination:
         lines += ["", "## Coordination messages", "", *(f"- {rule}" for rule in coordination)]

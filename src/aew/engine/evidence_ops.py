@@ -1281,10 +1281,10 @@ class EvidenceCommands:
                 known = {f["id"]: f for f in unit.get("findings") or []}
                 unknown = [r for r in review.get("resolved_findings") or [] if r not in known]
                 if unknown:
-                    listed = sorted(i for i, f in known.items() if f.get("status") == "open")
+                    listed = sorted(f["id"] for f in DO.shown_findings(unit))
                     raise ValidationFailed(
                         f"review resolves unknown finding(s) {', '.join(map(str, unknown))}: name each exactly as the "
-                        f"pack lists it; the open findings are {', '.join(listed) or 'none'}",
+                        f"pack lists it; the findings the pack lists are {', '.join(listed) or 'none'}",
                         unknown=unknown, open_findings=listed)
                 meta["review"] = review
                 meta["evaluated_snapshot"] = inv["snapshot"]

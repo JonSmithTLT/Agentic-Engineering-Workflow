@@ -164,6 +164,40 @@ def test_a_record_under_review_binds_the_review_to_it(tmp_path):
     assert_control_invariants(p)
 
 
+def test_a_record_reviewers_pack_shows_the_earlier_reviews_findings_and_pins_that_review_alone(tmp_path):
+    """The next reviewer of a record is shown the earlier review's findings, a noted one marked not required, and its
+    pack's sources pin, as evidence, exactly the records its text names beside its subject: that review."""
+    import re
+
+    p = sample_project(tmp_path)
+    wid = create_investigation(p, tmp_path, cls=2)
+    p.lead("work", "staff", wid, "--review", "code_reviewer")
+    role, _ = dispatch(p, wid)
+    p.lead("evidence", "ingest", wid, "--evidence", submit_record(role, "discovery_record")["evidence"])
+    p.lead("work", "transition", wid, "--to", "REVIEW_PENDING")
+    rv = p.lead("invoke", "create", wid, "--card", "code_reviewer")
+    bad = Role(p, rv["invocation_token"], Path(rv["observation"]["path"])).submit("review", {
+        "claim": "a fact is unsupported", "review": {"independence": "R1", "disposition": "changes_required",
+                                                    "resolved_findings": [], "findings": [
+            {"id": "F1", "severity": "major", "summary": "cite the line", "required": True},
+            {"id": "F2", "severity": "minor", "summary": "name the module", "required": False}]}})["evidence"]
+    p.lead("review", "ingest", wid, "--evidence", bad)
+    p.lead("work", "transition", wid, "--to", "RUNNING")
+    out = p.lead("work", "redispatch", wid, "--reason", "address the review")
+    rec = submit_record(Role(p, out["invocation_token"], Path(out["observation"]["path"])),
+                        "discovery_record")["evidence"]
+    p.lead("evidence", "ingest", wid, "--evidence", rec)
+    p.lead("work", "transition", wid, "--to", "REVIEW_PENDING")
+    rv = p.lead("invoke", "create", wid, "--card", "code_reviewer")
+    text = (p.root / ".aew" / rv["pack"]["path"]).read_text(encoding="utf-8")
+    pinned = {s["name"].removeprefix("evidence:") for s in rv["pack"]["sources"] if s["name"].startswith("evidence:")}
+    named = {e["id"] for e in evidence.scan(p.root / ".aew", wid)[0]
+             if re.search(rf"`{re.escape(e['id'])}[`#]", text)}
+    assert f"`{bad}#F2` [minor, noted: not required]" in text and f"`{bad}#F1` [major, required]" in text
+    assert pinned == named - {rec} == {bad}  # the record under review is pinned as the pack's subject
+    assert f"subject:{rec}" in {s["name"] for s in rv["pack"]["sources"]}
+
+
 def test_second_active_review_on_the_same_observation_card_is_refused(tmp_path):
     p = sample_project(tmp_path)
     wid = create_investigation(p, tmp_path, cls=2)

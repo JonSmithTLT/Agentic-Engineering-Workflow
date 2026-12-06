@@ -525,7 +525,10 @@ def _launch_contract(p: PackInputs, delivered: set[str]) -> list[str]:
                            "goal-backwards and contract claims are both reported"
                            if p.scope in {"ticket", "observation", "parent"}
                            else "post-integration checks are re-run on the integrated candidate",
-                           "failures are reported with evidence; the Lead decides what happens next"])
+                           "failures are reported with evidence; the Lead decides what happens next",
+                           *(["the review findings listed are context, not claims you verify: one marked noted: not "
+                              "required never fails verification on its own"] if "open-findings" in delivered
+                             else [])])
     return lines
 
 

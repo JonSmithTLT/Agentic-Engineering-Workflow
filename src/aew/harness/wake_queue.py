@@ -509,7 +509,11 @@ class WakeQueue:
                 state = self.state()
                 live = live_runs(state)
                 checked = json.loads(json.dumps(wake))
+                # Checked on a copy, to compare selections only: the held envelope loses nothing, so the queue's own
+                # record of what a check dropped (its count, what it folded, an end it let go) stays as it was.
+                before = json.loads(json.dumps({k: self.doc[k] for k in ("dropped", "folded", "marks")}))
                 self._check(checked, live, {w.run for w in live} | closed_by_aew(state), state)
+                self.doc.update(before)
                 if reasons != self._selection(checked):
                     return False  # keep the immutable uncertain envelope; do not replace it with a new post ID
             # Retry the identical ID, target and bytes, not a newly selected envelope after a timeout.

@@ -218,6 +218,43 @@ def test_loop_and_message_wakes_share_bounded_pinned_recovery_across_restart(w, 
         assert W.read(w.root / ".aew")["loop"]["told"] == poster.attempts[-1][1]
 
 
+def test_re_checking_a_held_uncertain_envelope_records_no_drop(w):
+    """While an envelope whose admission is uncertain is held, each tick re-checks a copy of it only to compare
+    selections; the envelope loses nothing, so ``dropped`` (and what a check folds) is not written however many ticks
+    pass."""
+    from aew.engine import steering as S
+    from aew.harness import steering_loop as L
+
+    poster, now = Poster(), [100.0]
+    with broker(w) as b:
+        def stop(occurrence):
+            value = L.Stop("BLOCKED", "FILES_CONFLICT: held", w.wid)
+            path = w.root / ".aew" / S.LOOP_REL
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"schema": S.LOOP_SCHEMA, "generation": b.generation,
+                "status": "stopped", "mode": "run", "activation": None, "actions": 0,
+                "stop": {"code": value.code, "message": value.message, "subject": value.subject,
+                         "revision": 7, "at": "now", "condition": L.condition_key(value),
+                         "occurrence": occurrence}, "updated_at": "now"}), encoding="utf-8")
+
+        stop(1)
+        poster.failure = "before"
+        q = queue(w, b, poster, clock=lambda: now[0])
+        q.message_source = None
+        with pytest.raises(TimeoutError):
+            q.tick()
+        envelope = json.dumps(W.read(w.root / ".aew")["wake"], sort_keys=True)
+        stop(2)  # the loop moved on: the held envelope's loop reason is stale
+        q = queue(w, b, poster, clock=lambda: now[0])
+        q.message_source = None
+        for _ in range(3):
+            q.tick()
+            doc = W.read(w.root / ".aew")
+            assert (doc["dropped"], doc["folded"]) == (0, {})
+        assert json.dumps(W.read(w.root / ".aew")["wake"], sort_keys=True) == envelope
+        assert len(poster.attempts) == 1
+
+
 @pytest.mark.parametrize("archived", [False, True])
 def test_runless_settled_news_posts_only_verified_bodies_and_never_durable_shown(w, archived):
     mid = reply(w)

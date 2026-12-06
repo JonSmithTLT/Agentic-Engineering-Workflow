@@ -41,6 +41,7 @@ from discovery import rules
 from aew import roles
 from aew.cli.work_commands import NO_INVOCATION_AUTHORITY
 from aew.engine import disposition_ops as DO
+from aew.engine import gates as G
 from aew.engine.context_ops import ContextPacks
 from aew.errors import AEWError, UsageError
 from aew.harness import bridge
@@ -1567,11 +1568,26 @@ def test_a_pack_and_resume_show_each_open_and_noted_finding_but_no_waived_or_res
     assert [f["id"] for f in DO.noted_findings(unit)] == ["EV-9#F2"]
 
 
+def test_a_waived_required_finding_is_never_shown_as_required():
+    """A required finding the Lead waived holds no gate (``gates.open_required_findings``), so no pack or resume tells
+    a worker to fix it."""
+    unit = {"findings": FINDINGS[:2], "waivers": [{"gate": None, "finding": "EV-9#F1", "decision": "D-1"}]}
+    assert G.open_required_findings(unit) == []
+    assert [f["id"] for f in DO.shown_findings(unit)] == ["EV-9#F2"]
+
+
 def test_a_noted_finding_reads_as_not_required_in_the_pack():
     p = dataclasses.replace(inputs("implementer", "ticket", full=False), open_findings=FINDINGS[:2])
     lines = ctx._findings(p)
     assert lines[2] == '- `EV-9#F1` [major, required] "s"'
     assert lines[3] == '- `EV-9#F2` [minor, noted: not required] "n"'
+
+
+@pytest.mark.parametrize("scope", SCOPES["verifier"])
+def test_a_verifier_is_told_a_noted_finding_never_fails_verification_only_where_its_pack_lists_findings(scope):
+    p = dataclasses.replace(inputs("verifier", scope, full=False), open_findings=FINDINGS[:2])
+    listed = "## Open review findings" in ctx.render(p)
+    assert ("never fails verification on its own" in ctx.render(p)) == listed
 
 
 SHOWN = {"check_results": [{"id": "EV-1", "check_id": "unit", "result": "pass", "exit_code": 0, "log": "l"}],

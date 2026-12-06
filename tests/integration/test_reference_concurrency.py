@@ -15,6 +15,7 @@ The planted cases of each rule, with their right, wrong and missing cases, are i
 
 from __future__ import annotations
 
+import functools
 import shutil
 import sys
 from pathlib import Path
@@ -46,11 +47,33 @@ def _tools():
 
 C, CO, CT, W, F = _tools()
 CTX = reference_render.context()
-PROGRAM = F.program_of(CTX)
-BUILT = CO.build(CTX)
-RECORDS = {r.key: r for r in BUILT.records}
+
+
+# Built on first use, not at import: collecting this module, as a `-k` or another file's run does,
+# parses nothing. The program is the render's own, shared through the context.
+def tree_program():
+    return F.program_of(CTX)
+
+
+@functools.cache
+def lock_built():
+    return CO.build(CTX)
+
+
+@functools.cache
+def lock_records():
+    return {r.key: r for r in lock_built().records}
+
+
+def control_lock():
+    return lock_records()["lock:local/control.lock"]
+
+
+def member_keys() -> list[str]:
+    return sorted(k for k in lock_records() if k.startswith("lock-free:"))
+
+
 OPENER_NAMES = ["control_lock"]
-CONTROL = RECORDS["lock:local/control.lock"]
 
 
 # ----------------------------------------------------------------------------------------- the two readers agree
@@ -60,7 +83,7 @@ def test_the_two_readers_find_the_same_lock_calls_in_every_module():
     finds a construction by where its callee was imported from, the token reading by its spelling, so a tree that
     imported ``FileLock`` under another name would show here (the planted alias is the AST's alone, in the unit
     module)."""
-    ast_counts = CO.call_counts(PROGRAM, OPENER_NAMES)
+    ast_counts = CO.call_counts(tree_program(), OPENER_NAMES)
     disagree = {}
     for name, src in CTX.sources().items():
         if dict(ast_counts[name]) != dict(CT.counts(src.text, OPENER_NAMES)):
@@ -72,15 +95,15 @@ def test_the_two_readers_find_the_same_lock_calls_in_every_module():
 
 def test_the_family_found_every_filelock_construction_the_token_reader_counts():
     constructions = sum(CT.counts(src.text, []).get(CO.LOCK[1], 0) for src in CTX.sources().values())
-    sites = CO.lock_sites(PROGRAM, F.Evaluator(PROGRAM))
-    placed = sum(len(r.fact["openers"]) for r in BUILT.records if r.key.startswith("lock:"))
+    sites = CO.lock_sites(tree_program(), F.Evaluator(tree_program()))
+    placed = sum(len(r.fact["openers"]) for r in lock_built().records if r.key.startswith("lock:"))
     assert constructions == len(sites) == placed == 1 + len(KNOWN_LOCKS), (constructions, len(sites), placed)
 
 
 def test_the_live_instances_the_cannot_see_list_names_exist_in_the_tree():
     """Review of #267, C-9: the list names the checkout sync lock (an `O_EXCL` file) and the `threading` locks."""
     queue = CTX.sources()["aew.engine.queue_ops"]
-    assert any(q.endswith("checkout_sync_lock_path") for q in PROGRAM.modules["aew.engine.queue_ops"].funcs)
+    assert any(q.endswith("checkout_sync_lock_path") for q in tree_program().modules["aew.engine.queue_ops"].funcs)
     assert "O_EXCL" in queue.text
     for module in ("aew.dashboard.server", "aew.harness.bridge"):
         text = CTX.sources()[module].text
@@ -96,7 +119,7 @@ def test_the_control_locks_only_opener_is_the_stores_and_its_takers_are_the_func
     The opener is one function, the store's. Its takers are counted twice: from the records, and from the token
     reader's count of the calls of ``control_lock`` per module. And each taker's operation is the one a non-writer is
     refused with when that function is called, so the operation names the report gives are the ones the code uses."""
-    fact = CONTROL.fact
+    fact = control_lock().fact
     assert fact["openers"] == [{"module": "aew.engine.store", "symbol": "ControlStore.control_lock"}]
     assert fact["refused_in_non_writer"] is True and fact["control"] is True
     takers = {(t["module"], t["symbol"]): t["operation"] for t in fact["takers"]}
@@ -157,16 +180,16 @@ KNOWN_LOCKS = {
 
 
 def test_the_locks_are_those_the_code_was_read_to_take():
-    paths = sorted(k.removeprefix("lock:") for k in RECORDS if k.startswith("lock:"))
+    paths = sorted(k.removeprefix("lock:") for k in lock_records() if k.startswith("lock:"))
     assert paths == sorted(["local/control.lock", *KNOWN_LOCKS])
     for path, (module, symbol, takers) in KNOWN_LOCKS.items():
-        fact = RECORDS[f"lock:{path}"].fact
+        fact = lock_records()[f"lock:{path}"].fact
         assert fact["openers"] == [{"module": module, "symbol": symbol}], path
         assert {t["symbol"] for t in fact["takers"]} == takers and all(t["module"] == module for t in fact["takers"])
         assert fact["control"] is False, path
         # Told-ID receipts are broker-owned: the other auxiliary locks have no explicit non-writer guard.
         assert fact["refused_in_non_writer"] is (path == "local/lead/told-messages.lock"), path
-        assert RECORDS[f"lock:{path}"].coverage["label"] == C.LOWER
+        assert lock_records()[f"lock:{path}"].coverage["label"] == C.LOWER
 
 
 def test_the_capability_registers_lock_is_its_stores_own_and_a_second_taker_waits_its_timeout(tmp_path, monkeypatch):
@@ -175,7 +198,7 @@ def test_the_capability_registers_lock_is_its_stores_own_and_a_second_taker_wait
     takes it too, to record what its sandbox found (CAP-1 PR 2), with the short wait."""
     from aew.capability import store
 
-    fact = RECORDS["lock:unplaced:aew.capability.store:locked"].fact
+    fact = lock_records()["lock:unplaced:aew.capability.store:locked"].fact
     assert fact["timeout"] == "RECORD_WAIT_S if short else LOCK_TIMEOUT_S"
     assert {e for t in fact["takers"] for e in t["entry_points"]} == {"aew", "aew.harness.supervisor"}
     assert sum(CT.counts(src.text, []).get(CO.LOCK[1], 0) for name, src in CTX.sources().items()
@@ -191,15 +214,14 @@ def test_the_capability_registers_lock_is_its_stores_own_and_a_second_taker_wait
 
 
 def test_the_dashboards_lock_is_taken_only_from_the_dashboard_server_and_the_control_lock_only_in_a_writer():
-    dashboard = RECORDS["lock:local/dashboard/endpoint.lock"].fact["takers"]
+    dashboard = lock_records()["lock:local/dashboard/endpoint.lock"].fact["takers"]
     assert {e for t in dashboard for e in t["entry_points"]} == {"aew dashboard serve"}
-    for t in CONTROL.fact["takers"]:
+    for t in control_lock().fact["takers"]:
         assert "store_writer" in t["entry_kinds"], t
 
 
 # --------------------------------------------------------------------------------- the members, run with the lock held
 
-MEMBER_KEYS = sorted(k for k in RECORDS if k.startswith("lock-free:"))
 STATIC_ONLY = {
     "aew.engine.log_compact:build_segment": "needs a log of a whole segment (SEGMENT_SIZE revisions) to run",
     "aew.engine.log_compact:verify_against_unsealed": "needs a sealed segment beside its unsealed files to run",
@@ -207,13 +229,13 @@ STATIC_ONLY = {
 
 
 def test_the_members_are_the_ten_the_code_says_work_without_the_control_lock_and_each_takes_no_lock():
-    assert [k.removeprefix("lock-free:") for k in MEMBER_KEYS] == sorted([
+    assert [k.removeprefix("lock-free:") for k in member_keys()] == sorted([
         "aew.engine.configuration:read_committed", "aew.engine.log_compact:_unlink",
         "aew.engine.log_compact:build_segment", "aew.engine.log_compact:verify_against_unsealed",
         "aew.engine.outbox:LogView", "aew.engine.outbox:bump_wake", "aew.engine.outbox:read_transitions",
         "aew.engine.outbox:wait_for", "aew.engine.outbox:wake_mark", "aew.engine.store:ControlStore.read_committed"])
-    assert [k for k in MEMBER_KEYS if not RECORDS[k].fact["takes_no_lock"]] == []
-    silent = [k.removeprefix("lock-free:") for k in MEMBER_KEYS if not RECORDS[k].fact["says"]]
+    assert [k for k in member_keys() if not lock_records()[k].fact["takes_no_lock"]] == []
+    silent = [k.removeprefix("lock-free:") for k in member_keys() if not lock_records()[k].fact["says"]]
     assert silent == ["aew.engine.outbox:bump_wake", "aew.engine.outbox:wait_for", "aew.engine.outbox:wake_mark"], (
         "the code says in words that it needs no lock for each member but the wake mark's three, which are listed "
         "because the wake signal is advisory (outbox D4) and `takes_no_lock` is the call graph's finding")
@@ -260,13 +282,13 @@ def test_each_member_a_test_can_run_works_while_another_holder_has_the_control_l
     assert not scrap.exists()
     assert ran["aew.engine.outbox:wait_for"] == "seen" and ran["aew.engine.log_compact:_unlink"] is True
     assert all(v is not None for v in ran.values()) and ran["aew.engine.outbox:bump_wake"] is True
-    members = {k.removeprefix("lock-free:") for k in MEMBER_KEYS}
+    members = {k.removeprefix("lock-free:") for k in member_keys()}
     assert {*ran, *STATIC_ONLY} == members, "a member neither run nor excused"
 
 
 def test_a_member_a_test_cannot_run_is_one_the_family_lists_with_the_reason_it_is_only_read():
     assert all(reason for reason in STATIC_ONLY.values())
-    names = {k.removeprefix("lock-free:") for k in MEMBER_KEYS}
+    names = {k.removeprefix("lock-free:") for k in member_keys()}
     assert set(STATIC_ONLY) <= names
 
 
@@ -297,7 +319,7 @@ def test_a_lock_planted_in_a_copy_of_the_tree_is_a_record_with_its_taker(tmp_pat
     fact = records["lock:local/planted.lock"].fact
     assert fact["openers"] == [{"module": "aew.planted", "symbol": "planted"}] and fact["timeout"] == "1.0"
     assert [(t["module"], t["symbol"]) for t in fact["takers"]] == [("aew.planted", "planted")]
-    assert set(records) == {*RECORDS, "lock:local/planted.lock"}
+    assert set(records) == {*lock_records(), "lock:local/planted.lock"}
 
 
 def test_a_second_opener_of_the_control_lock_planted_in_a_copy_of_the_tree_is_refused(tmp_path):
@@ -311,4 +333,4 @@ def test_a_caller_of_the_control_lock_planted_in_a_copy_of_the_tree_is_one_more_
               .fact["takers"]}
     planted = takers[("aew.planted", "planted_caller")]
     assert planted["operation"] == "planted operation" and planted["entry_points"] == []
-    assert len(takers) == len(CONTROL.fact["takers"]) + 1
+    assert len(takers) == len(control_lock().fact["takers"]) + 1

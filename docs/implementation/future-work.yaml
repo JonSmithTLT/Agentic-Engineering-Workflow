@@ -130,10 +130,10 @@ sections:
     | 18 | closed: E127 | Delivering the first four skills, labelled unevaluated, and `optional_skills` on the card, closed by #342 |
     | 19 | closed: E130 | What the Lead is told points at its typed tools and cannot go stale, closed by #331 |
     | 20 | closed: E139 | Worker packs made true, each finding with a guard, closed by #333 (its review's follow-ons are E198) |
-    | 21 | E140 | Enforcing the discovery layer's O-CMD and O-SECRET, in three PRs: the tooling merged as #332, the rules as #335, and the flip as #502 (O-SECRET) and #555 (O-CMD); what is left is the first runs on the flipped base |
+    | 21 | closed: E140 | Enforcing the discovery layer's O-CMD and O-SECRET, closed by #332, #335, #502 and #555, with the nightly on the flipped base and #562's close |
     | 22 | closed: E143 | The relay route's model-family check and its follow-on (one allowlist function, row 1's list and the check on the status line), closed by #338 and #339 |
     | 23 | closed: E142 | Serving `security-review` and `c-review`, after E127, closed by #457 |
-    | 24 | E136 | Serving the other eleven skills, batched, after E142 (unfrozen by the operator, 2026-11-11) |
+    | 24 | closed: E136 | Serving the other eleven skills, batched, after E142, closed by #557, #574, #611, #619 and #643 |
     | 25 | closed: E137 | A publish that stops stale after its first commit, and the stranded stages like it, closed by #437 |
     | 26 | closed: E156 | Refuse a launch with no provider key, close the Lead's OpenCode provider, and Lead permission tightening, closed by #340 |
     | 27 | closed: E157 | `report_write`, its separate store and explicit CLI read. The dashboard goes to the frontend build |
@@ -2409,34 +2409,6 @@ sections:
     When: '**Evaluation**, before anything beyond the personal alpha, since qualification is owed then for every skill served'
     Notes: 'Filed by the Lead. Earlier result: no detectable benefit on Sonnet and Haiku at about 1.5 times the cost, on
       cases that did not discriminate. E127''s `loaded` record gives a lower bound on load cost'
-
-  - '#': E136
-    Work: 'Serve the other eleven candidate skills from AEW''s install, unevaluated, alpha only and labelled: `agent-security-review`,
-      `security-control-validation`, `codebase-investigation`, `debugging-root-cause-analysis`, `test-design`, `engineering-planning`,
-      `requirements-clarification`, `empirical-evaluation`, `ci-evidence-triage`, `mechanical-enumeration`, `technical-writing`.
-      Each goes on the cards it fits as `optional_skills`, in explicit re-hash PRs that can be batched as each clears the
-      checks. Fit includes one foundational skill, in `skills:`, for each role whose job has a method, its cost measured
-      since it loads in every run of that card; and `python-development` and `c-development` as `optional_skills` on `code_reviewer`,
-      with the `c_reviewer` card kept as it is'
-    Source: 'The operator, 2026-11-04: "Yes, serve them"; the designer''s decisions of 2026-11-04, section 4; the designer''s
-      decision of 2026-11-06, the Lead''s skills and MCP servers, and documents and branch reviews as work (v2), the Lead''s
-      two items'
-    When: '**Now.** Item 24 of the Now list, after E142. Unfrozen by the operator, 2026-11-11: "yes serve the skills"; about
-      three batched PRs, each with the per-skill public-text check'
-    Notes: Filed by the Lead. Fit is the Lead's reading, judged in each PR's review. `frontend-design` and `delegation-handoffs`
-      have no card that can reach them and wait. That these PRs do not gate first use is the designer's reading
-
-  - '#': E140
-    Work: 'Enforce the discovery layer''s O-CMD and O-SECRET, in three PRs: the tooling (stale keys judged on completeness,
-      a readable failure, safe removal, a lowered mode counted as growth), then the rules'' precision and the text they
-      fire on, then the flip, after `main` and a nightly show neither rule in new or stale'
-    Source: 'The operator, 2026-11-04: "enforce those two"; a measurement over 22 full-tier runs, where the flip alone turned
-      every PR and `main` red'
-    When: '**Now.** Item 21 of the Now list. The tooling merged as #332 (`abfa0727`), the rules as #335 (`a16f8a60`), and
-      the flip of both rules is in (O-SECRET on 2026-11-19, O-CMD after its triage). What is left: each pull request open
-      at the flip runs once on the flipped base before it merges, and the first nightly on the flipped base'
-    Notes: Filed by the Lead, and already being built. After the merge, each open PR needs a run on the flipped base before
-      it merges. `aew-reviewer` reviews each
 
   - '#': E141
     Work: 'Follow-ons to E140: which text the discovery layer scans (the worker preamble, role cards, MCP text and `readable.py`
@@ -6338,6 +6310,14 @@ sections:
       report is a `PUBLISH` decision. The states still without an offered exit are pinned in `DEAD_ENDS` in `tests/integration/test_every_state_has_an_exit.py`,
       a list that may only shrink (the row''s note of 2026-11-08); the Lead''s exits are E233''s'
 
+  - '#': E136
+    Was: Serve the other eleven candidate skills from AEW's install, unevaluated, alpha only and labelled, on the cards
+      they fit
+    Closed: '2026-12-06'
+    By: 'The batches #557, #574, #611 and #619 (public text #563 and #642), and #643''s delivery of the reviewed security
+      candidates; the row''s note of 2026-11-27 records the requested deliveries complete. What is left lives on its own
+      rows: E395 (the frontend card), E135 (qualification) and E161 (the Lead''s live follow-up)'
+
   - '#': E137
     Was: '`integration_publish` can stop STALE_REVISION after its first commit, when another commit lands before it finishes.
       The ref does not move, but the Ticket stays `publishing`, a second publish is refused with a misleading reason, typed
@@ -6366,6 +6346,14 @@ sections:
     Closed: '2026-11-06'
     By: '#333 (`c4874f7b`). P6 is met by E127''s system text. Its review''s M4 and `_input_summaries` follow-on, in this
       row''s note of 2026-11-06, are E198. The notes on what the Lead is told that were owed here are on E162'
+
+  - '#': E140
+    Was: 'Enforce the discovery layer''s O-CMD and O-SECRET, in three PRs: the tooling, the rules'' precision, then the
+      flip'
+    Closed: '2026-12-06'
+    By: 'The tooling #332, the rules #335, O-SECRET''s flip #502 and O-CMD''s #555; the last condition met: the nightly
+      45698876718 on the flipped base decided neither rule new or stale, and #562, the one pull request open at the flip
+      that had not run on it, closed on 2026-11-28 (its last run, on `8ebd6af3`, was green after the flip)'
 
   - '#': E142
     Was: Serve `security-review` and `c-review`, the two skills the role cards already request. They need no card change,

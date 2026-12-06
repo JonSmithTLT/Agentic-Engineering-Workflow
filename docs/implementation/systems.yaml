@@ -1404,10 +1404,6 @@ systems:
     gaps closed. The other four rules stay in shadow until the operator decides. No product surface: it is done when CI
     fails on a new violation of an enforced rule.'
   remaining:
-  - slice: 'E140''s last condition after the O-CMD flip: each pull request open at the flip runs once on the flipped base
-      before it merges, and the first nightly on the flipped base shows neither rule new or stale'
-    row: E140
-    estimate: no PR (the runs themselves)
   - slice: 'E141: scan the worker preamble, role cards, MCP text and readable.py, and judge a bare command named in a sentence'
     row: E141
     estimate: 1-2 PRs (estimate, census)

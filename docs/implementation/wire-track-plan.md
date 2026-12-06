@@ -31,7 +31,7 @@
     LBS (the Lead base read-only on the checkout's source);
   - A-62 (O-01 0.10) and A-63 (O-01 0.11). **The wire target is O-01 0.11** (A-63, "the current selected command
     wire"). New command work, the re-vendor and the batched reinstall target 0.11, never 0.10 alone.
-  - **Until F8's cut-over, the operator's decision of 2026-12-06 that the Lead accepts Ticket plans before F8 (a UAT fix on main, not a wire-track PR; not register row U7) applies** (the Ticket-plan decision below; an interim delegation, and A-60's
+  - **Until F8's cut-over, the operator's decision of 2026-12-06 that the Lead accepts Ticket plans before F8 (a UAT fix on main, not a wire-track PR; not register row U7) applies** (an interim delegation, and A-60's
     text is unchanged): the Lead accepts Ticket plans with no per-Ticket confirmation, and the operator sees a summary in chat.
     Story and Epic plans, and Ticket plans with a hard trigger, keep `aew operator confirm plan`.
   - The positions' own Status lines ("proposed, revision N") predate adoption. Builders cite them as "A-NN, adopted
@@ -336,9 +336,10 @@ it. No lift is recorded.
  SLICE 1 (V-01 fixes): [E374] [E378] [E380] [E373 + E163 withdrawn]
  WAVE 1 (exception)                                   =LIFT=   CUT-OVERS
  [W0] [A1] + [F1] + [E181-R1] ------------------------> [A2] -> [A3 + enum bytes + KeyStore current = one reinstall]
- [F1] [F2] [F3, after F1] ------------------------------------------------------------> [A4 = E356] <- [A3]
+ [F1] [F3, after F1] ---> [A4 = E356, after A3, E393, STG-37's version set and the web developer]
+ [F2] -> [C3]
  [B1a] ---------------------------------------------> [B2, after A2 and A3] => step 13 (with F2)
- [D1] ----------------------------------------------> [D2: setup issuance] -> [C2] -> [C3, after B2 and F2] => step 12
+ [D1] ----------------------------------------------> [D2: setup issuance, after A2] -> [C2] -> [C3, after B2 and F2] => step 12
  [C1a] --------------------------------------------------------------------^
  [E181-R1] + [F3] -----------------------------------> [R2 reads] -> [R3 = E393] -> A4   (at the accessor's version)
  STG-26 PR1 -> PR2 (+ the operator's root acts on the qualified host) -> PR3 -> PR4 (+ LBS-03's cases)
@@ -358,8 +359,8 @@ Every action PR above (E381, E382, E390, E391, E392, E383) waits on A2 and the l
 E382, E390, E383) also on A3.
 
 **The critical path to the strict gate** (V1, V2 and V4 green). V1's steps 3 to 8 all need their actions landed
-(`tests/helpers/vertical/oracle.py:102-113`), and V2 and V4 inherit V1 (`INHERITS`, `:134`). Items 3 to 6 are parallel
-chains after item 2:
+(`tests/helpers/vertical/oracle.py:102-114`), and V2 and V4 inherit V1 (`INHERITS`, `:134`). Items 3 to 5 are parallel
+chains after item 2; item 6 waits on 3 and 5:
 0. Slice 1;
 1. wave 1's approved eight (none started);
 2. the freeze lift, then A2 and A3 (the route and G3 on 0.11). STG-26's four PRs with the operator's acts on the
@@ -391,7 +392,7 @@ One builder per lane. A file under "shared" is merged by risks R1 to R6 and R13.
 | **S. Slice 1** | E374, E378, E380, E373 | per WD §C | `v01-burn-down.md` | nothing |
 | **A. Wire core** | A1, A2; then A3, A4 | `src/aew/o01/**` except `src/aew/o01/owners/<owner>.py`, which lanes B, C and D own; `tools/reference_families/o01_*.py`; `tests/unit/test_o01_*.py`, `tests/integration/test_o01_route.py`; from A3, `g3/aew_g3/wire.py`, `g3/aew_g3/keys.py` (`current`), `src/aew/g3client.py`, `src/aew/stg02/wire.py`, the retirement of `g3_overlay.py` and `overlay/`, the deletions in §3.2 A4 | `pyproject.toml`, `src/aew/process_kind.py`, `docs/reference/*`, the hosts' ADR | nothing (A1); A1, F1, E181-R1 (the hosts' ADR) (A2); the lift, A2, the enum bytes (A3); A3, F1, F3, E393, STG-37's version set, `web/` (A4) |
 | **B. R-01 steering** | B1a; then B2 | `steering.py` (B1a adds functions only), `src/aew/o01/owners/r01_steering.py`, `tests/unit/test_steering_generation_record.py`; B2 also WD A6's readers (`api.py`, `presentation.py`, `errors.py`, `surface/contract.py`) and `g3_adapter.py` | `control.schema.json` (`steering`), `execution.schema.json` (B2), `invariants.py`, `docs/reference/*`, `surface-map.yaml` (B2) | nothing (B1a); the lift, B1a, A2, A3 (B2) |
-| **C. IF-13 settings** | C1a; then C2, C3; E1 after V-01 | `engine/if13.py`, `policy/setting_types.py`, `schemas/profile-revision.schema.json`, `tests/unit/test_if13*.py`; C2 `o01/owners/if13.py`, `operator_adopt.py`; C3 `settings_change.py`, `cli/settings_commands.py` | `schemas/__init__.py`, `control.schema.json` (if control state), `invariants.py`; C2 also `config_paths.py`, `configuration.py`, `engine/base.py`, `api.py`, `policy/execution.py`; reads `harness/containment/routes.py` (`feature/post-uat`); C3 also `lead_broker.py`, `surface-map.yaml` | nothing (C1a); the lift, C1a, A2, D2 (C2); C2, F2, B2 (C3); C2, STG-26 PR 2, V-01 (E1) |
+| **C. IF-13 settings** | C1a; then C2, C3; E1 after V-01; E2 after A3 | `engine/if13.py`, `policy/setting_types.py`, `schemas/profile-revision.schema.json`, `tests/unit/test_if13*.py`; C2 `o01/owners/if13.py`, `operator_adopt.py`; C3 `settings_change.py`, `cli/settings_commands.py` | `schemas/__init__.py`, `control.schema.json` (if control state), `invariants.py`; C2 also `config_paths.py`, `configuration.py`, `engine/base.py`, `api.py`, `policy/execution.py`; reads `harness/containment/routes.py` (`feature/post-uat`); C3 also `lead_broker.py`, `surface-map.yaml` | nothing (C1a); the lift, C1a, A2, D2 (C2); C2, F2, B2 (C3); C2, STG-26 PR 2, V-01 (E1); A3 (E2) |
 | **D. Issuer** | D1; then D2 | `policy/issuer.py`, `schemas/standing-policy.schema.json`, `tests/unit/test_issuer*.py`; D2 `o01/owners/issuer.py` | `schemas/__init__.py`, `invariants.py`; D2 also `policy/execution.py`, `harness/usage.py`, `harness/usage_live.py` (read), `api.py` | nothing (D1); the lift, D1, A2 (D2) |
 | **E. D-01 reads** | R1; then R2, R3; STG-37's re-vendor and version set, its reads and the capability-status readers | `src/aew/d01/**`, `tests/unit/test_d01_*.py`, `tests/integration/test_d01_*.py` | `dashboard/server.py` (the switch only), `process_kind.py`, the hosts' ADR | nothing (R1); R1, F3, the lift (R2); R2 (R3) |
 | **F. Vertical instrument** | F1, F2, F3 (one builder: F1, then F2, then F3) | `tests/helpers/vertical/*`, `tests/acceptance/test_vertical_path.py` | `v01-burn-down.md`; never `vertical-uat.md` | nothing (F1, F2); F1 (F3) |

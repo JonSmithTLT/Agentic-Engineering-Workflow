@@ -656,16 +656,15 @@ class ProviderRelay(Service):
     none to give); ``proxy`` is the operator's HTTP proxy, if any. ``tls`` is the upstream's context: a provider's
     client certificate's (``client_cert.context``, with ``client`` the files it was read from, for the answers on a
     failed handshake), else the system's default verifying context, built once per process (:func:`_tls_context`);
-    tests give their own. ``connect`` is a seam for
-    tests (a plain connect to the upstream's name). ``record`` takes each request's entry (see the module's "The
-    record"), with ``route`` (the provider) and ``login`` (``key``, ``oauth`` or ``none``) in it; a record that fails
-    is counted (``record_failed``) and never fails the request. ``operations`` are the operations the operator's
-    adopted policy adds for this provider (:func:`listed_operations`'s entries); the relay forwards no other.
-    ``body_fields`` are the model-call body fields it opts in for this provider (:func:`opted_body_fields`'s entries);
-    the relay refuses a model call whose body uses any other of :func:`body_fields`. ``max_body``, ``max_held``,
-    ``max_active`` and ``stream_timeout`` are the relay's bounds (:data:`MAX_BODY`, :data:`MAX_HELD`,
-    :data:`MAX_ACTIVE`, :data:`STREAM_TIMEOUT`), the host's to set; ``policy_sha256`` is the sha256 of the execution
-    policy the relay was started from, for its record."""
+    tests give their own. ``connect`` is a seam for tests (a plain connect to the upstream's name). ``record`` takes
+    each request's entry (see the module's "The record"), with ``route`` (the provider) and ``login`` (``key``,
+    ``oauth`` or ``none``) in it; a record that fails is counted (``record_failed``) and never fails the request.
+    ``operations`` are the operations the operator's adopted policy adds for this provider (:func:`listed_operations`'s
+    entries); the relay forwards no other. ``body_fields`` are the model-call body fields it opts in for this provider
+    (:func:`opted_body_fields`'s entries); the relay refuses a model call whose body uses any other of
+    :func:`body_fields`. ``max_body``, ``max_held``, ``max_active`` and ``stream_timeout`` are the relay's bounds
+    (:data:`MAX_BODY`, :data:`MAX_HELD`, :data:`MAX_ACTIVE`, :data:`STREAM_TIMEOUT`), the host's to set;
+    ``policy_sha256`` is the sha256 of the execution policy the relay was started from, for its record."""
 
     name = "aew-relay"
 
@@ -1668,7 +1667,8 @@ def _tls_refused(exc: ssl.SSLError, upstream: Upstream, client: ClientCert | Non
     reaches the sandbox, so it names the policy field and the CA file, never the certificate's or the key's path."""
     if isinstance(exc, ssl.SSLCertVerificationError):
         trust = (f"the CA file {client.ca} ({client.field('ca')}): if the provider's CA changed, put the new one there "
-                 "and start the run again") if client else "the system's trusted CAs"
+                 "and start the run again") if client else ("the system's trusted CAs (read when the run starts: after "
+                                                            "changing them, start the run again)")
         return _Refused(502, "upstream_untrusted", f"the provider relay does not trust {upstream.url}'s certificate "
                         f"({exc.verify_message}): it checks it against {trust}")
     if exc.reason in _CERT_ALERTS:

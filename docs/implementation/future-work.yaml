@@ -6943,8 +6943,8 @@ sections:
     Was: An evidence record whose body held a lone carriage return was accepted at `submit` and then failed its seal on
       every read, refusing later `evidence ingest` and `work accept` on its unit
     Closed: '2026-12-06'
-    By: 'Closed by this branch: `knowledge.evidence.seal` stores the body''s line breaks as line feeds before sealing it
-      (E399''s note of 2026-12-06)'
+    By: 'Closed by #701: `knowledge.evidence.seal` stores the body''s line breaks as line feeds before sealing it (E399''s
+      note of 2026-12-06)'
 
   - '#': F1
     Was: Hot and cold control state (archival of terminal records)

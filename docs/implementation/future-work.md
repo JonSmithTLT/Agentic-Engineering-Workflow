@@ -5528,7 +5528,7 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 **Closed:** 2026-12-06
 
-**By:** Closed by this branch: `knowledge.evidence.seal` stores the body's line breaks as line feeds before sealing it (E399's note of 2026-12-06)
+**By:** Closed by #701: `knowledge.evidence.seal` stores the body's line breaks as line feeds before sealing it (E399's note of 2026-12-06)
 
 *Later notes: `notes.d/E399/`, oldest first (`python tools/register.py show E399`).*
 

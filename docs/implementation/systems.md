@@ -406,15 +406,15 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 ## Not counted
 
-**Members:** 19 — SYS-12, SYS-01, SYS-03, SYS-11, SYS-14, SYS-15, SYS-16, SYS-18, SYS-21, SYS-23, SYS-25, SYS-26, SYS-27, SYS-28, SYS-35, SYS-36, SYS-49, SYS-50, SYS-52
-
-**SYS-12 — Discovery layer, D2 (output and text rules):** freeze
+**Members:** 19 — SYS-01, SYS-03, SYS-11, SYS-12, SYS-14, SYS-15, SYS-16, SYS-18, SYS-21, SYS-23, SYS-25, SYS-26, SYS-27, SYS-28, SYS-35, SYS-36, SYS-49, SYS-50, SYS-52
 
 **SYS-01 — Evaluation instrument (F19, M4-H):** freeze
 
 **SYS-03 — Read-only operator dashboard (server side):** keep
 
 **SYS-11 — Run cost and usage ledger (with live usage meter):** freeze
+
+**SYS-12 — Discovery layer, D2 (output and text rules):** freeze
 
 **SYS-14 — Knowledge system (Arm B raw-history search; M6b capture, admission and recall):** freeze
 

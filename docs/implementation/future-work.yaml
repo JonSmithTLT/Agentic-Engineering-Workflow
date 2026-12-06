@@ -130,7 +130,7 @@ sections:
     | 18 | closed: E127 | Delivering the first four skills, labelled unevaluated, and `optional_skills` on the card, closed by #342 |
     | 19 | closed: E130 | What the Lead is told points at its typed tools and cannot go stale, closed by #331 |
     | 20 | closed: E139 | Worker packs made true, each finding with a guard, closed by #333 (its review's follow-ons are E198) |
-    | 21 | closed: E140 | Enforcing the discovery layer's O-CMD and O-SECRET, closed by #332, #335, #502 and #555, with the nightly on the flipped base and #562's close |
+    | 21 | closed: E140 | Enforcing the discovery layer's O-CMD and O-SECRET, closed by #332, #335, #502 and #555, with the nightly and #562's run on the flipped base |
     | 22 | closed: E143 | The relay route's model-family check and its follow-on (one allowlist function, row 1's list and the check on the status line), closed by #338 and #339 |
     | 23 | closed: E142 | Serving `security-review` and `c-review`, after E127, closed by #457 |
     | 24 | closed: E136 | Serving the other eleven skills, batched, after E142, closed by #557, #574, #611, #619 and #643 |
@@ -6352,8 +6352,8 @@ sections:
       flip'
     Closed: '2026-12-06'
     By: 'The tooling #332, the rules #335, O-SECRET''s flip #502 and O-CMD''s #555; the last condition met: the nightly
-      45698876718 on the flipped base decided neither rule new or stale, and #562, the one pull request open at the flip
-      that had not run on it, closed on 2026-11-28 (its last run, on `8ebd6af3`, was green after the flip)'
+      45698876718 on the flipped base decided neither rule new or stale, and #562, the last pull request open at the flip,
+      ran on the flipped base (run 46093518359 at `8ebd6af3`, green) and merged on 2026-11-28'
 
   - '#': E142
     Was: Serve `security-review` and `c-review`, the two skills the role cards already request. They need no card change,

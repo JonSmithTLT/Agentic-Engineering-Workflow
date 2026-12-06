@@ -1420,22 +1420,22 @@ systems:
   recommendation: freeze
   who: operator (E140, 2026-11-04; 2026-11-19), every rule's mode; the Lead builds each flip
   reason: 'The operator''s order is on the record: "enforce those two" (docs/implementation/future-work.yaml (row E140,
-    at c11a61ea)). E140 PR 2 has merged, so only the flip is left of E140. It has no product surface and no reference record
+    at c11a61ea)). E140 closed on 2026-12-06 with both flips in. It has no product surface and no reference record
     (test tooling), so wired and as_built are empty. Some failures already hold in shadow: allow-list growth, a lowered
     mode without the operator-merge label, and a capture error.'
   evidence:
-  - 'state: O-SECRET enforces from 2026-11-19 and O-CMD follows with E140''s remaining slice; board_state stays built_off
-    until that flip, so the state moves once'
-  - 'tests/helpers/discovery/modes.py:18-25: O-SECRET enforce (:23), the other five shadow; :1-8 a mode changes only by the
-    operator''s decision'
+  - 'state: O-SECRET enforces from 2026-11-19 and O-CMD from its flip after its triage (2026-11-25); board_state still reads built_off,
+    which E141''s note of 2026-12-06 leaves for the Lead to reconsider'
+  - 'tests/helpers/discovery/modes.py:18-25: O-CMD (:20) and O-SECRET (:23) enforce, the other four shadow; :1-8 a mode
+    changes only by the operator''s decision'
   - 'tools/ci/discovery_ratchet.py:1-25: what fails in every mode (list growth, a lowered mode, capture errors) and what
     fails only in enforce'
   - '.github/workflows/ci.yml, the `assurance` job''s step "D2: no new violation of an enforced output rule, and the
     allow-list only shrinks": the ratchet on every run; .github/workflows/discovery.yml:3-7: the static-text
     lane, collected by no required job'
   - 'tests/conftest.py:27,38,49: the capture plugin'
-  - 'tests/helpers/discovery/allowed.yaml:199-217: 18 O-CMD keys, after the triage removed the 10 that nine full-tier
-    main runs no longer observed; no O-SECRET section (was 55 and 4 at 5625b8e1)'
+  - 'tests/helpers/discovery/allowed.yaml: no O-CMD and no O-SECRET key since O-CMD''s flip removed its last 18 (was 55 and
+    4 at 5625b8e1)'
   - docs/implementation/future-work.yaml (row E140, at c11a61ea) (E140); its Notes still say the tooling is open, which
     merged as abfa0727 (stale, BOARD v2 §6); row E141; the Now list names E140
   - 'docs/implementation/future-work.yaml (row F47.6, at c11a61ea): F47.6 closed 2026-10-24, held in HOLD-02; :375 lists

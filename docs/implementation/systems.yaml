@@ -1411,9 +1411,6 @@ systems:
   - slice: 'E141: scan the worker preamble, role cards, MCP text and readable.py, and judge a bare command named in a sentence'
     row: E141
     estimate: 1-2 PRs (estimate, census)
-  - slice: O-SECRET's one canonical prohibition (D2's canonical form), with E155's hand path and E119 §1's wording (designer-decisions-2026-11-06-d2-o-secret-canonical-prohibition.md)
-    row: E169
-    estimate: 1 PR (estimate)
   decision: 'decided: frozen whole by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md),
     item 6 (stays in shadow); then O-SECRET enforced alone and the D2 machinery kept, on the operator''s decisions: E140
     (2026-11-04, "enforce those two") and 2026-11-19 (triage the discovery rules once, then switch them on). The nightly

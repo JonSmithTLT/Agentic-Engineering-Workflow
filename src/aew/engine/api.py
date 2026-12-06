@@ -547,12 +547,16 @@ class ProjectAdmin:
                     f"unconfigured checks {unconfigured}: gates requiring them stay blocked")
             else:
                 add("checks-configured", "PASS", "all declared checks configured")
+        except Exception as exc:  # report, never crash
+            checks_policy = None
+            add("checks-configured", "FAIL", f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
+        try:
             cap = mutating_cap(self.k.policy("gates"))
             add("mutating-concurrency", "PASS",
                 f"{cap}: up to {cap} mutating Ticket(s) hold a live workspace at once, each in its own worktree; "
                 "integration stays serialized (gates.yaml mutating_concurrency)")
-        except Exception:  # noqa: S110 (the policy checks above already reported an unreadable policy)
-            pass
+        except Exception as exc:  # report, never crash
+            add("mutating-concurrency", "FAIL", f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
         if checks_policy is not None:  # the project's CI declaration, in a guard of its own: its error is reported
             try:
                 declaration = declaration_pin["declaration"] if declaration_pin else {}
@@ -605,7 +609,7 @@ class Engine:
         # Coordination messages (F9-A): recording commits nothing; sealing joins the finalizers and the direct paths.
         self._coordination = coordination = Coordination(k, archive=archive)
         self._units = units = WorkUnits(k, hooks=hooks, guards=guards, archive=archive)
-        self._requirement_intake = RequirementIntake(k)
+        self._requirement_intake = RequirementIntake(k, archive=archive)
         self._history = history = HistoryCommands(k, units=units, archive=archive, coordination=coordination)
         self._roles = roles = Roles(k, units=units)
         self._invocations = invocations = Invocations(k, roles=roles, coordination=coordination)

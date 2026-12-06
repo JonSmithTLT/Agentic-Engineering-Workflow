@@ -68,7 +68,7 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 34 | closed: E167 | The `technical_writer` card, and `technical-writing` on `code_reviewer`, with E136's batches, closed by #611 |
 | 35 | E170 | A command that prints a record's text as written |
 | 36 | E168 | A review of any branch or ref, with `branch_reviewer` |
-| 37 | E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept |
+| 37 | closed: E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept, closed by #700 |
 | 38 | closed: E171 | The tool-consent prompt, CAP-1's follow-on, with `aew capability fetch`, closed by #343 |
 | 39 | closed: E182 | The systems generator: `systems.yaml` and its check (PR 1), then the rendered board (PR 2), then state read from the code with the N = 12 check (PR 3), closed by #346, #415, #421 and #430 |
 | 40 | E175 | Lead-worker messaging, placed by the operator (2026-11-10): MS3 (E131, closed by #422), MS4+MS6, MS5, then MS5b with default-on |
@@ -1762,18 +1762,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E154/`, oldest first (`python tools/register.py show E154`).*
 
-### E155
-
-**Work:** `docs/guides/quickstart.md`'s hand-driven path tells the operator to give an implementer its credential, while `cli/credentials.py` tells them to keep it out of any agent's reach. Decide which holds, then make both say it
-
-**Source:** Found while making packs true, 2026-11-04
-
-**When:** **Now.** Item 37 of the Now list, carried by E169
-
-**Notes:** Filed by the Lead
-
-*Later notes: `notes.d/E155/`, oldest first (`python tools/register.py show E155`).*
-
 ### E158
 
 **Work:** The consult: one typed tool, `consult`, spawns a non-mutating card (investigator, researcher, planner, and `branch_reviewer` once built) on a question in one call. AEW creates a non-mutating Ticket with `mode: consult` at class 0, writes and accepts its plan, dispatches, and returns the Ticket and run ids at once. Its own gate path in the gates policy holds no assurance gate (no plan assessment, review or verification); the engine gate `execute_record`, which every non-mutating class carries, stays. The Lead's explicit read, `consult_show`, returns the body framed as data, does the ingest, and completes the consult in that call where the guard allows (A-58 `CL-R03`); the wake carries only fields the engine sets, in both deliveries. A consult's record is refused by `consumes`, proves no other unit's obligation, stays out of packs and derived knowledge, and is cited by any plan that draws on it. Steps and deadline are always bounded, from the profile or the consult policy, with measured defaults whose source is stated in the code; the Lead may ask for less, never more. Two PRs: the mode, gate path, tool, `consult_show` with the ingest, and the wake; then the bounds and allow-list, the isolation tests, `resume`'s list of unread records and the Lead's text
@@ -1893,18 +1881,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 **Notes:** Filed by the Lead. One to two PRs, the designer's reading. The review is retrieved as E170 prints it
 
 *Later notes: `notes.d/E168/`, oldest first (`python tools/register.py show E168`).*
-
-### E169
-
-**Work:** O-SECRET reads one canonical prohibition and stops parsing negation: "Never", one ask verb or two joined by "or", up to three words, the credential, then an ending from a closed list or none, at a sentence start, with code spans opaque and wrapped markdown lines joined. The negation constants and functions go, with their limits and tests, and the ablation and corpus scripts are rewritten; literal and unmasked values get no excuse. The non-ask guards and the safe path stay. The PR counts what the check flags on `main` and rewords each to the form or the safe path, naming any residual. With it, E155: the hand path stays, each role's block reading `AEW_INVOCATION_TOKEN` in the per-session hidden-input form and unsetting it at the end, and `_assignment`'s three placeholder carve-outs go
-
-**Source:** The designer's decision of 2026-11-06, O-SECRET reads one fixed prohibition and stops parsing negation (D2); the operator, 2026-11-06, on #335's review rounds
-
-**When:** **Now.** Item 37 of the Now list, at normal priority behind the chain; #335 and E140's flip, which it follows, have both merged
-
-**Notes:** Filed by the Lead. Best effort over the ask surface, not over English: one full review, then a confirm-only check, and a gap found later is a follow-on. If the rewording costs more than the machinery it replaces, it stops at #335's rules and the designer is told. O-CMD is unchanged. #335's last quick check left notes for it
-
-*Later notes: `notes.d/E169/`, oldest first (`python tools/register.py show E169`).*
 
 ### E170
 
@@ -4018,18 +3994,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E393/`, oldest first (`python tools/register.py show E393`).*
 
-### E399
-
-**Work:** An evidence record whose body holds a lone carriage return (one not followed by a line feed) is accepted at `submit`, and then its seal fails on every read. Later `evidence ingest` and `work accept` on that unit are refused too, also for a clean second record, until the file is removed by hand. The place to fix is the shared seal read, `knowledge.evidence.read`: it reads the file with universal newlines, so the carriage return comes back as a line feed and the text no longer matches the seal made at `submit`. Either the read keeps the bytes it sealed, or `submit` refuses or normalises such a body; a carriage return and line feed pair is unaffected. With a test that submits such a body and then ingests and accepts on the same unit
-
-**Source:** Found while building E170's CLI half (#623); the later refusals were found and confirmed by its review (m6), which asked for this row
-
-**When:** **Unscheduled**; the operator places it
-
-**Notes:** Filed by #623, which does not fix it: the seal read is shared. That pull request's carriage-return test goes through a work unit's body, which is read as bytes
-
-*Later notes: `notes.d/E399/`, oldest first (`python tools/register.py show E399`).*
-
 ### E401
 
 **Work:** Bound recorded text in the pack sections that E198's quoting pass left unbounded or as they were, as #614 does for recovery items: an open finding's summary and location (quoted and whole since that pass; the implementer's, reviewer's and verifier's packs, where the section is mandatory and a bound needs a way to the whole finding first), and quote and bound a work unit's title in the requirement, hierarchy, request and child-work sections. The documents those sections print whole as Markdown by design (a requirement's body and acceptance criteria, an ancestor's, the accepted plan) are decided in the same pass: fenced as the record under review is, or left as they are with the reason. Done when `tests/unit/test_pack_truth.py`'s recorded-text guard plants in each of them, bounded
@@ -5034,6 +4998,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E153/`, oldest first (`python tools/register.py show E153`).*
 
+### E155
+
+**Was:** `docs/guides/quickstart.md`'s hand-driven path tells the operator to give an implementer its credential, while `cli/credentials.py` tells them to keep it out of any agent's reach. Decide which holds, then make both say it
+
+**Closed:** 2026-12-06
+
+**By:** #700, with E169: the hand path stays (the designer, 2026-11-06), and each role's block in the quickstart reads `AEW_INVOCATION_TOKEN` in the per-session hidden-input form, runs its commands with no prefix and ends by removing it (`lead_credential.unset_forms`), so the credential stays out of any agent's reach as `cli/credentials.py` says
+
+*Later notes: `notes.d/E155/`, oldest first (`python tools/register.py show E155`).*
+
 ### E156
 
 **Was:** Refuse a launch that can't work for want of a provider key (`provider_key_missing`), close the Lead's OpenCode `opencode` and `opencode-go` providers, record refused proxy targets in the run record only, and Lead permission tightening
@@ -5063,6 +5037,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** #611, E136's third batch: `technical-writing` ships from AEW's install, labelled unevaluated; the `technical_writer` card extends the implementer archetype with it in `skills:`, and `code_reviewer` offers it in `optional_skills` (ADR-0006, amendment 2026-11-26; the row's note of 2026-11-26). A project's document checks stay its own configuration. No model has run the card: a real run that ends with a document the operator reads is SYS-45's finish line, and qualification stays owed (E135)
 
 *Later notes: `notes.d/E167/`, oldest first (`python tools/register.py show E167`).*
+
+### E169
+
+**Was:** O-SECRET reads one canonical prohibition and stops parsing negation, with E155's hand path, and `_assignment`'s three placeholder carve-outs go
+
+**Closed:** 2026-12-06
+
+**By:** #700: `rules.canonical_prohibition` is the one excuse beside the non-ask guards and the safe path; the negation constants, functions, limits and tests are gone, and the ablation and corpus scripts are rewritten. The count on the base: one static key, the quickstart's three placeholder lines, reworded to the safe path; no residual
+
+*Later notes: `notes.d/E169/`, oldest first (`python tools/register.py show E169`).*
 
 ### E171
 
@@ -5533,6 +5517,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** PR #643 and ADR-0006's 2026-11-27 delivery amendment. `plan-review` 0.1.0 ships as the `plan_assessor` v4 foundation, from the public text reviewed in #642. The assessor uses its existing read-only operations and needs no execution.
 
 *Later notes: `notes.d/E398/`, oldest first (`python tools/register.py show E398`).*
+
+### E399
+
+**Was:** An evidence record whose body held a lone carriage return was accepted at `submit` and then failed its seal on every read, refusing later `evidence ingest` and `work accept` on its unit
+
+**Closed:** 2026-12-06
+
+**By:** Closed by #701: `knowledge.evidence.seal` stores the body's line breaks as line feeds before sealing it (E399's note of 2026-12-06)
+
+*Later notes: `notes.d/E399/`, oldest first (`python tools/register.py show E399`).*
 
 ### F1
 

@@ -4050,9 +4050,6 @@ systems:
       the waiver refusal, and the operator's dismissal
     row: E160
     estimate: about 1 PR (estimate; same source)
-  - slice: the Lead's staffing text (one passage beside E127's staffing line) and engine enforcement of `requires_distinct_invocation_from`
-    row: E160
-    estimate: about 1 PR (estimate; same source)
   decision: 'decided: waits until the limit''s count is under N = 12; build slots go to finishing, switching on and testing
     whole features first (operator, 2026-11-06, relayed by the Lead; design workspace record 2026-11-06-operator-board-decisions-concurrency-steering-maps-knowledge.md,
     pointer on item 4)'
@@ -4067,6 +4064,9 @@ systems:
   - 2026-11-06-operator-Lead-leeway-Lead-change-planner-and-tooling.md items 5 and 8
   - 'E160 slice 1: the `plan_assessment` kind, its schema and the revision binding (`aew.knowledge.evidence`);
     a plan assessor dispatched with `aew plan assess` (E160 slice 2a) submits one, and no gate reads it yet'
+  - 'E160 slice 4: the staffing section says when to staff a planner and how its proposal becomes the plan
+    (`guide.planner_text`), and the engine refuses a submission by a run its role names in
+    `requires_distinct_invocation_from` (`EvidenceCommands._require_distinct_invocation`)'
   - 'src/aew/roles/archetypes/reviewer.yaml:30: `requires_distinct_invocation_from` is card data; no Python module in src/
     or tests/ reads it'
   - 'src/aew/knowledge/manifest.py:29-39: no class path carries a plan assessment gate'

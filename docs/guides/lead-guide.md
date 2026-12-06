@@ -87,7 +87,7 @@ Checks not configured yet (their gates stay blocked): unit.
 - Class 0 eligibility, its evidence and examples: read with `aew guide classes` when a Ticket may be Class 0, a Class 0 Ticket is refused, or you raise a Ticket's class.
 - Authority candidates and the operator's classification: read with `aew guide setup` when you start work in a project, or the operator asks how to classify its documents.
 - Each step's notes and shell commands: read with `aew guide steps` when a tool refuses, or you take a step from the shell.
-- Which implementer card to staff: read with `aew guide staffing` when you choose a Ticket's `card`.
+- Whom to staff: read with `aew guide staffing` when you plan a Story or Epic, or choose a Ticket's `card`.
 - Failed reviews and verifications, replanning, lost runs: read with `aew guide recovery` when a review or verification fails, work must be replanned, escalated or cancelled, or a run is lost.
 - Investigation, research and planning Tickets: read with `aew guide non-mutating` when you need something found out before code changes.
 - Stories and Epics: read with `aew guide stories` when work has structure, or a parent's children are all done.
@@ -137,7 +137,9 @@ EOF
 6. `ticket_prepare`: Accept the verification, if one is due, and prepare the integration candidate. Publication stays a separate decision. On a class path with no verification, `ticket_prepare` takes it from REVIEW_PASSED, with no report. Shell fallback: `aew verify ingest <T> --evidence <id>`, then transition to COMMIT_READY, then `aew integrate prepare <T>`, then `aew invoke create <T> --scope integration --launch`.
 7. `integration_publish`: Publish the prepared integration candidate: calling this carries out the operator's publication decision. Name the integration verifier's report in `verification_evidence`, once its run has ended. Name the candidate `status` shows in `prepared_candidate`. It takes the Ticket to DONE. Shell fallback: `aew verify ingest <T> --evidence <id>`, then `aew integrate publish <T> --candidate <shown candidate commit>`.
 
-## Staffing the implementer
+## Staffing: a planner, and the implementer
+
+Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic to split into Tickets, or the plan would rest on code you have not read (or an investigator first); say which in the plan. Then `aew plan adopt <unit> --evidence <id> --from <T>`, with the plan's assurance, and accept it. Otherwise write the plan yourself.
 
 Staff the implementer by the change's language or surface, with the Ticket's `card` (`aew role list` shows each card's `use_when` and skills): `c_engineer` when the Ticket's change surface is C/C++ source, so its run loads `c-development`; `python_engineer` when the Ticket's change surface is primarily Python, so its run loads `python-development`; `technical_writer` when the Ticket's change surface is the repository's documentation, so its run loads `technical-writing`. Otherwise the default, `engineer`, whose run loads `general-implementation` and may load `python-development` or `c-development` when its task matches. The runs of `c_engineer`, `engineer` and `python_engineer` may also load `debugging-root-cause-analysis` or `test-design` when their task matches.
 

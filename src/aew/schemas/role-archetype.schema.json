@@ -30,7 +30,14 @@
         "excluded": {"type": "array", "items": {"type": "string"}}
       }
     },
-    "independence": {"type": "object"},
+    "independence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "level": {"enum": ["R1", "R2", "R3"]},
+        "requires_distinct_invocation_from": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      }
+    },
     "capabilities": {"type": "array", "items": {"type": "string"}},
     "dispatch_status": {"type": "string"}
   }

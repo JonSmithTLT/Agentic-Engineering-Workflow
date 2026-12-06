@@ -47,7 +47,7 @@ allocations:
   E160:
     bytes: 300
     kind: estimate
-    source: "Register E160. A short paragraph for plan assessment guidance. Slice 2b, measured: resolve's assess_plan choice and its description, MCP +14 B with messaging on (the compact description) and +38 B off, and the guide's one line naming the route, +107 B; so +121 B on and +145 B off. The estimate stands until slice 4's staffing text lands, which spends the rest."
+    source: "Register E160. A short paragraph for plan assessment guidance. Slice 2b, measured: resolve's assess_plan choice and its description, MCP +14 B with messaging on (the compact description) and +38 B off, and the guide's one line naming the route, +107 B; so +121 B on and +145 B off. Slice 4's staffing text is in the staffing section, read on demand; the core's pointer to that section now names planning a Story or Epic, +7 B on and off, so slice 2b and 4 together measure +128 B on and +152 B off. The estimate stands while E160's planner-review credit is open."
   E162:
     bytes: 500
     kind: estimate
@@ -158,14 +158,14 @@ approval_history:
 # allocation.
 # The core's block on the classes and what each requires here adds 1130 B, messaging on and off, to `after`; its bytes are
 # in the classes_and_gates_in_core allocation. `before` (the whole guide the core replaced) stays, so the saving falls by
-# the same 1130 B.
+# the same 1130 B. The staffing pointer's planner trigger adds 7 B, on and off, in E160's allocation.
 # E158's consult adds the core's lines for `consult` and `consult_show`, 128 B, messaging on and off, to `after`; its
 # bytes are in the E158 allocation, and `before` stays, so the saving falls by the same 128 B.
 guide_core:
   measured: '2026-12-06'
-  messaging_on: {before: 17713, after: 10731}
-  messaging_off: {before: 17535, after: 10511}
-  saving_bytes: 6982
+  messaging_on: {before: 17713, after: 10738}
+  messaging_off: {before: 17535, after: 10518}
+  saving_bytes: 6975
 # When approved, a raise takes the systems board's wip_allowance shape.
 # wip_allowance:
 #   count: <approved byte ceiling>

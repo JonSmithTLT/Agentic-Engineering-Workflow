@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import shlex
 import socket
 import subprocess
 import sys
@@ -343,6 +344,125 @@ def test_main_records_readability(tmp_path, monkeypatch, flag, typed, expected):
     monkeypatch.setattr(kit_main, "write_receipt", lambda dest, *, readable: answers.append(readable) or dest)
     assert kit_main.main() == 0
     assert answers == [expected]
+
+
+def _start_on_linux(tmp_path, monkeypatch, *, terminal: bool) -> list[str]:
+    events: list[str] = []
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "argv", ["kit", "start", str(tmp_path), "--model", MODEL, "--lead-model", LEAD_MODEL])
+    monkeypatch.setattr(kit_main, "prepare", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: terminal)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
+    monkeypatch.setattr("builtins.input", lambda prompt: events.append(f"input: {prompt}") or "")
+    monkeypatch.setattr(kit_main.subprocess, "call", lambda argv: events.append(f"call: {argv}") or 0)
+    return events
+
+
+def test_the_opening_request_is_kept_in_a_file_and_the_lead_waits_for_enter_on_a_terminal(tmp_path, monkeypatch,
+                                                                                           capsys):
+    """The TUI clears the terminal as it opens: the request is in a file the kit names, beside the command that starts
+    the Lead again, and the Lead starts only once the operator has read them."""
+    events = _start_on_linux(tmp_path, monkeypatch, terminal=True)
+    assert kit_main.main() == 0
+    argv = launch_argv(tmp_path, (), LEAD_MODEL)
+    assert events == ["input: Press Enter to start the Lead. ", f"call: {argv}"]
+    request = tmp_path.resolve() / "opening-request.txt"
+    assert request.read_bytes() == (OPENING_REQUEST + "\n").encode()
+    output = capsys.readouterr().out
+    assert output.startswith(OPENING_REQUEST + "\n")
+    assert str(request) in output and f"To start the Lead again: {shlex.join(argv)}" in output
+    assert runlog.START_LINES in output and str(tmp_path.resolve() / "repo" / ".aew" / runlog.RUNS_REL) in output
+
+
+def test_off_a_terminal_the_kit_starts_the_lead_without_waiting(tmp_path, monkeypatch, capsys):
+    events = _start_on_linux(tmp_path, monkeypatch, terminal=False)
+    assert kit_main.main() == 0
+    assert events == [f"call: {launch_argv(tmp_path, (), LEAD_MODEL)}"]
+    assert (tmp_path / "opening-request.txt").is_file()
+
+
+def test_aew_opencodes_start_lines_reach_the_terminal_and_the_lead_sessions_run_directory(tmp_path, monkeypatch,
+                                                                                          capsys):
+    """What `aew opencode` writes to stderr before its run directory exists, and after, is kept there in
+    START_LINES (the weaker route's harness keeps it), every line still reaching the terminal; stderr is the
+    terminal's again once the session has ended."""
+    root = tmp_path / ".aew"
+    session = "lead-20260101T000000Z-abcdef"
+    run_dir = runlog.run_dir(root, session)
+
+    def built(self, bridge_dir, child_env):
+        run_dir.mkdir(parents=True)
+        return SimpleNamespace(label={"session": session}, argv=["opencode"], env={})
+
+    monkeypatch.setattr(lead.lead_broker.WeakerLead, "__call__", built)
+    monkeypatch.setattr(lead, "lead_poster", lambda *args, **kwargs: None)
+    monkeypatch.setattr(lead, "serve_spec", lambda directory: {"url_file": str(directory / "url")})  # no OpenCode
+    weaker = lead.WeakerOpenCode.__new__(lead.WeakerOpenCode)
+    weaker.engine = SimpleNamespace(aew_root=root, execution_policy=lambda: ({}, None))
+
+    def started(engine, **kwargs):
+        sys.stderr.write("aew opencode: a line before the run directory.\n")
+        weaker(None, {})
+        sys.stderr.write("aew opencode: a line after it.\n")
+        return {"ok": True}
+
+    from aew.cli import commands
+
+    terminal = sys.stderr
+    monkeypatch.setattr(lead, "run", started)
+    monkeypatch.setattr(commands, "_engine", lambda args: weaker.engine)
+    args = SimpleNamespace(acquire=True, session_label=None, keep_seat=False, provider_env=[], opencode_args=[],
+                           print_config=False, prompt_token=False)
+    assert commands._opencode(args) == {"ok": True}
+    lines = "aew opencode: a line before the run directory.\naew opencode: a line after it.\n"
+    assert (run_dir / runlog.START_LINES).read_bytes() == lines.encode()
+    assert capsys.readouterr().err == lines
+    assert sys.stderr is terminal
+
+
+def test_the_contained_lead_keeps_its_start_lines_in_its_own_run_directory(tmp_path, monkeypatch, capsys):
+    """The contained route, the kit's on Linux: once the seat stage makes the session's run directory, the lines kept
+    so far are written there, before anything else of the sandbox is built."""
+    run_dir = runlog.run_dir(tmp_path / ".aew", "lead-20260101T000000Z-abcdef")
+
+    class Built(Exception):
+        pass
+
+    def made(engine):
+        run_dir.mkdir(parents=True)
+        return run_dir
+
+    def next_step():
+        raise Built
+
+    monkeypatch.setattr(lead.lead_broker, "lead_run_dir", made)
+    monkeypatch.setattr(lead.lead_broker, "session_ownership", next_step)
+    contained = lead.ContainedLead.__new__(lead.ContainedLead)
+    contained.engine, contained.stages = SimpleNamespace(aew_root=tmp_path / ".aew"), lead.StartStages()
+    with lead.keeping_start_lines():
+        sys.stderr.write("aew opencode: contained Lead.\n")
+        with pytest.raises(Built):
+            contained(None, {})
+    assert (run_dir / runlog.START_LINES).read_bytes() == b"aew opencode: contained Lead.\n"
+
+
+def test_stderr_is_the_terminals_again_when_aew_opencode_is_refused(monkeypatch, capsys):
+    """A start refused part way (no credential, a held seat, a failed self-test) leaves stderr as it found it."""
+    from aew.cli import commands
+    from aew.errors import UsageError
+
+    def refused(engine, **kwargs):
+        sys.stderr.write("aew opencode: a start line.\n")
+        raise UsageError("synthetic refusal")
+
+    terminal = sys.stderr
+    monkeypatch.setattr(lead, "run", refused)
+    monkeypatch.setattr(commands, "_engine", lambda args: None)
+    args = SimpleNamespace(acquire=True, session_label=None, keep_seat=False, provider_env=[], opencode_args=[],
+                           print_config=False, prompt_token=False)
+    with pytest.raises(UsageError):
+        commands._opencode(args)
+    assert sys.stderr is terminal and capsys.readouterr().err == "aew opencode: a start line.\n"
 
 
 def test_main_refuses_to_run_in_an_agent_session(monkeypatch, capsys):

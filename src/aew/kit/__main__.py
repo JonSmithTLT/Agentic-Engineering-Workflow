@@ -11,7 +11,7 @@ from pathlib import Path
 from aew import process_kind
 from aew.errors import AEWError
 from aew.harness.operator_client import lead_session_problem
-from aew.kit import OPENING_REQUEST, RECEIPT_READER, launch_argv, prepare
+from aew.kit import OPENING_REQUEST, RECEIPT_READER, before_launch, launch_argv, prepare
 from aew.kit.receipt import write_receipt
 
 
@@ -49,9 +49,16 @@ def main() -> int:
                 print("Windows: UNQUALIFIED. This is an install check only. Run the personal alpha on Linux.")
                 print(RECEIPT_READER)
                 return 0
+            argv = launch_argv(args.dest, provider_env, args.lead_model)
             print(OPENING_REQUEST, flush=True)
+            print(before_launch(args.dest, argv), flush=True)
             print(RECEIPT_READER, flush=True)
-            return subprocess.call(launch_argv(args.dest, provider_env, args.lead_model))
+            if sys.stdin.isatty() and sys.stdout.isatty():  # the TUI clears the screen as it opens
+                try:
+                    input("Press Enter to start the Lead. ")
+                except EOFError:
+                    pass
+            return subprocess.call(argv)
         except (AEWError, OSError, subprocess.SubprocessError) as exc:
             print(str(exc), file=sys.stderr)
             return 1

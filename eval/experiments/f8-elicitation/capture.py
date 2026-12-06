@@ -67,8 +67,8 @@ def read(engine: Any, kind: str, work_id: str) -> dict[str, Any]:
 
 def wakes(messages: Any, session: str) -> list[dict[str, Any]]:
     """Each AEW wake the session holds, in order. A wake is a user message whose text starts with the wake header,
-    followed by the wake's JSON on the next line (``wake_queue.wake_text``)."""
-    from aew.harness.wake_queue import HEADER
+    then one plain line, then the wake's JSON (``wake_queue.wake_text``), read with ``wake_queue.body_of``."""
+    from aew.harness.wake_queue import HEADER, body_of
 
     if isinstance(messages, dict):
         if (messages.get("cursor") or {}).get("next"):
@@ -78,7 +78,7 @@ def wakes(messages: Any, session: str) -> list[dict[str, Any]]:
     for message in messages:
         lines = str(message.get("text") or "").splitlines()
         if message.get("type", "user") == "user" and len(lines) > 1 and lines[0] == HEADER:
-            found.append({"session": session, "message_id": message["id"], "payload": json.loads(lines[1])})
+            found.append({"session": session, "message_id": message["id"], "payload": body_of(str(message["text"]))})
     return found
 
 

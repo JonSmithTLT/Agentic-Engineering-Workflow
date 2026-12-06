@@ -81,7 +81,10 @@ ended (``ended``). Each entry also carries its own ``request_id`` (random, one p
 per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
 certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
 material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``.
+not 2xx, so a 401 is never counted only as ``allowed``. A request with a credential swapped in that the provider's
+edge answered 400 with an HTML page, not the API's body, is also counted and given the reason
+:data:`MALFORMED_REQUEST` in its entry, as is a request refused because its credential holds a character no header
+carries: most likely a key pasted with a hidden character.
 
 One request per connection: each answer says ``Connection: close``. The upstream is fixed, so the relay never judges
 a destination: ruling R-6 is the egress proxy's (``egress.py``), and this module does not use it. A host-local upstream
@@ -184,6 +187,23 @@ REQUEST_TOO_LARGE = "request_too_large"
 RELAY_BUSY = "relay_busy"
 STREAM_TIMEOUT_REASON = "stream_timeout"
 UPSTREAM_OUTCOME_UNKNOWN = "upstream_outcome_unknown"
+# A request malformed in a way its credential most likely made (a key pasted with a hidden character or a line break):
+# one whose credential header the relay cannot write (refused 502, nothing sent), or one with a credential swapped in
+# that the provider's edge answered 400 with an HTML page rather than its API's body (forwarded, its status kept). What
+# each reader says of it is :func:`malformed_text`, by the route's login: the key's remedy only where a key was sent.
+MALFORMED_REQUEST = "malformed_request"
+MALFORMED_TEXT = ("a malformed request, most likely the key: re-export the key: check for hidden characters or line "
+                  "breaks")
+MALFORMED_LOGIN_TEXT = ("a malformed request, most likely the stored login: log in again with your own OpenCode at "
+                        "your own terminal (`opencode auth login`)")
+MALFORMED_OTHER_TEXT = "a malformed request: a value the relay put in its headers holds a character no header carries"
+
+
+def malformed_text(login: object) -> str:
+    """What a malformed request's line says on a route whose login is ``login`` (a record's ``login``)."""
+    return {"key": MALFORMED_TEXT, "oauth": MALFORMED_LOGIN_TEXT}.get(str(login), MALFORMED_OTHER_TEXT)
+
+
 # The shim's answer when a relay leg's socket file takes no connection (:func:`unreachable_answer`): the relay is gone,
 # as while its run ends, so the harness gets a reason, never a bare reset.
 RELAY_UNREACHABLE = "relay_unreachable"
@@ -910,6 +930,12 @@ class ProviderRelay(Service):
                 # Sent as it was read, framed by its length: the request's own framing is not sent on
                 rewritten = [(k, v) for k, v in rewritten if k.lower() not in ("content-length", "transfer-encoding")]
                 rewritten.insert(-1, ("Content-Length", str(len(body))))
+            try:  # before anything connects: only the grant's values can hold what a header cannot carry
+                wire_head = _head(f"{method} {target} HTTP/1.1", rewritten)
+            except UnicodeEncodeError:
+                raise _Refused(502, MALFORMED_REQUEST, "the provider relay could not write this request's credential "
+                               "header, as it holds a character no HTTP header carries, so it was not sent to the "
+                               f"provider: {malformed_text(self.login)}") from None
             upstream = self._connect_upstream()
             if isinstance(upstream, ssl.SSLSocket):
                 verified = upstream.context.check_hostname and upstream.context.verify_mode == ssl.CERT_REQUIRED
@@ -919,7 +945,6 @@ class ProviderRelay(Service):
             if not self._track(upstream):
                 entry.update(outcome="refused", reason="closed")
                 return
-            wire_head = _head(f"{method} {target} HTTP/1.1", rewritten)
             entry["upstream_headers_written"] = None  # on a partial write sendall cannot say how many bytes left
             upstream.sendall(wire_head)
             entry["upstream_headers_written"] = True
@@ -951,6 +976,9 @@ class ProviderRelay(Service):
             entry.update(outcome="forwarded", status=status, answered=status)
             if failed:  # "allowed" means only not blocked; this is how it went
                 self._count(f"upstream_status:{status}")
+            if entry["swap"] == "swapped" and excerpt is not None and status == 400 and excerpt.media == "text/html":
+                entry["reason"] = MALFORMED_REQUEST  # the provider's edge refused it before its API read it
+                self._count(MALFORMED_REQUEST)
             if holding:
                 assert excerpt is not None
                 ended, clean = self._failed_answer(conn, upstream, reader, response, tracked, excerpt, held,
@@ -1561,6 +1589,7 @@ class _Excerpt:
                 values[name.strip().lower()] = value.strip().lower().decode("latin-1")
         self.chunked = values.get(b"transfer-encoding", "").split(",")[-1].strip() == "chunked"
         self.coding = values.get(b"content-encoding", "identity") or "identity"
+        self.media = values.get(b"content-type", "").split(";")[0].strip()  # lower-cased, its parameters off
         self.raw = bytearray()
 
     def feed(self, data: bytes) -> None:

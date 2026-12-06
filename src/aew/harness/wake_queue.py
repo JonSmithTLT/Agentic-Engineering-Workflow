@@ -47,9 +47,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager, nullcontext, suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -282,12 +283,55 @@ def _when(at: Any) -> str:
     return datetime.fromtimestamp(float(at), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def wake_text(wake_id: str, shape: Mapping[str, Any]) -> str:
-    """The wake as the Lead's session receives it: the fixed header, the JSON, and one line per run of AEW's own
-    values (steering design §2). What it quotes is scrubbed as a wait's result is, here, the one way out of this
-    module."""
+_REASON = re.compile(r"[A-Z][A-Z0-9_]*(?=:)")  # a loop stop message's reason code, after any subject it opens with
+
+
+def plain_line(clean: Mapping[str, Any], by_run: Mapping[str, Collection[str]] | None = None) -> str:
+    """One sentence of what the wake is about, for whoever reads the session: each ``why`` as the wake guide means it,
+    with the runs it is about (``by_run``: each run's own reasons; without it, every run of the wake), the steering
+    loop's stop as its subject, code and the reason code its message opens with, and the work items of its
+    checkpoints. Only AEW's own values, read from the scrubbed shape: what a wake quotes stays in its JSON."""
+    runs = sorted(clean.get("runs") or {})
+    parts = []
+    for why in clean.get("why") or []:
+        if why == K.LOOP_WAITING and clean.get("loop"):
+            loop = clean["loop"]
+            # A Ticket's stop message opens with its subject: "T-0002: GATE_UNSATISFIED: ..."
+            reason = _REASON.match(str(loop.get("message") or "").removeprefix(f"{loop.get('subject')}: "))
+            part = "the steering loop stopped: " + " is ".join(
+                str(v) for v in (loop.get("subject"), loop.get("code")) if v)
+            parts.append(part + (f" ({reason.group()})" if reason else ""))
+            continue
+        guide = K.WAKE_GUIDE.get(why)
+        if guide is None:
+            continue
+        about = [r for r in runs if by_run is None or why in by_run.get(r, ())]
+        if why == K.OPERATOR_CHECKPOINT:
+            about = [str(c.get("work_id")) for c in clean.get("checkpoints") or [] if c.get("work_id")]
+        elif why == K.OPERATOR_ANSWER:
+            about = [str(a.get("objective")) for a in clean.get("operator_answers") or [] if a.get("objective")]
+        elif why == K.WORKER_MESSAGE:
+            about = []
+        parts.append(guide.means + (f" ({', '.join(about)})" if about else ""))
+    if not parts:
+        return "AEW has news for the Lead."
+    sentence = "; ".join(parts)
+    return " ".join((sentence[0].upper() + sentence[1:] + ".").split())
+
+
+def body_of(text: str) -> dict[str, Any]:
+    """A posted wake's JSON: its one line that opens with ``{``, under the header and the plain line (or, in a wake
+    written before the plain line, right under the header)."""
+    return json.loads(next(line for line in text.splitlines() if line.startswith("{")))
+
+
+def wake_text(wake_id: str, shape: Mapping[str, Any], by_run: Mapping[str, Collection[str]] | None = None) -> str:
+    """The wake as the Lead's session receives it: the fixed header, one plain sentence of what it is about
+    (:func:`plain_line`), the JSON, and one line per run of AEW's own values (steering design §2). What it quotes is
+    scrubbed as a wait's result is, here, the one way out of this module."""
     clean = K.scrub({"id": wake_id, **shape})
-    lines = [HEADER, json.dumps(clean, sort_keys=True, ensure_ascii=bool(clean.get("messages")))]
+    lines = [HEADER, plain_line(clean, by_run),
+             json.dumps(clean, sort_keys=True, ensure_ascii=bool(clean.get("messages")))]
     for run, digest in sorted((clean.get("runs") or {}).items()):
         digest = digest or {}
         lines.append(f"- {run}: {digest.get('state', P.UNKNOWN)}, {digest.get('steps', P.UNKNOWN)} steps")
@@ -680,14 +724,14 @@ class WakeQueue:
                     return
                 wake["session"] = target
                 wake["selected_messages"] = [m["id"] for m in shape["messages"]]
-                wake["post_text"] = wake_text(wake["id"], shape)
+                wake["post_text"] = wake_text(wake["id"], shape, _by_run(wake))
             wake["phase"] = POSTING
             wake["posting_at"] = self.clock()
             self._save()  # immutable ID/target/bytes before admission; no control lock or broker serial across HTTP
         if "selected_messages" in wake:
             self._admit(wake)
         else:
-            wake["session"] = self.poster.post(wake["id"], wake_text(wake["id"], shape))
+            wake["session"] = self.poster.post(wake["id"], wake_text(wake["id"], shape, _by_run(wake)))
         self._posted(wake)
         self._save()
 
@@ -804,10 +848,10 @@ class WakeQueue:
             # A damaged disposable record cannot invent consumed IDs. Re-verify only the exact frozen body batch;
             # typed consumption meanwhile may remove an ID from verification, in which case it needs no suppression.
             try:
-                frozen = json.loads(wake["post_text"].splitlines()[1])
+                frozen = body_of(wake["post_text"])
                 verified = set(self.verify(frozen)) if self.verify is not None else set()
                 selected = set(wake["selected_messages"]) if frozen.get("id") == wake["id"] else set()
-            except (ValueError, IndexError, TypeError, AttributeError):
+            except (ValueError, StopIteration, TypeError, AttributeError):
                 verified, selected = set(), set()
             ids = set(self.doc.get("posted_messages") or []) | (selected & verified)
             self.doc["posted_messages"] = sorted(self.available(ids) if self.available is not None else ids)
@@ -842,6 +886,11 @@ class WakeQueue:
         path = self.aew_root / WAKES_REL
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, json.dumps(self.doc, sort_keys=True, separators=(",", ":")))
+
+
+def _by_run(wake: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Each run's own reasons in the wake, for its plain line (:func:`plain_line`)."""
+    return {run: [t["why"] for t in entry["triggers"]] for run, entry in wake["runs"].items()}
 
 
 def _ordered(wake: Mapping[str, Any]) -> list[str]:

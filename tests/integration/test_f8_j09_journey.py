@@ -186,3 +186,12 @@ def test_the_capture_refuses_a_second_read_of_a_key_and_reports_what_is_missing(
     paged.write_text(json.dumps({"data": [], "cursor": {"next": "page-2"}}), encoding="utf-8")
     assert main([str(capture), "wakes", str(paged), "--session", "ses_1"]) == 2
     assert "one page of several" in capsys.readouterr().err
+
+
+def test_the_capture_reads_a_current_wakes_json_under_its_header_and_plain_line():
+    wakes = runpy.run_path(str(EXPERIMENT / "capture.py"))["wakes"]
+    text = W.wake_text("wake-1", {"why": ["operator_answer"]})
+    assert text.splitlines()[1] != "" and not text.splitlines()[1].startswith("{")
+    messages = [{"id": "m1", "type": "user", "text": text}, {"id": "m2", "type": "user", "text": "hello"}]
+    assert wakes(messages, "ses_1") == [{"session": "ses_1", "message_id": "m1", "payload": W.body_of(text)}]
+    assert wakes(messages, "ses_1")[0]["payload"]["why"] == ["operator_answer"]

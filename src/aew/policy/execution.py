@@ -20,11 +20,14 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aew.errors import UsageError, ValidationFailed
 from aew.schemas import schema, validate
 from aew.util import load_yaml, sha256_bytes
+
+if TYPE_CHECKING:
+    from aew.harness.base import HarnessAdapter
 
 REL_PATH = "policy/execution.yaml"  # conventional location; project.yaml policy.execution overrides it
 DEFAULT_HARNESS = "opencode"
@@ -197,6 +200,17 @@ def check_semantics(policy: dict[str, Any], *, source: str, adoption: bool = Fal
         raise ValidationFailed(f"{source}: execution policy is inconsistent", violations=problems)
 
 
+def _builtin_adapter(harness: str) -> type[HarnessAdapter]:
+    """The built-in adapter of ``harness``, never one ``AEW_HARNESS_ADAPTERS`` names (an adapter cannot declare its
+    own qualification); a harness with none is the base adapter, which declares nothing qualified."""
+    from aew.harness import registry
+    from aew.harness.base import HarnessAdapter
+
+    if harness not in registry.BUILTIN:
+        return HarnessAdapter
+    return registry.load_builtin(harness)
+
+
 def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tuple[tuple[str, ...], str, str]]:
     providers: list[tuple[tuple[str, ...], str, str]] = [
         (("credentials", provider), provider, str(policy.get("harness") or DEFAULT_HARNESS))
@@ -216,7 +230,6 @@ def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tupl
         return []
 
     from aew.harness.containment import netns, routes
-    from aew.harness.opencode import capabilities
 
     problems = []
     for where, provider, harness in sorted(providers):
@@ -228,10 +241,12 @@ def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tupl
         elif netns.stored_key_override(provider, policy):
             problems.append((where, PLAN_OVERRIDE,
                              f"plan_login for {provider} cannot be used with a containment.network.upstreams override"))
-        elif adoption and not set(capabilities.TESTED_VERSIONS).issubset(capabilities.PLAN_LOGIN_QUALIFIED_VERSIONS):
-            versions = ", ".join(capabilities.TESTED_VERSIONS)
-            problems.append((where, PLAN_QUALIFICATION,
-                             f"plan_login for {provider} is awaiting qualification for pinned OpenCode {versions}"))
+        elif adoption and not (adapter := _builtin_adapter(harness)).plan_login_qualified():
+            versions = ", ".join(adapter.tested_versions())
+            pinned = (f"pinned {adapter.title()} {versions}" if adapter.name else
+                      f"harness {harness}, which has no built-in adapter and is never qualified")
+            problems.append((where, PLAN_QUALIFICATION, f"plan_login for {provider} is awaiting qualification for "
+                             f"{pinned}; use `credential: api_key` for {provider} until then"))
     return problems
 
 

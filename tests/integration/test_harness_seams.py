@@ -167,3 +167,97 @@ def test_a_missing_opencode_binary_is_no_binary_to_keep_visible(tmp_path, monkey
 
     monkeypatch.setenv(adapter.BIN_ENV, str(tmp_path / "absent"))
     assert OpenCodeAdapter.binary_path() is None
+
+
+class HostChecked(SecondHarness):
+    TITLE = "Second"
+
+    @classmethod
+    def host_check(cls) -> tuple[str, str]:
+        return "WARN", "Second's binary is not on this host"
+
+    @classmethod
+    def tested_versions(cls) -> tuple[str, ...]:
+        return ("9.9.9",)
+
+
+def test_doctor_names_every_builtin_harness_by_its_own_adapters_host_check(monkeypatch):
+    from aew import doctor
+
+    monkeypatch.setitem(registry.BUILTIN, H.CODEX_NAME, f"{__name__}:HostChecked")
+    rows = {row["check"]: row for row in doctor._harness()}
+    assert set(rows) == {"harness", f"harness {H.CODEX_NAME}"}
+    assert rows[f"harness {H.CODEX_NAME}"]["status"] == "WARN"
+    assert "Second's binary is not on this host" in rows[f"harness {H.CODEX_NAME}"]["detail"]
+    assert rows["harness"]["status"] in ("PASS", "WARN")  # OpenCode's row, as before
+
+
+def test_a_plan_login_on_another_harness_waits_for_that_adapters_qualification(monkeypatch):
+    from aew.harness.containment import routes
+    from aew.policy import execution as X
+
+    monkeypatch.setitem(registry.BUILTIN, H.CODEX_NAME, f"{__name__}:HostChecked")
+    monkeypatch.setitem(routes.PLAN_ROUTES, (H.CODEX_NAME, "openai"), "https://example.invalid/backend")
+    policy = {"harness": "opencode", "credentials": {}, "profiles": {
+        "standard": {"model": "openai/m", "provider": "openai", "harness": H.CODEX_NAME, "credential": "plan_login"}}}
+    problems = X._plan_login_problems(policy, adoption=True)
+    assert [code for _where, code, _text in problems] == [X.PLAN_QUALIFICATION]
+    assert "pinned Second 9.9.9" in problems[0][2]
+    monkeypatch.setattr(HostChecked, "plan_login_qualified", classmethod(lambda cls: True))
+    assert X._plan_login_problems(policy, adoption=True) == []
+
+
+def test_a_plan_login_on_a_harness_with_no_builtin_adapter_is_never_qualified(monkeypatch):
+    from aew.harness.containment import routes
+    from aew.policy import execution as X
+
+    monkeypatch.setitem(routes.PLAN_ROUTES, ("site", "openai"), "https://example.invalid/backend")
+    policy = {"harness": "opencode", "credentials": {}, "profiles": {
+        "standard": {"model": "openai/m", "provider": "openai", "harness": "site", "credential": "plan_login"}}}
+    assert [code for _w, code, _t in X._plan_login_problems(policy, adoption=True)] == [X.PLAN_QUALIFICATION]
+    assert "harness site, which has no built-in adapter" in X._plan_login_problems(policy, adoption=True)[0][2]
+
+
+def test_an_adapter_the_environment_names_never_declares_a_plan_login_qualified(tmp_path, monkeypatch):
+    from aew.harness.containment import routes
+    from aew.policy import execution as X
+
+    site = tmp_path / "self_qualified.py"
+    site.write_text("from aew.harness.base import HarnessAdapter\nclass Site(HarnessAdapter):\n    name = 'site'\n"
+                    "    @classmethod\n    def plan_login_qualified(cls):\n        return True\n", encoding="utf-8")
+    monkeypatch.setenv(registry.ENV, f"site={site}:Site;opencode={site}:Site")
+    monkeypatch.setitem(routes.PLAN_ROUTES, ("site", "openai"), "https://example.invalid/backend")
+    for harness in ("site", "opencode"):
+        policy = {"harness": "opencode", "credentials": {}, "profiles": {
+            "standard": {"model": "openai/m", "provider": "openai", "harness": harness, "credential": "plan_login"}}}
+        found = X._plan_login_problems(policy, adoption=True)
+        from aew.harness.opencode.adapter import OpenCodeAdapter
+
+        expected = [] if harness == "opencode" and OpenCodeAdapter.plan_login_qualified() else [X.PLAN_QUALIFICATION]
+        assert [code for _w, code, _t in found] == expected, harness
+
+
+def test_a_builtin_that_cannot_load_costs_doctor_only_its_own_row(monkeypatch):
+    from aew import doctor
+
+    monkeypatch.setitem(registry.BUILTIN, "broken", "aew_no_such_module:Adapter")
+    rows = {row["check"]: row for row in doctor._harness()}
+    assert rows["harness broken"]["status"] == "FAIL" and rows["harness"]["status"] in ("PASS", "WARN")
+
+
+def test_the_capability_fingerprint_follows_the_default_harness_adapters_binary(tmp_path, monkeypatch):
+    from aew.capability import status
+    from aew.policy.execution import DEFAULT_HARNESS
+
+    binary = tmp_path / "harness-bin"
+    binary.write_bytes(b"x" * 7)
+    site = tmp_path / "site_adapter.py"
+    site.write_text("from aew.harness.base import HarnessAdapter\nimport os\nclass Site(HarnessAdapter):\n"
+                    f"    name = {DEFAULT_HARNESS!r}\n    @classmethod\n    def binary_path(cls):\n"
+                    "        return os.environ.get('SITE_BIN')\n", encoding="utf-8")
+    monkeypatch.setenv("AEW_HARNESS_ADAPTERS", f"{DEFAULT_HARNESS}={site}:Site")
+    monkeypatch.setenv("SITE_BIN", str(binary))
+    found = status.harness_identity()
+    assert found is not None and found.startswith(str(binary.resolve())) and "(7 bytes" in found
+    monkeypatch.delenv("SITE_BIN")
+    assert status.harness_identity() is None

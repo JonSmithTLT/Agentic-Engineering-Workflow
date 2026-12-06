@@ -2617,3 +2617,15 @@ shares, and its adapter's reader fills it.
   output) or another. OpenCode's tool parts are read into them by `aew.harness.opencode.observations`, which holds
   what the 2.0.18 probe measured about them; the digest's rules (a refused write touched nothing, a running command
   has no exit) are unchanged.
+
+## Amendment 2026-12-06 — doctor's harness rows and plan-login qualification come from each adapter
+
+Doctor's `harness` row, the capability status's harness fingerprint and the policy's plan-login qualification check
+read OpenCode's binary and version pins directly. Each adapter now says them (`HarnessAdapter.title`,
+`tested_versions`, `host_check`, `plan_login_qualified`; the defaults are the adapter's name, no versions, a binary
+lookup through `binary_path`, and not qualified). Doctor shows one row per built-in harness, the default harness's
+still named `harness` and any other's `harness <name>`; the capability fingerprint is the default harness's binary as
+its adapter finds it; a plan login on a harness is held for that harness's built-in adapter's qualification (never an
+adapter `AEW_HARNESS_ADAPTERS` names; a harness with no built-in adapter is never qualified), and the refusal names
+it. A built-in that cannot load costs doctor only its own row. OpenCode's answers are what was hard-coded before. The Lead's seat kind, the kit's launch and its receipt,
+and the Lead relay's doctor rows still name OpenCode: they change with the first adapter that can hold the Lead seat.

@@ -50,6 +50,11 @@ def builtin_adapters() -> list[tuple[str, type[HarnessAdapter]]]:
     return [(name, _load(name, BUILTIN[name])) for name in sorted(BUILTIN)]
 
 
+def load_builtin(name: str) -> type[HarnessAdapter]:
+    """One built-in adapter, from the target AEW ships, never from ``ENV`` (as :func:`builtin_adapters` reads them)."""
+    return _load(name, BUILTIN[name])
+
+
 def _load(name: str, target: str) -> type[HarnessAdapter]:
     where, _, cls_name = target.rpartition(":")
     try:

@@ -49,7 +49,14 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from aew.errors import ContainmentUnavailable, HarnessError, HarnessIncompatible, HarnessLaunchFailed, ValidationFailed
+from aew.errors import (
+    AEWError,
+    ContainmentUnavailable,
+    HarnessError,
+    HarnessIncompatible,
+    HarnessLaunchFailed,
+    ValidationFailed,
+)
 from aew.harness import agentenv, procs, progress, runlog, weaker_register
 from aew.harness import usage as U
 from aew.harness.base import (
@@ -338,6 +345,7 @@ def catalog_routes(catalog: list[dict[str, Any]], table: U.SemanticsTable) -> di
 class OpenCodeAdapter(HarnessAdapter):
     SYSTEM_RULES = True  # the agent's system text (``projection.system_text``) sends them
     name = "opencode"
+    TITLE = "OpenCode"
     # OpenCode reads a built-in provider's key by an ``OPENCODE_`` name too (``agentenv.provider_env_problem``).
     ENV_PREFIXES = ("OPENCODE_",)
     # Use the local HTTP socket-operation timeout as the heartbeat bound. The whole call can take longer.
@@ -473,6 +481,23 @@ class OpenCodeAdapter(HarnessAdapter):
             return binary_command()[-1]
         except HarnessIncompatible:
             return None
+
+    @classmethod
+    def host_check(cls) -> tuple[str, str]:
+        try:
+            path = binary_command()[-1]
+        except AEWError as exc:
+            return "WARN", f"harness launches are refused here: {exc.message}"
+        return "PASS", (f"OpenCode CLI at {path} (tested versions: {', '.join(cls.tested_versions())}; its version is "
+                        "checked at each launch)")
+
+    @classmethod
+    def tested_versions(cls) -> tuple[str, ...]:
+        return tuple(capabilities.TESTED_VERSIONS)
+
+    @classmethod
+    def plan_login_qualified(cls) -> bool:
+        return set(cls.tested_versions()).issubset(capabilities.PLAN_LOGIN_QUALIFIED_VERSIONS)
 
     @classmethod
     def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:

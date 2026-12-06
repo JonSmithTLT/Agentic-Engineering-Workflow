@@ -1882,6 +1882,7 @@ so a waiting ``harness_wait`` sees it; the per-second rewrite bumps nothing.
 
 - `def builtin_adapters`: Every built-in adapter, by name, loaded from the target AEW ships (:data:`BUILTIN`), never from ``ENV``. An ``ENV`` entry of a built-in's name replaces the adapter a run of that name launches; it never replaces what the built-in declares to every run (its operator-state masks, its own variables, its event map, its capabilities), because the operator's state for that harness is still on the host. An adapter only ``ENV`` names declares none of these: it is the operator's or a test's, and is read only for its own runs. Raises ``HarnessIncompatible`` when a built-in cannot be loaded, so nothing a built-in declares is ever silently left out.
 - `def load`: *No docstring.*
+- `def load_builtin`: One built-in adapter, from the target AEW ships, never from ``ENV`` (as :func:`builtin_adapters` reads them).
 - `def model_identity`: The named harness adapter's model identity (``HarnessAdapter.model_identity``), the one rule for resolving a profile's model (``aew.policy.execution.ModelIdentityFn``). An adapter that cannot be loaded here gets the rule every adapter inherits: its launch is refused on its own, and the pin it would carry is still the same pair.
 - `def specs`: *No docstring.*
 

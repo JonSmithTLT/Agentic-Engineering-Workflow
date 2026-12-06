@@ -72,16 +72,19 @@ def test_the_normal_list_omits_the_cli_escape_and_designed_tools():
     names = [t["name"] for t in normal["tools"]]
     # The exact list per slice (M4-E plan v3 §2.6): E2 adds `steering`, E3c `resolve`, E5a `ticket_draft` and
     # `ticket_start`, E5b the two request stages (and `resolve`'s dispositions), E6a `ticket_prepare` and
-    # `integration_publish` (with its `verification_evidence`).
+    # `integration_publish` (with its `verification_evidence`); the consult (A-58 CL-R03) adds `consult` and
+    # `consult_show`.
     assert names == ["status", "resume", "work_show", "harness_status", "harness_wait", "checkpoint", "report_write",
-                     "steering", "resolve", "ticket_draft", "ticket_start", "ticket_request_review",
-                     "ticket_request_verification", "ticket_prepare", "integration_publish"]
+                     "consult", "consult_show", "steering", "resolve", "ticket_draft", "ticket_start",
+                     "ticket_request_review", "ticket_request_verification", "ticket_prepare", "integration_publish"]
     recovery = [t["name"] for t in mcp.tools_list("recovery")["tools"]]
-    assert recovery == [*names[:9], "cli", *names[9:]]  # catalog order: the escape before the stages
+    assert recovery == [*names[:11], "cli", *names[11:]]  # catalog order: the escape before the stages
     by_name = {t["name"]: t for t in normal["tools"]}
     assert by_name["status"]["annotations"]["readOnlyHint"] and by_name["harness_wait"]["annotations"]["idempotentHint"]
     assert not by_name["checkpoint"]["annotations"]["readOnlyHint"]
     assert not by_name["report_write"]["annotations"]["readOnlyHint"]
+    assert not by_name["consult"]["annotations"]["readOnlyHint"]
+    assert not by_name["consult_show"]["annotations"]["readOnlyHint"]  # the read takes the record in
     assert not by_name["steering"]["annotations"]["readOnlyHint"]
     assert not by_name["resolve"]["annotations"]["readOnlyHint"]
     assert mcp.advertised_bytes(by_name["resolve"]) <= RESOLVE_BYTES_PIN

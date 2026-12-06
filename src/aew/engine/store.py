@@ -311,6 +311,7 @@ class Session:
         self.state = copy.deepcopy(state)
         self._writes: list[PendingWrite] = []
         self._prewritten: dict[str, str] = {}  # path -> sha256 of an immutable object written before the commit
+        self._written_now: list[str] = []  # what ``write_now`` wrote: removed again if this session never commits
         self.committed_revision: int | None = None
 
     @property
@@ -329,6 +330,41 @@ class Session:
         append-only record file gains several lines in one transaction: M4-E's steering records)."""
         self._writes = [w for w in self._writes if w.path != path]
         self._writes.append(PendingWrite(path, content, immutable, fault))
+
+    def write_now(self, path: str) -> None:
+        """Write the content this session staged at ``path`` now, and reference it by hash (``prewritten``), so a later
+        step of the same transaction can read it from disk. For a path this transaction is the first to name (a unit it
+        creates): a file already there is what a transaction that never committed left, and is replaced."""
+        staged = next((w for w in self._writes if w.path == path), None)
+        if staged is None:
+            raise AEWError(f"nothing is staged at {path}")
+        target = self._store._abs(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self._written_now.append(path)  # before the write: a write that fails partway is removed too
+        write_file(self._store.store_dir, target, staged.content)
+        self._writes.remove(staged)
+        self.prewritten(path, sha256_bytes(staged.content.encode("utf-8")))
+
+    def discard_written_now(self) -> None:
+        """Remove what ``write_now`` wrote, when this session did not commit: a refused or failed transaction leaves
+        nothing behind for a later one to collide with. The committed revision is read again first, so a commit that
+        became durable and then failed after its commit point keeps its files."""
+        if not self._written_now or self.committed_revision is not None:
+            return
+        try:
+            moved = self._store._load()["revision"] != self.revision
+        except (AEWError, OSError):
+            return  # never replace the refusal in flight: what stays is replaced by the next creation at that id
+        if moved:
+            return
+        for path in self._written_now:
+            target = self._store._abs(path)
+            try:
+                target.unlink(missing_ok=True)
+                target.parent.rmdir()  # only when empty: the unit's directory this transaction made
+            except OSError:
+                pass  # a file held open, or a directory not empty: the next creation at that id replaces it
+        self._written_now = []
 
     def prewritten(self, path: str, sha256: str) -> None:
         """Reference an immutable object the caller already wrote at ``path``; the commit refuses unless the file
@@ -458,7 +494,11 @@ class ControlStore:
             outer, self._lock = self._lock, lock
             try:
                 state = self._recover()
-                yield Session(self, state)
+                session = Session(self, state)
+                try:
+                    yield session
+                finally:
+                    session.discard_written_now()
             finally:
                 self._lock = outer
                 self.held -= 1

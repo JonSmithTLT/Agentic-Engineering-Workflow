@@ -27,6 +27,7 @@ secret, the harness server's password, the Lead's environment, or anything else 
 - `def build`: *No docstring.*
 - `def bypass_proxy_for_loopback`: A proxy variable the operator passes to a harness (``provider_env``, ``--provider-env``) is for its provider traffic; its loopback traffic (the run's own server, a loopback-hosted provider, the Lead TUI's link to its server) must never go through the proxy. So when one is set, the loopback hosts join ``NO_PROXY``, keeping any entries the operator passed. Without a proxy variable the environment is unchanged, and so is an operator's ``NO_PROXY=*``: it already bypasses everything, and urllib honours ``*`` only as the whole value (PR #159 review, finding 2).
 - `def env_fix`: How to give a launch the variable ``name``, naming whose environment matters. A launch reads the environment of the process that makes it: the terminal's `aew` command, or a running Lead session (with its steering loop), which keeps the environment it was started with.
+- `def harness_prefixes`: Every built-in adapter's own variable prefixes (``HarnessAdapter.ENV_PREFIXES``). A harness's own variables configure the harness, which AEW configures itself (its projection, its state, its project-config switches): none is ever a provider variable, apart from a built-in provider's key (``netns.PROVIDER_KEY_ENV``, its owner). Raises ``HarnessIncompatible`` only when a built-in adapter cannot be loaded, a broken install (``registry.builtin_adapters``).
 - `def lookup`: ``name``'s value in ``env`` with the platform's semantics for a variable name: case-insensitive on Windows (what ``os.environ`` and a child process do, while a copied ``dict(os.environ)`` holds upper-cased keys), exact elsewhere. Every provider-variable check and copy uses this one lookup, so the up-front launch check, ``aew doctor`` and the harness server's environment agree on a name's case (review of PR #214, {id}).
 - `def provider_env_problem`: The code of what keeps the provider variable ``name`` from a harness launched from ``env``, or None when it can be given. Never reads more than the variable's presence and whether it holds an AEW credential.
 - `def provider_env_problems`: ``(name, why)`` for each provider variable (``provider_env``, ``--provider-env``) that a harness could not be given from ``env``: an AEW variable, a harness's own variable (``OPENCODE_*``, a provider key apart), one that is unset or empty, or one that holds an AEW credential. The caller passes required names only. A built-in worker does not require another built-in provider's key ({id} user acceptance test). The launch refuses up front instead (``require_launchable``), the harness server's environment refuses again (``server_env``), and ``aew doctor`` reports the same text. No value is ever echoed.
@@ -659,6 +660,27 @@ close arrives (seen in the live lane, 2026-10-24), and that is no cancelled turn
 - `class Unavailable`: A name-only refusal whose message is sent to the client and whose cause is counted.
 - `def unreachable_answer`: The fixed answer the in-sandbox shim gives on a relay leg whose relay takes no connection (:data:`RELAY_UNREACHABLE`), in the relay's own refusal form. The shim imports nothing of AEW, so ``netns`` puts it in the leg's spec (``netns.shim_spec``).
 - `class Upstream`: The relay's one destination, from the execution policy: ``scheme://host[:port][/base path]``.
+
+## `aew.harness.containment.routes`
+
+```text
+Where a plan login's relayed requests go, by (harness, provider), and the refusal of a plan login relayed for a
+harness it was not issued for.
+
+A key login goes to the provider's API whatever the harness (``netns.UPSTREAMS``, or the execution policy's
+``containment.network.upstreams`` override): a provider's key is the provider's. A plan login (a refreshing sign-in
+such as ChatGPT's) goes where the pinned harness itself sends that login's requests, which is measured for each
+harness and version and can differ between harnesses for one provider: :data:`PLAN_ROUTES`. No plan route is chosen
+by provider alone.
+
+A plan login is read from one harness's login store and its token is issued for that harness's route. Relaying it for
+a run of another harness, or for a (harness, provider) with no measured route, is refused before anything is sent
+(:func:`plan_route`, reason :data:`MISMATCH`): a token sent to a host it was not issued for is rejected upstream.
+```
+
+- `def plan_providers`: The providers whose plan login AEW serves on ``harness``.
+- `def plan_route`: The upstream a plan login of ``provider``, read from ``login_harness``'s login store, is relayed to for a run of ``harness``. Raises ``ContainmentUnavailable`` (reason :data:`MISMATCH`) when the login is another harness's, or AEW has measured no plan route for ``harness`` and ``provider``.
+- `def plan_upstream`: The upstream ``harness``'s plan login for ``provider`` goes to, or None where AEW has measured none.
 
 ## `aew.harness.containment.shim`
 
@@ -1453,6 +1475,40 @@ it, and never falls back to an older row of that provider.
 - `def worker_keys`: Read the deciding API-key rows for the requested providers in one bounded operation.
 - `class WorkerKey`: *No docstring.*
 
+## `aew.harness.opencode.meter`
+
+```text
+OpenCode's live usage reader: the run's meter (:mod:`aew.harness.usage_live`) polls an OpenCode server (the cost and
+usage ledger design v0.2).
+
+**One poll** reads the server's own REST API, through the pinned 2.0.18 operations only (``session.list``,
+``session.active``, ``session.message.list`` with ``type=assistant`` and ``type=compaction``, ``server.info``), and
+relies on no event payload:
+
+1. Every session on the server, with no filter, paged to the end in ascending order. The server is private to the run
+   or the evaluator. At most ``SESSION_PAGES`` pages and ``usage_live.MAX_SESSIONS`` tracked sessions; past either the
+   source is ``truncated`` (unknown).
+2. New messages of each session whose totals moved, that is active, or whose reading is held or behind, from a saved
+   ascending cursor. A message counts once, when it becomes terminal; counting stops at the first message that is not.
+   2.0.18 answers a cursor whose anchor message is gone with an empty page, for good, and a revert deletes messages
+   ({id}(a), (d)): when the totals moved but the cursor's page is empty and its anchor is gone, the reader reads the
+   session again from the start and skips what it counted already, by the last counted message's creation time.
+3. Each session's ``Session.Info`` totals are its reported totals, and each terminal message a counted call, which the
+   meter turns into the figure.
+
+The facts this rests on are probe {id}'s, pinned with citations in ``tests/fixtures/opencode/live-usage-2.0.18.json``.
+In short: a call's tokens appear only when it ends (its message gets ``time.completed`` and its tokens in the same
+transaction as the session's totals); title and compaction usage reach the totals through ``session.usage.recorded``
+(title usage is on no message; compaction usage is on its message too, recorded a moment later); a session's totals
+cover that session only, never its children; nothing lowers them, but a fork copies its source's finished messages
+into a new session whose totals start at zero, so a fork's copies (created before the fork) are never counted.
+```
+
+- `def model_key`: A message's ``Model.Ref`` as ``(provider, model, effort)``; OpenCode's ``default`` variant is no effort (as the adapter's ``_effective`` reads it). A missing or over-long id is no model: its tokens are left to the totals.
+- `def OpenCodeMeter`: The meter of an evaluator-owned OpenCode server (R, R+, the A arm's headless Lead): its source is the root session, and its token semantics are the OpenCode adapter's pinned table. The evaluator owns ``client`` and places ``state_path`` in the arm host's run root. ``pinned_model`` is a ``Model.Ref``.
+- `class PollReader`: The meter's reader of one OpenCode server. ``client`` may be bound later: a run's meter exists before its server does, and it is the meter's own client, never the adapter's.
+- `def totals`: A ``Session.Info``'s totals. A fork starts with zero totals and copies of its source's finished messages, which keep their creation time: only messages created at or after the fork's own creation are its usage ({id}(d); OpenCode's own stats query excludes the copies the same way).
+
 ## `aew.harness.opencode.model_pricing`
 
 ```text
@@ -1462,6 +1518,27 @@ OpenCode catalog pricing and paid-model admission.
 - `def free_model`: Why ``ref`` (``provider/model``) is a free model, or None when it is not one.
 - `def paid_base_problem`: A worker's OpenCode Zen pin requires a verified paid base price.
 - `def zero_cost`: Whether the catalog shows zero cost or cannot establish usable pricing.
+
+## `aew.harness.opencode.observations`
+
+```text
+OpenCode's assistant messages as the progress digest's neutral records (:class:`aew.harness.progress.Observation`).
+
+**What OpenCode carries** (as probed on OpenCode 2.0.18; the tool parts are pinned in
+``tests/fixtures/opencode/openapi-2.0.18.min.json``):
+
+- ``write`` and ``edit`` tool parts name their file in ``state.input.path``, and ``edit`` also in
+  ``state.metadata.files[].file``. 2.0.18 offers no patch tool to a run. Both are ``file`` steps.
+- A ``shell`` tool part, a ``command`` step, holds its command in ``state.input.command`` and its exit code in
+  ``state.metadata.exit``. A failing command is a ``completed`` part with a non-zero exit, not an ``error`` part. A
+  backgrounded or running shell is a ``running`` part with no exit.
+- ``state.input.path`` is the path as the model sent it, relative or absolute (the Linux check); ``edit``'s
+  ``metadata.files[].file`` is workspace-relative. The tracker makes both workspace-relative.
+- Every tool part has ``time.completed`` (epoch ms) once it ends.
+- An assistant message's words are its ``text`` parts.
+```
+
+- `def observation`: One assistant message: its words (its ``text`` parts, the blank ones left out) and its tool parts in order. A message with no content list is an empty observation.
 
 ## `aew.harness.opencode.projection`
 
@@ -1529,6 +1606,17 @@ the operator's own skills, which stay at ``ask``.
 - `def system_text`: The run's system text. ``unavailable_tools``: the commands of the tools AEW brings that this run got no copy of (``capability.ops.unavailable``, from the run's own record), told beside its skills, so the agent proceeds without them and says so (the operator, 2026-11-05: a missing tool is logged, not voided). ``available_tools``: the tools it has (:func:`tools_text`).
 - `def tools_text`: The line naming the tools AEW placed in this context, by the names the agent calls them, each with what it is for (``contract.AVAILABLE_TOOLS``, from ``capability.ops.available``): the role card's capabilities resolve to these (the Lead's ruling on card-capability resolution, 2026-11-07). None (nothing recorded): no line. A context AEW could not contain has none of its tools, and is told so. ``note`` ends the line: the Lead's says its shell asks the operator first (:data:`LEAD_TOOLS_NOTE`, from its rules, :data:`LEAD_RULES`).
 - `def wake_guide_lines`: The system text's lines on what to do when a wait or a wake returns: one per entry of the wake guide, their one owner ({id}; a test pins that no other line of the text gives that guidance).
+
+## `aew.harness.opencode.waits`
+
+```text
+OpenCode's foreground step and shell-call lifetimes, read from its event stream, for a worker's message wait
+(``aew.harness.wait_binding``). Qualified on Linux for each version in ``capabilities.TESTED_VERSIONS``; the adapter
+owns the lock its updates and checks run under.
+```
+
+- `class Calls`: *No docstring.*
+- `def qualified`: *No docstring.*
 
 ## `aew.harness.operator_autostart`
 
@@ -1718,27 +1806,21 @@ The steering design's digest (§2). The Lead spends most of its time waiting on 
 digest. Like the live usage sample beside it, the digest is non-authoritative local telemetry. No gate reads it, and
 nothing in it grants anything.
 
-**One writer, one poll.** The run's meter (:mod:`aew.harness.usage_live`) reads the worker's OpenCode server once a
-second. It hands every assistant message it passes to :func:`observe`, and calls :func:`advance` before each sample.
-The digest's state lives inside the meter's own state, so a read the meter drops leaves no trace here either, and a
-restarted meter carries the digest forward.
+**One writer, one poll.** The run's meter (:mod:`aew.harness.usage_live`) reads the worker's harness once a second.
+Its reader hands every step it passes to :meth:`Tracker.record` as a neutral :class:`Observation`, and the meter calls
+:func:`advance` before each sample. The digest's state lives inside the meter's own state, so a read the meter drops
+leaves no trace here either, and a restarted meter carries the digest forward.
 
-**What the harness carries** (the steering PR 1 probe of OpenCode 2.0.18; the tool parts are pinned in
-``tests/fixtures/opencode/openapi-2.0.18.min.json``):
-
-- ``write`` and ``edit`` tool parts name their file in ``state.input.path``, and ``edit`` also in
-  ``state.metadata.files[].file``. 2.0.18 offers no patch tool to a run.
-- A ``shell`` tool part holds its command in ``state.input.command`` and its exit code in ``state.metadata.exit``. A
-  failing command is a ``completed`` part with a non-zero exit, not an ``error`` part. A backgrounded or running shell
-  is a ``running`` part with no exit, so its exit code reads ``None`` (not known) and it is never a failing test.
-- ``state.input.path`` is the path as the model sent it, relative or absolute (the Linux check); ``edit``'s
-  ``metadata.files[].file`` is workspace-relative. Every path is made workspace-relative, so the two are one file.
-- Every tool part has ``time.completed`` (epoch ms) once it ends. A ``write`` or ``edit`` counts once it is
-  ``completed``: a refused one (``error``) touched nothing.
-- An assistant message's words are its ``text`` parts. The last words the worker said are ``last_message``, cut to
-  :data:`MAX_MESSAGE` characters, its control and bidi-override characters removed, and labelled as data, not
-  instructions (steering design r4 §6): a worker that stops with a question wakes the Lead as ``worker_idle``, and the
-  question is there.
+**What the harness carries** is its adapter's to read: each adapter turns its own messages into observations (OpenCode's
+are read by :mod:`aew.harness.opencode.observations`). An observation is the step's words and its tool steps, each a
+:class:`ToolStep` of one :data:`TOOL_KINDS` kind: a ``file`` step names the paths it wrote or edited, a ``command`` step
+its command line, exit code and output. A ``file`` step counts once it is ``completed``: a refused one (``error``)
+touched nothing, and a running one is counted when it completes. A ``command`` step counts in any status: a running or
+backgrounded command has no exit, which reads ``None`` (not known) and is never a failing test. A path is made
+workspace-relative here, whether the model sent it relative or absolute, so two spellings of a file are one file. The
+worker's last words are ``last_message``, cut to :data:`MAX_MESSAGE` characters, its control and bidi-override
+characters removed, and labelled as data, not instructions (steering design r4 §6): a worker that stops with a question
+wakes the Lead as ``worker_idle``, and the question is there.
 
 **What is changed now.** ``files_touched`` is the run's history: every path a ``write`` or ``edit`` part named. The
 workspace says what is changed now: ``changed_now`` is its diff against the commit it was made from, read with the
@@ -1800,8 +1882,10 @@ so a waiting ``harness_wait`` sees it; the per-second rewrite bumps nothing.
 - `def empty_state`: The digest's state, kept inside the meter's state under ``progress``.
 - `def holds`: Whether a trigger's condition still holds in the run's digest now: no stale wakes (steering design §1). The one rule the Lead's wait applies before it returns a trigger, and steering PR 2's broker before it posts a wake.
 - `def is_test_command`: Whether one of the command's segments runs a test runner (:data:`TEST_RUNNERS` and its neighbours).
+- `class Observation`: One model step a worker took: the words it said (``None``: none) and its tool steps, in order.
 - `def pending`: A run's triggers newer than ``returned`` (the newest seq already returned) whose condition still holds, and the newest seq looked at (the mark a return moves to).
-- `class Tracker`: One run's digest settings: its workspace, the Ticket's scope paths (None: not known to this run, so ``out_of_scope`` reads ``unknown``) and the wall clock. Its methods change only the state they are given.
+- `class ToolStep`: One tool step of a worker's model step, as its adapter read it. ``id`` is unique within the run (a step read again counts once); ``paths`` are the files a ``file`` step wrote or edited, in the harness's own spelling; ``command``, ``exit`` and ``output`` are a ``command`` step's (``exit`` ``None``: not known); ``completed_s`` is when it ended, in epoch seconds.
+- `class Tracker`: One run's digest settings: its workspace, the Ticket's scope paths (None: not known to this run, so ``out_of_scope`` reads ``unknown``) and the wall clock. Its methods change only the state they are given. A consult's run (``consult``) keeps no ``last_message`` and raises no ``test_failed``: its answer reaches the Lead only through the framed read ({id} {id}).
 - `def valid_state`: The whole shape, as the meter checks its own: a file it did not write as it writes it is not trusted.
 - `def wake`: The wake's shape (steering design §2): why, each named run's digest, the worker messages (none while messaging is off) and the wake guide's keys for what to do next. The Lead's wait returns it; the broker posts it. ``loop`` is the steering loop's stop a ``loop_waiting`` wake is about, which belongs to no run ({id} ``{id}``).
 
@@ -1809,7 +1893,9 @@ so a waiting ``harness_wait`` sees it; the per-second rewrite bumps nothing.
 
 *Not shown: the docstring holds an absolute path or a timestamp, which the reference never carries.*
 
+- `def builtin_adapters`: Every built-in adapter, by name, loaded from the target AEW ships (:data:`BUILTIN`), never from ``ENV``. An ``ENV`` entry of a built-in's name replaces the adapter a run of that name launches; it never replaces what the built-in declares to every run (its operator-state masks, its own variables, its event map, its capabilities), because the operator's state for that harness is still on the host. An adapter only ``ENV`` names declares none of these: it is the operator's or a test's, and is read only for its own runs. Raises ``HarnessIncompatible`` when a built-in cannot be loaded, so nothing a built-in declares is ever silently left out.
 - `def load`: *No docstring.*
+- `def load_builtin`: One built-in adapter, from the target AEW ships, never from ``ENV`` (as :func:`builtin_adapters` reads them).
 - `def model_identity`: The named harness adapter's model identity (``HarnessAdapter.model_identity``), the one rule for resolving a profile's model (``aew.policy.execution.ModelIdentityFn``). An adapter that cannot be loaded here gets the rule every adapter inherits: its launch is refused on its own, and the pin it would carry is still the same pair.
 - `def specs`: *No docstring.*
 
@@ -1823,6 +1909,27 @@ Project status from the retained Lead and worker provider-relay journals.
 - `def summary`: One count per complete recorded request. For ties use run ID, then append order within the run.
 - `def valid_stamp`: *No docstring.*
 - `def visit`: Read each eligible run and its complete journal rows. Return true if any retained evidence was unreadable.
+
+## `aew.harness.run_events`
+
+```text
+Harness-neutral step and delivery events in a run's event log (``events.jsonl``).
+
+Generic readers (the engine's message delivery check) read three facts from a run's log, whatever its harness:
+
+- :data:`STEP_STARTED` and :data:`STEP_ENDED`: a model step began or completed, carrying its id as ``step``;
+- :data:`INPUT_DELIVERED`: an input the adapter posted reached the session, carrying the adapter's reference for the
+  post as ``ref``.
+
+An adapter either logs these names itself, or declares how its own logged events map onto them
+(``HarnessAdapter.NEUTRAL_EVENTS``): an event name to its neutral name and the fields renamed on the way. A reader
+passes every row through :func:`neutral`, so a run logged before an adapter declared its map reads the same. Only the
+built-in adapters' maps are read (:func:`builtin_map`): an adapter added through ``AEW_HARNESS_ADAPTERS`` logs the
+neutral names itself.
+```
+
+- `def builtin_map`: Every built-in adapter's declared map, merged. Each adapter's event names carry its own prefix, so the maps never collide; a collision is refused rather than resolved by order.
+- `def neutral`: ``rows`` with every mapped event renamed to its neutral name and its fields renamed with it; rows already in the neutral vocabulary, and every other row, pass through unchanged.
 
 ## `aew.harness.runlog`
 
@@ -2078,45 +2185,41 @@ models speak different protocols (OpenCode Zen's ``opencode``) is declared per r
 ## `aew.harness.usage_live`
 
 ```text
-Live run usage, ``aew/usage-live/v1``: one bounded sample shape and one meter for every OpenCode server ({id} for
+Live run usage, ``aew/usage-live/v1``: one bounded sample shape and one meter for every harness source ({id} for
 M4-H, slice {id}; the cost and usage ledger design v0.2; {id} v0.3.1 §16 and §9.2).
 
 Everything here is non-authoritative local telemetry. The meter measures; it never terminates, charges a cap or
 computes a guard (that is the M4-H evaluator's, {id}). A sample carries {id}'s fields from :func:`usage.normalize`, so the
 same tokens price the same whether they come from a run's live file or an evaluator-owned session.
 
-**One poll** reads the server's own REST API, through the pinned 2.0.18 operations only (``session.list``,
-``session.active``, ``session.message.list`` with ``type=assistant`` and ``type=compaction``, ``server.info``), and
-relies on no event payload:
+**The meter and its reader.** The :class:`Meter` owns what every harness shares: the sample's shape and bounds, the
+persisted high-water state, the run's progress digest, the lock and the one writer of the live file. What a sample
+counts comes from its :class:`Reader`, the harness adapter's: one read of the harness into a private copy of the state,
+through :func:`observe_totals` (a session's reported totals) and :func:`count_call` (one model call or compaction that
+ended, as a neutral :class:`Call`). A reader that polls a server (OpenCode's, :mod:`aew.harness.opencode.meter`) reads
+it on each poll; a harness that pushes its usage feeds a :class:`PushReader`, which the meter drains on each poll.
 
-1. Every session on the server, with no filter, paged to the end in ascending order. The server is private to the run
-   or the evaluator. At most ``SESSION_PAGES`` pages and ``MAX_SESSIONS`` tracked sessions; past either the source is
-   ``truncated`` (unknown).
-2. New messages of each session whose totals moved, that is active, or whose reading is held or behind, from a saved
-   ascending cursor. A message counts once, when it becomes terminal; counting stops at the first message that is not.
-   2.0.18 answers a cursor whose anchor message is gone with an empty page, for good, and a revert deletes messages
-   ({id}(a), (d)): when the totals moved but the cursor's page is empty and its anchor is gone, the meter reads the
-   session again from the start and skips what it counted already, by the last counted message's creation time.
-3. The figure, per session and per category, recomputed every poll and never accumulated:
-   ``max(high-water Session.Info totals, sum of counted messages)``. Any part of the totals on no counted message (a
-   title call, a compaction whose message has not completed yet) is priced on the pinned model only when the caller
-   proved the server pinned to it; otherwise it is a partition with no model, which never prices.
-
-The facts this rests on are probe {id}'s, pinned with citations in ``tests/fixtures/opencode/live-usage-2.0.18.json``.
-In short: a call's tokens appear only when it ends (its message gets ``time.completed`` and its tokens in the same
-transaction as the session's totals); title and compaction usage reach the totals through ``session.usage.recorded``
-(title usage is on no message; compaction usage is on its message too, recorded a moment later); a session's totals
-cover that session only, never its children; nothing lowers them, but a fork copies its source's finished messages
-into a new session whose totals start at zero, so a fork's copies (created before the fork) are never counted.
+**The figure**, per session and per category, is recomputed every sample and never accumulated:
+``max(high-water reported totals, sum of counted calls)``. Any part of the totals on no counted call is priced on the
+pinned model only when the caller proved the harness pinned to it; otherwise it is a partition with no model, which
+never prices.
 
 The meter's own state (cursors, high-water marks, per-model sums) is persisted at ``state_path`` and is not part of the
 contract. A restarted meter carries it forward under a new ``epoch``. A decrease of a session's totals is recorded as
 ``integrity_pending`` once and as ``integrity`` when the next poll still sees it; it never lowers the figure.
 ```
 
-- `class Meter`: One source's live usage: a run's private server (``source.kind == "run"``) or an evaluator-owned server (``"session"``, its id the root session). ``poll()`` takes one sample; ``final()`` the last one.
+- `class Call`: One model call (``assistant``) or compaction (``compaction``) that ended: its tokens (as :class:`Totals` reads them), model, cost, creation and completion times (epoch ms), the retries it took, whether a compaction completed (a failed one is no compaction), and, for a model call, what the worker did in it (the progress digest's neutral record).
+- `def copied`: A call a fork copied from its source session: created before the fork was, so it is not the fork's usage.
+- `def count_call`: Count one call that ended into its session's ``st`` (``s["types"][call.kind]``), and hand what the worker did in it to the run's progress digest.
+- `class Meter`: One source's live usage: a run's private server (``source.kind == "run"``) or an evaluator-owned server (``"session"``, its id the root session), read through its harness adapter's ``reader``. ``poll()`` takes one sample; ``final()`` the last one.
 - `class MeterError`: A request the meter needed failed: no sample was taken.
-- `def OpenCodeMeter`: The meter of an evaluator-owned OpenCode server (R, R+, the A arm's headless Lead): its source is the root session, and its token semantics are the OpenCode adapter's pinned table (m6). {id} owns ``client`` and places ``state_path`` in the arm host's run root.
+- `def number`: A non-negative finite number as a float, or None.
+- `def observe_totals`: Raise the session's high-water marks; record a decrease (§2.4). Returns whether the totals moved up.
+- `class PushReader`: A reader its adapter feeds: for a harness that pushes its usage as it goes, not a server the meter polls.
+- `class Reader`: What a meter reads: a harness adapter's source of usage.
+- `class Totals`: A session's totals as its harness reports them: ``tokens`` as :func:`usage.normalize_tokens` reads them (a category not reported is not a count), its cost, the session's model, and, for a fork that copies its source's finished calls, the time from which its own calls start (epoch ms; copies made before it are never counted).
+- `def tracked`: The session's state, and whether it is new; ``(None, False)`` past :data:`MAX_SESSIONS` (the source is then ``truncated``) or for an id the meter cannot keep.
 
 ## `aew.harness.wait_binding`
 
@@ -2124,13 +2227,13 @@ contract. A restarted meter carries it forward under a new ``epoch``. A decrease
 Foreground-call lifetime for a worker wait (F9-A amendment 1 {id}).
 
 The adapter owns the lock: update and snapshot/valid checks run under that same lock. No process ancestry, model
-text, digest or run-directory file can establish this binding. Stream loss invalidates every prior snapshot.
+text, digest or run-directory file can establish this binding. Stream loss invalidates every prior snapshot. Each
+adapter reads its harness's own lifetimes (OpenCode's: ``aew.harness.opencode.waits``) and says where it is qualified
+(``HarnessAdapter.offers_message_wait``).
 ```
 
 - `class Binding`: *No docstring.*
-- `class Calls`: *No docstring.*
 - `def preamble_wait_supported`: Only the measured host/harness is offered a wait; adapter runtime version is independently checked at use.
-- `def qualified`: *No docstring.*
 
 ## `aew.harness.wake_queue`
 

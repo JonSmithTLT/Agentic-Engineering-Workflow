@@ -49,7 +49,14 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from aew.errors import ContainmentUnavailable, HarnessError, HarnessIncompatible, HarnessLaunchFailed, ValidationFailed
+from aew.errors import (
+    AEWError,
+    ContainmentUnavailable,
+    HarnessError,
+    HarnessIncompatible,
+    HarnessLaunchFailed,
+    ValidationFailed,
+)
 from aew.harness import agentenv, procs, progress, runlog, weaker_register
 from aew.harness import usage as U
 from aew.harness.base import (
@@ -87,8 +94,11 @@ from aew.harness.opencode.client import (
     Server,
     location,
 )
+from aew.harness.opencode.meter import PollReader, model_key
+from aew.harness.opencode.waits import Calls, qualified
+from aew.harness.run_events import INPUT_DELIVERED, REF, STEP, STEP_ENDED, STEP_STARTED
 from aew.harness.usage_live import Meter
-from aew.harness.wait_binding import Binding, Calls, qualified
+from aew.harness.wait_binding import Binding
 from aew.util import utc_now
 
 BIN_ENV = "AEW_OPENCODE_BIN"
@@ -335,9 +345,18 @@ def catalog_routes(catalog: list[dict[str, Any]], table: U.SemanticsTable) -> di
 class OpenCodeAdapter(HarnessAdapter):
     SYSTEM_RULES = True  # the agent's system text (``projection.system_text``) sends them
     name = "opencode"
+    TITLE = "OpenCode"
+    # OpenCode reads a built-in provider's key by an ``OPENCODE_`` name too (``agentenv.provider_env_problem``).
+    ENV_PREFIXES = ("OPENCODE_",)
     # Use the local HTTP socket-operation timeout as the heartbeat bound. The whole call can take longer.
     STEERING_BOUND_S = REQUEST_TIMEOUT_S
     coordination_live = True
+    # Its logged step and inbox events, as generic readers name them (``aew.harness.run_events``).
+    NEUTRAL_EVENTS: Mapping[str, tuple[str, Mapping[str, str]]] = {
+        "opencode.session.step.started": (STEP_STARTED, {"assistantMessageID": STEP}),
+        "opencode.session.step.ended": (STEP_ENDED, {"assistantMessageID": STEP}),
+        "opencode.session.inbox.delivered": (INPUT_DELIVERED, {"inboxID": REF}),
+    }
     # F28 §3.4-3.5: it calls its provider itself, through the relay in a network of its own, and in connected mode it
     # fetches its model catalog, which a pinned model newer than its embedded one needs (F28 §1, E).
     PROVIDER_RELAY = True
@@ -427,6 +446,7 @@ class OpenCodeAdapter(HarnessAdapter):
         self._stop = threading.Event()
         self._monitor: threading.Thread | None = None
         self.meter: Meter | None = None
+        self.meter_reader = PollReader()  # bound to the meter's own client once the server answers
         self.meter_errors = 0
         self._relayed = False  # the pinned model is named in the server's configuration, for the provider relay
         self._plugin_waits = 0  # the location listings answered "plugins still activating" (PLUGINS_ACTIVATING)
@@ -448,6 +468,62 @@ class OpenCodeAdapter(HarnessAdapter):
         if contract is None:
             return "`aew harness status` and its `launch_argv`"
         return f"`aew harness launch {contract.invocation} --prior-value {contract.run}`"
+
+    @classmethod
+    def offers_message_wait(cls, platform: str) -> bool:
+        """On a platform where some tested version's lifetimes are qualified (:func:`waits.qualified`); the started
+        binary's own version is checked again at use (``reports_steps``)."""
+        return any(qualified(platform, version) for version in capabilities.TESTED_VERSIONS)
+
+    @classmethod
+    def binary_path(cls) -> str | None:
+        try:
+            return binary_command()[-1]
+        except HarnessIncompatible:
+            return None
+
+    @classmethod
+    def host_check(cls) -> tuple[str, str]:
+        try:
+            command = binary_command()
+        except AEWError as exc:
+            return "WARN", f"harness launches are refused here: {exc.message}"
+        path = command[-1]
+        # Never started here. A script run through Python needs only to be a file; a binary run directly must also
+        # be executable by this account.
+        if not Path(path).is_file():
+            return "WARN", f"harness launches will fail here: {path} is not a file"
+        if len(command) == 1 and not os.access(path, os.X_OK):
+            return "WARN", f"harness launches will fail here: {path} is not executable by this account"
+        return "PASS", (f"OpenCode CLI at {path} (tested versions: {', '.join(cls.tested_versions())}; its version is "
+                        "checked at each launch)")
+
+    @classmethod
+    def tested_versions(cls) -> tuple[str, ...]:
+        return tuple(capabilities.TESTED_VERSIONS)
+
+    @classmethod
+    def plan_login_qualified(cls) -> bool:
+        return set(cls.tested_versions()).issubset(capabilities.PLAN_LOGIN_QUALIFIED_VERSIONS)
+
+    @classmethod
+    def tool_output_cut(cls) -> tuple[int, str] | None:
+        """``packages/core/src/tool-output.ts``: MAX_BYTES is 50 KiB as UTF-8 on v2.2.6 (and v2.0.18); truncate keeps
+        only whole lines up to it."""
+        return 50 * 1024, "https://github.com/anomalyco/opencode/blob/v2.2.6/packages/core/src/tool-output.ts#L14"
+
+    @classmethod
+    def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
+        """Every place AEW's host side reads the operator's OpenCode from (``login.operator_masks`` and
+        ``operator_files``, their one owner): the Lead's view holds no operator credential."""
+        from aew.harness.opencode import login
+
+        out = [(str(path), " and ".join(variables) or "the operator's OpenCode", "OpenCode's own directory")
+               for path, variables in login.operator_masks(env).items()]
+        out += [(str(path), " and ".join(variables) or "the operator's OpenCode",
+                 "OpenCode's configuration file" if variables == ("OPENCODE_CONFIG",) else "OpenCode's login database")
+                for path, variables in login.operator_files(env).items()]
+        return out
 
     @classmethod
     def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:
@@ -661,16 +737,17 @@ class OpenCodeAdapter(HarnessAdapter):
     def _start_meter(self, contract: LaunchContract) -> None:
         """The run's meter, and its ``seq 0, unsent`` sample, before the server starts. A failed write refuses the
         launch: a server, and so a prompt, never exists without a live file (plan v4 R3-m3)."""
-        self.meter = Meter(None, source={"kind": "run", "id": self.run_dir.name},
+        self.meter = Meter(self.meter_reader, source={"kind": "run", "id": self.run_dir.name},
                            version=capabilities.TESTED_VERSIONS[0], semantics_table=self.token_semantics,
                            s_pot=RUN_S_POT, state_path=self.run_dir / runlog.LIVE_STATE_FILE,
                            live_path=self.run_dir / runlog.LIVE_FILE, request_timeout_s=METER_REQUEST_S,
-                           pinned_model=projection.model_ref(contract.execution_profile),
+                           pinned_model=model_key(projection.model_ref(contract.execution_profile)),
                            progress=progress.Tracker(run=self.run_dir.name, workspace=contract.workspace,
                                                      scope_paths=contract.extra.get(progress.SCOPE_PATHS),
                                                       clock=time.time, changed=_changed_now(contract),
                                                       messaging=(contract.extra.get("coordination") or {}).get(
-                                                          "messaging") == "enabled"),
+                                                          "messaging") == "enabled",
+                                                      consult=contract.extra.get(progress.CONSULT) is True),
                            progress_path=self.run_dir / runlog.PROGRESS_FILE)
         try:
             self.meter.set_prompt_state("unsent")
@@ -687,7 +764,7 @@ class OpenCodeAdapter(HarnessAdapter):
         """Once the server answers, the meter polls it every second in every turn state, until ``terminate``."""
         if self.meter is None or self.server is None:
             return
-        self.meter.client = self.meter_client()
+        self.meter_reader.client = self.meter_client()
         self._meter_thread = threading.Thread(target=self._meter_loop, name="aew-opencode-meter", daemon=True)
         self._meter_thread.start()
 

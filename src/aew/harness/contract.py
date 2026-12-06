@@ -290,6 +290,10 @@ CREATE_TICKET = fields_block("aew work create ticket --class <0-4>", {
 # ``out_of_scope`` and ``changed_now`` as ``unknown``.
 SCOPE_PATHS = "scope_paths"
 WORKSPACE_BASE = "workspace_base"
+# The key in a launch contract's ``extra`` that marks the run of a Lead's consult (A-58 CL-R03), true or absent: its
+# answer reaches the Lead only through the framed read, so its digest keeps no ``last_message`` and its poll raises no
+# ``test_failed`` (a failing test is likely what the consult was asked about).
+CONSULT = "consult"
 
 # The key in a launch contract's ``extra`` for the commands of the tools AEW brings that the run has no copy of, set
 # once its context is contained (``capability.ops.unavailable``) and named in its system text, as its missing skills

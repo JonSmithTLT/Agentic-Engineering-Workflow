@@ -79,7 +79,8 @@ def readiness_checks(execution: dict[str, Any] | None, site: str = DOCTOR, *,
         from aew.harness.opencode.lead import login_warning_h
 
         for name, provider in sorted(plan_profiles.items()):
-            pin = {"profile": name, "provider": provider, "deadline_s": execution["profiles"][name].get("deadline_s")}
+            pin = {"profile": name, "provider": provider, "deadline_s": execution["profiles"][name].get("deadline_s"),
+                   "harness": X.profile_harness(execution, execution["profiles"][name])}
             weaker = (execution.get("containment") or {}).get("mode") == "allow_weaker"
             try:
                 _, login = netns.check_plan_login(pin, execution, os.environ, on_relay_route=name in relay_profiles)

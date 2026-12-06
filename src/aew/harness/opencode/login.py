@@ -59,7 +59,7 @@ REFRESH_STEP = (f"`{REFRESH_COMMAND}` at your own terminal: your OpenCode refres
 # The sign-in method of the plan login the pinned OpenCode makes and uses, by provider id: OpenCode 2.2.6's "Sign in
 # with ChatGPT" (token sharing; its ChatGPT provider plugin, packages/core/src/plugin/provider/chatgpt.ts at v2.2.6,
 # the same at v2.4.5). That plugin serves only a login of this method; a 2.0.18 `chatgpt-browser` login's token is
-# for the ChatGPT Codex backend, not for the upstream the relay now sends to (``netns.REFRESHING_UPSTREAMS``).
+# for the ChatGPT Codex backend, not for the upstream the relay now sends to (``routes.PLAN_ROUTES``).
 PLAN_METHODS = {"openai": "chatgpt-token-sharing"}
 # Headers a refreshing login's requests carry from its stored metadata, which the relay sets so that the operator's
 # values never go inside: header -> metadata key. OpenCode 2.0.18's ChatGPT login sends its account id (measured).

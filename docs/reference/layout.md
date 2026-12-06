@@ -583,15 +583,18 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.coordination_ops:Coordination._write`
     - `aew.engine.hierarchy_ops:Hierarchy.work_close`
     - `aew.engine.integration_ops:Integration._finish_publish`
-    - `aew.engine.nonmutating_ops:NonMutating.work_accept`
+    - `aew.engine.nonmutating_ops:NonMutating.complete_in`
     - `aew.engine.requirement_ops:RequirementIntake.propose`
+    - `aew.engine.work_ops:WorkCommands.clear_debris`
     - `aew.engine.work_ops:WorkUnits.propose`
     - `aew.harness.containment.layout:_withheld_evidence`
     - `aew.history.store:History.write_record`
     - `aew.history.store:prewrite`
 - `work/{}-{}` (kept in git); read by none
   - Written by
+    - `aew.engine.consult_ops:Consults.consult_start`
     - `aew.engine.hierarchy_ops:Hierarchy._create_promoted`
+    - `aew.engine.work_ops:WorkCommands.clear_debris`
     - `aew.engine.work_ops:WorkCommands.work_create`
 - `work/{}/annotations` (kept in git); read by none
   - Written by
@@ -639,7 +642,6 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.dashboard.projections`: `Projector._stored` (Path.stat), `Projector._verified_archived_ids` (sha256_file), `Projector.map_diff` (Path.stat), `Projector.map_inputs` (Path.stat)
 - `aew.dashboard.reader`: `_identity` (Path.stat)
 - `aew.dashboard.server`: `DashboardServer._static` (Path.read_bytes)
-- `aew.doctor`: `_harness` (Path.is_file)
 - `aew.engine.api`: `Engine._control_identity` (os.stat), `Engine.stage_open` (Path.open), `ProjectAdmin._read_policy_pins` (Path.is_file), `ProjectAdmin._read_policy_pins` (Path.read_bytes)
 - `aew.engine.archive_ops`: `Archive._prune_observation` (Path.exists), `Archive._retained` (Path.exists), `Archive._retired_observations` (Path.exists), `Archive.finalize` (sha256_file), `Archive.record` (Path.read_bytes), `_bytes` (Path.read_bytes), `_sealed_check` (sha256_file), `held_evidence` (Path.read_text), `held_evidence` (sha256_file)
 - `aew.engine.assurance_ops`: `Assurance._pinned` (sha256_file)
@@ -686,7 +688,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.harness.file_notifier`: `append` (Path.exists), `append` (Path.stat), `problem` (Path.exists), `problem` (Path.is_dir), `problem` (os.lstat)
 - `aew.harness.model_list`: `cache_key` (Path.open)
 - `aew.harness.notify`: `_lines` (Path.read_text), `_lines` (os.lstat)
-- `aew.harness.opencode.adapter`: `OpenCodeAdapter._seed_plan_login` (Path.exists), `OpenCodeAdapter._seed_plan_login` (Path.is_file), `OpenCodeAdapter._seed_plan_login` (shutil.copyfile), `binary_command` (Path.exists), `default_binary` (Path.exists)
+- `aew.harness.opencode.adapter`: `OpenCodeAdapter._seed_plan_login` (Path.exists), `OpenCodeAdapter._seed_plan_login` (Path.is_file), `OpenCodeAdapter._seed_plan_login` (shutil.copyfile), `OpenCodeAdapter.host_check` (Path.is_file), `binary_command` (Path.exists), `default_binary` (Path.exists)
 - `aew.harness.opencode.lead`: `ContainedLead._seed_models` (Path.is_file), `ContainedLead._seed_models` (Path.read_text), `ContainedLead._seed_models` (Path.stat), `operator_mcp_servers` (Path.is_file), `operator_mcp_servers` (Path.read_text), `operator_preferences` (Path.is_file), `operator_preferences` (Path.read_text)
 - `aew.harness.opencode.lead_wake`: `url_of` (Path.read_text)
 - `aew.harness.opencode.login`: `StoredLogin._deciding_row` (Path.stat), `own_store` (os.lstat), `stored` (Path.is_file), `worker_keys` (Path.is_file)

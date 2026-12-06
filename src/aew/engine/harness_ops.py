@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 from aew import process_kind
 from aew.engine import approval, faults, outbox
+from aew.engine import hierarchy as H
 from aew.engine.authority import ROLE_OPERATIONS, require_invocation, require_lead, rotate_invocation_token
 from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import blocker_from, checked
@@ -480,6 +481,7 @@ class Harness:
                    "provider_env": list((policy or {}).get("provider_env") or []),
                    **({"coordination": {"messaging": X.MESSAGING_ENABLED}} if messaging else {}),
                    K.SCOPE_PATHS: scope_paths, K.WORKSPACE_BASE: base,
+                   **({K.CONSULT: True} if H.is_consult(state["work"][inv["work_unit"]]) else {}),
                    **(self.k.check_cache_inputs() if base else {})})
 
     def run_authority_problem(self, state: dict[str, Any], inv_id: str, run: str, token_id: str) -> str | None:
@@ -1033,6 +1035,8 @@ class Harness:
         unit = state["work"].get(wid) or {}
         if inv.get("scope") == E.ASSESSMENT_SCOPE:
             return self._after_assessment(state, inv, produced, inv_id)
+        if H.is_consult(unit):  # the Lead's consult (A-58 CL-R03): the read takes it in and completes it
+            return f"read its answer with `consult_show` (work_id {wid}): the read takes it in and completes {wid}"
         if inv["role"] == "implementer":
             blocked = self.implementation_blocker(state, wid)
             if blocked:

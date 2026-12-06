@@ -147,6 +147,7 @@ flowchart LR
 The `writers` fact of the `writers` records.
 
 - `aew`: write sites whose destination this reading could not place under `.aew` are records of the writers family keyed `writers:unresolved:<module>:<symbol>:<primitive>`; any of them may write this path
+- `aew.engine.consult_ops:Consults.consult_start`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.context_ops:ContextPacks.build_pack`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.coordination_ops:Coordination._ensure_marker`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.coordination_ops:Coordination._write`: no static call chain from any entry point's declaring function reaches this writer
@@ -155,7 +156,7 @@ The `writers` fact of the `writers` records.
 - `aew.engine.disposition_ops:_unlink`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.gate_ops:GateRepair._write`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.hierarchy_ops:Hierarchy.work_close`: no static call chain from any entry point's declaring function reaches this writer
-- `aew.engine.nonmutating_ops:NonMutating.work_accept`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.engine.nonmutating_ops:NonMutating.complete_in`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.queue_ops:Queue._checkout_sync_lock`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.reports:Reports.write`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.requirement_ops:RequirementIntake.propose`: no static call chain from any entry point's declaring function reaches this writer

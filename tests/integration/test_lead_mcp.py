@@ -97,10 +97,11 @@ def test_the_lead_drives_aew_through_mcp_and_nothing_in_it_holds_the_credential(
     r = _records(transcript)
     init, listed = r[0]["reply"]["result"], r[2]["reply"]["result"]
     assert init["serverInfo"]["name"] == "aew-lead"
-    assert [t["name"] for t in listed["tools"]] == [  # no cli
-        "status", "resume", "work_show", "harness_status", "harness_wait", "checkpoint", "report_write",
-        "steering", "resolve", "ticket_draft", "ticket_start", "ticket_request_review", "ticket_request_verification",
-        "ticket_prepare", "integration_publish", "message_send", "map"]  # map: a new project's maps.reads is on (F15.8)
+    # No cli; `map` because a new project's maps.reads is on (F15.8).
+    assert [t["name"] for t in listed["tools"]] == [
+        "status", "resume", "work_show", "harness_status", "harness_wait", "checkpoint", "report_write", "consult",
+        "consult_show", "steering", "resolve", "ticket_draft", "ticket_start", "ticket_request_review",
+        "ticket_request_verification", "ticket_prepare", "integration_publish", "message_send", "map"]
     assert _content(r[3])["ok"] and _content(r[3])["revision"] == rev
     assert _content(r[4])["ok"] and _content(r[4])["revision"] == rev + 1
     explained = _content(r[5])

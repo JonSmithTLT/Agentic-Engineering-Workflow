@@ -40,6 +40,8 @@ Whatever the state:
 - `harness_wait`: wait on runs; never poll.
 - `checkpoint`: before a pause or a handoff.
 - `report_write`: write from what you've read; consult for unread code or checks.
+- `consult`: when an answer rests on code or sources you haven't read.
+- `consult_show`: a consult's answer, once its run ends.
 - `steering`: lower your steering mode, or ask the operator to raise it or confirm an action.
 - An independent assessment of a unit's accepted plan: `resolve`, choice `assess_plan`, subject `<W>#plan`.
 
@@ -151,6 +153,8 @@ Staff the implementer by the change's language or surface, with the Ticket's `ca
 ## Non-mutating Tickets: investigation, research, planning
 
 To find something out before changing code, create a non-mutating Ticket (`--non-mutating --card investigator`, or `researcher` or `planner`) and plan it as for a mutating Ticket. Dispatch it with `aew work dispatch <T> --launch`, move it to RUNNING, ingest its record with `aew evidence ingest <T> --evidence <id>`, then `aew work accept <T> --approval-digest <shown digest>` (or review and verify it first, if its class requires that).
+
+A ref review's executor is `branch_reviewer`, the default when the deliverable is a review of a named branch or ref (a non-mutating Ticket created with --review-ref).
 
 Its gates in this project: Class 0: the executor's record (discovery, research or plan proposal) is ingested; Classes 1 to 4: an accepted plan, the executor's record (discovery, research or plan proposal) is ingested.
 

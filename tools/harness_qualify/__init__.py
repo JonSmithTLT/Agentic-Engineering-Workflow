@@ -8,8 +8,8 @@ fixtures, and it can write the fixtures those facts make. A later ``aew harness 
 :func:`.core.document` without a rewrite: the CLI is a thin layer.
 
 Layout: :mod:`.core` (harness-neutral runner, record, fact diff, fixture check), :mod:`.model` (the scripted model,
-behind an interface), :mod:`.neutral` (AEW's own suites as checks), and one pack per harness: :mod:`.opencode`. Checks
-are keyed by the capability names each adapter declares (``aew.harness.harness_capabilities``).
+behind an interface), :mod:`.neutral` (AEW's own suites as checks), and one pack per harness: :mod:`.opencode`,
+:mod:`.codex`. Checks are keyed by the capability names each adapter declares (``aew.harness.harness_capabilities``).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Any
 from .core import Diff, Pack, Record, fact_diff, fixture_report, qualify, report
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = {"opencode": ROOT / "tests" / "fixtures" / "opencode"}
+FIXTURES = {"opencode": ROOT / "tests" / "fixtures" / "opencode", "codex": ROOT / "tests" / "fixtures" / "codex"}
 
 
 def pack_for(harness: str, fixtures: Path | None = None) -> Pack:
@@ -28,7 +28,11 @@ def pack_for(harness: str, fixtures: Path | None = None) -> Pack:
         from .opencode import OpenCodePack
 
         return OpenCodePack(fixtures or FIXTURES["opencode"])
-    raise ValueError(f"no probe pack for {harness!r} (built: opencode; Codex's comes with F24)")
+    if harness == "codex":
+        from .codex import CodexPack
+
+        return CodexPack(fixtures or FIXTURES["codex"])
+    raise ValueError(f"no probe pack for {harness!r} (built: opencode, codex)")
 
 
 def run(pack: Pack, binary: Path, *, out: Path, fixtures: Path, only: Any = None, slow: bool = False,

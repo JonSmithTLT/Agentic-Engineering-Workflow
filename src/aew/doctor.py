@@ -5,7 +5,6 @@ Each check reports PASS, WARN, FAIL or UNAVAILABLE with a concrete detail.
 
 from __future__ import annotations
 
-import os
 import platform
 import re
 import shutil
@@ -104,26 +103,23 @@ def _yaml() -> dict[str, str]:
                   "control state several times slower on a large project; install a PyYAML built with libyaml")
 
 
-def _harness() -> dict[str, str]:
-    """The harness binary, a host prerequisite doctor names: where a launch
-    from this environment finds it, without starting it. WARN when there is none, or when what is there is not a file
-    this account can execute (a script run through Python needs only to be a file): AEW runs, and harness launches
-    are refused or fail until it is there."""
-    from aew.errors import AEWError
-    from aew.harness.opencode import capabilities
-    from aew.harness.opencode.adapter import binary_command
+def _harness() -> list[dict[str, str]]:
+    """Each built-in harness's binary, a host prerequisite doctor names: where a launch from this environment finds
+    it, without starting it, as its adapter reads it (``HarnessAdapter.host_check``). WARN when there is none: AEW
+    runs, and that harness's launches are refused until it is there. The default harness's row is ``harness``; any
+    other's is ``harness <name>``."""
+    from aew.harness import registry
+    from aew.policy.execution import DEFAULT_HARNESS
 
-    try:
-        command = binary_command()
-    except AEWError as exc:
-        return _check("harness", "WARN", f"harness launches are refused here: {exc.message}")
-    path = command[-1]
-    if not Path(path).is_file():
-        return _check("harness", "WARN", f"harness launches will fail here: {path} is not a file")
-    if len(command) == 1 and not os.access(path, os.X_OK):
-        return _check("harness", "WARN", f"harness launches will fail here: {path} is not executable by this account")
-    return _check("harness", "PASS", f"OpenCode CLI at {path} (tested versions: "
-                  f"{', '.join(capabilities.TESTED_VERSIONS)}; its version is checked at each launch)")
+    rows = []
+    for name in sorted(registry.BUILTIN):
+        row = "harness" if name == DEFAULT_HARNESS else f"harness {name}"
+        try:  # one built-in that cannot load costs its own row, never another harness's
+            status, detail = registry.load_builtin(name).host_check()
+        except Exception as exc:
+            status, detail = "FAIL", f"the {name} adapter could not be loaded ({type(exc).__name__}: {exc})"
+        rows.append(_check(row, status, detail))
+    return rows
 
 
 def _capabilities() -> list[dict[str, str]]:

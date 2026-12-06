@@ -498,6 +498,20 @@ def _classes_core(paths: dict[str, Any], checks: str, post_verify: bool, unconfi
     return lines
 
 
+def ref_review_text() -> str:
+    """The card that executes a review of a named ref by default (``evidence.REF_REVIEW_CARD``), with its first
+    ``use_when``: derived from the card, never restated here. The built-in card's, by intent: the guide is rendered
+    once for every project, so a project's own override of the card does not reach it. Empty when the card is missing
+    or has no ``use_when``."""
+    from aew import roles
+    from aew.knowledge.evidence import REF_REVIEW_CARD
+
+    card = roles.builtin_cards().get(REF_REVIEW_CARD)
+    if card is None or not card.meta.get("use_when"):
+        return ""
+    return f"A ref review's executor is `{card.id}`, the default when {card.meta['use_when'][0]}."
+
+
 def _setup() -> Section:
     lines = [
         "- `aew init` lists documents that may govern the work (a README, contracts, schemas) as authority candidates, "
@@ -565,6 +579,8 @@ def _non_mutating(gates_policy: dict[str, Any], checks: str) -> Section:
         "`aew evidence ingest <T> --evidence <id>`, then `aew work accept <T> --approval-digest <shown digest>` "
         "(or review and verify it first, if its class requires that).",
     ]
+    if ref_review := ref_review_text():
+        lines += ["", ref_review]
     nm = gates_policy.get("non_mutating_paths") or {}
     if nm:
         lines += ["", "Its gates in this project: " + "; ".join(

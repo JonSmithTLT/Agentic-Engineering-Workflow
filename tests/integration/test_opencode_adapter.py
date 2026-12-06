@@ -35,7 +35,7 @@ from aew.capability import consent
 from aew.engine.api import Engine
 from aew.harness import contract as K
 from aew.harness import operator_endpoint, runlog, steering_loop, weaker_register
-from aew.harness.containment import netns, probe
+from aew.harness.containment import netns, probe, routes
 from aew.harness.opencode import adapter as opencode_adapter
 from aew.harness.opencode import projection
 from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VERSIONS
@@ -89,7 +89,7 @@ def test_plan_worker_uses_a_synthetic_store_through_the_fake_upstream(lab, tmp_p
     monkeypatch.setenv("AEW_OPENCODE_BIN", lab.env["AEW_OPENCODE_BIN"])
     monkeypatch.setenv("OPENAI_API_KEY", PROVIDER_SECRET)
     fake_target = lab.provider.url.removesuffix("/v1") + "/v1"
-    monkeypatch.setitem(netns.REFRESHING_UPSTREAMS, "openai", fake_target)
+    monkeypatch.setitem(routes.PLAN_ROUTES, ("opencode", "openai"), fake_target)
     monkeypatch.setattr(capabilities, "PLAN_LOGIN_QUALIFIED_VERSIONS", TESTED_VERSIONS)
     lab_policy = load_yaml((lab.aew_root / "policy/execution.yaml").read_text(encoding="utf-8"))
     policy = {"provider_env": ["OPENAI_API_KEY"],

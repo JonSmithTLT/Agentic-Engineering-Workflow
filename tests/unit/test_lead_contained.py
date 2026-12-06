@@ -22,7 +22,7 @@ import pytest
 
 from aew import errors
 from aew.harness import lead_broker, procs
-from aew.harness.containment import client_cert, netns
+from aew.harness.containment import client_cert, netns, routes
 from aew.harness.opencode import lead, login, projection
 from aew.harness.opencode.capabilities import TESTED_VERSIONS
 from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
@@ -1579,9 +1579,9 @@ def test_a_plan_login_is_relayed_where_the_pinned_opencode_sends_it_and_never_to
     base its token is issued for and its requests go to, and the method the relay serves is that sign-in's. The ChatGPT
     Codex backend answers that token 401 (measured), so a plan login sent there never reaches a model."""
     fixture = chatgpt_login_fixture()
-    assert netns.REFRESHING_UPSTREAMS["openai"] == fixture["base_url"] == fixture["token_resource"]
+    assert routes.PLAN_ROUTES[("opencode", "openai")] == fixture["base_url"] == fixture["token_resource"]
     assert login.PLAN_METHODS["openai"] == fixture["method_id"]
-    assert not netns.REFRESHING_UPSTREAMS["openai"].startswith("https://chatgpt.com/")
+    assert not routes.PLAN_ROUTES[("opencode", "openai")].startswith("https://chatgpt.com/")
 
 
 def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_log_in_again(tmp_path, at_a_terminal,

@@ -75,6 +75,11 @@ class HarnessAdapter(ABC):
     # which a compaction keeps. An adapter that does not gets them in the run's first message (``contract.preamble``),
     # so every run is told them, whatever its harness.
     SYSTEM_RULES = False
+    # How this adapter's own logged events map onto the neutral step and delivery events generic readers use
+    # (``aew.harness.run_events``): its event name -> (the neutral name, {its field: the neutral field}). An adapter
+    # that logs the neutral names itself declares nothing. Only built-in adapters' maps are read (the engine does not
+    # read the Lead's environment), so an adapter added through ``AEW_HARNESS_ADAPTERS`` logs the neutral names itself.
+    NEUTRAL_EVENTS: Mapping[str, tuple[str, Mapping[str, str]]] = {}
     # The steering capabilities this adapter provides (``aew.harness.harness_capabilities``): each capability's
     # support, and for a gap the register row that holds it. Every registered adapter's column is listed by
     # ``harness_capabilities.declarations``; an adapter that declares nothing has every capability as a gap.
@@ -114,6 +119,62 @@ class HarnessAdapter(ABC):
         process runs with. The supervisor's start deadline is derived from it, so it never cuts off a start that is
         still within the adapter's own bounds (ADR-0009 amendment 2026-10-09)."""
         return cls.LAUNCH_BOUND_S
+
+    @classmethod
+    def offers_message_wait(cls, platform: str) -> bool:
+        """Whether a worker on this harness and ``platform`` is offered ``aew message wait`` in its first message: only
+        where the adapter's step and call lifetime reporting is qualified (``reports_steps``, checked again at use)."""
+        return False
+
+    # Prefixes of the harness's own configuration variables, which AEW sets itself: a provider variable never carries
+    # one (``agentenv.harness_prefixes``, every built-in adapter's).
+    ENV_PREFIXES: tuple[str, ...] = ()
+
+    @classmethod
+    def binary_path(cls) -> str | None:
+        """The harness binary a run of this adapter starts, or None where none is found (the launch then refuses on its
+        own). Every contained layout keeps it visible (``layout.for_run``)."""
+        return None
+
+    TITLE = ""  # the harness's name as an operator reads it ("OpenCode"); the default is its adapter name
+
+    @classmethod
+    def title(cls) -> str:
+        return cls.TITLE or cls.name
+
+    @classmethod
+    def tested_versions(cls) -> tuple[str, ...]:
+        """The harness versions this adapter's pin was qualified at. The default is none."""
+        return ()
+
+    @classmethod
+    def host_check(cls) -> tuple[str, str]:
+        """The doctor's row for this harness on this host, as ``(status, detail)``: where a launch from this
+        environment finds its binary, without starting it. The default reads :meth:`binary_path`."""
+        path = cls.binary_path()
+        if path is None:
+            return "WARN", f"{cls.title()} launches are refused here: its adapter declares or finds no binary"
+        return "PASS", f"{cls.title()} at {path}"
+
+    @classmethod
+    def plan_login_qualified(cls) -> bool:
+        """Whether a plan login has been qualified on every version this adapter's pin allows. The default is no."""
+        return False
+
+    @classmethod
+    def tool_output_cut(cls) -> tuple[int, str] | None:
+        """Where this harness cuts a tool call's output before its model reads it: ``(bytes, source)``, measured as
+        UTF-8, with where that was read. None where it is not measured. Only built-in adapters are read
+        (``registry.builtin_adapters``): a bound sized for the cut (``policy.checks.failure_output``) holds for the
+        built-in harnesses that declare one, and an adapter registered through the environment is never consulted."""
+        return None
+
+    @classmethod
+    def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
+        """Where the operator's own state for this harness is (its logins and configuration), as ``(path, what names
+        it, what it is)`` read from ``env``: masked from every contained run, whatever that run's harness
+        (``layout._env_masks``). The default is none."""
+        return []
 
     @classmethod
     def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:

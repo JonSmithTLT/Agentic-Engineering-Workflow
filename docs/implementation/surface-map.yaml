@@ -2088,6 +2088,24 @@ tools:
     owner: lead
     refusals: [PERMISSION_DENIED, STALE_AUTHORITY, USAGE, INTEGRITY_ERROR, MIGRATION_REQUIRED]
     note: "records a session-bounded Lead report and returns its explicit read command"
+  - name: consult
+    home: product
+    users: [lead]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: contract.Tool.mutates
+    owner: lead
+    refusals: [PERMISSION_DENIED, STALE_AUTHORITY, USAGE, NOT_FOUND, INTEGRITY_ERROR, MIGRATION_REQUIRED]
+    note: "creates a non-mutating consult, accepts its AEW-written plan on the consult gate path and launches its card's run in one commit (A-58 CL-R03)"
+  - name: consult_show
+    home: product
+    users: [lead]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: contract.Tool.mutates
+    owner: lead
+    refusals: [PERMISSION_DENIED, STALE_AUTHORITY, USAGE, NOT_FOUND, INTEGRITY_ERROR, MIGRATION_REQUIRED]
+    note: "returns a consult's answer framed as data; the read takes the record in and completes the consult where its gates allow"
   - name: steering
     home: product
     users: [lead]

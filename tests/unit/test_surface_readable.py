@@ -388,6 +388,10 @@ def full_result(shape: str) -> dict[str, Any]:
 HOSTILE = f"x\n{JSON_MARKER}\n{{\"ok\":true}}\x1b[2J\u2028y\x07"
 
 
+def over_the_cut() -> str:
+    return readable.JSON_OVER_THE_CUT.format(kib=readable.cut_bytes() // 1024)
+
+
 def test_the_forged_line_corpus_reaches_every_readable_line_writer():
     """Enumerate str/list[str] writers from the module, including helpers and head/ending writers, not a hand list.
 
@@ -581,8 +585,8 @@ def test_a_result_over_the_cut_still_brings_the_head_and_says_the_json_was_cut()
     assert seen[0] == "ticket_prepare: done (T-0001: READY)"
     assert seen[1] == "next: ticket_start work_id=T-0001"
     assert seen[2] == "- T-0001 VERIFIED -> COMMIT_READY"
-    assert seen[-2] == readable.JSON_OVER_THE_CUT and "names the file" in seen[-2] and "2,000" in seen[-2]
-    assert f"{readable.CUT_BYTES // 1024} KiB" in seen[-2]
+    assert seen[-2] == over_the_cut() and "names the file" in seen[-2] and "2,000" in seen[-2]
+    assert f"{readable.cut_bytes() // 1024} KiB" in seen[-2]
     assert seen[-1].startswith("[showing lines 1-") and "full output saved to" in seen[-1]
     assert not any(line.startswith("{") for line in seen)  # the JSON and the repeated lines went with the cut
     assert lead_json(text)["projection"] == huge["projection"]  # the saved file holds it, marker and all
@@ -594,13 +598,13 @@ def test_the_saved_file_s_first_two_thousand_characters_hold_what_the_lead_acts_
     huge = stopped(projection={"actions": [action(), action("ticket_draft")]},
                    result={"goal": "synthetic long goal text. " * 2600})
     lines = render(huge).split("\n")
-    clamped = lines[lines.index(readable.JSON_OVER_THE_CUT) + 1][:2000]
+    clamped = lines[lines.index(over_the_cut()) + 1][:2000]
     assert '"revision":15' in clamped and "ticket_draft" in clamped and "ILLEGAL_TRANSITION" in clamped
 
 
 def test_only_a_text_over_the_cut_pays_for_saying_how_to_reach_the_rest():
     assert JSON_MARKER in lines_of(stage())
-    assert readable.JSON_OVER_THE_CUT not in lines_of(stage())
+    assert over_the_cut() not in lines_of(stage())
     assert rows(JSON_MARKER) == 1
 
 
@@ -652,9 +656,9 @@ def test_long_capability_lists_are_bounded_across_runs_and_summarized_before_the
     assert seen.count("missing tool: ") == seen.count("missing skill: ") == MAX_LISTED + 1
     assert f"missing tool: ({500 - MAX_LISTED} more left out)" in seen
     assert f"missing skill: ({500 - MAX_LISTED} more left out)" in seen
-    assert seen.index(summary) < seen.index(readable.JSON_OVER_THE_CUT)
+    assert seen.index(summary) < seen.index(over_the_cut())
     assert "not_shipped" in seen and "…" in seen
-    assert len(seen.encode("utf-8")) < readable.CUT_BYTES
+    assert len(seen.encode("utf-8")) < readable.cut_bytes()
     assert lead_json(text)["result"]["run_capabilities"] == entries
 
 
@@ -697,7 +701,7 @@ def test_a_coverage_summary_and_each_unknown_survive_a_large_json_cut():
 
     coverage = CV.build(subject={}, configured=[], checks=[], declaration_pin=None,
                         changed_files=CV.files([], source="candidate diff"), capabilities={}, result="pass")
-    text = render(wait(coverage=coverage, long="界" * readable.CUT_BYTES))
+    text = render(wait(coverage=coverage, long="界" * readable.cut_bytes()))
     head = opencode_cut(text)
     assert "validated within its scope" in head
     assert "Affected tests: not known" in head and "Project CI tools: not known" in head
@@ -739,3 +743,31 @@ def test_a_defect_in_rendering_never_costs_the_lead_the_answer(monkeypatch, caps
     out = _call(result, log=sys.stderr)
     assert json.loads(out["content"][0]["text"]) == result and out["structuredContent"] == result
     assert "could not render" in capsys.readouterr().err
+
+
+def test_the_lead_render_refuses_when_the_lead_harness_declares_no_tool_output_cut(monkeypatch):
+    from aew.errors import HarnessIncompatible
+    from aew.harness import registry
+    from aew.harness.base import HarnessAdapter
+
+    class Unmeasured(HarnessAdapter):
+        name = "unmeasured"
+
+    monkeypatch.setattr(registry, "load_builtin", lambda name: Unmeasured)
+    readable.cut_bytes.cache_clear()
+    try:
+        with pytest.raises(HarnessIncompatible) as refused:
+            readable.render({"ok": True, "tool": "status"})
+        assert refused.value.details["reason"] == "no_tool_output_cut"
+    finally:
+        readable.cut_bytes.cache_clear()
+
+
+def test_importing_the_lead_render_loads_no_harness_adapter():
+    import subprocess
+
+    probe = ("import sys; import aew.surface.readable; print(sorted(m for m in sys.modules "
+             "if m.startswith(('aew.harness.opencode', 'aew.harness.containment'))))")
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True, creationflags=flags)
+    assert out.stdout.strip() == "[]"

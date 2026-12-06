@@ -11,9 +11,9 @@ import pytest
 
 from aew.engine import dispatch, harness_ops, readiness
 from aew.engine.workspace_ops import Invocations
-from aew.errors import HarnessIncompatible
+from aew.errors import ContainmentUnavailable, HarnessIncompatible
 from aew.harness import contract, model_list, runlog, steering_loop, supervisor
-from aew.harness.containment import netns, relay
+from aew.harness.containment import netns, relay, routes
 from aew.harness.opencode import adapter, capabilities, login
 from tests.helpers.lead_session import CREDENTIAL_TABLE
 from tests.unit.test_provider_relay import TIMEOUT, ProviderRelay, Seam, headers, read_head
@@ -174,14 +174,14 @@ def test_plan_relay_sends_only_the_resolved_login_and_does_not_fall_back(store, 
     put(store, oauth())
     monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))
     seam = Seam()
-    monkeypatch.setitem(netns.REFRESHING_UPSTREAMS, "openai", "http://fake.example/backend-api/codex")
+    monkeypatch.setitem(routes.PLAN_ROUTES, ("opencode", "openai"), "http://fake.example/backend-api/codex")
     monkeypatch.setattr(netns, "listen", lambda _: None)
     monkeypatch.setattr(ProviderRelay, "start", lambda self: self)
     monkeypatch.setattr(relay, "ProviderRelay", lambda target, credentials, **options: ProviderRelay(
         target, credentials, connect=seam, head_timeout=TIMEOUT, **options))
     layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir=str(tmp_path / "net"))
     plan = netns.check_plan_login(PROFILE, {}, store, on_relay_route=True)
-    network = netns.RunNetwork.start(layout, provider="openai", provider_env=["OPENAI_API_KEY"],
+    network = netns.RunNetwork.start(layout, harness="opencode", provider="openai", provider_env=["OPENAI_API_KEY"],
                                     policy={}, env=store, relay_needed=True, plan=plan)
     client, served = socket.socketpair()
     client.settimeout(TIMEOUT)
@@ -362,3 +362,57 @@ def test_seed_refuses_an_unqualified_binary(tmp_path, monkeypatch):
     with pytest.raises(HarnessIncompatible, match="binary is not qualified") as failure:
         adapter.OpenCodeAdapter._seed_plan_login(worker, ["fake-opencode"], {}, "openai", "synthetic-sentinel")
     assert failure.value.details["reason"] == "plan_login_version"
+
+
+def test_a_plan_login_is_relayed_only_on_its_own_harness_route():
+    route = routes.PLAN_ROUTES[("opencode", "openai")]
+    assert routes.plan_route("opencode", "openai", login_harness="opencode") == route
+    for harness, provider, login_harness in (("codex", "openai", "opencode"), ("opencode", "acme", "opencode"),
+                                             ("codex", "openai", "codex")):
+        with pytest.raises(ContainmentUnavailable) as caught:
+            routes.plan_route(harness, provider, login_harness=login_harness)
+        assert caught.value.details["reason"] == routes.MISMATCH
+        assert caught.value.details["harness"] == harness and "nothing was sent" in caught.value.message
+
+
+def test_every_plan_route_names_its_harness_and_no_provider_alone_chooses_one():
+    from aew.harness import harness_capabilities, registry
+
+    known = set(registry.BUILTIN) | set(harness_capabilities.RECORDED)
+    assert all(isinstance(key, tuple) and len(key) == 2 and key[0] in known for key in routes.PLAN_ROUTES)
+    assert routes.plan_providers("opencode") == {"openai"} and routes.plan_providers("codex") == frozenset()
+
+
+def test_a_plan_login_on_another_harness_is_refused_at_admission_and_at_the_relay(store, tmp_path, monkeypatch):
+    put(store, oauth())
+    monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))
+    with pytest.raises(HarnessIncompatible) as caught:
+        netns.check_plan_login({**PROFILE, "harness": "codex"}, {}, store, on_relay_route=True)
+    assert caught.value.details["reason"] == routes.MISMATCH and "credential: api_key" in caught.value.message
+
+    started = []
+    monkeypatch.setattr(netns, "listen", lambda _: None)
+    monkeypatch.setattr(relay, "ProviderRelay", lambda *a, **k: started.append(a))
+    layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir=str(tmp_path / "net"))
+    plan = netns.check_plan_login(PROFILE, {}, store, on_relay_route=True)  # an OpenCode run's, as admitted
+    with pytest.raises(ContainmentUnavailable) as caught:
+        netns.RunNetwork.start(layout, harness="codex", provider="openai", provider_env=["OPENAI_API_KEY"],
+                               policy={}, env=store, relay_needed=True, plan=plan)
+    assert caught.value.details["reason"] == routes.MISMATCH and started == []
+
+
+def test_doctor_refuses_a_plan_profile_on_another_harness_as_its_launch_would(store, tmp_path, monkeypatch):
+    put(store, oauth())
+    other = tmp_path / "other_harness.py"  # a relayed harness that is not the login store's
+    other.write_text("from aew.harness.opencode.adapter import OpenCodeAdapter\n"
+                     "class Other(OpenCodeAdapter):\n    name = 'codex'\n")
+    monkeypatch.setenv("AEW_HARNESS_ADAPTERS", f"codex={other}:Other")
+    monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))
+    for name in ("HOME", "OPENCODE_DB"):
+        monkeypatch.setenv(name, store[name])
+    policy = {"profiles": {"impl": {"provider": "openai", "model": "synthetic-model", "credential": "plan_login"}},
+              "harness": "codex", "provider_env": ["OPENAI_API_KEY"], "containment": {"mode": "allow_weaker"}}
+    rows = {row["check"]: row for row in readiness.readiness_checks(policy)}
+    assert rows["provider-key"]["status"] == "FAIL"
+    detail = rows["provider-key"]["detail"]
+    assert "not a codex run's" in detail and "credential: api_key" in detail

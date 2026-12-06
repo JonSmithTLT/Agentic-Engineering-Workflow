@@ -225,11 +225,11 @@ def at_the_terminal(lab: HarnessLab, home: Path, *args: str, extra: dict[str, st
 
         import runpy
         from pathlib import Path
-        from aew.harness.containment import netns
+        from aew.harness.containment import netns, routes
         from aew.harness.opencode import lead
 
         if refreshing_upstream:
-            netns.REFRESHING_UPSTREAMS["openai"] = refreshing_upstream
+            routes.PLAN_ROUTES[("opencode", "openai")] = refreshing_upstream
         if key_upstream:
             netns.UPSTREAMS["openai"] = key_upstream
         if change_lead_copy:

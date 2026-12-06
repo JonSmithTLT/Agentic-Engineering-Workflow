@@ -197,7 +197,7 @@ def append(aew_root: Path, line: dict[str, Any], *, log_rel: str = LOG_REL) -> N
         with _lock:
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
-                full = target.stat().st_size + len(text) > MAX_BYTES
+                full = target.stat().st_size + len(text.encode("utf-8")) > MAX_BYTES
             except FileNotFoundError:
                 full = False
             if full:

@@ -96,7 +96,7 @@ def append(aew_root: Path, writer: str, event: str, *, subject: str, reason: str
         with _lock:
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
-                if target.stat().st_size + len(text) > MAX_BYTES:
+                if target.stat().st_size + len(text.encode("utf-8")) > MAX_BYTES:
                     os.replace(target, file_of(aew_root, writer, rotated=True))
             except FileNotFoundError:
                 pass

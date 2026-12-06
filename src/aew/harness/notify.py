@@ -262,7 +262,7 @@ class DeliveryLog:
             try:
                 self.dir.mkdir(parents=True, exist_ok=True)
                 try:
-                    full = self.path.stat().st_size + len(text) > LOG_MAX_BYTES
+                    full = self.path.stat().st_size + len(text.encode("utf-8")) > LOG_MAX_BYTES
                 except FileNotFoundError:
                     full = False
                 if full:

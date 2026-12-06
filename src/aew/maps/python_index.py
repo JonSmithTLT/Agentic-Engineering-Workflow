@@ -102,7 +102,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
     queryable."""
     started = time.monotonic()
     deadline = started + seconds
-    with (store.index_writer(aew_root, lock_wait_s=5 * COMMIT_SECONDS) as writer,
+    with (store.index_writer(aew_root, lock_wait_s=5 * COMMIT_SECONDS, deadline=deadline) as writer,
           gitobjects.open_tree(repo, commit, deadline=deadline) as tree):
         existing = writer.snapshot(KEY, tree.commit)
         if existing is not None:

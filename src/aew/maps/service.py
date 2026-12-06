@@ -27,6 +27,8 @@ from aew.errors import (
     MapArtifactNondeterministic,
     MapRegistryInvalid,
     NotFound,
+    StaleAuthority,
+    StalePolicy,
     StaleRevision,
     UsageError,
     ValidationFailed,
@@ -163,12 +165,47 @@ def generate(engine: Any, *, token: str, commit: str | None = None, select: bool
 INIT_ACTOR = {"kind": "operator", "id": "aew init", "generation": None}
 
 
+def lead_still_seated(engine: Any, lead: dict[str, Any]) -> None:
+    """The dispatch's re-check before the Python index publishes: ``lead`` (``require_lead``'s actor, the Lead the
+    dispatch's transaction authenticated) still holds the seat in the committed control state, by its credential and
+    generation. Raises ``STALE_AUTHORITY`` otherwise."""
+    state = engine.store.read_committed()
+    seat = state["lead"]
+    record = state["tokens"].get(lead.get("token_id")) or {}
+    if (seat.get("status") == "vacant" or seat.get("token_id") != lead.get("token_id")
+            or seat.get("generation") != lead.get("generation") or record.get("revoked_at") is not None):
+        raise StaleAuthority("the Lead that dispatched no longer holds the seat: the Python index is not published",
+                             token_id=lead.get("token_id"), current_generation=seat.get("generation"))
+
+
+def policy_pins(state: dict[str, Any]) -> dict[str, Any]:
+    """The project's pins in a control state: the manifest's and each policy file's (an adopt moves them)."""
+    from aew.engine.base import POLICY_PINS
+
+    return {"manifest": state.get("manifest_sha256"), **(state.get(POLICY_PINS) or {})}
+
+
+def pins_unchanged(engine: Any, pins: dict[str, Any]) -> None:
+    """Init's re-check before the Python index publishes: the pins ``aew init`` wrote (``policy_pins``) are still the
+    ones in force in the committed control state. Raises ``STALE_POLICY`` otherwise."""
+    now = policy_pins(engine.store.read_committed())
+    if now != pins:
+        raise StalePolicy("the project's pins changed after `aew init` wrote them: the Python index is not published",
+                          changed=sorted(k for k in now.keys() | pins.keys() if now.get(k) != pins.get(k)))
+
+
+# The last Python index build that did not publish, at init, `aew map generate` or a dispatch: its answer, so the Lead
+# reads why and the step (``index_note``). A build that publishes or finds its snapshot removes it.
+INDEX_FAILED_REL = f"{store.MAPS_REL}/index-failed.json"
+
+
 def refresh_symbol_index(engine: Any, *, commit: str | None = None, authorize: Callable[[], object] | None = None,
                          seconds: float | None = None) -> dict[str, Any]:
     """The Python index's snapshot of ``commit`` (default: the authoritative head), built or found stored: at init, by
-    ``aew map generate``, and by a Lead's dispatch for the work's base (``seconds``: its bound there). Never raises:
-    anything that stops it is one ``unavailable`` answer with its reason, so init, generation and the dispatch go on.
-    No read path builds it."""
+    ``aew map generate``, and by a Lead's dispatch for the work's base (``seconds``: its share of the dispatch's
+    bound). ``authorize`` is the caller's re-check, run inside the publication. Never raises: anything that stops it
+    is one ``unavailable`` answer with its reason, recorded at ``INDEX_FAILED_REL``, so init, generation and the
+    dispatch go on. No read path builds it."""
     from aew.maps import python_index
 
     start = time.monotonic()
@@ -177,18 +214,32 @@ def refresh_symbol_index(engine: Any, *, commit: str | None = None, authorize: C
         revision = revision or engine.authoritative_commit()
         if not revision:
             return {"status": "unavailable", "reason": "no_commit"}
-        return python_index.build(engine.aew_root, engine.repo_root, revision, authorize=authorize,
-                                  **({"seconds": seconds} if seconds is not None else {}))
+        out = python_index.build(engine.aew_root, engine.repo_root, revision, authorize=authorize,
+                                 **({"seconds": seconds} if seconds is not None else {}))
+        store.forget_refresh_failure(engine.aew_root, INDEX_FAILED_REL)
+        return out
     except Exception as exc:  # optional map work must leave init and the structural artifact usable
+        # a busy wait cut by the time left fails as "database is locked", not as a timeout: the clock says which
         timed_out = (isinstance(exc, python_index.TimeBudget)
-                     or (getattr(exc, "details", None) or {}).get("reason") == "timeout")
+                     or (getattr(exc, "details", None) or {}).get("reason") == "timeout"
+                     or (seconds is not None and time.monotonic() - start >= seconds))
         reason = "time_budget" if timed_out else getattr(exc, "code", type(exc).__name__)
         out = {"status": "unavailable", "reason": reason, "commit": revision,
-               "seconds": round(time.monotonic() - start, 3)}
-        if timed_out:
-            out["next"] = (f"the Lead runs `aew map generate --commit {revision}` again: the files parsed so far are "
-                           "kept, so each run continues from them")
+               "seconds": round(time.monotonic() - start, 3),
+               "next": (f"the Lead runs `aew map generate --commit {revision}`"
+                        + (" again: the files parsed so far are kept, so each run continues from them"
+                           if timed_out else ""))}
+        store.remember_refresh_failure(engine.aew_root, INDEX_FAILED_REL, {**out, "at": utc_now()})
         return out
+
+
+def index_note(answer: dict[str, Any] | None) -> str | None:
+    """The pack's map line for a Python index build at dispatch that did not publish or find the base's snapshot, or
+    None when it did (or none ran)."""
+    if not answer or answer.get("status") in ("built", "reused"):
+        return None
+    return (f"python index at dispatch: no snapshot of the work's base ({answer.get('reason')}, after "
+            f"{answer.get('seconds', 0):g} s); {answer.get('next') or 'the Lead runs `aew map generate`'}")
 
 
 def first_map(engine: Any) -> dict[str, Any]:
@@ -234,7 +285,10 @@ def _select_step(engine: Any) -> str:
 # (`python tools/perf/structural_map.py`, Windows, E184 notes of 2026-11-07 and -08): 0.67 s at 10,000 tracked paths,
 # 3.0 s at 100,000, about 5 s at 100,000 on a loaded host. 10 s is twice the loaded figure: a dispatch holds the
 # control lock while it builds the pack, so a repository past it keeps its STALE map with the line that says why,
-# instead of holding every other writer for longer.
+# instead of holding every other writer for longer. It is also the one bound on all of a dispatch's map work: the
+# structural refresh goes first, and a python-ast project's index build then gets only the time left (``slices.pin``'s
+# ``deadline``), with its SQLite lock waits counted against it, so one dispatch's map work holds the control lock for
+# at most REFRESH_S.
 REFRESH_S = 10.0
 # The last refresh at dispatch that failed: its base, the generator it ran, why and how long it took. A later dispatch
 # at the same base, by the same generator, reads it here and does not try again, so a repository the bound can't cover

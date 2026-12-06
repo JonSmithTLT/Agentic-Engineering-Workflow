@@ -478,7 +478,8 @@ def _init(args: argparse.Namespace) -> Any:
         "map": maps.first_map(engine),  # register E184: the first structural map, generated and selected
     }
     if configuration is not None and configuration.map_symbols is not None:
-        out["symbol_index"] = maps.refresh_symbol_index(engine)
+        pins = maps.policy_pins(state)  # the pins init just wrote: the index publishes only while they are in force
+        out["symbol_index"] = maps.refresh_symbol_index(engine, authorize=lambda: maps.pins_unchanged(engine, pins))
     if "pricing" not in engine.manifest["policy"]:
         out["price_table"] = ("this package holds no bundled price table, so every cost reads unpriced until the "
                               "project adopts one as policy.pricing")

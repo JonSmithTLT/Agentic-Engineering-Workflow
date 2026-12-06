@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -191,50 +192,75 @@ class ContextPacks:
 
     def _map_slice(self, inv: dict[str, Any], role_def: dict[str, Any], base: str | None,
                    record_meta: dict[str, Any], fresh: bool,
-                   lead: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, list[str] | None]:
-        """The structural map this pack carries (register F22.1 plan §5.4), as ``(the sources entry, the section's
-        lines)``: when the pack is built (``fresh``), the selected map now, if the switch is on and the role's context
-        names codebase_map; when it is regenerated, the entry the built pack pinned in its sources, whatever the switch
-        or ``local/maps/`` say now, so a regenerated pack (and the ``launch.pack`` guard) never differs because of a
-        map (PR #143 review, M1). ``lead``: the Lead whose transaction builds the pack, the only builder that
-        refreshes a STALE or absent map for the work's base (``slices.pin``; ADR-0015, amended 2026-11-11). Never
-        raises."""
+                   lead: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], list[str] | None]:
+        """The structural map this pack carries (register F22.1 plan §5.4), as ``(its sources entries, the section's
+        lines)``: the map's entry, and the entry that tells the Lead a Python index build at dispatch did not publish
+        (``slices.index_source``), when there is one. When the pack is built (``fresh``), the selected map now, if
+        the switch is on and the role's context names codebase_map; when it is regenerated, the entries the built pack
+        pinned in its sources, whatever the switch or ``local/maps/`` say now, so a regenerated pack (and the
+        ``launch.pack`` guard) never differs because of a map (PR #143 review, M1). ``lead``: the Lead whose
+        transaction builds the pack, the only builder that refreshes a STALE or absent map for the work's base
+        (``slices.pin``; ADR-0015, amended 2026-11-11). Never raises."""
         scope_paths = list((record_meta.get("scope") or {}).get("paths") or [])
-        built = slices.pinned((inv.get("pack") or {}).get("sources"))
+        sources = (inv.get("pack") or {}).get("sources")
+        built = slices.pinned(sources)
+        kept = [dict(s) for s in sources or [] if s.get("name") == slices.INDEX_SOURCE]
         if not fresh or built is not None:
             # An invocation has one map: a regenerated pack, or a second build in the transaction that dispatched it
             # (an observation pins its pack again once its attempt exists), takes the map the first build pinned,
             # so a refresh at dispatch runs at most once per invocation and its line stays in the pack.
             if built is None:
-                return None, None
-            return built, slices.lines(self.k.aew_root, self.k.repo_root, built, scope_paths)
+                return kept, None
+            return [built, *kept], slices.lines(self.k.aew_root, self.k.repo_root, built, scope_paths)
         try:
             policy, _ = self.k.execution_policy()
         except Exception:  # an unreadable policy turns nothing on: a map never changes a pack by default
-            return None, None
-        if lead is not None and base:
-            self._symbol_index(policy, base)
-        if not slices.wanted(role_def, policy):
-            return None, None
-        if lead is None:
-            return slices.pin(self.k.aew_root, self.k.repo_root, base, scope_paths)
-        try:
-            head = self.k.authoritative_commit()
-        except Exception:  # no head to compare with: the refresh stores and pins, and selects nothing
-            head = None
-        return slices.pin(self.k.aew_root, self.k.repo_root, base, scope_paths, lead=lead, head=head)
+            return [], None
+        from aew.maps import service
 
-    def _symbol_index(self, policy: dict[str, Any] | None, base: str) -> None:
+        # one bound on the dispatch's map work: the structural refresh, then the index build in the time left
+        deadline = time.monotonic() + service.REFRESH_S
+        answers: list[dict[str, Any] | None] = []
+
+        def index(seconds: float) -> dict[str, Any] | None:
+            answers.append(self._symbol_index(policy, str(base), dict(lead or {}), seconds))
+            return answers[-1]
+
+        # the index is built once per invocation, by its first pack: a second build in the dispatching transaction
+        # keeps what the first told the Lead
+        indexing = lead is not None and bool(base) and sources is None
+        entry, lines = None, None
+        if not slices.wanted(role_def, policy):
+            if indexing:
+                index(max(0.0, deadline - time.monotonic()))
+        elif lead is None:
+            entry, lines = slices.pin(self.k.aew_root, self.k.repo_root, base, scope_paths)
+        else:
+            try:
+                head = self.k.authoritative_commit()
+            except Exception:  # no head to compare with: the refresh stores and pins, and selects nothing
+                head = None
+            entry, lines = slices.pin(self.k.aew_root, self.k.repo_root, base, scope_paths, lead=lead, head=head,
+                                      deadline=deadline, index=index if indexing else None)
+        told = [slices.index_source(answers[0])] if answers and slices.index_source(answers[0]) else kept
+        return [*([entry] if entry is not None else []), *told], lines
+
+    def _symbol_index(self, policy: dict[str, Any] | None, base: str, lead: dict[str, Any],
+                      seconds: float) -> dict[str, Any] | None:
         """A Lead's dispatch builds the Python index's snapshot of the work's base when the project's syntax profile is
-        python-ast, so the worker's symbol and outline reads at that base find it. It runs in the dispatch's
-        transaction, under the Lead it authenticated, bounded by the dispatch's map refresh bound
-        (``service.REFRESH_S``), and never fails the dispatch: a build that stops leaves the reads saying which commit
-        has no snapshot and the Lead's step for it. Files parsed before a stop are kept for the next build."""
+        python-ast, so the worker's symbol and outline reads at that base find it: its answer, or None for another
+        profile. It runs in the dispatch's transaction, in the ``seconds`` left of the dispatch's map bound
+        (``service.REFRESH_S``), and publishes only if ``lead``, the Lead the transaction authenticated, still holds
+        the seat (``service.lead_still_seated``). It never fails the dispatch: a build that stops is pinned in the
+        pack's map line and recorded (``service.INDEX_FAILED_REL``) with the Lead's step. Files parsed before a stop
+        are kept for the next build."""
         from aew.maps import service
         from aew.policy import execution as X
 
-        if X.symbol_profile(policy) == X.MAPS_SYMBOLS_PYTHON:
-            service.refresh_symbol_index(self.k, commit=base, seconds=service.REFRESH_S)
+        if X.symbol_profile(policy) != X.MAPS_SYMBOLS_PYTHON:
+            return None
+        return service.refresh_symbol_index(self.k, commit=base, seconds=seconds,
+                                            authorize=lambda: service.lead_still_seated(self.k, lead))
 
     # ---- register F36: the recovery section of an invocation that replaces one (operator, 2026-11-26)
 
@@ -371,7 +397,7 @@ class ContextPacks:
                 failure = {"id": fe["id"], "result": fe["result"],
                            "claims": fe["verification"]["claims"],
                            "suspected_cause": fe["verification"].get("suspected_cause")}
-        map_source, map_lines = self._map_slice(inv, role_def, base, record.meta, fresh_map, lead)
+        map_sources, map_lines = self._map_slice(inv, role_def, base, record.meta, fresh_map, lead)
         diff = diffstat = ""
         if base and role == "reviewer":
             diff = git.git("diff", "--no-color", "--no-renames", base, tree, "--", ".", AEW_EXCLUDE,
@@ -411,7 +437,7 @@ class ContextPacks:
             *([{"name": "verification_requirements", "path": None,
                 "sha256": inv["verification_requirements"]["digest"]}] if inv.get("verification_requirements") else []),
             *self._history_sources(history),
-            *([dict(map_source)] if map_source is not None else []),
+            *map_sources,
             *SC.pack_sources(unit),  # register E126: each correction the pack lists
             *self._recovery_sources(inv.get("recovery")),
         ]
@@ -430,7 +456,7 @@ class ContextPacks:
         extras = self._m2_pack_extras(state, inv, unit)
         history = self._history_refs(state, inv)
         role_def = roles.archetype(role)
-        map_source, map_lines = self._map_slice(inv, role_def, (inv.get("observation") or {}).get("commit"),
+        map_sources, map_lines = self._map_slice(inv, role_def, (inv.get("observation") or {}).get("commit"),
                                                 record.meta, fresh_map, lead)
         inputs = ctxmod.PackInputs(
             invocation_id=inv_id, role=role, role_def=role_def, work_id=wid, title=unit["title"],
@@ -458,7 +484,7 @@ class ContextPacks:
             *[{"name": f"child:{c['id']}", "path": c.get("completion_record"), "sha256": c.get("completion_sha256")}
               for c in extras.get("children", [])],
             *self._history_sources(history),
-            *([dict(map_source)] if map_source is not None else []),
+            *map_sources,
             *self._recovery_sources(inv.get("recovery")),
         ]
         return inputs, sources

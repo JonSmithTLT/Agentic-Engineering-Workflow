@@ -31,6 +31,7 @@ import re
 import secrets
 import sqlite3
 import stat
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -467,8 +468,18 @@ class IndexWriter:
     :meth:`keep` (or when the writer closes, whatever stopped the build); a snapshot and its members publish
     together, after the caller's ``authorize``, or not at all."""
 
-    def __init__(self, db: sqlite3.Connection) -> None:
+    def __init__(self, db: sqlite3.Connection, *, lock_wait_s: float, deadline: float | None = None) -> None:
         self._db = db
+        self._lock_wait_s = lock_wait_s
+        self._deadline = deadline
+
+    def _bound(self) -> None:
+        """Bound the next statement's wait for another writer's lock by ``lock_wait_s`` and the time left before
+        ``deadline``, so a build's waits count against its own bound."""
+        wait = self._lock_wait_s
+        if self._deadline is not None:
+            wait = max(0.0, min(wait, self._deadline - time.monotonic()))
+        self._db.execute(f"PRAGMA busy_timeout = {int(wait * 1000)}")
 
     def snapshot(self, key: str, revision: str) -> tuple[str, bytes] | None:
         """The published snapshot of ``revision`` by this extractor: ``(digest, root)``, or None."""
@@ -486,6 +497,7 @@ class IndexWriter:
         """Store one parsed unit with its definitions. A unit another build stored meanwhile is kept as it is. A unit
         that fails half-written takes the uncommitted batch with it, so no unit is ever kept without its definitions."""
         try:
+            self._bound()
             added = self._db.execute("INSERT OR IGNORE INTO unit VALUES (?, ?, ?, ?, ?)",
                                      (key, blob, digest, facts, problem))
             if added.rowcount:
@@ -498,6 +510,7 @@ class IndexWriter:
     def keep(self) -> None:
         """Keep the units added so far: keyed by extractor and blob, they are reusable whatever the build does next."""
         if self._db.in_transaction:
+            self._bound()
             self._db.execute("COMMIT")
 
     def publish(self, key: str, revision: str, tree: str, digest: str, root: bytes,
@@ -508,6 +521,7 @@ class IndexWriter:
         published) and ``build()`` the record stored beside the root. Returns None when published, or the snapshot
         another build published for ``revision`` meanwhile, which stands."""
         self.keep()
+        self._bound()
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
             existing = self.snapshot(key, revision)
@@ -523,16 +537,18 @@ class IndexWriter:
 
 
 @contextlib.contextmanager
-def index_writer(aew_root: Path, *, lock_wait_s: float) -> Iterator[IndexWriter]:
+def index_writer(aew_root: Path, *, lock_wait_s: float, deadline: float | None = None) -> Iterator[IndexWriter]:
     """The only way anything writes ``PYTHON_INDEX_REL``: its directory, its schema and its rows. ``lock_wait_s`` bounds
-    the wait for another writer's transaction. Units added and not yet committed are kept when the writer closes, so a
-    build stopped by its time budget leaves them for the next one."""
+    each wait for another writer's transaction, and ``deadline`` (``time.monotonic``) bounds them all: no wait runs past
+    it. Units added and not yet committed are kept when the writer closes, so a build stopped by its time budget
+    leaves them for the next one."""
     path = aew_root / PYTHON_INDEX_REL
     path.parent.mkdir(parents=True, exist_ok=True)
-    with contextlib.closing(sqlite3.connect(path, timeout=lock_wait_s)) as db:
+    first = lock_wait_s if deadline is None else max(0.0, min(lock_wait_s, deadline - time.monotonic()))
+    with contextlib.closing(sqlite3.connect(path, timeout=first)) as db:
         db.execute("PRAGMA trusted_schema = OFF")
         db.executescript(INDEX_SCHEMA)
-        writer = IndexWriter(db)
+        writer = IndexWriter(db, lock_wait_s=lock_wait_s, deadline=deadline)
         try:
             yield writer
         finally:

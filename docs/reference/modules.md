@@ -2472,6 +2472,7 @@ None.
 ### `aew.maps.service`
 
 - `aew.engine.authority`
+- `aew.engine.base`
 - `aew.engine.freshness`
 - `aew.errors`
 - `aew.knowledge.evidence`

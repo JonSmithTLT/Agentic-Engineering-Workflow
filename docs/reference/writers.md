@@ -512,6 +512,9 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.maps.store:remember_refresh_failure` (direct: Path.mkdir)
 - `local/maps/index`, named by `aew.maps.store:INDEX_REL`
   - `aew.maps.store:index_writer` (direct: Path.mkdir)
+- `local/maps/index-failed.json`
+  - `aew.maps.store:forget_refresh_failure` (direct: Path.unlink)
+  - `aew.maps.store:remember_refresh_failure` (direct: atomic_write)
 - `local/maps/index/python-ast.sqlite3`, named by `aew.maps.python_index:REL`, `aew.maps.store:PYTHON_INDEX_REL`
   - `aew.maps.store:index_writer` (direct: sqlite3.connect)
 - `local/maps/refresh-failed.json`, named by `aew.maps.service:REFRESH_FAILED_REL`

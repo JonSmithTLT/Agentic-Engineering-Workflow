@@ -271,7 +271,7 @@ def _intent_ticket(intent: Any, intents: dict[str, Any], engine: Engine) -> str 
         except AEWError:
             intents[intent] = {}
     ticket = (intents[intent].get("subject") or {}).get("id")
-    return ticket if _id(ticket) and ticket.startswith("T-") else None
+    return ticket if isinstance(ticket, str) and _id(ticket) and ticket.startswith("T-") else None
 
 
 def _stop_counts(stops: list[dict[str, Any]] | str) -> dict[str, int] | str:

@@ -545,6 +545,24 @@ def test_the_printed_step_back_to_running_followed_from_escalated_reviews_the_ne
     assert_control_invariants(project)
 
 
+def test_a_ticket_escalated_before_running_is_never_told_to_return_to_running(project, tmp_path):
+    wid = ref_ticket(project, tmp_path)
+    engine(project).work_dispatch(token=project.token, work_id=wid)
+    project.lead("work", "transition", wid, "--to", "ESCALATED", "--reason", "ask the operator")
+    commit_on(project, "feature/x", "calc/more.py", "more = 1\n")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    replan = f"aew work transition {wid} --to REPLAN_REQUIRED --prior-value ESCALATED --reason <reason>"
+    assert shown["next"].startswith(f"`{replan}` (it left ASSIGNED, before RUNNING)") and "RUNNING --prior" not in \
+        shown["next"]
+    # the printed step, followed: the escalation guard admits it, where the edge back to RUNNING is refused
+    assert refused(project, "work", "transition", wid, "--to", "RUNNING", "--prior-value", "ESCALATED", "--reason",
+                   "resume")["details"]["reason"] == "beyond_the_phase_left"
+    project.lead("work", "transition", wid, "--to", "REPLAN_REQUIRED", "--prior-value", "ESCALATED", "--reason",
+                 "review the new commit")
+    assert project.ok("work", "show", wid)["control"]["state"] == "REPLAN_REQUIRED"
+    assert_control_invariants(project)
+
+
 def test_a_deleted_ref_says_it_moved_and_names_no_redispatch(project, tmp_path):
     wid = ref_ticket(project, tmp_path)
     engine(project).work_dispatch(token=project.token, work_id=wid)

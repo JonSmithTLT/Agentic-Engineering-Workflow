@@ -115,6 +115,7 @@ their findings into blocking conditions or obligations.
 - `def paths_in`: Tracked files matched by both ``patterns`` and ``scope``, plus literal patterns that ``scope`` covers.
 - `def plan_lint`: Deterministic plan lint (v0.4 §18): ``[{code, severity, message, paths?}]``; errors block dispatch.
 - `def protected_overlap`: *No docstring.*
+- `def sibling_overlaps`: Open mutating Tickets of one parent whose accepted plans name overlapping paths, with no dependency ordering either one after the other: each pair is a warning, since running them in parallel would edit the same files.
 - `def subject_measure`: How much of the tracked tree ``scope`` covers, against the Class 0 bound. A glob whose first segment is ``**`` (``**``, ``**/*.py``) is never a bounded subject, whatever it matches today.
 
 ## `aew.engine.assurance_ops`

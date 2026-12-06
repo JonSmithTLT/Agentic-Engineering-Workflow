@@ -99,7 +99,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.lock:FileLock._open` (direct: Path.mkdir)
 - `local/dashboard/control.key`, named by `aew.dashboard.service:KEY_REL`
   - `aew.dashboard.service:Service._remove_endpoint` (direct: Path.unlink)
-  - `aew.dashboard.service:Service._write_endpoint` (direct: os.open)
+  - `aew.dashboard.service:Service._write_endpoint` (direct: atomic_write)
 - `local/dashboard/endpoint.lock`, named by `aew.dashboard.service:LOCK_REL`
   - `aew.engine.lock:FileLock._open` (direct: open)
 - `local/dashboard/endpoint.lock.queue`

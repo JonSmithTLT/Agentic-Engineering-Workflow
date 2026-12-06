@@ -136,12 +136,12 @@ class Service:
     # ------------------------------------------------------------------ the endpoint files
 
     def _write_endpoint(self) -> None:
+        """Publish the endpoint files. The key file is written as a new owner-only (``0600``) file renamed over
+        whatever is at its path, so a file already there never keeps its mode and a link there is replaced, never
+        followed."""
         root = self.engine.aew_root
         (root / DIR_REL).mkdir(parents=True, exist_ok=True)
-        key_path = root / KEY_REL
-        fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(self.control.key_hex + "\n")
+        atomic_write(root / KEY_REL, self.control.key_hex + "\n")
         pid = os.getpid()
         atomic_write(root / SERVER_JSON_REL, json.dumps({
             "schema": "aew/dashboard-endpoint/v1", "instance": self.instance, "pid": pid,

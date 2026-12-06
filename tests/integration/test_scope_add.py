@@ -103,6 +103,11 @@ def test_an_existing_test_that_names_no_module_in_scope_is_refused(tmp_path):
     wid = create_planned_ticket(p, tmp_path, scope=("calc/__init__.py",))
     error = refusal(add(p, wid, "tests/test_core.py"))
     assert error["details"]["reason"] == "names_no_scope_module", error
+    # The refusal names the ways forward, in its text and its details, so the Lead and the operator are not left
+    # without one: a test declared in scope at the draft, or a follow-on Ticket whose scope holds the test and module.
+    assert error["details"]["remedies"] == list(SC.NO_SCOPE_MODULE_REMEDIES)
+    assert all(remedy in error["message"] for remedy in SC.NO_SCOPE_MODULE_REMEDIES)
+    assert "follow-on Ticket" in error["message"] and "drafted" in error["message"]
     # A new test file under a test directory names nothing yet, and is admitted.
     assert add(p, wid, "tests/test_init.py")["ok"]
 

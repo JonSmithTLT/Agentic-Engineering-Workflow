@@ -604,7 +604,7 @@ class Engine:
         # Coordination messages (F9-A): recording commits nothing; sealing joins the finalizers and the direct paths.
         self._coordination = coordination = Coordination(k, archive=archive)
         self._units = units = WorkUnits(k, hooks=hooks, guards=guards, archive=archive)
-        self._requirement_intake = RequirementIntake(k)
+        self._requirement_intake = RequirementIntake(k, archive=archive)
         self._history = history = HistoryCommands(k, units=units, archive=archive, coordination=coordination)
         self._roles = roles = Roles(k, units=units)
         self._invocations = invocations = Invocations(k, roles=roles, coordination=coordination)

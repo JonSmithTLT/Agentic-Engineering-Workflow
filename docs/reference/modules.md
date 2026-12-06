@@ -1293,6 +1293,7 @@ None.
 - `aew.engine.dispatch`
 - `aew.engine.gates`
 - `aew.engine.hierarchy`
+- `aew.engine.ports`
 - `aew.engine.scope_ops`
 - `aew.errors`
 - `aew.knowledge.evidence`

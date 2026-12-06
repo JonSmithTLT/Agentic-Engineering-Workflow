@@ -1722,6 +1722,57 @@ def test_an_unexpected_error_after_the_request_went_upstream_is_outcome_unknown(
     assert service.counts()["relay_error"] == 1
 
 
+@pytest.mark.parametrize(("sent", "expected"), [
+    (b"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer TOKEN\r\nContent-Length: 15\r\n\r\n"
+     b'{"input": "hi"}', 15),
+    (b"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer TOKEN\r\nTransfer-Encoding: chunked\r\n\r\n"
+     b'7\r\n{"input\r\n8\r\n": "hi"}\r\n0\r\n\r\n', 15),
+    (STREAMED_CALL + b"Content-Length: 5\r\n\r\nhello", 5),
+    (STREAMED_CALL + b"Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n", 11),
+    (b"GET /v1/models HTTP/1.1\r\n\r\n", 0),
+], ids=["model-length", "model-chunked", "streamed-length", "streamed-chunked", "no-body"])
+def test_each_forwarded_requests_record_names_the_bytes_of_body_it_sent_and_never_its_content(sent, expected):
+    """The record says how many bytes of body data each forwarded request sent upstream (a chunked body's data alone,
+    without its framing), so the size of a request a provider refused can be read from the record; a request refused
+    before its body went records none."""
+    seam, entries = Seam(), []
+    with relayed(seam, record=entries.append, operations=STREAMED) as (_, client, token):
+        client.sendall(sent.replace(b"TOKEN", token.encode()))
+        upstream = seam.upstream()
+        head, rest = read_head(upstream)
+        deadline = time.monotonic() + TIMEOUT
+        while len(rest) < expected and time.monotonic() < deadline:
+            rest += upstream.recv(4096)
+        upstream.sendall(OK)
+        upstream.close()
+        read_all(client)
+    [entry] = entries
+    assert entry["request_bytes"] == expected and entry["outcome"] == "forwarded", entry
+    refused: list[dict[str, Any]] = []
+    with relayed(Seam(), record=refused.append) as (_, client, _):
+        client.sendall(b"DELETE /v1/models HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello")
+        read_all(client)
+    assert refused[0]["request_bytes"] is None and refused[0]["outcome"] == "refused"
+
+
+def test_an_unexpected_relay_error_is_recorded_by_its_class_and_never_its_message():
+    """A request the relay fails for a reason it did not expect is answered its fixed 502, and the record names the
+    error's class, never its message, which may hold what the request held."""
+    seam, records = Seam(), []
+
+    def boom(*_: Any) -> None:
+        raise LookupError(f"synthetic fault holding {SECRET}")
+
+    with relayed(seam, record=records.append, operations=STREAMED) as (service, client, _):
+        service._connect_upstream = boom  # type: ignore[method-assign]
+        client.sendall(STREAMED_CALL + b"Content-Length: 0\r\n\r\n")
+        answer = read_all(client)
+    assert answer.startswith(b"HTTP/1.1 502 ") and b"X-AEW-Refusal: relay_error" in answer
+    [row] = records
+    assert row["error_class"] == "LookupError" and row["reason"] == "relay_error"
+    assert SECRET not in json.dumps(row) and "synthetic fault" not in json.dumps(row)
+
+
 # ------------------------------------------------------------------------------------- a model call's body (E361)
 
 # What each model-call route's body carries, in the provider packages' request shapes, with a tool call's own

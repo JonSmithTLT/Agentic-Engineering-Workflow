@@ -87,8 +87,10 @@ for one it forwarded, the upstream's status, with a short excerpt of a failure's
 ended (``ended``). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one attempt
 per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
 certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
-material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``.
+material), the bytes of the request's body data the relay sent upstream (``request_bytes``, without a chunked body's
+framing; ``None`` when it did not go whole), and, for a request the relay failed for a reason it did not expect, that
+error's class name alone (``error_class``; never its message). Never a credential value. A forwarded request is
+also counted by its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``.
 
 One request per connection: each answer says ``Connection: close``. The upstream is fixed, so the relay never judges
 a destination: ruling R-6 is the egress proxy's (``egress.py``), and this module does not use it. A host-local upstream
@@ -869,7 +871,7 @@ class ProviderRelay(Service):
                      client_certificate_configured=self.client is not None,
                      upstream_headers_written=False, transport="not_established", ended=None,
                      request_id=secrets.token_hex(8), policy_sha256=self.policy_sha256,
-                     client_certificate_sha256=self.client_sha256)
+                     client_certificate_sha256=self.client_sha256, request_bytes=None)
         held: list[str] = []  # this request's credential values, kept out of the record's excerpt
         excerpt: _Excerpt | None = None
         # What this request holds within max_held (_reserve): its body until it has gone upstream, and the estimate of
@@ -958,10 +960,11 @@ class ProviderRelay(Service):
             upstream.sendall(wire_head)
             entry["upstream_headers_written"] = True
             if body is None:
-                self._send_body(conn, upstream, framing, early)
+                entry["request_bytes"] = self._send_body(conn, upstream, framing, early)
             else:
                 if body:
                     upstream.sendall(body)
+                entry["request_bytes"] = len(body)
                 body = None  # the held body is not kept while its response streams, nor held within max_held
                 release(reserved)
             deadline = time.monotonic() + self.stream_timeout
@@ -1017,8 +1020,9 @@ class ProviderRelay(Service):
                                             "was not sent"), entry)
             else:
                 self._answer(conn, self._unknown(), entry)
-        except Exception:  # anything else is counted, and answered with a fixed 502 when nothing was relayed yet
+        except Exception as exc:  # anything else is counted, and answered with a fixed 502 when nothing was relayed yet
             self._count("relay_error")
+            entry["error_class"] = type(exc).__name__  # its class only: its message may hold what the request held
             if not answered:
                 self._answer(conn, _Refused(502, "relay_error", "the provider relay could not serve this request")
                              if entry["upstream_headers_written"] is False else self._unknown(), entry)
@@ -1159,7 +1163,7 @@ class ProviderRelay(Service):
             raise OSError(f"the operator's proxy refused CONNECT {target}: {status[:80]!r}")
 
     def _send_body(self, conn: socket.socket, upstream: socket.socket, framing: tuple[str, int],
-                   early: bytes) -> None:
+                   early: bytes) -> int:
         """The request body, as its head frames it: ``Content-Length`` bytes, or chunks to the last one and its
         trailer. What the client sends beyond it is not relayed (one request per connection). :attr:`max_body` bounds
         every byte of a chunked body as it goes upstream: its size lines with any extension, its data, each chunk's
@@ -1167,8 +1171,9 @@ class ProviderRelay(Service):
         that line, neither of them sent: the upstream never gets the request whole. A chunk's data not followed by
         exactly CRLF is refused as malformed. Chunk extensions and trailer fields are held to the same field-value rule
         as the head's (RFC 9112 §7.1.1, §7.1.2; RFC 9110 §5.5): a size line with a control character other than HTAB
-        is refused ``bad_chunk``, a trailer line that is not a field ``bad_header``, neither of them sent."""
-        self._body(conn, framing, early, upstream.sendall, framed=True)
+        is refused ``bad_chunk``, a trailer line that is not a field ``bad_header``, neither of them sent. Returns the
+        bytes of the body's data it sent, without a chunked body's framing."""
+        return self._body(conn, framing, early, upstream.sendall, framed=True)
 
     def _read_whole(self, conn: socket.socket, framing: tuple[str, int], early: bytes,
                     reserve: Callable[[int], None]) -> bytearray:
@@ -1180,17 +1185,20 @@ class ProviderRelay(Service):
         return out
 
     def _body(self, conn: socket.socket, framing: tuple[str, int], early: bytes, sink: Callable[[bytes], Any], *,
-              framed: bool, reserve: Callable[[int], None] | None = None) -> None:
-        """The request body's bytes to ``sink``: with its chunked framing (``framed``), or its data alone."""
+              framed: bool, reserve: Callable[[int], None] | None = None) -> int:
+        """The request body's bytes to ``sink``: with its chunked framing (``framed``), or its data alone. Returns the
+        bytes of its data, without its framing."""
         kind, length = framing
         reader = _Reader(conn, early, self.body_timeout)
+        sent = 0
         if kind == "length":
             left = length
             while left:
                 data = reader.read(min(left, CHUNK))
                 sink(data)
                 left -= len(data)
-        elif kind == "chunked":
+            return length
+        if kind == "chunked":
             total = 0
 
             def counted(n: int) -> None:  # before the bytes go: one that would pass the bound is never sent
@@ -1221,12 +1229,13 @@ class ProviderRelay(Service):
                         if framed:
                             sink(trailer)
                         if trailer == b"\r\n":
-                            return
+                            return sent
                 left = size
                 while left:
                     data = reader.read(min(left, CHUNK))
                     sink(data)
                     left -= len(data)
+                sent += size
                 end = reader.read(2)
                 if len(end) < 2:
                     end += reader.read(1)
@@ -1234,6 +1243,7 @@ class ProviderRelay(Service):
                     raise _Refused(400, "bad_chunk", "a chunk's data is not followed by CRLF")
                 if framed:
                     sink(end)
+        return sent
 
     def _relay_head(self, conn: socket.socket, upstream: socket.socket,
                     deadline: float | None = None) -> tuple[_Reader, bytes]:

@@ -2394,6 +2394,59 @@ def test_the_scrub_takes_a_value_out_wherever_the_bytes_are_split(value):
     assert relay.scrub(data, [value]) == expected
 
 
+# A credential with characters each echo spelling changes: quotes, a backslash, a percent sign, braces, a non-ASCII
+# letter, a line separator, and characters a URL or HTML-safe JSON encoder escapes
+ODD = "sk-synthetic$\"'\\%{}\u00e9\u2028;--<x>&=+/0123456789"
+
+
+def _echo_spellings(value: str) -> dict[str, bytes]:
+    """``value`` as an upstream might echo it: in a JSON string (ASCII-escaped or not, ``/`` escaped or not,
+    ``\\uXXXX`` in either case, HTML-safe as Go writes it), percent-encoded (as a path or a form, hex in either case),
+    and in base64."""
+    import base64
+    import re
+    import urllib.parse
+
+    def upper(text: str) -> str:
+        return re.sub(r"\\u([0-9a-f]{4})", lambda m: "\\u" + m[1].upper(), text)
+
+    def lower(text: str) -> str:
+        return re.sub(r"%[0-9A-F]{2}", lambda m: m[0].lower(), text)
+
+    ascii_json, utf8_json = json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]
+    html_json = utf8_json
+    for char in "<>&\u2028":
+        html_json = html_json.replace(char, f"\\u{ord(char):04x}")
+    spellings = {"raw": value, "json-ascii": ascii_json, "json-utf8": utf8_json, "json-ascii-upper": upper(ascii_json),
+                 "json-slash": ascii_json.replace("/", "\\/"), "json-utf8-slash": utf8_json.replace("/", "\\/"),
+                 "json-html": html_json, "path": urllib.parse.quote(value),
+                 "path-all": urllib.parse.quote(value, safe=""), "path-lower": lower(urllib.parse.quote(value)),
+                 "form": urllib.parse.quote_plus(value), "form-lower": lower(urllib.parse.quote_plus(value)),
+                 "base64": base64.b64encode(value.encode()).decode().rstrip("="),
+                 "base64url": base64.urlsafe_b64encode(value.encode()).decode().rstrip("=")}
+    return {name: text.encode() for name, text in spellings.items()}
+
+
+@pytest.mark.parametrize("spelling", list(_echo_spellings(ODD)))
+def test_a_credential_an_upstream_echoes_in_an_encoded_spelling_never_reaches_the_record_or_the_sandbox(spelling):
+    """A failed answer that echoes a held value JSON-escaped, percent-encoded or in base64 leaves it, in none of those
+    spellings, in the record's excerpt (:class:`relay._Excerpt`) or in the body the client gets
+    (:class:`relay._Clean`), plain or gzip. The value holds characters no header can carry (a grant's value is held as
+    a key is), so the scrub is driven directly."""
+    forms = _echo_spellings(ODD)
+    message = b'{"error": "rejected: ' + forms[spelling] + b' end"}'
+    for coding, body in (("identity", message), ("gzip", _gzip(message))):
+        head = f"HTTP/1.1 401 Unauthorized\r\nContent-Encoding: {coding}\r\n\r\n".encode()
+        excerpt = relay._Excerpt(head)
+        excerpt.feed(body)
+        text = excerpt.text([ODD])
+        clean = relay._Clean(coding, [ODD], chunked=False)
+        sent = clean.take(body) + clean.end()
+        assert "rejected:" in text and " end" in text and b"rejected:" in sent and b" end" in sent, (text, sent)
+        leaked = [name for name, form in forms.items() if form in text.encode() or form in sent]
+        assert not leaked, (coding, leaked, text, sent)
+
+
 # Each provider's normal request, as its SDK sends its key (OpenCode's integrations): OpenAI-shaped and OpenCode's own
 # route by a bearer token, Anthropic's, Azure OpenAI's and Google's in their own headers
 @pytest.mark.parametrize(("route", "header", "value"), [

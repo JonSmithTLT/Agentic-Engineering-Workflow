@@ -42,7 +42,8 @@ holds only a sentinel in its place (:func:`sentinel`). For each request it:
    the client goes away or the stream's time is up. It removes a credential from a failed answer's body before it
    reaches the run: on a route whose grant holds a credential, a non-2xx answer is held first, until its end, the
    record's excerpt bound (:data:`EXCERPT_RAW_BYTES`) or :data:`EXCERPT_DRAIN_S`, so a slow one's head goes on up to
-   that much later, and the grant's credential values in its body are taken out by the record's own redaction
+   that much later, and the grant's credential values in its body, as sent or as an upstream might echo them encoded
+   (JSON-escaped, percent-encoded, base64), are taken out by the record's own redaction
    (:class:`_Scrub`). One whole within the hold that holds none goes on exactly as it came; one whole that holds one
    goes on without it, framed by its new length; any other goes on cleaned as it comes, unencoded and re-framed
    (:meth:`ProviderRelay._failed_answer`). A failed answer's head is cleaned of them like its body, its framing and
@@ -1440,15 +1441,49 @@ REDACTED = b"<redacted>"
 READABLE_CODINGS = frozenset({"identity", "gzip", "x-gzip", "deflate"})
 
 
+# The shortest base64 run of a held value that :func:`_echo_spellings` takes out: a shorter one could be any text.
+_BASE64_MIN = 16
+
+
+def _echo_spellings(value: str) -> set[bytes]:
+    """``value`` as an upstream might echo it back, in UTF-8: as it was sent; inside a JSON string (non-ASCII escaped
+    or not, ``/`` escaped as ``\\/`` or not, ``\\uXXXX`` in lower or upper case, and HTML-safe, with ``<``, ``>``,
+    ``&``, U+2028 and U+2029 escaped); percent-encoded as a path, a form value or a URI component (hex in upper or
+    lower case); and in base64 or base64url, at each of the three alignments it can take inside a longer encoded
+    string, as the runs of at least :data:`_BASE64_MIN` characters that the value alone decides."""
+    def upper(text: str) -> str:
+        return re.sub(r"\\u([0-9a-f]{4})", lambda m: "\\u" + m[1].upper(), text)
+
+    forms = {value}
+    escaped = {json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]}
+    html = json.dumps(value, ensure_ascii=False)[1:-1]
+    for char in "<>&\u2028\u2029":
+        html = html.replace(char, f"\\u{ord(char):04x}")
+    escaped.add(html)
+    escaped |= {text.replace("/", "\\/") for text in escaped}
+    forms |= escaped | {upper(text) for text in escaped}
+    encoded = {quote(value, safe=safe) for quote in (urllib.parse.quote, urllib.parse.quote_plus)
+               for safe in ("", "/", "!'()*~")}
+    forms |= encoded | {re.sub(r"%[0-9A-F]{2}", lambda m: m[0].lower(), text) for text in encoded}
+    out = {form.encode() for form in forms}
+    raw = value.encode()
+    for offset in range(3):  # the value's bytes after 0, 1 or 2 others: its first group then holds one of theirs
+        run = base64.b64encode(bytes(offset) + raw)[4 if offset else 0:(offset + len(raw)) // 3 * 4]
+        if len(run) >= _BASE64_MIN:
+            out |= {run, run.translate(bytes.maketrans(b"+/", b"-_"))}
+    return out
+
+
 class _Scrub:
     """The one owner of taking a request's credential values out of what the upstream answered: the record's excerpt
     (:meth:`_Excerpt.text`) and a failed answer's body on its way to the client (:class:`_Clean`). Each of ``held``
-    (values of four characters or more, the longest first where two start at one place) becomes :data:`REDACTED`.
-    Bytes go through as they come (:meth:`feed`), holding back only what could be the start of a value, until
-    :meth:`end`. :attr:`found` says whether one was taken out."""
+    (values of four characters or more), in each spelling an upstream might echo it in (:func:`_echo_spellings`), the
+    longest first where two start at one place, becomes :data:`REDACTED`. Bytes go through as they come
+    (:meth:`feed`), holding back only what could be the start of a value, until :meth:`end`. :attr:`found` says
+    whether one was taken out."""
 
     def __init__(self, held: Collection[str]) -> None:
-        self.values = sorted({v.encode() for v in held if len(v) >= 4}, key=len, reverse=True)
+        self.values = sorted({form for v in held if len(v) >= 4 for form in _echo_spellings(v)}, key=len, reverse=True)
         self.keep = max((len(v) for v in self.values), default=1) - 1
         self.tail = b""
         self.found = False

@@ -49,6 +49,8 @@ GOOD = {
     "display_files": {"/home/u/.Xauthority": "empty"},
     "env_set": [],
     "terminal": {"tty_nr": 0, "dev_tty": "ENXIO", "session_leader": False},
+    "capabilities": {"CapInh": "0000000000000000", "CapPrm": "0000000000000000", "CapEff": "0000000000000000",
+                     "CapBnd": "000001ffffffffff", "CapAmb": "0000000000000000"},
 }
 
 
@@ -535,6 +537,37 @@ def test_row_4_records_whether_the_process_leads_its_session_and_does_not_requir
     TIOCSTI check reads is the controlling terminal, which the process has none of."""
     row = probe._row4({**GOOD, "terminal": {"tty_nr": 0, "dev_tty": "ENXIO", "session_leader": False}})
     assert row["ok"] is True and row["session_leader"] is False
+
+
+def test_row_8_passes_a_process_with_every_capability_set_empty_and_records_its_bounding_set():
+    row = probe._row8(GOOD)
+    assert row["ok"] is True and row["name"] == "capabilities" and row["capabilities"] == GOOD["capabilities"]
+
+
+@pytest.mark.parametrize(("name", "says"), [
+    ("CapEff", "holds capabilities (CapEff"), ("CapPrm", "holds capabilities (CapPrm"),
+    ("CapInh", "holds capabilities (CapInh"), ("CapAmb", "holds capabilities (CapAmb"),
+])
+def test_a_contained_process_that_holds_any_capability_never_passes_row_8(name, says):
+    caps = {**GOOD["capabilities"], name: "000001fffeffffff"}
+    row = probe._row8({**GOOD, "capabilities": caps})
+    assert row["ok"] is False and says in row["reason"]
+
+
+@pytest.mark.parametrize("caps", [None, {}, {"CapEff": "0000000000000000"},
+                                  {**GOOD["capabilities"], "CapEff": "not-hex"}])
+def test_row_8_fails_closed_on_capability_sets_the_probe_could_not_read(caps):
+    assert probe._row8({**GOOD, "capabilities": caps})["ok"] is False
+
+
+def test_the_probe_reads_its_own_capability_sets(tmp_path):
+    space = payload()
+    status = tmp_path / "status"
+    status.write_text("Name:\tsh\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\n"
+                      "CapEff:\t0000000000000000\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\n")
+    real_open = open
+    space["open"] = lambda p, *a, **k: real_open(status if p == "/proc/self/status" else p, *a, **k)
+    assert space["capabilities"]() == GOOD["capabilities"]
 
 
 @pytest.mark.parametrize(("change", "says"), [

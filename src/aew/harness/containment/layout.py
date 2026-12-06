@@ -357,7 +357,11 @@ def _bwrap_args(layout: Layout, argv: list[str], *, cwd: str | os.PathLike[str] 
     """:func:`bwrap_argv`, not yet counted against bubblewrap's limit."""
     # --new-session: no controlling terminal, so TIOCSTI has no terminal it would accept (CB-05; bubblewrap's answer to
     # CVE-2017-5226). bubblewrap's own processes stay in the caller's process group, so killing it still ends the run.
-    out = [layout.bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+    # --cap-drop ALL: a launch by root keeps no capability inside (bubblewrap otherwise keeps the caller's), so the
+    # read-only binds and masks cannot be remounted or unmounted from inside. A launch by any other user has none
+    # either way; the self-test's row 8 reads the effective set inside.
+    out = [layout.bwrap, "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+           "--unshare-pid", "--unshare-ipc", "--unshare-uts",
            *(["--unshare-net"] if layout.private_network else []),  # F28 §3.2: its own loopback only
            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", SANDBOX_TMP]
     for name in DISPLAY_ENV:

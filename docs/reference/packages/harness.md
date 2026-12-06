@@ -520,7 +520,10 @@ host and recorded on the run's label, pass or fail:
   coordination threads: each directory the layout withholds is a read-only tmpfs inside, holding only what the layout
   binds back (the unit's check logs, in its evidence directory), so neither a record or thread there nor the host's
   marker in it is seen (register {id}; ADR-0009 amendment of
-  2026-11-28). Another role's layout records that it withholds nothing.
+  2026-11-28). Another role's layout records that it withholds nothing;
+* **row 8:** the contained process holds no capability: its inheritable, permitted, effective and ambient sets read
+  zero in its own ``/proc/self/status``. bubblewrap keeps a root launcher's capabilities unless told to drop them,
+  and one such as ``CAP_SYS_ADMIN`` could remount the read-only binds writable or unmount a mask.
 ```
 
 - `def mechanism`: ``bubblewrap \<version>`` of the binary the layout uses.

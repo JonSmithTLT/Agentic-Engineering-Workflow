@@ -135,6 +135,18 @@ def test_argv_binds_the_root_read_only_first_then_writable_roots_then_read_only_
     assert flags[pos["--chdir"] + 1] == "/w1"
 
 
+@pytest.mark.parametrize("network", [L.SHARED, L.PROXY_ONLY])
+def test_a_sandbox_argv_never_leaves_the_launchers_capabilities_to_the_contained_process(network):
+    """bubblewrap keeps a root launcher's capabilities unless it is told to drop them: every sandbox drops them all,
+    before the command, and nothing after puts one back."""
+    layout = C.Layout(role="implementer", access="write", bwrap="/usr/bin/bwrap", writable=("/w1",), readonly=(),
+                      network=network)
+    argv = C.bwrap_argv(layout, ["agent"], cwd="/w1")
+    flags = argv[:argv.index("--")]
+    drop = next(i for i in range(len(flags) - 1) if flags[i:i + 2] == ["--cap-drop", "ALL"])
+    assert drop > 0 and "--cap-add" not in flags
+
+
 def test_every_archetype_has_a_layout_the_lead_included_and_an_unknown_role_has_none(tmp_path, fake_bwrap):
     from aew.roles import ARCHETYPES
 

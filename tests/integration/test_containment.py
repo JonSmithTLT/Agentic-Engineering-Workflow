@@ -1478,6 +1478,41 @@ def test_an_implementer_and_a_sandbox_with_no_unit_withhold_nothing_and_row_7_sa
         assert row["ok"] and row["claim"] == f"none: the {layout.role}'s run withholds no evidence"
 
 
+def test_a_root_launch_never_keeps_capabilities_inside_the_sandbox(lab):
+    """Whoever launches it, the contained process holds no capability, so it cannot remount a read-only bind writable
+    or unmount a mask: the kernel refuses both. Run as root (a dev container, a CI job, a cloud VM) this is the case
+    bubblewrap would otherwise leave every capability in; run as another user it holds none either way."""
+    layout = lab.layout()
+    res = lab.sh(layout, f"grep -E '^Cap(Inh|Prm|Eff|Amb):' /proc/self/status; "
+                         f"mount -o remount,bind,rw {lab.repo} 2>/dev/null && echo remounted; "
+                         f"umount {lab.home / '.ssh'} 2>/dev/null && echo unmasked; "
+                         f"(printf x > {lab.repo}/f.txt) 2>/dev/null || echo read-only")
+    caps = dict(line.split(":\t") for line in res.stdout.splitlines() if line.startswith("Cap"))
+    assert set(caps) == {"CapInh", "CapPrm", "CapEff", "CapAmb"} and all(int(v, 16) == 0 for v in caps.values()), (
+        res.stdout + res.stderr)
+    assert res.stdout.splitlines()[-1] == "read-only" and "remounted" not in res.stdout
+    assert "unmasked" not in res.stdout and (lab.repo / "f.txt").read_text() == "base\n"
+    assert lab.sh(layout, f"ls -A {lab.home / '.ssh'}").stdout == ""
+    assert probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)["rows"]["8"]["ok"] is True
+
+
+def test_row_8_fails_a_sandbox_whose_process_holds_a_capability(lab, monkeypatch):
+    """The row reads the sandbox, not the argv: a sandbox that hands its process every capability (``--cap-add ALL``
+    after the layout's drop, in a user namespace of its own when the launcher is not root) fails the self-test."""
+    layout = lab.layout()
+    argv = probe.bwrap_argv
+
+    def granting(*args, **kw):
+        out = argv(*args, **kw)
+        at = out.index("--")
+        return [*out[:at], "--cap-add", "ALL", *out[at:]]
+
+    monkeypatch.setattr(probe, "bwrap_argv", granting)
+    test = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert test["ok"] is False and "row 8 (capabilities)" in test["reason"], test["reason"]
+    assert "holds capabilities (CapEff" in test["rows"]["8"]["reason"]
+
+
 def test_row_7_fails_a_reviewers_layout_that_shows_its_units_records(lab):
     """The row reads the sandbox, not the layout's word: a reviewer's layout that lost its mask (the directory still
     named as withheld) shows the unit's records inside, and row 7 fails the launch's self-test."""

@@ -47,7 +47,10 @@ host and recorded on the run's label, pass or fail:
   coordination threads: each directory the layout withholds is a read-only tmpfs inside, holding only what the layout
   binds back (the unit's check logs, in its evidence directory), so neither a record or thread there nor the host's
   marker in it is seen (register F35; ADR-0009 amendment of
-  2026-11-28). Another role's layout records that it withholds nothing.
+  2026-11-28). Another role's layout records that it withholds nothing;
+* **row 8:** the contained process holds no capability: its inheritable, permitted, effective and ambient sets read
+  zero in its own ``/proc/self/status``. bubblewrap keeps a root launcher's capabilities unless told to drop them,
+  and one such as ``CAP_SYS_ADMIN`` could remount the read-only binds writable or unmount a mask.
 """
 
 from __future__ import annotations
@@ -228,6 +231,14 @@ def reads(p):
         return "readable"
     except OSError:
         return "unreadable"
+def capabilities():
+    # this process's capability sets, as the kernel reports them (hexadecimal masks), or None where unreadable
+    try:
+        lines = open("/proc/self/status").read().splitlines()
+    except OSError:
+        return None
+    return {k: v.strip() for k, _, v in (line.partition(":") for line in lines)
+            if k in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb")}
 def listing(p):
     try:
         return sorted(os.listdir(p))
@@ -452,6 +463,7 @@ if __name__ == "__main__":
         "display_files": {p: reads(p) for p in spec["display_files"]},
         "env_set": [n for n in spec["unset_env"] if n in os.environ],
         "terminal": terminal(),
+        "capabilities": capabilities(),
         "hide_dirs": {p: listing(p) for p in spec["hide_dirs"]},
         "hide_files": {p: reads(p) for p in spec["hide_files"]},
         "left_out": [p for p in spec["left_out"] if os.path.lexists(p)],
@@ -806,18 +818,20 @@ def _settled(layout: Layout, seen: dict[str, Any]) -> dict[str, Any]:
         return {}
 
 
-# The self-test's rows, by number: CB-12's rows 1 to 6, and row 7 (register F35). Every layout runs every row (a row
-# that does not apply to a layout records that it claims nothing), so a label lists these; :func:`_rows` owns them.
-ROWS = ("1", "2", "3", "4", "5", "6", "7")
+# The self-test's rows, by number: CB-12's rows 1 to 6, row 7 (register F35) and row 8. Every layout runs every row
+# (a row that does not apply to a layout records that it claims nothing), so a label lists these; :func:`_rows` owns
+# them.
+ROWS = ("1", "2", "3", "4", "5", "6", "7", "8")
 
 
 def _rows(layout: Layout, seen: dict[str, Any], *, written: tuple[Path, bytes], sibling: Path,
           name: str, net: dict[str, Any] | None = None, tty: Mapping[str, Any] | None = None,
           stores: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
-    """CB-12's rows 1 to 6, and row 7, judged on the host from what the probe saw. Each row says what it checked."""
+    """CB-12's rows 1 to 6, row 7 and row 8, judged on the host from what the probe saw. Each row says what it
+    checked."""
     return dict(zip(ROWS, (_row1(layout, seen, net), _row2(layout, seen, net), _row3(seen), _row4(seen, tty),
                            _row5(layout, seen, written=written, sibling=sibling, name=name), _row6(seen, stores or []),
-                           _row7(layout, seen)), strict=True))
+                           _row7(layout, seen), _row8(seen)), strict=True))
 
 
 def _row(name: str, problems: list[str], **facts: Any) -> dict[str, Any]:
@@ -1077,6 +1091,31 @@ def _row7(layout: Layout, seen: dict[str, Any]) -> dict[str, Any]:
             problems.append(f"the withheld directory {path} shows {sorted(set(entries) - own)[:5]} inside, beyond "
                             "the check logs bound back")
     return _row("independent_reads", problems, withheld=found)
+
+
+# The capability sets a contained process must hold empty. The bounding set (CapBnd) is a fact on the row only: it
+# limits what an exec could gain, and bubblewrap's no_new_privs already stops any exec from gaining one.
+EMPTY_CAPABILITY_SETS = ("CapInh", "CapPrm", "CapEff", "CapAmb")
+
+
+def _row8(seen: dict[str, Any]) -> dict[str, Any]:
+    """The contained process holds no capability: its inheritable, permitted, effective and ambient sets, read from
+    its own ``/proc/self/status``, are each zero. A process with one (``CAP_SYS_ADMIN`` above all, which a launch by
+    root keeps unless bubblewrap drops it) could remount the layout's read-only binds writable or unmount its masks.
+    Sets the probe could not read fail it."""
+    caps = seen.get("capabilities")
+    if not isinstance(caps, dict) or any(name not in caps for name in EMPTY_CAPABILITY_SETS):
+        return _row("capabilities", ["the probe did not report its capability sets"], capabilities=caps)
+    problems = []
+    for name in EMPTY_CAPABILITY_SETS:
+        try:
+            held = int(caps[name], 16)
+        except ValueError:
+            problems.append(f"{name} is not a capability mask ({caps[name]!r})")
+            continue
+        if held:
+            problems.append(f"the contained process holds capabilities ({name} {caps[name]})")
+    return _row("capabilities", problems, capabilities=caps)
 
 
 def _runs_tree(layout: Layout) -> list[str]:

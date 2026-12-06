@@ -978,7 +978,7 @@ class ProviderRelay(Service):
             # A failed answer's head goes on with the grant's credential values taken out (:func:`_scrub_head`) and,
             # on a route whose grant holds one, its body too, held first (:meth:`_failed_answer`); a 2xx answer, and
             # any answer on a route that holds none, streams as it came
-            holding = failed and bool(_Scrub(held).values) and tracked.kind != "none"
+            holding = failed and _Scrub(held).pattern is not None and tracked.kind != "none"
             ended: str | None = None
             clean: _Clean | None = None
             if not holding:
@@ -1536,13 +1536,15 @@ class _Scrub:
     """The one owner of taking a request's credential values out of what the upstream answered: the record's excerpt
     (:meth:`_Excerpt.text`) and a failed answer's body on its way to the client (:class:`_Clean`). Each of ``held``
     (values of four characters or more), in each spelling an upstream might echo it in (:func:`_echo_spellings`), the
-    longest first where two start at one place, becomes :data:`REDACTED`. Bytes go through as they come
-    (:meth:`feed`), holding back only what could be the start of a value, until :meth:`end`. :attr:`found` says
-    whether one was taken out."""
+    longest first where two start at one place, becomes :data:`REDACTED`. One pattern, an alternation of every
+    spelling longest first, finds them in a single pass over the bytes. Bytes go through as they come (:meth:`feed`),
+    holding back only what could be the start of a value, until :meth:`end`. :attr:`found` says whether one was taken
+    out."""
 
     def __init__(self, held: Collection[str]) -> None:
-        self.values = sorted({form for v in held if len(v) >= 4 for form in _echo_spellings(v)}, key=len, reverse=True)
-        self.keep = max((len(v) for v in self.values), default=1) - 1
+        values = sorted({form for v in held if len(v) >= 4 for form in _echo_spellings(v)}, key=len, reverse=True)
+        self.pattern = re.compile(b"|".join(map(re.escape, values))) if values else None
+        self.keep = max((len(v) for v in values), default=1) - 1
         self.tail = b""
         self.found = False
 
@@ -1551,13 +1553,11 @@ class _Scrub:
         cut = len(buf) - self.keep  # a value that starts at or after it may not be whole yet
         out = bytearray()
         i = 0
-        while True:
-            starts = [(at, -len(v), v) for v in self.values if 0 <= (at := buf.find(v, i)) < cut]
-            if not starts:
+        for match in self.pattern.finditer(buf) if self.pattern is not None else ():
+            if match.start() >= cut:
                 break
-            at, _, value = min(starts)
-            out += buf[i:at] + REDACTED
-            i = at + len(value)
+            out += buf[i:match.start()] + REDACTED
+            i = match.end()
             self.found = True
         out += buf[i:max(cut, i)]
         self.tail = buf[max(cut, i):]

@@ -15,6 +15,7 @@ import socket
 import sqlite3
 import threading
 import time
+import zlib
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -2616,6 +2617,21 @@ def test_a_credential_an_upstream_echoes_in_an_encoded_spelling_never_reaches_th
         assert "rejected:" in text and " end" in text and b"rejected:" in sent and b" end" in sent, (text, sent)
         leaked = [name for name, form in forms.items() if form in text.encode() or form in sent]
         assert not leaked, (coding, leaked, text, sent)
+
+
+def test_scrubbing_a_large_failed_body_takes_time_in_proportion_to_its_size_never_its_square():
+    """A small deflate body can inflate to up to :data:`relay.MAX_INFLATED` in one piece, every few bytes an echo of a
+    held value. The scrub finds each echo in one pass over the bytes, whatever the number of spellings it looks
+    for, so cleaning about 800 KB of echoes stays well inside a generous bound."""
+    held = "AbCd/EfGh+IjKlMnOp/QrStUvWxYz0123456789=="
+    echoes = 16000
+    body = zlib.compress((b'{"e":"' + held.encode() + b'"}') * echoes)
+    clean = relay._Clean("deflate", [held, ODD], chunked=False)
+    started = time.monotonic()
+    sent = clean.take(body) + clean.end()
+    took = time.monotonic() - started
+    assert sent.count(relay.REDACTED) == echoes and held.encode() not in sent
+    assert took < 2.0, took
 
 
 # Each provider's normal request, as its SDK sends its key (OpenCode's integrations): OpenAI-shaped and OpenCode's own

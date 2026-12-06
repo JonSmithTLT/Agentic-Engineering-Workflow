@@ -345,11 +345,32 @@ def fsync_dir(path: Path) -> None:
         os.close(fd)
 
 
-def write_temp(directory: Path, data: bytes, prefix: str) -> Path:
+# The suffix of the temporary file of an :func:`atomic_write` made without the control lock. The store's recovery,
+# which runs under the lock, removes every other ``.*.tmp`` in the directories it sweeps as left by a dead writer; it
+# never removes one with this suffix, whose writer may still be about to rename it.
+LOCK_FREE_TEMP_SUFFIX = ".lockfree.tmp"
+
+
+def make_dirs(directory: Path) -> None:
+    """Create ``directory`` and every missing directory above it, top-down, fsyncing the parent of each one created
+    (:func:`fsync_dir`): a file later written into it, and a record that names that file, then never outlive the
+    directory's own entry after a crash."""
+    missing = []
+    d = directory
+    while not d.is_dir() and d.parent != d:
+        missing.append(d)
+        d = d.parent
+    for d in reversed(missing):
+        d.mkdir(exist_ok=True)
+        fsync_dir(d.parent)
+
+
+def write_temp(directory: Path, data: bytes, prefix: str, *, suffix: str = ".tmp") -> Path:
     """A new temporary file in ``directory`` holding ``data``, fsynced. ``mkstemp`` creates it ``0600`` whatever the
     umask, so every file AEW publishes through it is owner-only (the store's files too, ``store.STORE_FILE_MODE``)."""
-    directory.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".tmp")
+    if not directory.is_dir():
+        make_dirs(directory)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -395,10 +416,12 @@ def unlink_with_retry(path: Path) -> None:
             time.sleep(SHARING_PAUSE_S)
 
 
-def atomic_write(path: Path, data: bytes | str) -> None:
-    """Replace ``path`` so readers see either the old or the complete new content."""
+def atomic_write(path: Path, data: bytes | str, *, lock_free: bool = False) -> None:
+    """Replace ``path`` so readers see either the old or the complete new content. A caller that does not hold the
+    control lock and writes in the AEW root passes ``lock_free``: its temporary file then ends in
+    :data:`LOCK_FREE_TEMP_SUFFIX`, which the store's recovery sweep leaves alone."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
-    tmp = write_temp(path.parent, raw, prefix=f".{path.name}.")
+    tmp = write_temp(path.parent, raw, prefix=f".{path.name}.", suffix=LOCK_FREE_TEMP_SUFFIX if lock_free else ".tmp")
     try:
         replace_with_retry(tmp, path)
     except BaseException:

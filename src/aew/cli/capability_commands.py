@@ -90,14 +90,15 @@ def _list(a: argparse.Namespace) -> Any:
 
 
 def _check(a: argparse.Namespace) -> Any:
-    from aew.capability import ops
+    from aew.capability import consent, ops
 
     refuse_lead_session("check")
     out = ops.check(a.selector, offline=a.offline)
+    a.exit_status = lambda _result: ops.exit_status(out["failed"])
     if a.json:
         return out
     said = [f"{name}: {line}" for name, lines in out["checked"].items() for line in lines]
-    return "\n".join([*said, ops.render(out)])
+    return "\n".join([*said, *consent.failed_lines(out["failed"]), ops.render(out)])
 
 
 def _fetch(a: argparse.Namespace) -> Any:
@@ -106,6 +107,7 @@ def _fetch(a: argparse.Namespace) -> Any:
     refuse_lead_session("fetch")
     ops.refuse_an_agents_own("fetch")
     out = consent.at_fetch(list(a.tools))
+    a.exit_status = lambda _result: ops.exit_status(out["failed"])
     if a.json:
         return {**out, **ops.public(ops.listing())}
     return "\n".join([consent.render(out), ops.render(ops.listing())])

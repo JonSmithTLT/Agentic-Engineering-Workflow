@@ -331,8 +331,11 @@ def test_live_models_request_uses_the_launchs_login_even_with_a_cached_catalog(l
     sent = list(lab.provider.model_requests)
     edit_policy(lab, lambda p: p["containment"]["network"].update(mode="isolated"))
     offline = lab.aew("doctor", "--json")
-    [skipped] = [r for r in offline.json["checks"] if r["check"] == "provider-relay"]
+    rows = [r for r in offline.json["checks"] if r["check"] == "provider-relay"]
+    [skipped] = [r for r in rows if not r["detail"].startswith("default Lead")]
     assert skipped["status"] == "WARN" and "no provider relay" in skipped["detail"]
+    [unchecked] = [r for r in rows if r["detail"].startswith("default Lead")]  # never silently absent
+    assert unchecked["status"] == "WARN" and "the Lead's model login was not checked" in unchecked["detail"]
     assert lab.provider.model_requests == sent
 
 
@@ -383,8 +386,7 @@ def test_doctor_reports_when_an_export_only_supplies_the_worker(lab):
     rows = [r for r in report.json["checks"] if r["check"] == "provider-relay"]
     assert any(r["detail"].startswith("worker profile standard") for r in rows)
     lead_rows = [r for r in rows if r["detail"].startswith("default Lead:")]
-    if sys.platform.startswith("linux"):
-        [row] = lead_rows
-        assert row["status"] == "WARN" and "no login or client certificate selected" in row["detail"]
-    else:
-        assert not lead_rows
+    [row] = lead_rows
+    assert row["status"] == "WARN"
+    assert ("no login or client certificate selected" if sys.platform.startswith("linux")
+            else "the Lead's model login was not checked") in row["detail"]

@@ -164,7 +164,7 @@ def adopt(engine: Any, *, reason: str, command: str = MANIFEST_COMMAND, edits: M
     kept = {rel: (root / rel).read_bytes() if (root / rel).exists() else None for rel in edits}
     try:
         for rel, new in edits.items():
-            atomic_write(root / rel, new)
+            atomic_write(root / rel, new, lock_free=True)
         return engine.manifest_adopt(reason=reason, authorization=authorization, only=sorted(edits), binding=binding)
     except BaseException:
         restore(root, edits, kept)

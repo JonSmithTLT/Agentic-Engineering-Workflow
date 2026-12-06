@@ -24,7 +24,10 @@ holds only a sentinel in its place (:func:`sentinel`). For each request it:
    it starts: ``netns.provider_key_missing``). A credential that
    can change while the relay runs (a stored login the operator's own harness refreshes) is resolved for each
    request instead (``resolve``), with the headers that go with it; one that cannot be used now is answered 401,
-   or 503 for a busy or locked store, with the resolver's message (:class:`Unavailable`), and nothing is connected;
+   or 503 for a busy or locked store, with the resolver's message (:class:`Unavailable`), and nothing is connected.
+   A credential or grant header value that no header can carry (a control character, such as a line break left at a
+   key's end, or a character outside Latin-1) is refused 401 (:data:`CREDENTIAL_MALFORMED`), naming the header, never
+   the value, and nothing is connected;
 3. drops the hop-by-hop headers, sets ``Host`` to the upstream's, asks only for the codings it reads
    (``Accept-Encoding``, narrowed: :func:`_accept_encoding`) and asks for ``Connection: close``. A header the
    login's grant sets (``login_headers``, such as ChatGPT's account id) is the grant's alone: the client's, which holds
@@ -42,10 +45,13 @@ holds only a sentinel in its place (:func:`sentinel`). For each request it:
    the client goes away or the stream's time is up. It removes a credential from a failed answer's body before it
    reaches the run: on a route whose grant holds a credential, a non-2xx answer is held first, until its end, the
    record's excerpt bound (:data:`EXCERPT_RAW_BYTES`) or :data:`EXCERPT_DRAIN_S`, so a slow one's head goes on up to
-   that much later, and the grant's credential values in its body are taken out by the record's own redaction
+   that much later, and the grant's credential values in its body, as sent or as an upstream might echo them encoded
+   (JSON-escaped, percent-encoded, base64), are taken out by the record's own redaction
    (:class:`_Scrub`). One whole within the hold that holds none goes on exactly as it came; one whole that holds one
    goes on without it, framed by its new length; any other goes on cleaned as it comes, unencoded and re-framed
-   (:meth:`ProviderRelay._failed_answer`). A failed answer's head is cleaned of them like its body, its framing and
+   (:meth:`ProviderRelay._failed_answer`). One the relay cannot read (a coding outside :data:`READABLE_CODINGS`, or
+   a body its coding does not describe) never goes on: the client gets its status with the relay's own fixed body
+   (:data:`UPSTREAM_ANSWER_UNREADABLE`). A failed answer's head is cleaned of them like its body, its framing and
    coding left as they came (:func:`_scrub_head`). A 2xx answer streams as it comes, untouched.
 
 **Bounds:** the relay bounds request size, the model-call bodies it holds, concurrency and stream time, each an
@@ -58,7 +64,8 @@ its parse while it is checked, until it has gone upstream: one that would pass i
 (:data:`RELAY_BUSY`), one that would pass it alone 413 (:data:`REQUEST_TOO_LARGE`), and nothing is connected. A
 request that finds :data:`MAX_ACTIVE` others in progress on the relay is refused 503 (:data:`RELAY_BUSY`) before its
 head is read, and nothing is connected. A response that has not ended :data:`STREAM_TIMEOUT` after the request was sent
-is ended (:data:`STREAM_TIMEOUT_REASON`), answered 504 if its head had not come.
+is ended (:data:`STREAM_TIMEOUT_REASON`), answered 504 if its head had not come. A failed answer's gzip or deflate
+body is inflated within :data:`MAX_INFLATED`: past it, it is withheld when whole within the hold, else cut there.
 
 **Outcome:** the relay never retries. Once any byte of a request may have gone upstream, a broken connection is
 :data:`UPSTREAM_OUTCOME_UNKNOWN` (outcome ``unknown``: the provider may have accepted it), never
@@ -77,11 +84,14 @@ endpoint under the prefix, with no query, so the operator can see what to list. 
 one entry given to the relay's ``record`` (one per request, when the request ends): when, the provider route, the fixed
 destination, what became of its credential header (:data:`SWAP_OUTCOMES`), the login kind, what the relay answered and,
 for one it forwarded, the upstream's status, with a short excerpt of a failure's body, redacted, and how its stream
-ended (``ended``). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one attempt
-per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
-certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
-material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``.
+ended (``ended``, one of :data:`STREAM_ENDS`: ``withheld`` for a failed answer the relay could not read and withheld
+before its body ended). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one
+attempt per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a
+client certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never
+key material), the bytes of the request's body data the relay sent upstream (``request_bytes``, without a chunked body's
+framing; ``None`` when it did not go whole), and, for a request the relay failed for a reason it did not expect, that
+error's class name alone (``error_class``; never its message). Never a credential value. A forwarded request is also
+counted by its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``.
 
 One request per connection: each answer says ``Connection: close``. The upstream is fixed, so the relay never judges
 a destination: ruling R-6 is the egress proxy's (``egress.py``), and this module does not use it. A host-local upstream
@@ -112,7 +122,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from aew.errors import ValidationFailed
 from aew.harness.containment.egress import CHUNK, Service
-from aew.harness.containment.http1 import HOP_BY_HOP, TOKEN, BadField, fields
+from aew.harness.containment.http1 import HOP_BY_HOP, TOKEN, BadField, fields, has_control
 from aew.harness.containment.http1 import chunk_size as _chunk_size
 from aew.harness.containment.http1 import close_head as _close_head
 from aew.harness.containment.http1 import head as _head
@@ -177,6 +187,11 @@ OPERATION_NOT_PERMITTED = "operation_not_permitted"
 # the provider (:func:`body_fields`), and a body the relay cannot read as one JSON object (so cannot hold to it).
 BODY_FIELD_NOT_PERMITTED = "body_field_not_permitted"
 BODY_UNREADABLE = "body_unreadable"
+# The mark on a failed answer whose body the relay withheld because it could not read it to take a credential out
+# (:meth:`ProviderRelay._failed_answer`): the client gets the upstream's status and the relay's own body.
+UPSTREAM_ANSWER_UNREADABLE = "upstream_answer_unreadable"
+# The refusal of a credential or grant header value the relay holds that no header can carry (:func:`_sendable`).
+CREDENTIAL_MALFORMED = "credential_malformed"
 # The refusals and ends of the relay's bounds (module docstring, "Bounds"), and the outcome of a request that may have
 # reached the upstream when its connection broke ("Outcome").
 REQUEST_TOO_LARGE = "request_too_large"
@@ -192,8 +207,9 @@ OUTCOMES = ("forwarded", "refused", "unknown")
 # How a forwarded request's stream ended, in its entry's ``ended`` (and ``stream_timeout`` for a request whose response
 # head never came). A stream cut by the run's end (``relay_closed``) or by its client (``client_gone``) stays
 # ``forwarded``: the relay ended it, not the provider; so does a non-2xx answer whose body broke, which the provider had
-# already settled.
-STREAM_ENDS = ("complete", "client_gone", "upstream_broken", "stream_timeout", "relay_closed")
+# already settled. A failed answer the relay could not read and withheld before its body ended (``withheld``) was never
+# read to its end, so it is not ``complete``.
+STREAM_ENDS = ("complete", "client_gone", "upstream_broken", "stream_timeout", "relay_closed", "withheld")
 # The operations every relay forwards (:func:`_operation`'s labels): a model call and the model list. Anything else
 # goes upstream only when the operator's adopted policy names it (:func:`listed_operations`). That these cover
 # OpenCode's calls through the relay is derived, not measured in a session of the pinned version
@@ -363,6 +379,23 @@ def _credential(value: str, credentials: Mapping[str, str], foreign: Collection[
         return credentials[value.strip()], value.strip()
     _placeholders(value, (), foreign)
     return value, None
+
+
+def _sendable(name: str, value: str) -> None:
+    """Refuse a value the relay itself puts in header ``name`` (a credential in place of its sentinel, or a grant's
+    header) when no header can carry it: a control character other than HTAB (a line break left at a key's end, among
+    them; RFC 9110 §5.5, :func:`aew.harness.containment.http1.has_control`), or a character outside Latin-1, which a
+    head is written in. 401 :data:`CREDENTIAL_MALFORMED`, naming the header and never the value: it would end the
+    head early or break its write, and is never sent."""
+    try:
+        encoded = value.encode("latin-1")
+    except UnicodeEncodeError:
+        encoded = None
+    if encoded is None or has_control(encoded):
+        raise _Refused(401, CREDENTIAL_MALFORMED, f"the credential the provider relay holds for the {name} header "
+                       "holds a control character (a line break at its end is the usual cause) or a character a "
+                       "header cannot carry, so this request was not sent to the provider. Set the key, or sign the "
+                       "stored login in again, without it, and start the run again")
 
 
 def _unambiguous(path: str) -> bool:
@@ -840,7 +873,7 @@ class ProviderRelay(Service):
                      client_certificate_configured=self.client is not None,
                      upstream_headers_written=False, transport="not_established", ended=None,
                      request_id=secrets.token_hex(8), policy_sha256=self.policy_sha256,
-                     client_certificate_sha256=self.client_sha256)
+                     client_certificate_sha256=self.client_sha256, request_bytes=None)
         held: list[str] = []  # this request's credential values, kept out of the record's excerpt
         excerpt: _Excerpt | None = None
         # What this request holds within max_held (_reserve): its body until it has gone upstream, and the estimate of
@@ -906,9 +939,15 @@ class ProviderRelay(Service):
                 body = self._read_whole(conn, framing, early, reserve)
                 endpoint = target.partition("?")[0][len(self.upstream.path):]
                 self._check_body(endpoint, body, entry, reserve, release)
-                # Sent as it was read, framed by its length: the request's own framing is not sent on
-                rewritten = [(k, v) for k, v in rewritten if k.lower() not in ("content-length", "transfer-encoding")]
+            # The relay frames what it sends itself (_rewrite drops the request's framing fields): a model call's body
+            # as it was read, by its length; any other's as it came, by its Content-Length or its transfer codings
+            if body is not None:
                 rewritten.insert(-1, ("Content-Length", str(len(body))))
+            elif framing[0] == "length":
+                rewritten.insert(-1, ("Content-Length", str(framing[1])))
+            elif framing[0] == "chunked":
+                codings = ", ".join(v.strip() for k, v in headers if k.lower() == "transfer-encoding")
+                rewritten.insert(-1, ("Transfer-Encoding", codings))
             upstream = self._connect_upstream()
             if isinstance(upstream, ssl.SSLSocket):
                 verified = upstream.context.check_hostname and upstream.context.verify_mode == ssl.CERT_REQUIRED
@@ -923,10 +962,11 @@ class ProviderRelay(Service):
             upstream.sendall(wire_head)
             entry["upstream_headers_written"] = True
             if body is None:
-                self._send_body(conn, upstream, framing, early)
+                entry["request_bytes"] = self._send_body(conn, upstream, framing, early)
             else:
                 if body:
                     upstream.sendall(body)
+                entry["request_bytes"] = len(body)
                 body = None  # the held body is not kept while its response streams, nor held within max_held
                 release(reserved)
             deadline = time.monotonic() + self.stream_timeout
@@ -940,7 +980,7 @@ class ProviderRelay(Service):
             # A failed answer's head goes on with the grant's credential values taken out (:func:`_scrub_head`) and,
             # on a route whose grant holds one, its body too, held first (:meth:`_failed_answer`); a 2xx answer, and
             # any answer on a route that holds none, streams as it came
-            holding = failed and bool(_Scrub(held).values) and tracked.kind != "none"
+            holding = failed and _Scrub(held).pattern is not None and tracked.kind != "none"
             ended: str | None = None
             clean: _Clean | None = None
             if not holding:
@@ -982,8 +1022,9 @@ class ProviderRelay(Service):
                                             "was not sent"), entry)
             else:
                 self._answer(conn, self._unknown(), entry)
-        except Exception:  # anything else is counted, and answered with a fixed 502 when nothing was relayed yet
+        except Exception as exc:  # anything else is counted, and answered with a fixed 502 when nothing was relayed yet
             self._count("relay_error")
+            entry["error_class"] = type(exc).__name__  # its class only: its message may hold what the request held
             if not answered:
                 self._answer(conn, _Refused(502, "relay_error", "the provider relay could not serve this request")
                              if entry["upstream_headers_written"] is False else self._unknown(), entry)
@@ -1046,7 +1087,9 @@ class ProviderRelay(Service):
 
     def _rewrite(self, headers: list[tuple[str, str]], credentials: Mapping[str, str],
                  extra: Mapping[str, str]) -> tuple[list[tuple[str, str]], set[str]]:
-        """Hop-by-hop headers (and any the client's ``Connection`` names) out; ``Host`` the upstream's; the
+        """Hop-by-hop headers (and any the client's ``Connection`` names) out; the request's framing
+        (``Content-Length``, ``Transfer-Encoding``) out, which :meth:`handle` sets from the body it sends, whatever
+        ``Connection`` names; ``Host`` the upstream's; the
         credential in for its sentinel, in a credential header only; the grant's headers in place of any of the same
         name, and the client's of a name in ``login_headers`` dropped; ``Accept-Encoding`` narrowed to the codings the
         relay reads (:func:`_accept_encoding`); ``Connection: close``. A sentinel this relay did not issue, in any
@@ -1059,7 +1102,7 @@ class ProviderRelay(Service):
         accepted: list[str] = []
         for name, value in headers:
             low = name.lower()
-            if low in HOP_BY_HOP or low in named or low == "host" or low in replaced:
+            if low in HOP_BY_HOP or low in named or low in _REFRAMED or low in replaced:
                 continue
             if low == "accept-encoding":
                 _placeholders(value, credentials, self.foreign)
@@ -1069,10 +1112,13 @@ class ProviderRelay(Service):
                 value, one = _credential(value, credentials, self.foreign)
                 if one is not None:
                     swapped.add(self.sources.get(one, "unknown"))
+                    _sendable(name, value)
             else:
                 _placeholders(value, credentials, self.foreign)
             out.append((name, value))
         out.append(("Accept-Encoding", _accept_encoding(accepted)))
+        for name, value in extra.items():
+            _sendable(name, value)
         out += list(extra.items())
         out.append(("Connection", "close"))
         return out, swapped
@@ -1119,7 +1165,7 @@ class ProviderRelay(Service):
             raise OSError(f"the operator's proxy refused CONNECT {target}: {status[:80]!r}")
 
     def _send_body(self, conn: socket.socket, upstream: socket.socket, framing: tuple[str, int],
-                   early: bytes) -> None:
+                   early: bytes) -> int:
         """The request body, as its head frames it: ``Content-Length`` bytes, or chunks to the last one and its
         trailer. What the client sends beyond it is not relayed (one request per connection). :attr:`max_body` bounds
         every byte of a chunked body as it goes upstream: its size lines with any extension, its data, each chunk's
@@ -1127,8 +1173,9 @@ class ProviderRelay(Service):
         that line, neither of them sent: the upstream never gets the request whole. A chunk's data not followed by
         exactly CRLF is refused as malformed. Chunk extensions and trailer fields are held to the same field-value rule
         as the head's (RFC 9112 §7.1.1, §7.1.2; RFC 9110 §5.5): a size line with a control character other than HTAB
-        is refused ``bad_chunk``, a trailer line that is not a field ``bad_header``, neither of them sent."""
-        self._body(conn, framing, early, upstream.sendall, framed=True)
+        is refused ``bad_chunk``, a trailer line that is not a field ``bad_header``, neither of them sent. Returns the
+        bytes of the body's data it sent, without a chunked body's framing."""
+        return self._body(conn, framing, early, upstream.sendall, framed=True)
 
     def _read_whole(self, conn: socket.socket, framing: tuple[str, int], early: bytes,
                     reserve: Callable[[int], None]) -> bytearray:
@@ -1140,17 +1187,20 @@ class ProviderRelay(Service):
         return out
 
     def _body(self, conn: socket.socket, framing: tuple[str, int], early: bytes, sink: Callable[[bytes], Any], *,
-              framed: bool, reserve: Callable[[int], None] | None = None) -> None:
-        """The request body's bytes to ``sink``: with its chunked framing (``framed``), or its data alone."""
+              framed: bool, reserve: Callable[[int], None] | None = None) -> int:
+        """The request body's bytes to ``sink``: with its chunked framing (``framed``), or its data alone. Returns the
+        bytes of its data, without its framing."""
         kind, length = framing
         reader = _Reader(conn, early, self.body_timeout)
+        sent = 0
         if kind == "length":
             left = length
             while left:
                 data = reader.read(min(left, CHUNK))
                 sink(data)
                 left -= len(data)
-        elif kind == "chunked":
+            return length
+        if kind == "chunked":
             total = 0
 
             def counted(n: int) -> None:  # before the bytes go: one that would pass the bound is never sent
@@ -1181,12 +1231,13 @@ class ProviderRelay(Service):
                         if framed:
                             sink(trailer)
                         if trailer == b"\r\n":
-                            return
+                            return sent
                 left = size
                 while left:
                     data = reader.read(min(left, CHUNK))
                     sink(data)
                     left -= len(data)
+                sent += size
                 end = reader.read(2)
                 if len(end) < 2:
                     end += reader.read(1)
@@ -1194,6 +1245,7 @@ class ProviderRelay(Service):
                     raise _Refused(400, "bad_chunk", "a chunk's data is not followed by CRLF")
                 if framed:
                     sink(end)
+        return sent
 
     def _relay_head(self, conn: socket.socket, upstream: socket.socket,
                     deadline: float | None = None) -> tuple[_Reader, bytes]:
@@ -1212,22 +1264,28 @@ class ProviderRelay(Service):
                        body: _Body, excerpt: _Excerpt, held: list[str], deadline: float,
                        http11: bool) -> tuple[str | None, _Clean | None]:
         """Send a failed answer on with the request's credential values (``held``) out of its body. Its first bytes
-        are held first (:meth:`_hold`): a body whole in them that holds none, or in a coding the relay does not read,
-        goes on exactly as it came. One that holds one goes on without it (:class:`_Clean`), framed by its new length
-        when it is whole; one that is not whole yet goes on cleaned as it comes. Returns how the body ended, when it
-        has, and what cleans the rest, when it streams on (:meth:`_stream`)."""
+        are held first (:meth:`_hold`): a body whole in them that holds none goes on exactly as it came. One that holds
+        one goes on without it (:class:`_Clean`), framed by its new length when it is whole; one that is not whole yet
+        goes on cleaned as it comes. A body the relay cannot read, in a coding outside :data:`READABLE_CODINGS` or one
+        its coding does not describe, could hold a credential the relay cannot find: none of it goes on, and the
+        client gets the upstream's status with the relay's own fixed body (:data:`UPSTREAM_ANSWER_UNREADABLE`); the
+        rest of such a body that had not ended by then is not read, and it ends ``withheld``. Returns how the body
+        ended, when it has (the client's answer is whole once that body has gone, so the rest is not read), and what
+        cleans the rest, when it streams on (:meth:`_stream`)."""
         raw, payload, ended = self._hold(upstream, reader, body, excerpt, deadline)
-        clean: _Clean | None = None
+        clean = _Clean(excerpt.coding, held, chunked=http11) if excerpt.coding in READABLE_CODINGS else None
         first = b""
-        if excerpt.coding in READABLE_CODINGS:
+        if clean is not None:
             try:
-                clean = _Clean(excerpt.coding, held, chunked=http11)
                 first = clean.take(payload)
                 if ended == "complete":
                     first += clean.end()
-            except zlib.error:  # not what its coding says: a client cannot read it either
+            except zlib.error:  # not what its coding says: the relay cannot read it either
                 clean = None
-        if clean is None or (ended is not None and not clean.scrub.found):
+        if clean is None:  # unreadable: withheld whole, never passed on as it came
+            conn.sendall(_withheld(response))
+            return ended or "withheld", None
+        if ended is not None and not clean.scrub.found:
             conn.sendall(_close_head(response) + raw)
             return ended, None
         if ended == "complete":
@@ -1430,26 +1488,66 @@ def _status_code(head: bytes) -> int | None:
 # Implementation bound: how much of a failed answer's raw body is read for its excerpt, with room for chunk framing
 # and a compressed body's header before the :data:`EXCERPT_BYTES` of text.
 EXCERPT_RAW_BYTES = 16 * 1024
+# Implementation bound: how far a failed answer's gzip or deflate body is inflated on its way to the client
+# (:class:`_Clean`). A provider's error is a short JSON object or an HTML page; a body that inflates past this is
+# withheld when it is whole within the hold, and cut there when it streams on.
+MAX_INFLATED = 4 * 1024 * 1024
 # Implementation bound: how long the record waits for a failed answer's body once its client has gone (a client may
 # close as soon as it has the status). A provider's error body comes with its head or right after it.
 EXCERPT_DRAIN_S = 2.0
 _ELLIPSIS_MASKED = re.compile(r"\S{2,}\.{3}\S{2,}")  # a provider's own masking of a key it was sent (abcd...wxyz)
 REDACTED = b"<redacted>"
 # The codings of a failed answer's body the relay reads to remove a credential from it (:class:`_Clean`), as the
-# record's excerpt reads them (:meth:`_Excerpt.text`); a body in any other passes as it came.
+# record's excerpt reads them (:meth:`_Excerpt.text`); a body in any other is withheld (:func:`_withheld`).
 READABLE_CODINGS = frozenset({"identity", "gzip", "x-gzip", "deflate"})
+
+
+# The shortest base64 run of a held value that :func:`_echo_spellings` takes out: a shorter one could be any text.
+_BASE64_MIN = 16
+
+
+def _echo_spellings(value: str) -> set[bytes]:
+    """``value`` as an upstream might echo it back, in UTF-8: as it was sent; inside a JSON string (non-ASCII escaped
+    or not, ``/`` escaped as ``\\/`` or not, ``\\uXXXX`` in lower or upper case, and HTML-safe, with ``<``, ``>``,
+    ``&``, U+2028 and U+2029 escaped); percent-encoded as a path, a form value or a URI component (hex in upper or
+    lower case); and in base64 or base64url, at each of the three alignments it can take inside a longer encoded
+    string, as the runs of at least :data:`_BASE64_MIN` characters that the value alone decides."""
+    def upper(text: str) -> str:
+        return re.sub(r"\\u([0-9a-f]{4})", lambda m: "\\u" + m[1].upper(), text)
+
+    forms = {value}
+    escaped = {json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]}
+    html = json.dumps(value, ensure_ascii=False)[1:-1]
+    for char in "<>&\u2028\u2029":
+        html = html.replace(char, f"\\u{ord(char):04x}")
+    escaped.add(html)
+    escaped |= {text.replace("/", "\\/") for text in escaped}
+    forms |= escaped | {upper(text) for text in escaped}
+    encoded = {quote(value, safe=safe) for quote in (urllib.parse.quote, urllib.parse.quote_plus)
+               for safe in ("", "/", "!'()*~")}
+    forms |= encoded | {re.sub(r"%[0-9A-F]{2}", lambda m: m[0].lower(), text) for text in encoded}
+    out = {form.encode() for form in forms}
+    raw = value.encode()
+    for offset in range(3):  # the value's bytes after 0, 1 or 2 others: its first group then holds one of theirs
+        run = base64.b64encode(bytes(offset) + raw)[4 if offset else 0:(offset + len(raw)) // 3 * 4]
+        if len(run) >= _BASE64_MIN:
+            out |= {run, run.translate(bytes.maketrans(b"+/", b"-_"))}
+    return out
 
 
 class _Scrub:
     """The one owner of taking a request's credential values out of what the upstream answered: the record's excerpt
     (:meth:`_Excerpt.text`) and a failed answer's body on its way to the client (:class:`_Clean`). Each of ``held``
-    (values of four characters or more, the longest first where two start at one place) becomes :data:`REDACTED`.
-    Bytes go through as they come (:meth:`feed`), holding back only what could be the start of a value, until
-    :meth:`end`. :attr:`found` says whether one was taken out."""
+    (values of four characters or more), in each spelling an upstream might echo it in (:func:`_echo_spellings`), the
+    longest first where two start at one place, becomes :data:`REDACTED`. One pattern, an alternation of every
+    spelling longest first, finds them in a single pass over the bytes. Bytes go through as they come (:meth:`feed`),
+    holding back only what could be the start of a value, until :meth:`end`. :attr:`found` says whether one was taken
+    out."""
 
     def __init__(self, held: Collection[str]) -> None:
-        self.values = sorted({v.encode() for v in held if len(v) >= 4}, key=len, reverse=True)
-        self.keep = max((len(v) for v in self.values), default=1) - 1
+        values = sorted({form for v in held if len(v) >= 4 for form in _echo_spellings(v)}, key=len, reverse=True)
+        self.pattern = re.compile(b"|".join(map(re.escape, values))) if values else None
+        self.keep = max((len(v) for v in values), default=1) - 1
         self.tail = b""
         self.found = False
 
@@ -1458,13 +1556,11 @@ class _Scrub:
         cut = len(buf) - self.keep  # a value that starts at or after it may not be whole yet
         out = bytearray()
         i = 0
-        while True:
-            starts = [(at, -len(v), v) for v in self.values if 0 <= (at := buf.find(v, i)) < cut]
-            if not starts:
+        for match in self.pattern.finditer(buf) if self.pattern is not None else ():
+            if match.start() >= cut:
                 break
-            at, _, value = min(starts)
-            out += buf[i:at] + REDACTED
-            i = at + len(value)
+            out += buf[i:match.start()] + REDACTED
+            i = match.end()
             self.found = True
         out += buf[i:max(cut, i)]
         self.tail = buf[max(cut, i):]
@@ -1501,6 +1597,22 @@ def _scrub_head(head: bytes, held: Collection[str]) -> bytes:
     return b"\r\n".join(out) + b"\r\n\r\n"
 
 
+def _withheld(response: bytes) -> bytes:
+    """What the client gets for a failed answer whose body the relay cannot read (:meth:`ProviderRelay._failed_answer`):
+    ``response``'s status line and fields, already cleaned (:func:`_scrub_head`), without its framing, coding and
+    content type, with the relay's own fixed body in their place, marked :data:`UPSTREAM_ANSWER_UNREADABLE`."""
+    message = (b"AEW: the provider answered with this status, in a body the provider relay could not read (a content "
+               b"coding it does not decode, or a body its coding does not describe). The relay cannot take a "
+               b"credential out of a body it cannot read, so it did not pass that body on; the run's relay record "
+               b"keeps what it could read of it")
+    lines = response[:-4].split(b"\r\n")
+    drop = _FRAMING_FIELDS | {b"content-type", b"x-aew-refusal"}
+    kept = [raw for raw in lines[1:] if raw.split(b":", 1)[0].strip().lower() not in drop]
+    kept += [b"X-AEW-Refusal: " + UPSTREAM_ANSWER_UNREADABLE.encode(), b"Content-Type: text/plain; charset=utf-8",
+             b"Content-Length: %d" % len(message)]
+    return _close_head(b"\r\n".join([lines[0], *kept]) + b"\r\n\r\n") + message
+
+
 class _Clean:
     """A failed answer's body on its way to the client, with the request's credential values taken out
     (:class:`_Scrub`): its payload de-chunked by its :class:`_Body`, inflated when ``gzip`` or ``deflate``, and sent
@@ -1512,16 +1624,29 @@ class _Clean:
         self.scrub = _Scrub(held)
         self.inflate = (zlib.decompressobj(zlib.MAX_WBITS | (16 if "gzip" in coding else 0))
                         if coding != "identity" else None)
+        self.inflated = 0  # the bytes inflated so far, within MAX_INFLATED
         self.chunked = chunked
         self.finished = False  # its rest and last chunk have gone: what the upstream sends after is not the body
 
+    def _inflated(self, data: bytes) -> bytes:
+        """Count ``data``, inflated, within :data:`MAX_INFLATED`: past it, ``zlib.error``, as for a body its coding
+        does not describe."""
+        self.inflated += len(data)
+        if self.inflated > MAX_INFLATED:
+            raise zlib.error(f"the failed answer's body inflates past {MAX_INFLATED} bytes")
+        return data
+
     def take(self, payload: bytes) -> bytes:
-        """What of ``payload`` (the body's next bytes, unframed) can go on now, its credentials out."""
-        return self.scrub.feed(self.inflate.decompress(payload) if self.inflate is not None else payload)
+        """What of ``payload`` (the body's next bytes, unframed) can go on now, its credentials out. An encoded body is
+        inflated at most one byte past :data:`MAX_INFLATED` in all (``zlib.error`` past it)."""
+        if self.inflate is None:
+            return self.scrub.feed(payload)
+        return self.scrub.feed(self._inflated(self.inflate.decompress(payload, MAX_INFLATED - self.inflated + 1)))
 
     def end(self) -> bytes:
         """The rest, once the body has ended."""
-        return self.scrub.feed(self.inflate.flush() if self.inflate is not None else b"") + self.scrub.end()
+        rest = self._inflated(self.inflate.flush()) if self.inflate is not None else b""
+        return self.scrub.feed(rest) + self.scrub.end()
 
     def frame(self, data: bytes) -> bytes:
         """``data`` as it goes to the client: one chunk, or as it is. An empty chunk would end the body, so none."""
@@ -1766,6 +1891,11 @@ def _read_head(conn: socket.socket, timeout: float) -> tuple[bytes, bytes]:
         if not data:
             raise _Refused(400, "incomplete", "the connection closed before its request was complete")
         buf += data
+
+
+# The request fields the relay sets itself rather than forwarding as they came: Host, the upstream's, and the
+# framing, which :meth:`ProviderRelay.handle` sets from the body it sends.
+_REFRAMED = frozenset({"host", "content-length", "transfer-encoding"})
 
 
 def _framing(headers: list[tuple[str, str]]) -> tuple[str, int]:

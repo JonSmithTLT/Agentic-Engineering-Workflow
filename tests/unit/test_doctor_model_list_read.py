@@ -258,3 +258,39 @@ def test_models_probe_uses_the_providers_credential_header(provider, plan, heade
     assert method == "GET" and path == "/base/models"  # a plan login's too, as the pinned OpenCode lists them
     assert headers[header] == value and (headers.get("anthropic-version") == "2023-06-01") == (provider == "anthropic")
     assert row["status"] == "PASS" and "synthetic-sentinel" not in str(row)
+
+
+@pytest.mark.parametrize(("contained", "policy", "why"), [
+    (False, None, "the Lead is not contained on this platform"),
+    (True, {"containment": {"network": {"mode": "isolated"}}}, "the network mode is isolated, not proxy_only"),
+])
+def test_doctor_never_omits_the_leads_login_row_where_it_cannot_check_it(contained, policy, why, monkeypatch):
+    from aew.harness import doctor_relay
+    from aew.harness.opencode import lead
+
+    monkeypatch.setattr(lead, "contained_here", lambda: contained)
+    monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))
+    [row] = doctor_relay.lead_rows(SimpleNamespace(execution_policy=lambda: (policy, None)))
+    assert row["check"] == "provider-relay" and row["status"] == "WARN"
+    assert row["detail"].startswith("default Lead: the Lead's model login was not checked: ") and why in row["detail"]
+
+
+def test_a_relay_check_that_could_not_run_names_its_cause_and_never_its_message(monkeypatch):
+    from aew.errors import Unavailable
+    from aew.harness import doctor_relay
+
+    secret = "https://user:synthetic-secret@proxy.invalid"
+
+    def workers(*_a: Any, **_k: Any) -> Any:
+        raise OSError(f"no route to {secret}")
+
+    def leads(_engine: Any) -> Any:
+        raise Unavailable(f"relay refused at {secret}", reason="relay_unavailable")
+
+    monkeypatch.setattr(model_list, "doctor_rows", workers)
+    monkeypatch.setattr(doctor_relay, "lead_rows", leads)
+    worker, lead_row = doctor_relay.init_rows(SimpleNamespace())
+    assert worker["detail"] == "worker profiles: could not check the worker provider relays (OSError)"
+    assert lead_row["detail"] == ("default Lead: could not check the Lead's provider relays "
+                                  "(Unavailable UNAVAILABLE, relay_unavailable)")
+    assert "synthetic-secret" not in json.dumps([worker, lead_row])

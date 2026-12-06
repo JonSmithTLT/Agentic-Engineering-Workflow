@@ -38,6 +38,12 @@ from aew.util import load_yaml, sha256_text, utc_now
 
 IMPORT, ADD, REMOVE, HOST_COPIES = "import", "add", "remove", "host_copies"
 CHANGES = (IMPORT, ADD, REMOVE, HOST_COPIES)
+# Why a tool a fetch or a check was to bring or check is not on this host serving, as :func:`failures` derives it from
+# the register, and the exit status each gives the command (:func:`exit_status`): a pin refusal is the one a payload
+# off its pin raises (``IntegrityError``), a failed download the one a fetch that could not reach its source raises.
+PIN_MISMATCH, FETCH_FAILED = "pin_mismatch", "fetch_failed"
+NOT_INSTALLED, CHECK_FAILED = "not_installed", "check_failed"
+FAILURE_EXIT = {PIN_MISMATCH: IntegrityError.exit_code, FETCH_FAILED: Unavailable.exit_code}
 MAX_RECORD_TEXT = 12 * 1024  # an add's record text travels in one operator endpoint request (its MAX_MESSAGE, 16 KiB)
 
 
@@ -216,11 +222,53 @@ def check(selector: str | None = None, *, offline: bool = False, directory: Path
         eff = status.effective(state)
         names = [n for n in names if n in eff]
         facts = status.host_facts()
+        subjects = set(wanted) | {n for n in names if _payload_here(n, eff[n]["record"], root)}
         for name in names:
             done[name] += _acquire(name, eff[name], state, directory=root)
         _check_health(names, eff, state, facts, done, root)
         store.write(state, root)
-    return {"checked": done, **public(listing(directory))}
+    return {"checked": done, "failed": failures(sorted(subjects), directory), **public(listing(directory))}
+
+
+def _payload_here(name: str, record: dict[str, Any] | None, directory: Path | None) -> bool:
+    pinned = (record or {}).get("payloads", {}).get(records.platform_key())
+    return record is not None and pinned is not None and P.path_of(name, record["command"], pinned, directory).exists()
+
+
+def failures(names: list[str], directory: Path | None = None) -> dict[str, str]:
+    """Each of ``names`` whose pinned payload is not on this host, or whose last health check on it failed, with why
+    (``PIN_MISMATCH``, ``FETCH_FAILED``, ``NOT_INSTALLED``, ``CHECK_FAILED``), read from the register: the latest of
+    its refusal and its failed fetch decides between the first two. The names a fetch was to bring, or a check to
+    check; one left out is not on this host by choice."""
+    state = store.read(directory)
+    eff = status.effective(state)
+    key = records.platform_key()
+    out: dict[str, str] = {}
+    for name in names:
+        record = (eff.get(name) or {}).get("record")
+        pinned = (record or {}).get("payloads", {}).get(key)
+        if record is None or pinned is None:
+            out[name] = NOT_INSTALLED
+            continue
+        if P.path_of(name, record["command"], pinned, directory).exists():
+            health = (state.get("checks") or {}).get(f"{status.AEW_COPY}:{name}") or {}
+            if health.get("ok") is False and health.get("sha256") == pinned["sha256"]:
+                out[name] = CHECK_FAILED
+            continue
+        marks = [(str(mark.get("at") or ""), why) for why, part in ((PIN_MISMATCH, "refused"),
+                                                                    (FETCH_FAILED, "fetch_failures"))
+                 if isinstance(mark := (state.get(part) or {}).get(f"{name}:{key}"), dict)]
+        out[name] = max(marks)[1] if marks else NOT_INSTALLED
+    return out
+
+
+def exit_status(failed: dict[str, str]) -> int:
+    """A fetch's or a check's exit status from :func:`failures`: 0 when nothing failed, a pin refusal's before a
+    failed download's, and 1 for any other failure."""
+    for why in (PIN_MISMATCH, FETCH_FAILED):
+        if why in failed.values():
+            return FAILURE_EXIT[why]
+    return 1 if failed else 0
 
 
 # The register commands an agent's own `aew` is refused, each as printed and what it would do

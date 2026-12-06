@@ -82,12 +82,14 @@ from aew.errors import (
 from aew.schemas import validate
 from aew.util import (
     IS_WINDOWS,
+    LOCK_FREE_TEMP_SUFFIX,
     YAML_TOO_DEEP,
     atomic_write,
     create_exclusive,
     dump_yaml,
     fsync_dir,
     load_yaml,
+    make_dirs,
     replace_with_retry,
     sha256_bytes,
     sha256_file,
@@ -183,7 +185,8 @@ def read_lock_free(path: Path) -> bytes | None:
 def store_dirs(store: Path, directory: Path) -> None:
     """Create ``directory`` (the store directory or one under it) and every missing directory between, each
     :data:`STORE_DIR_MODE`: ``mkdir`` is filtered by the umask, ``chmod`` is not. An existing directory keeps its mode
-    (``_migrate_modes`` narrows a store written group-readable)."""
+    (``_migrate_modes`` narrows a store written group-readable). Each one created is fsynced into its parent, so a
+    record written into it later never survives a crash that loses the directory."""
     missing = []
     d = directory
     while not d.is_dir():
@@ -192,9 +195,12 @@ def store_dirs(store: Path, directory: Path) -> None:
             break
         d = d.parent
     for d in reversed(missing):
-        d.mkdir(parents=d == store, exist_ok=True)
+        if d == store:
+            make_dirs(d.parent)
+        d.mkdir(exist_ok=True)
         if not IS_WINDOWS:  # pragma: posix-only
             os.chmod(d, STORE_DIR_MODE)
+        fsync_dir(d.parent)
 
 
 def _chmod_if_allowed(path: Path, mode: int) -> None:  # pragma: posix-only
@@ -836,11 +842,14 @@ class ControlStore:
             faults.hit("txn.after_render")
 
     def _remove_temp_files(self) -> None:
+        """Remove the temporary files a writer that held the control lock left behind when it died. A temporary file
+        of a lock-free ``atomic_write`` (``LOCK_FREE_TEMP_SUFFIX``) is kept: its writer may be alive."""
         for directory in (self.root, self.root / "state", self.root / TXN_DIR, self.root / LOG_DIR):
             if not directory.is_dir():
                 continue
             for f in directory.iterdir():
-                if f.name.startswith(".") and f.name.endswith(".tmp") and f.is_file():
+                if (f.name.startswith(".") and f.name.endswith(".tmp") and not f.name.endswith(LOCK_FREE_TEMP_SUFFIX)
+                        and f.is_file()):
                     try:
                         f.unlink()
                     except OSError:

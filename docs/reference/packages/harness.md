@@ -558,7 +558,10 @@ holds only a sentinel in its place (:func:`sentinel`). For each request it:
    it starts: ``netns.provider_key_missing``). A credential that
    can change while the relay runs (a stored login the operator's own harness refreshes) is resolved for each
    request instead (``resolve``), with the headers that go with it; one that cannot be used now is answered 401,
-   or 503 for a busy or locked store, with the resolver's message (:class:`Unavailable`), and nothing is connected;
+   or 503 for a busy or locked store, with the resolver's message (:class:`Unavailable`), and nothing is connected.
+   A credential or grant header value that no header can carry (a control character, such as a line break left at a
+   key's end, or a character outside Latin-1) is refused 401 (:data:`CREDENTIAL_MALFORMED`), naming the header, never
+   the value, and nothing is connected;
 3. drops the hop-by-hop headers, sets ``Host`` to the upstream's, asks only for the codings it reads
    (``Accept-Encoding``, narrowed: :func:`_accept_encoding`) and asks for ``Connection: close``. A header the
    login's grant sets (``login_headers``, such as ChatGPT's account id) is the grant's alone: the client's, which holds
@@ -576,10 +579,13 @@ holds only a sentinel in its place (:func:`sentinel`). For each request it:
    the client goes away or the stream's time is up. It removes a credential from a failed answer's body before it
    reaches the run: on a route whose grant holds a credential, a non-2xx answer is held first, until its end, the
    record's excerpt bound (:data:`EXCERPT_RAW_BYTES`) or :data:`EXCERPT_DRAIN_S`, so a slow one's head goes on up to
-   that much later, and the grant's credential values in its body are taken out by the record's own redaction
+   that much later, and the grant's credential values in its body, as sent or as an upstream might echo them encoded
+   (JSON-escaped, percent-encoded, base64), are taken out by the record's own redaction
    (:class:`_Scrub`). One whole within the hold that holds none goes on exactly as it came; one whole that holds one
    goes on without it, framed by its new length; any other goes on cleaned as it comes, unencoded and re-framed
-   (:meth:`ProviderRelay._failed_answer`). A failed answer's head is cleaned of them like its body, its framing and
+   (:meth:`ProviderRelay._failed_answer`). One the relay cannot read (a coding outside :data:`READABLE_CODINGS`, or
+   a body its coding does not describe) never goes on: the client gets its status with the relay's own fixed body
+   (:data:`UPSTREAM_ANSWER_UNREADABLE`). A failed answer's head is cleaned of them like its body, its framing and
    coding left as they came (:func:`_scrub_head`). A 2xx answer streams as it comes, untouched.
 
 **Bounds:** the relay bounds request size, the model-call bodies it holds, concurrency and stream time, each an
@@ -592,7 +598,8 @@ its parse while it is checked, until it has gone upstream: one that would pass i
 (:data:`RELAY_BUSY`), one that would pass it alone 413 (:data:`REQUEST_TOO_LARGE`), and nothing is connected. A
 request that finds :data:`MAX_ACTIVE` others in progress on the relay is refused 503 (:data:`RELAY_BUSY`) before its
 head is read, and nothing is connected. A response that has not ended :data:`STREAM_TIMEOUT` after the request was sent
-is ended (:data:`STREAM_TIMEOUT_REASON`), answered 504 if its head had not come.
+is ended (:data:`STREAM_TIMEOUT_REASON`), answered 504 if its head had not come. A failed answer's gzip or deflate
+body is inflated within :data:`MAX_INFLATED`: past it, it is withheld when whole within the hold, else cut there.
 
 **Outcome:** the relay never retries. Once any byte of a request may have gone upstream, a broken connection is
 :data:`UPSTREAM_OUTCOME_UNKNOWN` (outcome ``unknown``: the provider may have accepted it), never
@@ -614,8 +621,10 @@ for one it forwarded, the upstream's status, with a short excerpt of a failure's
 ended (``ended``). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one attempt
 per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
 certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
-material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``.
+material), the bytes of the request's body data the relay sent upstream (``request_bytes``, without a chunked body's
+framing; ``None`` when it did not go whole), and, for a request the relay failed for a reason it did not expect, that
+error's class name alone (``error_class``; never its message). Never a credential value. A forwarded request is
+also counted by its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``.
 
 One request per connection: each answer says ``Connection: close``. The upstream is fixed, so the relay never judges
 a destination: ruling {id} is the egress proxy's (``egress.py``), and this module does not use it. A host-local upstream

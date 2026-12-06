@@ -464,7 +464,7 @@ _SNAPSHOT = "SELECT digest, root FROM snapshot WHERE extractor = ? AND revision 
 
 class IndexWriter:
     """The index's one write connection (:func:`index_writer`). Units are added as they are parsed and kept by
-    :meth:`commit` (or when the writer closes, whatever stopped the build); a snapshot and its members publish
+    :meth:`keep` (or when the writer closes, whatever stopped the build); a snapshot and its members publish
     together, after the caller's ``authorize``, or not at all."""
 
     def __init__(self, db: sqlite3.Connection) -> None:
@@ -495,10 +495,10 @@ class IndexWriter:
             self._db.rollback()
             raise
 
-    def commit(self) -> None:
+    def keep(self) -> None:
         """Keep the units added so far: keyed by extractor and blob, they are reusable whatever the build does next."""
         if self._db.in_transaction:
-            self._db.commit()
+            self._db.execute("COMMIT")
 
     def publish(self, key: str, revision: str, tree: str, digest: str, root: bytes,
                 members: list[tuple[str, str, str | None]], *, authorize: Callable[[], object] | None,
@@ -507,7 +507,7 @@ class IndexWriter:
         ``authorize`` called inside it before the snapshot is written (it raises to refuse, and then nothing is
         published) and ``build()`` the record stored beside the root. Returns None when published, or the snapshot
         another build published for ``revision`` meanwhile, which stands."""
-        self.commit()
+        self.keep()
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
             existing = self.snapshot(key, revision)
@@ -536,4 +536,4 @@ def index_writer(aew_root: Path, *, lock_wait_s: float) -> Iterator[IndexWriter]
         try:
             yield writer
         finally:
-            writer.commit()
+            writer.keep()

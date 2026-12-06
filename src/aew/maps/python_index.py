@@ -131,7 +131,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
                 omitted[problem] += 1
             units.append({"path": entry.path, "blob": entry.oid, "sha256": digest, "problem": problem})
             if time.monotonic() - committed >= COMMIT_SECONDS:
-                writer.commit()
+                writer.keep()
                 committed = time.monotonic()
         root, data = seal({"schema": "aew/python-ast-map/v1", "capability": "map.syntax.python",
                            "source_revision": tree.commit, "source_tree": tree.tree, "extractor": EXTRACTOR,

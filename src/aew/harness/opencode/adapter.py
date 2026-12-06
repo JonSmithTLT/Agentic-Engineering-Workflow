@@ -37,7 +37,6 @@ import functools
 import hashlib
 import json
 import os
-import re
 import secrets
 import shutil
 import sqlite3
@@ -50,7 +49,14 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from aew.errors import ContainmentUnavailable, HarnessError, HarnessIncompatible, HarnessLaunchFailed, ValidationFailed
+from aew.errors import (
+    AEWError,
+    ContainmentUnavailable,
+    HarnessError,
+    HarnessIncompatible,
+    HarnessLaunchFailed,
+    ValidationFailed,
+)
 from aew.harness import agentenv, procs, progress, runlog, weaker_register
 from aew.harness import usage as U
 from aew.harness.base import (
@@ -67,13 +73,11 @@ from aew.harness.contract import (
     AGENT_LOAD_TIMEOUT,
     AVAILABLE_TOOLS,
     CATALOG_TIMEOUT,
-    CREDENTIAL_PATTERNS,
-    LONG_TOKEN,
     PLUGINS_TIMEOUT,
     PROVIDER_AUTH_FAILED,
-    REDACTION_FORMS,
     UNAVAILABLE_TOOLS,
     LaunchContract,
+    redact_key_shaped,
 )
 from aew.harness.harness_capabilities import PARTIAL as CAP_PARTIAL
 from aew.harness.harness_capabilities import YES as CAP_YES
@@ -90,8 +94,11 @@ from aew.harness.opencode.client import (
     Server,
     location,
 )
+from aew.harness.opencode.meter import PollReader, model_key
+from aew.harness.opencode.waits import Calls, qualified
+from aew.harness.run_events import INPUT_DELIVERED, REF, STEP, STEP_ENDED, STEP_STARTED
 from aew.harness.usage_live import Meter
-from aew.harness.wait_binding import Binding, Calls, qualified
+from aew.harness.wait_binding import Binding
 from aew.util import utc_now
 
 BIN_ENV = "AEW_OPENCODE_BIN"
@@ -148,23 +155,6 @@ REASON_CODES = {AUTH_ERROR: PROVIDER_AUTH_FAILED}
 # Statuses whose message may concern a credential (unauthorized, forbidden, proxy authentication required): their
 # message is dropped whatever the type says, so a renamed or different classification fails closed (register V1).
 CREDENTIAL_STATUSES = frozenset({401, 403, 407})
-# Key-shaped text redacted from every provider message that is kept: an `sk-` key (masked or not), a bearer token, a
-# masked run of asterisks with whatever surrounds it, any strict provider-key shape, and a long token that mixes upper
-# case, lower case and digits, as a random key does. Model ids, git shas, UUIDs, request ids and paths are one case or
-# carry no digit, and stay: they are what an operator diagnoses a non-credential error from (PR #165 re-review, finding
-# 1). Every form comes from the one home of credential shapes, `aew.harness.contract` (F46.1 proposal §7 rule 8). The
-# prior pipeline runs unchanged (the broader forms, each with its own scoped flag, then the long-token form); the strict
-# patterns are applied after it, to its output. A later pass only replaces more text, so the redaction never narrows.
-KEY_SHAPED = re.compile("|".join(f.pattern for f in REDACTION_FORMS.values() if f.applies is None))
-STRICT_SHAPED = re.compile("|".join(CREDENTIAL_PATTERNS))
-_LONG_TOKEN_APPLIES = REDACTION_FORMS["long_token"].applies or (lambda _token: True)
-
-
-def redact_key_shaped(text: str) -> str:
-    def mixed(m: re.Match[str]) -> str:
-        return "<redacted>" if _LONG_TOKEN_APPLIES(m.group(0)) else m.group(0)
-
-    return STRICT_SHAPED.sub("<redacted>", LONG_TOKEN.sub(mixed, KEY_SHAPED.sub("<redacted>", text)))
 
 
 def _changed_now(contract: LaunchContract) -> Callable[[], list[str] | None] | None:
@@ -353,10 +343,20 @@ def catalog_routes(catalog: list[dict[str, Any]], table: U.SemanticsTable) -> di
 
 
 class OpenCodeAdapter(HarnessAdapter):
+    SYSTEM_RULES = True  # the agent's system text (``projection.system_text``) sends them
     name = "opencode"
+    TITLE = "OpenCode"
+    # OpenCode reads a built-in provider's key by an ``OPENCODE_`` name too (``agentenv.provider_env_problem``).
+    ENV_PREFIXES = ("OPENCODE_",)
     # Use the local HTTP socket-operation timeout as the heartbeat bound. The whole call can take longer.
     STEERING_BOUND_S = REQUEST_TIMEOUT_S
     coordination_live = True
+    # Its logged step and inbox events, as generic readers name them (``aew.harness.run_events``).
+    NEUTRAL_EVENTS: Mapping[str, tuple[str, Mapping[str, str]]] = {
+        "opencode.session.step.started": (STEP_STARTED, {"assistantMessageID": STEP}),
+        "opencode.session.step.ended": (STEP_ENDED, {"assistantMessageID": STEP}),
+        "opencode.session.inbox.delivered": (INPUT_DELIVERED, {"inboxID": REF}),
+    }
     # F28 §3.4-3.5: it calls its provider itself, through the relay in a network of its own, and in connected mode it
     # fetches its model catalog, which a pinned model newer than its embedded one needs (F28 §1, E).
     PROVIDER_RELAY = True
@@ -391,7 +391,7 @@ class OpenCodeAdapter(HarnessAdapter):
                                          "2.2.6": {"openai": U.DISJOINT, "opencode": {ZEN_RESPONSES: U.DISJOINT}}}
 
     # The harness capabilities this adapter provides (steering design §7; aew.harness.harness_capabilities).
-    harness_capabilities: dict[str, Support] = {
+    harness_capabilities: Mapping[str, Support] = {
         "wake_idle_session": Support(CAP_YES, "`session.prompt`"),
         "queue_until_turn_end": Support(CAP_YES, "`session.prompt` with `delivery: queue`"),
         "steer_running_turn": Support(CAP_YES, "`session.prompt` with `delivery: steer`"),
@@ -446,6 +446,7 @@ class OpenCodeAdapter(HarnessAdapter):
         self._stop = threading.Event()
         self._monitor: threading.Thread | None = None
         self.meter: Meter | None = None
+        self.meter_reader = PollReader()  # bound to the meter's own client once the server answers
         self.meter_errors = 0
         self._relayed = False  # the pinned model is named in the server's configuration, for the provider relay
         self._plugin_waits = 0  # the location listings answered "plugins still activating" (PLUGINS_ACTIVATING)
@@ -467,6 +468,73 @@ class OpenCodeAdapter(HarnessAdapter):
         if contract is None:
             return "`aew harness status` and its `launch_argv`"
         return f"`aew harness launch {contract.invocation} --prior-value {contract.run}`"
+
+    @classmethod
+    def offers_message_wait(cls, platform: str) -> bool:
+        """On a platform where some tested version's lifetimes are qualified (:func:`waits.qualified`); the started
+        binary's own version is checked again at use (``reports_steps``)."""
+        return any(qualified(platform, version) for version in capabilities.TESTED_VERSIONS)
+
+    @classmethod
+    def binary_path(cls) -> str | None:
+        try:
+            return binary_command()[-1]
+        except HarnessIncompatible:
+            return None
+
+    @classmethod
+    def host_check(cls) -> tuple[str, str]:
+        try:
+            path = binary_command()[-1]
+        except AEWError as exc:
+            return "WARN", f"harness launches are refused here: {exc.message}"
+        return "PASS", (f"OpenCode CLI at {path} (tested versions: {', '.join(cls.tested_versions())}; its version is "
+                        "checked at each launch)")
+
+    @classmethod
+    def tested_versions(cls) -> tuple[str, ...]:
+        return tuple(capabilities.TESTED_VERSIONS)
+
+    @classmethod
+    def plan_login_qualified(cls) -> bool:
+        return set(cls.tested_versions()).issubset(capabilities.PLAN_LOGIN_QUALIFIED_VERSIONS)
+
+    @classmethod
+    def tool_output_cut(cls) -> tuple[int, str] | None:
+        """``packages/core/src/tool-output.ts``: MAX_BYTES is 50 KiB as UTF-8 on v2.2.6 (and v2.0.18); truncate keeps
+        only whole lines up to it."""
+        return 50 * 1024, "https://github.com/anomalyco/opencode/blob/v2.2.6/packages/core/src/tool-output.ts#L14"
+
+    @classmethod
+    def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
+        """Every place AEW's host side reads the operator's OpenCode from (``login.operator_masks`` and
+        ``operator_files``, their one owner): the Lead's view holds no operator credential."""
+        from aew.harness.opencode import login
+
+        out = [(str(path), " and ".join(variables) or "the operator's OpenCode", "OpenCode's own directory")
+               for path, variables in login.operator_masks(env).items()]
+        out += [(str(path), " and ".join(variables) or "the operator's OpenCode",
+                 "OpenCode's configuration file" if variables == ("OPENCODE_CONFIG",) else "OpenCode's login database")
+                for path, variables in login.operator_files(env).items()]
+        return out
+
+    @classmethod
+    def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:
+        """``aew harness config opencode <invocation>``: the run's configuration, session body, exposed skills, prompt
+        size and the names of its server's private environment (never a value)."""
+        config = projection.invocation_config(contract, private_dirs=projection.private_output_dirs(
+            state_dir, os.sep, scratch=os.path.realpath(contract.scratch)),
+            skills_dir=projection.skills_at(state_dir, os.sep))
+        directory = os.path.realpath(contract.workspace)
+        return {"config": config, "session": projection.session_body(contract, directory, config["permissions"]),
+                "skills": projection.skills(contract),
+                "prompt": {"bytes": len(contract.prompt.encode("utf-8")), "pack_sha256": contract.pack_sha256},
+                "server_env": {"provider_variables": contract.extra.get("provider_env") or [],
+                               "private": ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+                                           "OPENCODE_CONFIG_CONTENT", *capabilities.FIXED_SWITCHES,
+                                           "OPENCODE_PASSWORD (random, per run)"]},
+                "agent_env": ["operating-system basics", "PATH (aew first)", "PYTHONUTF8", "AEW_INVOCATION", "AEW_RUN",
+                              "AEW_WORK_UNIT", "AEW_AGENT_ENDPOINT", "AEW_AGENT_KEY"]}
 
     @staticmethod
     def projected_config(contract: LaunchContract, state: str | None = None,
@@ -607,12 +675,13 @@ class OpenCodeAdapter(HarnessAdapter):
                         finally:
                             temp.unlink(missing_ok=True)
                     now = int(time.time() * 1000)
-                    value = {"type": "oauth", "methodID": "chatgpt-browser", "access": sentinel,
+                    method = login.PLAN_METHODS[provider]
+                    value = {"type": "oauth", "methodID": method, "access": sentinel,
                              "refresh": login.RELAY_NO_REFRESH, "expires": now + 365 * 86400 * 1000,
-                             "metadata": {"accountID": "aew-relay-placeholder"}}
+                             "metadata": {}}
                     with con:
                         con.execute(login.CREDENTIAL_INSERT, (f"cred_aew_{provider}", provider, "AEW relay",
-                                    json.dumps(value), "chatgpt-browser", 1, now, now))
+                                    json.dumps(value), method, 1, now, now))
         except (OSError, sqlite3.Error, subprocess.SubprocessError, LockTimeout, ContainmentUnavailable):
             raise HarnessIncompatible("OpenCode could not prepare the private plan login seed",
                                       reason="plan_login_seed") from None
@@ -661,16 +730,17 @@ class OpenCodeAdapter(HarnessAdapter):
     def _start_meter(self, contract: LaunchContract) -> None:
         """The run's meter, and its ``seq 0, unsent`` sample, before the server starts. A failed write refuses the
         launch: a server, and so a prompt, never exists without a live file (plan v4 R3-m3)."""
-        self.meter = Meter(None, source={"kind": "run", "id": self.run_dir.name},
+        self.meter = Meter(self.meter_reader, source={"kind": "run", "id": self.run_dir.name},
                            version=capabilities.TESTED_VERSIONS[0], semantics_table=self.token_semantics,
                            s_pot=RUN_S_POT, state_path=self.run_dir / runlog.LIVE_STATE_FILE,
                            live_path=self.run_dir / runlog.LIVE_FILE, request_timeout_s=METER_REQUEST_S,
-                           pinned_model=projection.model_ref(contract.execution_profile),
+                           pinned_model=model_key(projection.model_ref(contract.execution_profile)),
                            progress=progress.Tracker(run=self.run_dir.name, workspace=contract.workspace,
                                                      scope_paths=contract.extra.get(progress.SCOPE_PATHS),
                                                       clock=time.time, changed=_changed_now(contract),
                                                       messaging=(contract.extra.get("coordination") or {}).get(
-                                                          "messaging") == "enabled"),
+                                                          "messaging") == "enabled",
+                                                      consult=contract.extra.get(progress.CONSULT) is True),
                            progress_path=self.run_dir / runlog.PROGRESS_FILE)
         try:
             self.meter.set_prompt_state("unsent")
@@ -687,7 +757,7 @@ class OpenCodeAdapter(HarnessAdapter):
         """Once the server answers, the meter polls it every second in every turn state, until ``terminate``."""
         if self.meter is None or self.server is None:
             return
-        self.meter.client = self.meter_client()
+        self.meter_reader.client = self.meter_client()
         self._meter_thread = threading.Thread(target=self._meter_loop, name="aew-opencode-meter", daemon=True)
         self._meter_thread.start()
 

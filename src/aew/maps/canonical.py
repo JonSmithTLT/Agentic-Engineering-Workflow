@@ -1,4 +1,4 @@
-"""Names, canonical bytes and identity for project maps (plan §3.2, §3.3; ADR-0015). Pure: no I/O.
+"""Names, canonical bytes and identity for project maps. Pure: no I/O.
 
 * **Names.** Git paths are bytes. A path is rendered once, here, into a string that is safe everywhere it goes: valid
   UTF-8 is kept, except that every control, format and line- or paragraph-separator character (Unicode categories Cc,
@@ -49,8 +49,8 @@ class Entry:
 # Every code point in the Unicode categories Cc (C0, DEL, C1), Cf (bidi overrides and isolates, zero-width characters,
 # the BOM, ...), Zl and Zp (U+2028, U+2029: line breaks to Python's ``splitlines``), frozen from Unicode 15.1.0 rather
 # than read from ``unicodedata``: Python 3.11 and 3.13 ship different Unicode versions, and the rendering is part of
-# the record's bytes, so it must not depend on the interpreter (T5-INV-08). A change here changes output bytes: bump
-# ``structural.VERSION`` (PR #126 review, F1; T5-INV-07).
+# the record's bytes, so it must not depend on the interpreter. A change here changes output bytes: bump
+# ``structural.VERSION``.
 ESCAPED_RANGES = (
     (0x0000, 0x001F), (0x007F, 0x009F), (0x00AD, 0x00AD), (0x0600, 0x0605), (0x061C, 0x061C), (0x06DD, 0x06DD),
     (0x070F, 0x070F), (0x0890, 0x0891), (0x08E2, 0x08E2), (0x180E, 0x180E), (0x200B, 0x200F), (0x2028, 0x202E),
@@ -86,7 +86,7 @@ def render_bytes(raw: bytes) -> tuple[str, bool]:
 
 
 def render_text(text: str, limit: int = 200) -> str:
-    """Repository-controlled text (a parsed value) as a bounded, escaped string: data, never markup (T5-INV-07)."""
+    """Repository-controlled text (a parsed value) as a bounded, escaped string: data, never markup."""
     return "".join(_escape_char(ch) for ch in text[:limit])
 
 
@@ -125,7 +125,7 @@ def seal(record: dict[str, Any]) -> tuple[str, bytes]:
 
 
 def listing_sha256(entries: list[Entry]) -> str:
-    """The path-listing input (plan §2): ``mode type path`` for every entry, plus the object id for gitlinks only, so
+    """The path-listing input: ``mode type path`` for every entry, plus the object id for gitlinks only, so
     a content-only edit leaves it unchanged while an added, deleted or renamed path or a submodule bump changes it."""
     lines = sorted(f"{e.mode} {e.type} {e.path}" + (f" {e.oid}" if e.gitlink else "") for e in entries)
     return sha256("".join(line + "\n" for line in lines).encode("utf-8"))

@@ -132,9 +132,13 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("kind", choices=["ticket", "story", "epic"])
     q.add_argument("--title", required=True)
     q.add_argument("--class", dest="risk_class", type=int, required=True, choices=range(0, 5))
-    q.add_argument("--parent")
-    q.add_argument("--depends-on", action="append", default=[], metavar="ID[:mutating|evidence]")
+    q.add_argument("--parent", metavar="WORK-ID")
+    q.add_argument("--depends-on", action="append", default=[], metavar="WORK-ID[:mutating|evidence]")
     q.add_argument("--non-mutating", action="store_true", help="Ticket changes no source (evidence only)")
+    q.add_argument("--review-ref", metavar="REF",
+                   help="with --non-mutating: the deliverable is a review of this local branch, tag or remote-tracking "
+                        "ref (its full name is recorded now; its commit is pinned at each dispatch; AEW fetches "
+                        "nothing)")
     q.add_argument("--scope", action="append", default=[], metavar="GLOB",
                    help="an allowed change path glob, no wider than the change needs: Tickets run at once only "
                         "when their scopes cannot name the same file; repeat --scope for each "
@@ -171,7 +175,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         min_descendant_class=a.min_descendant_class, rationale=a.rationale, external_refs=a.external_ref,
         body=_read_text_arg(a.body_file), card=a.card, acceptance_checks=a.acceptance_check,
         acceptance_inputs=a.acceptance_input, class0_assertions=a.class0_assert,
-        priority=a.priority, priority_reason=a.priority_reason))
+        priority=a.priority, priority_reason=a.priority_reason, review_ref=a.review_ref))
 
     q = wsub.add_parser("show")
     q.add_argument("work_id")
@@ -258,7 +262,7 @@ def register(sub: argparse._SubParsersAction) -> None:
                                                reason=a.reason))
     q = wsub.add_parser("move", help="move a unit under another parent (or none); recorded decision (Lead)")
     q.add_argument("work_id")
-    q.add_argument("--parent", required=True, help="new parent id, or `none`")
+    q.add_argument("--parent", required=True, metavar="WORK-ID", help="new parent id, or `none`")
     q.add_argument("--reason", required=True)
     _add_prior(q, "parent ID or none")
     q.set_defaults(handler=lambda a: _bound_prior(a, "work_move",
@@ -281,8 +285,8 @@ def register(sub: argparse._SubParsersAction) -> None:
         token=_lead_token(a), work_id=a.work_id, risk_class=a.risk_class, reason=a.reason))
     q = wsub.add_parser("depend", help="add/remove dependency edges; recorded decision (Lead)")
     q.add_argument("work_id")
-    q.add_argument("--add", action="append", default=[], metavar="ID[:mutating|evidence]")
-    q.add_argument("--remove", action="append", default=[], metavar="ID")
+    q.add_argument("--add", action="append", default=[], metavar="WORK-ID[:mutating|evidence]")
+    q.add_argument("--remove", action="append", default=[], metavar="WORK-ID")
     q.add_argument("--reason", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).work_depend(
@@ -291,7 +295,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     q = wsub.add_parser("acknowledge-input", help="accept a stale source-bound input for the current commit (Lead)")
     q.add_argument("work_id")
     q.add_argument("--input", dest="evidence", required=True, help="the consumed record's evidence id")
-    q.add_argument("--from", dest="source", required=True, help="the Ticket that produced it")
+    q.add_argument("--from", dest="source", required=True, metavar="WORK-ID", help="the Ticket that produced it")
     q.add_argument("--reason", required=True, help="what was rechecked against the current source")
     _add_approval(q)
     q.set_defaults(handler=lambda a: _approved(a, "input.acknowledge", "work_acknowledge_input",
@@ -313,7 +317,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("subject",
                    help="a finding <evidence>#<finding>, a claim <evidence>#claim-<n>, or an anomaly ANM-<n>")
     q.add_argument("--choice", required=True, choices=["accept_risk", "follow_up", "not_applicable"])
-    q.add_argument("--follow-up", dest="follow_up", help="with --choice follow_up: the Ticket that follows it up")
+    q.add_argument("--follow-up", dest="follow_up", metavar="WORK-ID",
+                   help="with --choice follow_up: the Ticket that follows it up")
     q.add_argument("--rationale", required=True, help="why (recorded with the disposition)")
     _add_approval(q)
     q.set_defaults(handler=_dispose)
@@ -368,7 +373,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.set_defaults(handler=lambda a: _engine(a).plan_propose(
         token=_lead_token(a), work_id=a.work_id, body=_read_text_arg(a.file),
         reason=a.reason, affected_paths=a.affected, **_assurance(a)))
-    q = psub.add_parser("lint", help="deterministic plan lint of a Ticket's accepted (or named) plan (read-only)")
+    q = psub.add_parser("lint", help="deterministic plan lint of a Ticket's accepted (or named) plan, or of a Story's "
+                                     "or Epic's decomposition (read-only)")
     q.add_argument("work_id")
     q.add_argument("--revision", type=int)
     _add_json(q)
@@ -381,7 +387,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     q = psub.add_parser("adopt", help="propose a plan revision from an accepted Planner plan_proposal (Lead)")
     q.add_argument("work_id", help="the unit whose plan it becomes")
     q.add_argument("--evidence", required=True)
-    q.add_argument("--from", dest="source", required=True, help="the DONE planning Ticket that produced it")
+    q.add_argument("--from", dest="source", required=True, metavar="WORK-ID",
+                   help="the DONE planning Ticket that produced it")
     q.add_argument("--reason")
     _add_assurance(q)
     _add_lead(q)
@@ -396,6 +403,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     _add_launch(q)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _dispatch(a, "plan_assess", work_id=a.work_id, card=a.card))
+    q = psub.add_parser("decide-assessment", help="settle a class dispute or dismiss a material finding (operator)")
+    q.add_argument("work_id")
+    q.add_argument("assessment")
+    q.add_argument("--reason", required=True)
+    choice = q.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--class", dest="risk_class", type=int, choices=range(1, 5))
+    choice.add_argument("--dismiss", metavar="FINDING")
+    q.set_defaults(handler=_decide_assessment)
     q = psub.add_parser("reconfirm", help="rebind an accepted plan after an ancestor's plan changed (Lead)")
     q.add_argument("work_id")
     q.add_argument("--reason", required=True)
@@ -404,6 +419,46 @@ def register(sub: argparse._SubParsersAction) -> None:
                                                reason=a.reason))
 
     _register_later_steps(sub)
+    _register_requirement_decisions(sub)
+
+
+def _register_requirement_decisions(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("requirements", help="review and decide the objective's recorded requirements")
+    rsub = p.add_subparsers(dest="requirements_cmd", required=True)
+    q = rsub.add_parser("show", help="show requirements, questions, and the Ticket's trace")
+    q.add_argument("work_id")
+    _add_json(q)
+    q.set_defaults(handler=lambda a: _engine(a).requirements_show(a.work_id))
+    q = rsub.add_parser("approve", help="approve this exact Class 2 requirements digest (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    _add_json(q)
+    q.set_defaults(handler=_requirements_approve)
+    q = rsub.add_parser("answer", help="answer a recorded requirements question (operator)")
+    q.add_argument("objective")
+    q.add_argument("digest")
+    q.add_argument("question")
+    q.add_argument("--answer-file", required=True, action=fields.FileInput)
+    _add_json(q)
+    q.set_defaults(handler=_requirements_answer)
+
+
+def _requirements_approve(a: argparse.Namespace) -> Any:
+    engine = _engine(a)
+    current = engine.requirements_show(a.objective)
+    draft = current["draft"]
+    if draft is None or draft["digest"] != a.digest:
+        raise UsageError(f"{a.objective} has no current requirements baseline with that digest")
+    text = "\n".join(f"{item['id']} {item['text']}" for item in current["requirements"])
+    authorization = operator_attribution("operator", f"Approve {a.objective} requirements {a.digest}\n{text}")
+    return engine.requirements_approve(objective=a.objective, digest=a.digest, authorization=authorization)
+
+
+def _requirements_answer(a: argparse.Namespace) -> Any:
+    answer = _read_text_arg(a.answer_file)
+    authorization = operator_attribution("operator", f"Answer {a.objective} {a.question} for {a.digest}\n{answer}")
+    return _engine(a).requirements_answer(objective=a.objective, digest=a.digest, question_id=a.question,
+                                          answer=answer, authorization=authorization)
 
 
 def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
@@ -435,9 +490,10 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q = xsub.add_parser("pack", help="(re)generate an invocation's pack from durable state")
     q.add_argument("invocation")
     q.set_defaults(handler=lambda a: _engine(a).context_pack(a.invocation))
-    q = xsub.add_parser("show", help="print an invocation's pack")
+    q = xsub.add_parser("show", help="print an invocation's pack; in a run, only the run's own")
     q.add_argument("invocation")
-    q.set_defaults(handler=lambda a: _engine(a).context_show(a.invocation))
+    q.add_argument("--section", help="print only the sections whose `##` heading starts with this text")
+    q.set_defaults(handler=lambda a: _engine(a).context_show(a.invocation, section=a.section))
 
     p = sub.add_parser("check", help="run a project-defined check as a bounded role")
     csub = p.add_subparsers(dest="check_cmd", required=True)
@@ -451,7 +507,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q = sub.add_parser("submit", help="submit role evidence (implementation report, review, verification)")
     q.add_argument("--kind", required=True, choices=["implementation_report", "review", "verification",
                                                      "discovery_record", "research_record", "plan_proposal",
-                                                     "plan_assessment"])
+                                                     "plan_assessment", "ref_review"])
     q.add_argument("--file", required=True, help="Markdown with YAML frontmatter (file or - for stdin)")
     q.add_argument("--invocation-token", help=CREDENTIAL_OPTION_HELP)
     q.set_defaults(handler=_submit)
@@ -525,7 +581,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     add_token(q)
     q.set_defaults(handler=lambda a: _engine(a).harness_interrupt(token=_lead_token(a), run=a.run))
     q = hsub.add_parser("config", help="print the exact projection a harness receives (read-only)")
-    q.add_argument("harness", choices=["opencode"])
+    q.add_argument("harness", help="a registered harness adapter, for example opencode")
     q.add_argument("invocation", nargs="?")
     q.add_argument("--lead", action="store_true", help="the Lead's TUI projection (`aew opencode`)")
     q.set_defaults(handler=lambda a: _engine(a).harness_config(a.harness, invocation=a.invocation, lead=a.lead))
@@ -588,6 +644,27 @@ def _staffing(a: argparse.Namespace) -> str:
     parts = [f"{slot}={card}" for slot in ("execute", "review", "verify", "forbid") for card in getattr(a, slot)]
     parts += [f"remove {spec}" for spec in a.remove]
     return f"{a.work_id} " + (", ".join(parts) or "(no change)") + (" (pinned)" if a.pin else "")
+
+
+def _decide_assessment(a: argparse.Namespace) -> Any:
+    from aew import operator
+    from aew.errors import PermissionDenied
+    from aew.harness.event_spool import clean
+
+    engine = _engine(a)
+    shown = engine.plan_assessment_approval(a.work_id, a.assessment)
+    risk = shown["assessment"].get("risk_class") or {}
+    finding = clean(next((f["summary"] for f in shown["assessment"]["findings"] if f["id"] == a.dismiss), None))
+    choice = f"class {a.risk_class}" if a.risk_class is not None else f"dismiss finding {a.dismiss}: {finding}"
+    reply = operator.answer(f"Assessment {a.assessment} on {a.work_id} plan v{shown['plan_revision']['revision']}\n"
+                            f"Current Class {shown['class']}, assessor minimum {risk.get('minimum')}\n"
+                            f"{choice}\nApproval digest {shown['binding']}",
+                            purpose="record the disposition of this exact assessment")
+    if reply.authorization is None:
+        raise PermissionDenied("the operator declined the disposition")
+    return engine.plan_assessment_decide(work_id=a.work_id, assessment_id=a.assessment, reason=a.reason,
+                                         authorization=reply.authorization, risk_class=a.risk_class,
+                                         dismiss=a.dismiss, binding=shown["binding"])
 
 
 def _add_approval(parser: argparse.ArgumentParser) -> None:

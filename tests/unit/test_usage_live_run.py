@@ -34,6 +34,7 @@ from aew.harness import usage_live as L
 from aew.harness.contract import CREDENTIAL_RE, LaunchContract
 from aew.harness.opencode import adapter as A
 from aew.harness.opencode.client import Client, OpenCodeUnavailable
+from aew.harness.opencode.meter import OpenCodeMeter
 
 RUN = "R-INV-0001-1"
 PROFILE = {"profile": "standard", "harness": "opencode", "provider": "fakeprov", "model": "fake-model",
@@ -148,7 +149,7 @@ class Manual(A.OpenCodeAdapter):
 
     def _bind_meter(self) -> None:
         assert self.meter is not None
-        self.meter.client = self.meter_client()
+        self.meter_reader.client = self.meter_client()
 
 
 # ---------------------------------------------------------------------------------------------- the launch order
@@ -434,7 +435,7 @@ def test_the_final_sample_fits_inside_terminate_s(rig):
             now[0] += timeout
             return self.real.get(path, params, timeout=30.0)
 
-    meter.client = AtItsTimeout(meter.client)
+    adapter.meter_reader.client = AtItsTimeout(adapter.meter_reader.client)
     meter.clock = lambda: now[0]
     adapter.terminate()
     assert given and all(0 < t <= A.METER_REQUEST_S for t in given), given
@@ -452,8 +453,9 @@ def test_terminate_never_waits_for_a_poll_in_flight(rig, monkeypatch):
     run_to_end(rig, adapter)
     meter, thread = adapter.meter, adapter._meter_thread
     assert meter is not None and thread is not None
-    held = HeldClient(meter.client, holds=lambda: threading.current_thread() is thread)  # final()'s read is not held
-    meter.client = held
+    # final()'s read is not held
+    held = HeldClient(adapter.meter_reader.client, holds=lambda: threading.current_thread() is thread)
+    adapter.meter_reader.client = held
     seen: dict[str, Any] = {}
     real_final = meter.final
 
@@ -555,16 +557,16 @@ def test_no_live_sample_is_written_after_terminate_returns(rig, monkeypatch):
     meter = adapter.meter
     assert meter is not None
     read_done, go = threading.Event(), threading.Event()
-    real_read = meter._read_server
+    real_read = adapter.meter_reader.read
 
-    def read_then_hold(state: dict[str, Any]) -> dict[str, Any]:
-        out = real_read(state)
+    def read_then_hold(meter: L.Meter, state: dict[str, Any]) -> set[str]:
+        out = real_read(meter, state)
         if threading.current_thread().name == "held-poll":
             read_done.set()
             go.wait(10)
         return out
 
-    monkeypatch.setattr(meter, "_read_server", read_then_hold)
+    monkeypatch.setattr(adapter.meter_reader, "read", read_then_hold)
     poller = threading.Thread(target=adapter._meter_tick, name="held-poll", daemon=True)
     poller.start()
     assert read_done.wait(10), "the poll's read never finished"
@@ -715,13 +717,13 @@ def test_opencode_meter_reads_a_supervised_run_server_with_its_password(tmp_path
         run_to_end(rig, adapter)
         root = adapter.session
         assert root is not None
-        outside = L.OpenCodeMeter(Client(rig.url, "worker-server-password"), root_session=root, version="2.0.18",
+        outside = OpenCodeMeter(Client(rig.url, "worker-server-password"), root_session=root, version="2.0.18",
                                   s_pot=1, state_path=tmp_path / "f19-state.json",
                                   pinned_model={"providerID": "fakeprov", "id": "fake-model", "variant": "high"})
         sample = outside.poll()
         assert sample is not None and sample["steps"] == 1 and sample["sessions"] == 1
         assert sample["source"] == {"kind": "session", "id": root}
-        wrong = L.OpenCodeMeter(Client(rig.url, "not-the-password"), root_session=root, version="2.0.18", s_pot=1,
+        wrong = OpenCodeMeter(Client(rig.url, "not-the-password"), root_session=root, version="2.0.18", s_pot=1,
                                 state_path=tmp_path / "wrong.json")
         assert wrong.poll() is None and wrong.errors == 1  # refused (401): no sample, never a zero
         adapter.terminate()
@@ -732,7 +734,7 @@ def test_opencode_meter_reads_a_supervised_run_server_with_its_password(tmp_path
 def test_two_meters_on_one_server_agree_and_stay_within_the_request_budget(tmp_path):
     app = F.local_app(tmp_path)
     clients = [F.LocalClient(app), F.LocalClient(app)]
-    meters = [L.OpenCodeMeter(c, root_session="ses_root", version="2.0.18", s_pot=1,
+    meters = [OpenCodeMeter(c, root_session="ses_root", version="2.0.18", s_pot=1,
                               state_path=tmp_path / f"m{i}.json") for i, c in enumerate(clients)]
     sid = app.add_session()
     tok = {"input": 10, "output": 1, "reasoning": 0, "cache": {"read": 0, "write": 0}}

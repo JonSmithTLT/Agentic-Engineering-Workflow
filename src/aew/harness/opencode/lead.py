@@ -157,7 +157,7 @@ def skills_label(planned: Mapping[str, Any], bound: bool) -> dict[str, Any]:
 def tui_env(base: Mapping[str, str], *, provider_env: list[str], guide: str = "",
              push_wake: bool = False, switches: frozenset[str] = frozenset(),
              skills_dir: projection.SkillsAt | None = None,
-             skills_planned: Mapping[str, Any] | None = None) -> dict[str, str]:
+             skills_planned: Mapping[str, Any] | None = None, model: str | None = None) -> dict[str, str]:
     keep = agentenv.WINDOWS_KEEP if sys.platform == "win32" else agentenv.POSIX_KEEP
     env = {k: v for k, v in base.items() if k.upper() in keep or k.upper().startswith("XDG_")
            or (sys.platform != "win32" and k.startswith("LC_")) or k.upper() in PASSED_THROUGH}
@@ -175,14 +175,14 @@ def tui_env(base: Mapping[str, str], *, provider_env: list[str], guide: str = ""
     # tool of AEW's is placed, as an uncontained worker is (review of #353, n3)
     config = projection.lead_config(guide, tools=capability.placed(None, contained=False), push_wake=push_wake,
                                     switches=switches, skills_dir=skills_dir, skills_planned=skills_planned,
-                                    powershell=sys.platform == "win32")
+                                    powershell=sys.platform == "win32", model=model)
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config, sort_keys=True)
     env.update(capabilities.FIXED_SWITCHES)  # last, after the provider variables (register E35)
     return env
 
 
 def session_presentation(engine: Any, *, provider_env: list[str], contained: ContainedLead | None = None,
-                         weaker: lead_broker.WeakerLead | None = None
+                         weaker: lead_broker.WeakerLead | None = None, model: str | None = None
                          ) -> Callable[[dict[str, str], frozenset[str]], dict[str, str]]:
     """Refresh guide/system only after offer.apply, from the exact snapshot the broker and catalog already took. The
     Lead's skills are copied here too, once the seat is held and before the harness is built, and the plan as
@@ -197,7 +197,7 @@ def session_presentation(engine: Any, *, provider_env: list[str], contained: Con
             weaker.label_extra = {"skills": skills_label(planned, bound=False)}
         return {**env, **tui_env(env, provider_env=provider_env, guide=guide, switches=switches,
                                push_wake=pushes_wakes(engine), skills_dir=at,
-                               skills_planned=planned)}
+                               skills_planned=planned, model=model)}
 
     return prepare
 
@@ -208,12 +208,63 @@ def command(engine: Any, extra_args: list[str]) -> list[str]:
     """
     from aew.harness.containment import shim
 
-    args = [a for a in extra_args if a != "--"]
-    for flag in ("--server", "--standalone"):
-        if flag in args or any(a.startswith(f"{flag}=") for a in args):
-            raise UsageError(f"`aew opencode` runs the TUI on the server it starts, in the Lead's curated environment, "
-                             f"so it takes no {flag}")
+    args, _model = tui_args(extra_args)
     return [*binary_command(), "--server", shim.SERVER_URL, *args, str(engine.repo_root)]
+
+
+# The top-level options the pinned OpenCode's TUI takes besides AEW's own `--server` and `--standalone`, each with
+# whether it takes a value (`opencode --help`, 2.2.6). It refuses any other with "Unrecognized flag", `--model` and `-m`
+# in every position included, so `aew opencode` passes no other.
+TUI_OPTIONS = {"--auto": False, "--continue": False, "-c": False, "--session": True, "-s": True, "--prompt": True,
+               "--log-level": True, "--print-logs": False}
+MODEL_OPTIONS = frozenset({"--model", "-m"})  # AEW's own, after `--`: the Lead agent's model (:func:`tui_args`)
+
+
+def lead_model(ref: str, flag: str) -> str:
+    """The Lead's model as OpenCode names it (provider/model), refusing a free model and a provider the Lead denies."""
+    from aew.harness import models
+
+    identity = models.from_profile(None, ref, field=flag)
+    if reason := models.free_model_id(identity.harness_ref):
+        raise UsageError(f"{flag}: {reason}")
+    if identity.provider in projection.LEAD_DENIED_PROVIDERS:
+        raise UsageError(f"{flag}: the Lead denies provider {identity.provider}. Choose another provider.")
+    return identity.harness_ref
+
+
+def tui_args(extra_args: list[str]) -> tuple[list[str], str | None]:
+    """The operator's TUI arguments (after ``--``), split into the options passed to the TUI and the Lead's model.
+
+    The TUI takes no model option, so ``--model``/``-m`` sets the Lead agent's model in its configuration
+    (:func:`projection.lead_config`). Any option the TUI does not take (:data:`TUI_OPTIONS`) is refused before anything
+    starts, as are ``--server`` and ``--standalone`` (AEW's own) and a directory (the TUI starts in the project)."""
+    args = [a for a in extra_args if a != "--"]
+    out: list[str] = []
+    model: str | None = None
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        name, eq, value = arg.partition("=")
+        takes = name in MODEL_OPTIONS or TUI_OPTIONS.get(name, False)
+        if takes and not eq:
+            if i + 1 >= len(args):
+                raise UsageError(f"`aew opencode -- {name}` takes a value")
+            i += 1
+            value = args[i]
+        if name in ("--server", "--standalone"):
+            raise UsageError(f"`aew opencode` runs the TUI on the server it starts, in the Lead's curated environment, "
+                             f"so it takes no {name}")
+        if name in MODEL_OPTIONS:
+            model = lead_model(value, name)
+        elif name in TUI_OPTIONS:
+            out += [arg] if eq or not takes else [arg, value]
+        else:
+            what = f"the option {name}" if arg.startswith("-") else f"the argument {arg!r}"
+            raise UsageError(f"`aew opencode` does not pass {what} to the Lead's TUI: OpenCode "
+                             f"{capabilities.TESTED_VERSIONS[0]}'s TUI takes {', '.join(TUI_OPTIONS)}, and AEW "
+                             f"takes --model (the Lead's model); it starts in this project")
+        i += 1
+    return out, model
 
 
 def serve_spec(directory: Path, *, port: int = 0) -> dict[str, Any]:
@@ -305,8 +356,9 @@ def describe(engine: Any, *, provider_env: list[str], extra_args: list[str] | No
     refuse_unusable(provider_env, os.environ)  # contained, the variables feed relays and stay out of the TUI's env
     wakes = pushes_wakes(engine)
     at = lead_skills_at(engine)  # the folder and the plan a start would copy there; nothing is copied here
+    model = tui_args(extra_args or [])[1]
     env = tui_env(os.environ, provider_env=[] if contained_here() else provider_env, guide=guide, push_wake=wakes,
-                  switches=switches, skills_dir=at)
+                  switches=switches, skills_dir=at, model=model)
     try:
         argv: list[str] | str = command(engine, extra_args or [])
     except HarnessIncompatible as exc:
@@ -327,7 +379,8 @@ def describe(engine: Any, *, provider_env: list[str], extra_args: list[str] | No
                  f"session without a typed-back code; {dashboard_autostart.OFF_ENV}=off turns that off. A running "
                  "dashboard is reused without issuing; later opens against an auto-started server refuse.")
     # what the TUI is given where it runs as it is: an uncontained Lead's line included (review of #356, n1)
-    config = (projection.lead_config(guide, push_wake=wakes, switches=switches, skills_dir=at) if contained_here()
+    config = (projection.lead_config(guide, push_wake=wakes, switches=switches, skills_dir=at, model=model)
+              if contained_here()
               else json.loads(env["OPENCODE_CONFIG_CONTENT"]))
     return {"command": argv, "config": config,
             "env_names": sorted([*env, *lead_broker.ENV_NAMES]), "provider_env": provider_env, "notes": notes}
@@ -425,13 +478,14 @@ def run(engine: Any, *, acquire: bool, session_label: str | None, keep_seat: boo
     stages.mark("version")
     guide = guide_of(engine)
     argv = command(engine, extra_args)
+    model = tui_args(extra_args)[1]  # the TUI takes no model: the Lead agent's configuration names it
     if contained_here():
         # Everything that can refuse does so before a seat is taken (an acquired seat whose credential is lost
         # would stay held), a missing credential first.
         lead_broker.require_credential(acquire, prompt_token=prompt_token)
         _readiness(engine)
         lead = ContainedLead(engine, argv=argv, provider_env=provider_env, guide=guide, base=os.environ,
-                             stages=stages)
+                             stages=stages, model=model)
         lead.announce(sys.stderr)  # what it found, before the refusal names what is missing
         lead.require_provider()
         _tools_before_the_tui()
@@ -441,15 +495,16 @@ def run(engine: Any, *, acquire: bool, session_label: str | None, keep_seat: boo
             out = lead_broker.run_session(engine, argv, acquire=acquire, session_label=session_label,
                                           keep_seat=keep_seat, opencode_kind=opencode_kind, prompt_token=prompt_token,
                                           env=tui_env(os.environ, provider_env=[], guide=guide,
-                                                      push_wake=pushes_wakes(engine)), contained=lead,
+                                                      push_wake=pushes_wakes(engine), model=model), contained=lead,
                                            with_token=offer.apply, on_ready=on_ready,
-                                           prepare_env=session_presentation(engine, provider_env=[], contained=lead))
+                                           prepare_env=session_presentation(engine, provider_env=[], contained=lead,
+                                                                           model=model))
         return _outcome(out, version)
     # Off Linux the TUI runs as it is, labelled so, with its label.json and its register entry (G3 addendum 7, ruling
     # 1); under an explicit `required` that refuses before any credential is read.
     weaker = WeakerOpenCode(engine, argv, kind="lead_opencode", who="aew opencode")
     weaker.precheck()
-    env = tui_env(os.environ, provider_env=provider_env, guide=guide, push_wake=pushes_wakes(engine))
+    env = tui_env(os.environ, provider_env=provider_env, guide=guide, push_wake=pushes_wakes(engine), model=model)
     if provider_env:
         sys.stderr.write(f"aew opencode: {', '.join(provider_env)} passed to the Lead's OpenCode; the Lead model's "
                          "shell commands can read it.\n")
@@ -466,7 +521,7 @@ def run(engine: Any, *, acquire: bool, session_label: str | None, keep_seat: boo
                                       env=env, contained=weaker, with_token=offer.apply, on_ready=on_ready,
                                       opencode_kind=opencode_kind, prompt_token=prompt_token,
                                       prepare_env=session_presentation(engine, provider_env=provider_env,
-                                                                       weaker=weaker))
+                                                                       weaker=weaker, model=model))
     return _outcome(out, version)
 
 
@@ -669,7 +724,7 @@ class LeadProviders:
     """The provider routes of a contained Lead. Doctor checks the default start (no explicit provider variables)."""
 
     def __init__(self, policy: dict[str, Any] | None, provider_env: list[str], base: Mapping[str, str]) -> None:
-        from aew.harness.containment import client_cert, netns
+        from aew.harness.containment import client_cert, netns, routes
 
         self.provider_env = [str(n) for n in provider_env]
         by_variable = {v: p for p, v in netns.PROVIDER_KEY_ENV.items() if p not in netns.CATALOG_ADDRESSED}
@@ -691,7 +746,7 @@ class LeadProviders:
         self.refreshing_overrides: dict[str, str] = {}
         for entry in self.logins:
             provider = entry.integration
-            if (entry.kind == "oauth" and provider in netns.REFRESHING_UPSTREAMS
+            if (entry.kind == "oauth" and provider in routes.plan_providers(netns.STORE_HARNESS)
                     and netns.stored_key_override(provider, policy)):
                 variable = netns.PROVIDER_KEY_ENV[provider]
                 field = f"containment.network.upstreams.{provider}"
@@ -710,7 +765,9 @@ class LeadProviders:
                                   f"{login.unknown_remedy(entry.integration)}")
             elif entry.integration in netns.CATALOG_ADDRESSED:
                 self.lines.append(f"{entry.integration} ({entry.kind}): {_not_served(entry.integration)}")
-            elif entry.kind != "key" and entry.integration in netns.REFRESHING_UPSTREAMS:
+            elif entry.kind == "oauth" and (issue := login.plan_method_issue(entry)) is not None:
+                self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; your stored login {issue}")
+            elif entry.kind != "key" and entry.integration in routes.plan_providers(netns.STORE_HARNESS):
                 self.refreshing[entry.integration] = entry
                 self.lines.append(f"{entry.integration} ({entry.kind}): relayed as stored, {_left(entry)}; AEW never "
                                   f"refreshes it: when it expires, `{login.REFRESH_COMMAND}` at your own terminal "
@@ -718,7 +775,7 @@ class LeadProviders:
             elif entry.kind != "key":
                 self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; of the refreshing logins, AEW "
                                   "serves those whose requests it has measured: "
-                                  f"{', '.join(sorted(netns.REFRESHING_UPSTREAMS))}")
+                                  f"{', '.join(sorted(routes.plan_providers(netns.STORE_HARNESS)))}")
             elif entry.integration not in netns.PROVIDER_KEY_ENV:
                 self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; AEW does not know which "
                                   "variable OpenCode reads its key from")
@@ -750,7 +807,7 @@ class ContainedLead(LeadProviders):
     ``--provider-env`` variable that cannot be passed or that no relayed provider reads."""
 
     def __init__(self, engine: Any, *, argv: list[str], provider_env: list[str], guide: str,
-                 base: Mapping[str, str], stages: StartStages | None = None) -> None:
+                 base: Mapping[str, str], stages: StartStages | None = None, model: str | None = None) -> None:
         self.stages = stages or StartStages()
 
         if not os.isatty(0):
@@ -759,6 +816,7 @@ class ContainedLead(LeadProviders):
         refuse_unusable(provider_env, base)
         self.terminal = _launching_terminal()
         self.engine, self.argv, self.guide, self.base = engine, list(argv), guide, base
+        self.model = model  # the Lead agent's model, from `aew opencode -- --model` (:func:`tui_args`)
         self.surface_switches: frozenset[str] = frozenset()  # set by the broker's post-offer presentation callback
         self.skills_planned: dict[str, Any] = {}  # the Lead's skills as copied, set by the same callback (E161)
         self.skills_at: projection.SkillsAt | None = None  # and where this start copied them
@@ -928,7 +986,7 @@ class ContainedLead(LeadProviders):
                                                     if network is not None and p in network.relays},
                                             tools=capability.placed(label, contained=True),
                                              push_wake=pushes_wakes(engine), switches=self.surface_switches,
-                                            skills_dir=at, skills_planned=planned)
+                                            skills_dir=at, skills_planned=planned, model=self.model)
             inside = self._inside(child_env, layout, run_dir, state, config, network)
             password = secrets.token_urlsafe(32)
             launch_env = {**inside, "OPENCODE_PASSWORD": password, weaker_register.MARKER: str(where["marker"])}

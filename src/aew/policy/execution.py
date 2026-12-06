@@ -20,11 +20,14 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aew.errors import UsageError, ValidationFailed
 from aew.schemas import schema, validate
 from aew.util import load_yaml, sha256_bytes
+
+if TYPE_CHECKING:
+    from aew.harness.base import HarnessAdapter
 
 REL_PATH = "policy/execution.yaml"  # conventional location; project.yaml policy.execution overrides it
 DEFAULT_HARNESS = "opencode"
@@ -41,9 +44,16 @@ NEW_PROJECT_PACK_SLICES = PACK_SLICES_STRUCTURAL
 # 2026-11-25, O1); a project initialized before keeps its setting, as maps' pack slices did (E62). The mapping series'
 # PR B adds ``facts`` above ``structural``.
 MAPS_READS_OFF, MAPS_READS_STRUCTURAL = "off", "structural"
+MAPS_SYMBOLS_OFF, MAPS_SYMBOLS_CTAGS = "off", "ctags"
 NEW_PROJECT_MAPS_READS = MAPS_READS_STRUCTURAL
 MESSAGING_DISABLED, MESSAGING_ENABLED = "disabled", "enabled"
 NEW_PROJECT_MESSAGING = MESSAGING_ENABLED
+# Raw-history search (register F21's Arm B; ``recall.raw_history_search``): ``explicit`` registers `aew history search`
+# for an operator terminal and the Lead, whose contained session reads it relayed to its broker (register E185; A-57
+# KP-B1, KP-R32). On for a new project; an absent key reads ``off``, so a project initialized before keeps it off until
+# the operator takes the switch offer's row (``aew.switch_offer``), which reads its target from here.
+RAW_HISTORY_SEARCH_OFF, RAW_HISTORY_SEARCH_EXPLICIT = "off", "explicit"
+NEW_PROJECT_RAW_HISTORY_SEARCH = RAW_HISTORY_SEARCH_EXPLICIT
 
 TEMPLATE = """\
 # AEW execution policy (ADR-0010): which harness, provider, model and effort run each invocation.
@@ -107,6 +117,10 @@ notify:
 # stays off until the operator adopts it, and can keep it off explicitly with `disabled`.
 coordination:
   messaging: """ + NEW_PROJECT_MESSAGING + """
+# Raw-history search: `aew history search` finds archived records and the evidence they hold, credentials redacted, for
+# the operator and the Lead (never inside an invocation). "off" (quoted) leaves the command unregistered.
+recall:
+  raw_history_search: """ + NEW_PROJECT_RAW_HISTORY_SEARCH + """
 # Project maps (ADR-0015): each worker's pack carries a bounded, fenced slice of the repository's structural map, made
 # from its Git objects, as navigation and never authority, and the Lead's resume view shows the map's freshness. "off"
 # (quoted: YAML reads a bare off as a boolean) leaves packs and the resume view as in a project without maps. `reads`
@@ -186,34 +200,53 @@ def check_semantics(policy: dict[str, Any], *, source: str, adoption: bool = Fal
         raise ValidationFailed(f"{source}: execution policy is inconsistent", violations=problems)
 
 
+def _builtin_adapter(harness: str) -> type[HarnessAdapter]:
+    """The built-in adapter of ``harness``, never one ``AEW_HARNESS_ADAPTERS`` names (an adapter cannot declare its
+    own qualification); a harness with none is the base adapter, which declares nothing qualified."""
+    from aew.harness import registry
+    from aew.harness.base import HarnessAdapter
+
+    if harness not in registry.BUILTIN:
+        return HarnessAdapter
+    return registry.load_builtin(harness)
+
+
 def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tuple[tuple[str, ...], str, str]]:
-    providers: list[tuple[tuple[str, ...], str]] = [
-        (("credentials", provider), provider) for provider, value in (policy.get("credentials") or {}).items()
-        if value == PLAN_LOGIN
+    providers: list[tuple[tuple[str, ...], str, str]] = [
+        (("credentials", provider), provider, str(policy.get("harness") or DEFAULT_HARNESS))
+        for provider, value in (policy.get("credentials") or {}).items() if value == PLAN_LOGIN
     ]
+    policy_harness = str(policy.get("harness") or DEFAULT_HARNESS)
     for name, profile in policy["profiles"].items():
+        inferred, sep, _ = profile["model"].partition("/")
+        provider = profile.get("provider") or (inferred if sep else "")
+        harness = profile_harness(policy, profile)
         if profile.get("credential") == PLAN_LOGIN:
-            inferred, sep, _ = profile["model"].partition("/")
-            providers.append((("profiles", name, "credential"), profile.get("provider") or (inferred if sep else "")))
+            providers.append((("profiles", name, "credential"), provider, harness))
+        elif profile_credential(policy, profile, provider) == PLAN_LOGIN and harness != policy_harness:
+            # It inherits the plan from `credentials:`, on a harness other than the policy's.
+            providers.append((("profiles", name, "harness"), provider, harness))
     if not providers:
         return []
 
-    from aew.harness.containment import netns
-    from aew.harness.opencode import capabilities
+    from aew.harness.containment import netns, routes
 
     problems = []
-    for where, provider in sorted(providers):
-        if provider not in netns.REFRESHING_UPSTREAMS:
-            measured = ", ".join(sorted(netns.REFRESHING_UPSTREAMS))
-            problems.append((where, PLAN_PROVIDER,
-                             f"AEW serves the plan logins whose requests it has measured: {measured}"))
+    for where, provider, harness in sorted(providers):
+        served = routes.plan_providers(harness)
+        if provider not in served:
+            measured = (f"AEW serves the plan logins whose requests it has measured on {harness}: "
+                        f"{', '.join(sorted(served))}" if served else f"AEW serves no plan login on {harness}")
+            problems.append((where, PLAN_PROVIDER, f"{measured}; use `credential: api_key` for {provider}"))
         elif netns.stored_key_override(provider, policy):
             problems.append((where, PLAN_OVERRIDE,
                              f"plan_login for {provider} cannot be used with a containment.network.upstreams override"))
-        elif adoption and not set(capabilities.TESTED_VERSIONS).issubset(capabilities.PLAN_LOGIN_QUALIFIED_VERSIONS):
-            versions = ", ".join(capabilities.TESTED_VERSIONS)
-            problems.append((where, PLAN_QUALIFICATION,
-                             f"plan_login for {provider} is awaiting qualification for pinned OpenCode {versions}"))
+        elif adoption and not (adapter := _builtin_adapter(harness)).plan_login_qualified():
+            versions = ", ".join(adapter.tested_versions())
+            pinned = (f"pinned {adapter.title()} {versions}" if adapter.name else
+                      f"harness {harness}, which has no built-in adapter and is never qualified")
+            problems.append((where, PLAN_QUALIFICATION, f"plan_login for {provider} is awaiting qualification for "
+                             f"{pinned}; use `credential: api_key` for {provider} until then"))
     return problems
 
 
@@ -229,7 +262,8 @@ PUSH_WAKE_OFF, PUSH_WAKE_ON = "off", "on"
 STRING_SWITCHES: dict[tuple[str, str], tuple[str, ...]] = {
     ("maps", "pack_slices"): (PACK_SLICES_OFF, PACK_SLICES_STRUCTURAL),  # register F22.1 (plan §5.1)
     ("maps", "reads"): (MAPS_READS_OFF, MAPS_READS_STRUCTURAL),  # register F15.8 (the mapping series' PR A)
-    ("recall", "raw_history_search"): ("off", "explicit"),  # register F21, Arm B (plan v6 §1)
+    ("maps", "symbols"): (MAPS_SYMBOLS_OFF, MAPS_SYMBOLS_CTAGS),
+    ("recall", "raw_history_search"): (RAW_HISTORY_SEARCH_OFF, RAW_HISTORY_SEARCH_EXPLICIT),  # F21, Arm B; E185
     ("coordination", "messaging"): (MESSAGING_DISABLED, MESSAGING_ENABLED),  # register F9, F9-A (plan v4 D-15)
     ("surface", "presentation"): (PRESENTATION_STANDARD, PRESENTATION_COMPACT),  # register F9, F9-A (plan v4 D-33)
     ("lead", "push_wake"): (PUSH_WAKE_ON, PUSH_WAKE_OFF),  # steering PR 2; on by default from PR 3
@@ -322,6 +356,20 @@ def maps_reads(policy: dict[str, Any] | None) -> str:
     once, at launch, into its own snapshot (``contract.run_maps_reads``), never from today's policy."""
     value = ((policy or {}).get("maps") or {}).get("reads")
     return MAPS_READS_STRUCTURAL if value == MAPS_READS_STRUCTURAL else MAPS_READS_OFF
+
+
+def maps_symbols(policy: dict[str, Any] | None) -> bool:
+    """Select the experimental syntax profile for a project that enables map reads."""
+    return (maps_reads(policy) == MAPS_READS_STRUCTURAL and
+            ((policy or {}).get("maps") or {}).get("symbols") == MAPS_SYMBOLS_CTAGS)
+
+
+def raw_history_search(policy: dict[str, Any] | None) -> str:
+    """The raw-history search switch (``recall.raw_history_search``, register F21, E185). A new project's policy holds
+    :data:`NEW_PROJECT_RAW_HISTORY_SEARCH`; an absent policy, an absent key and any other value mean ``off``. Whether
+    the command exists is read from the adopted bytes only (``aew.engine.recall.search_enabled``)."""
+    value = ((policy or {}).get("recall") or {}).get("raw_history_search")
+    return RAW_HISTORY_SEARCH_EXPLICIT if value == RAW_HISTORY_SEARCH_EXPLICIT else RAW_HISTORY_SEARCH_OFF
 
 
 def route(policy: dict[str, Any], *, archetype: str, card_id: str | None, risk_class: int | None) -> tuple[str, str]:

@@ -299,6 +299,132 @@ def control_violations(root: Path) -> list[str]:
     problems += disposition_violations(root, hot, state)
     # 62. Register E126: the scope corrections.
     problems += scope_correction_violations(root, hot, state)
+    # 64. Register E87: obligations a promotion carried (63 is the StageIntent continue's, above).
+    problems += carried_obligation_violations(root, state)
+    # 65-67. Register E168: ref reviews, their pins and who observes what.
+    problems += ref_review_violations(root, state)
+    return problems
+
+
+def ref_review_violations(root: Path, state: dict[str, Any]) -> list[str]:
+    """65. A unit that names a ref (``review_ref``) is a non-mutating Ticket; every attempt of it (current and in
+        ``execution_history``) that started has a ``ref_pin`` whose ``name`` is the unit's ref, whose ``merge_base`` is
+        an ancestor of both its ``commit`` and its ``authoritative_commit`` (checked with git), whose executor's
+        observation is at ``commit``, and whose ``expected_kind`` is ``ref_review``. No unit without one has a pin or
+        expects a ref review.
+    66. Every ``ref_review`` record was produced by its unit's attempt executor (an investigator, at scope
+        ``observation``), its ``reviewed_ref`` equals that attempt's pin less what it noticed of uncommitted work, and
+        its ``evaluated_snapshot.base_revision`` is the pin's ``commit``.
+    67. Every reviewer or verifier of a ``ref_review`` record observes the pin's ``commit``."""
+    problems: list[str] = []
+    invocations = state["invocations"]
+
+    def held(commit: str) -> bool:
+        return _git("cat-file", "-e", f"{commit}^{{commit}}", cwd=root).returncode == 0
+
+    def ancestor(a: str, b: str) -> bool | None:
+        """None only when git cannot say because gc dropped the descendant after its ref was rewritten (review of #661,
+        M2) while the merge-base is a commit the repository holds; any other unreadable pair is a violation (#661's
+        quick check, m5)."""
+        code = _git("merge-base", "--is-ancestor", a, b, cwd=root).returncode
+        if code in (0, 1):
+            return code == 0
+        return None if held(a) and not held(b) else False
+
+    for wid, u in sorted(state["work"].items()):
+        attempts = [x for x in [u.get("execution") or {}, *u.get("execution_history", [])] if x]
+        ref = u.get("review_ref")
+        if not ref:
+            if any(x.get("ref_pin") or x.get("expected_kind") == E.REF_REVIEW for x in attempts):
+                problems.append(f"65: {wid} names no ref, yet an attempt of it is pinned to one or expects a ref "
+                                "review")
+            continue
+        if u["kind"] != "ticket" or u.get("mutating"):
+            problems.append(f"65: {wid} names a ref to review and is not a non-mutating Ticket")
+        by_attempt = {}
+        for x in attempts:
+            pin = x.get("ref_pin")
+            by_attempt[x.get("attempt")] = pin
+            if not pin or pin.get("name") != ref or x.get("expected_kind") != E.REF_REVIEW:
+                problems.append(f"65: {wid} attempt {x.get('attempt')} is not pinned to {ref} or does not expect a "
+                                "ref review")
+                continue
+            if False in (ancestor(pin["merge_base"], pin["commit"]),
+                         ancestor(pin["merge_base"], pin["authoritative_commit"])):
+                problems.append(f"65: {wid} attempt {x.get('attempt')}'s merge-base is not an ancestor of both commits")
+            obs = (invocations.get(x.get("invocation") or "") or {}).get("observation") or {}
+            if obs and obs.get("commit") != pin["commit"]:
+                problems.append(f"65: {wid} attempt {x.get('attempt')}'s executor observes {obs.get('commit')}, not "
+                                f"the pinned {pin['commit']}")
+        records = _evidence(root, wid)
+        for ev in records.values():
+            if ev["kind"] != E.REF_REVIEW:
+                continue
+            inv = invocations.get(ev["producer"]["invocation"], {})
+            pin = by_attempt.get(ev.get("attempt")) or {}
+            if inv.get("role") != "investigator" or inv.get("scope") != "observation" or \
+                    inv.get("attempt") != ev.get("attempt"):
+                problems.append(f"66: {ev['id']} was not produced by its attempt's executor")
+            if ev.get("reviewed_ref") != {k: v for k, v in pin.items() if k != "uncommitted"}:
+                problems.append(f"66: {ev['id']} reviewed {ev.get('reviewed_ref')}, not its attempt's pin")
+            if ev["evaluated_snapshot"].get("base_revision") != pin.get("commit"):
+                problems.append(f"66: {ev['id']} was evaluated at another commit than its attempt's pin")
+        for ev in records.values():
+            subject = records.get((ev.get("subject") or {}).get("id") or "")
+            if ev["kind"] in {"review", "verification"} and subject and subject["kind"] == E.REF_REVIEW:
+                obs = (invocations.get(ev["producer"]["invocation"], {}).get("observation") or {})
+                if obs.get("commit") != subject["reviewed_ref"]["commit"]:
+                    problems.append(f"67: {ev['id']} observed {obs.get('commit')}, not the reviewed commit")
+    return problems
+
+
+def carried_obligation_violations(root: Path, full: dict[str, Any]) -> list[str]:
+    """64. ``carried_obligations`` is held only by a Story or Epic a promotion created, written by that promotion: each
+    entry carries a floor or a gate, names known units as its origin and the ancestor it was taken from, and its
+    decision is the promotion of the carrier's ``promoted_from``. And an independent walk over every live unit's
+    ancestors, their own policies and what they carry, gives the floor and non-waivable gates
+    ``gates.effective_obligations`` reads (register E87), so that reader, or the accessor under it, missing a carried
+    obligation fails here; the other readers are proven by their own test. A carry is registered
+    (``obligation_carry``), so an engine that cannot read one refuses the file."""
+    from aew.engine import gates as G
+    from aew.knowledge.records import read_record
+
+    problems: list[str] = []
+    work = full["work"]
+    for wid, unit in sorted(work.items()):
+        carried = unit.get("carried_obligations")
+        if carried is None:
+            continue
+        if "obligation_carry" not in full:
+            problems.append(f"64: {wid} carries obligations but the project registers no carry (obligation_carry)")
+        if unit["kind"] == "ticket" or not unit.get("promoted_from") or not carried:
+            problems.append(f"64: {wid} carries obligations but is not a Story or Epic a promotion created, or "
+                            "carries none")
+        for entry in carried:
+            if entry["min_descendant_class"] is None and not entry["mandatory_gates"]:
+                problems.append(f"64: {wid} carries an entry from {entry['from']} with no floor and no gate")
+            if entry["from"] not in work or entry["via"] not in work:
+                problems.append(f"64: {wid} carries from {entry['from']} via {entry['via']}, not both known units")
+            path = Path(root) / ".aew" / "decisions" / f"{entry['decision']}.md"
+            meta = read_record(path, "decision").meta if path.is_file() else {}
+            if meta.get("type") != "promotion" or meta.get("work_unit") != unit.get("promoted_from"):
+                problems.append(f"64: {wid}'s carried entry from {entry['from']} cites {entry['decision']}, not the "
+                                f"promotion of {unit.get('promoted_from')}")
+    no_paths: dict[str, Any] = {"risk_paths": {str(c): [] for c in range(5)}}
+    archived = set(full.get("_archived") or [])
+    for wid in sorted(set(work) - archived):
+        floor, gates = None, set()
+        anc = work[wid].get("parent")
+        while anc:
+            for policy in [work[anc].get("policy") or {}, *(work[anc].get("carried_obligations") or [])]:
+                if policy.get("min_descendant_class") is not None:
+                    floor = max(floor or 0, policy["min_descendant_class"])
+                gates.update(policy.get("mandatory_gates") or [])
+            anc = work[anc].get("parent")
+        found = G.effective_obligations(full, wid, no_paths)
+        if (found["floor"], set(found["non_waivable"])) != (floor, gates):
+            problems.append(f"64: {wid} inherits floor {found['floor']} and gates {sorted(found['non_waivable'])}; "
+                            f"its ancestors and what they carry impose floor {floor} and gates {sorted(gates)}")
     return problems
 
 
@@ -428,7 +554,8 @@ def stage_intent_violations(root: Path, hot: dict[str, Any], full: dict[str, Any
         record that is terminal, valid and its own id, at the path its subject gives it. A unit's record is pinned by
         the unit's pointer (hot or in its bundle) or, when the unit was archived first, by a history annotation whose
         note carries the record's hash; a record with no unit (``records/``) is pinned by no hash.
-    51: its resolutions (E3c), hot and cold: see ``resolutions`` below."""
+    51: its resolutions (E3c), hot and cold: see ``resolutions`` below.
+    63: a continue over a launching step's run that has ended (E400): see ``taken_or_moved`` below."""
     from aew.engine import primitives as P
     from aew.engine import stage_intents as S
     from aew.schemas import validate
@@ -488,6 +615,46 @@ def stage_intent_violations(root: Path, hot: dict[str, Any], full: dict[str, Any
             if si["rebound"] and stop["rev"] <= si["rebound"][-1]["rev"]:
                 problems.append(f"{where}: its retained stop does not follow its last continue")
         resolutions(si, where)
+        taken_or_moved(si, where)
+
+    def taken_or_moved(si: dict[str, Any], where: str) -> None:
+        """63 (register E400): what a continue took from its launching step's ended run is true. Its commit's summary
+        names each run it took and the evidence it took (``S.took``, read back by ``S.taken_in``; written when the
+        run's status was read, so no clock is compared: #651 review, m2): each such run is one the step launched, its
+        record says it ended with its evidence, and each id named is a sealed record that run produced. A
+        ``snapshot_moved`` stop is only ever over a run that ended with its evidence. The limit: a run the continue
+        found live is not checked here."""
+        resolution, closed, stop = si["resolution"], si["closed"], si.get("stopped")
+        last = si["steps"][-1] if si["steps"] else None
+        runs = ((last or {}).get("outputs") or {}).get("runs") or []
+        if not runs or not resolution or resolution["choice"] != "continue" or not closed \
+                or closed["rev"] != resolution["rev"]:
+            return
+        wid = si["subject"]["id"]
+        produced = {e["id"]: e["producer"].get("run") for e in E.scan(aew, wid)[0]} if wid else {}
+
+        def ended_with_evidence(run: str) -> bool:
+            record = runlog.read_record(runlog.run_dir(aew, run)) or {}
+            return record.get("status") == "ended_with_evidence" and run in produced.values()
+
+        if stop and stop["error"].get("reason") == "snapshot_moved" and not any(map(ended_with_evidence, runs)):
+            problems.append(f"63: {where}: stopped as snapshot_moved over {runs}, none of which left evidence")
+        if si["status"] != S.COMPLETED:
+            return
+        try:
+            [record] = outbox.read_transitions(aew, closed["rev"] - 1, closed["rev"], outbox=hot.get("outbox"))
+        except Exception as exc:  # noqa: BLE001 (the oracle reports, it does not crash)
+            problems.append(f"63: {where}: the continue's commit {closed['rev']} cannot be read: {exc}")
+            return
+        taken = S.taken_in(str(record.get("summary") or ""))
+        if taken is None:
+            problems.append(f"63: {where}: the continue's commit {closed['rev']} names what it took unreadably")
+            return
+        for run, named in taken.items():
+            if run not in runs or not ended_with_evidence(run) or not named \
+                    or any(produced.get(i) != run for i in named):
+                problems.append(f"63: {where}: a continue completed it taking {run}'s evidence {named}, which that "
+                                "run did not end with")
 
     def resolutions(si: dict[str, Any], where: str) -> None:
         """51 (E3c): every continue is an explicit rebind, chained generation to generation, each to one that held
@@ -958,7 +1125,8 @@ def _dispatch_binding_violations(root: Path, state: dict[str, Any]) -> list[str]
             attempt = u.get("execution") or {}
             if not attempt:
                 continue
-            base = attempt.get("observed_commit")
+            # a ref review observes its ref's commit; its dependencies were judged at the authoritative one (E168)
+            base = (attempt.get("ref_pin") or {}).get("authoritative_commit") or attempt.get("observed_commit")
         edges, anc = list(u.get("depends_on", [])), u.get("parent")
         while anc:
             edges += work[anc].get("depends_on", [])
@@ -1079,19 +1247,23 @@ def m2_violations(root: Path, state: dict[str, Any]) -> list[str]:
                     or ev.get("attempt") != execution.get("attempt")):
                 problems.append(f"{wid}: accepted record {rec['id']} is not the pinned output of attempt "
                                 f"{execution.get('attempt')}")
-            elif execution.get("expected_kind") != EXECUTE_KIND.get(execution.get("archetype")):
-                problems.append(f"{wid}: expected_kind does not match the executor archetype")
+            elif execution.get("expected_kind") != (E.REF_REVIEW if u.get("review_ref")
+                                                    else EXECUTE_KIND.get(execution.get("archetype"))):
+                problems.append(f"{wid}: expected_kind does not match the executor archetype (or the ref it reviews)")
         if u["state"] == "DONE":
             if not rec:
                 problems.append(f"{wid} is DONE without an accepted record")
             if not (root / ".aew" / (u.get("completion_record") or "missing")).exists():
                 problems.append(f"{wid} is DONE without a completion record")
-    # 11. Execute records come only from the matching archetype, on an observation snapshot.
+    # 11. Execute records come only from the matching archetype, on an observation snapshot (a ref review from an
+    #     investigator, E168).
     for wid in work:
         for ev in _evidence(root, wid).values():
-            if ev["kind"] in EXECUTE_KIND.values():
+            if ev["kind"] in E.EXECUTE_KINDS:
                 inv = invocations.get(ev["producer"]["invocation"], {})
-                if EXECUTE_KIND.get(inv.get("role")) != ev["kind"] or inv.get("scope") != "observation":
+                producer = "investigator" if ev["kind"] == E.REF_REVIEW else next(
+                    r for r, k in EXECUTE_KIND.items() if k == ev["kind"])
+                if inv.get("role") != producer or inv.get("scope") != "observation":
                     problems.append(f"{ev['id']} ({ev['kind']}) was produced by {inv.get('role')}/{inv.get('scope')}")
     # 11a. A plan assessment comes only from a plan assessor (a reviewer dispatched at scope plan_assessment, never a
     #      reviewer of a change), bound to the plan revision that assessor was pinned to (E160 slice 2).
@@ -1113,12 +1285,19 @@ def m2_violations(root: Path, state: dict[str, Any]) -> list[str]:
             problems.append(f"{inv_id} ended ({inv['status']}) but its observation is still marked active")
         if inv["status"] == "active" and obs and tokens.get(inv["token_id"], {}).get("revoked_at"):
             problems.append(f"{inv_id} observation invocation is active with a revoked credential")
-        # 13. Consumed inputs were CURRENT, external, or acknowledged by a recorded decision for exactly the
-        #     commit this invocation was dispatched against (dependency satisfied != input acceptable).
-        dispatched_at = obs.get("commit") or (inv.get("snapshot") or {}).get("base_revision")
-        acks = work.get(inv["work_unit"], {}).get("input_acknowledgements", [])
+        # 13. Consumed inputs were CURRENT, not source-bound (external research, a ref review: E168), or acknowledged
+        #     by a recorded decision for exactly the commit this invocation was dispatched against (dependency
+        #     satisfied != input acceptable). A ref review's inputs were judged at the authoritative commit its attempt
+        #     pinned, not at the ref's commit it observes.
+        unit_of = work.get(inv["work_unit"], {})
+        pins = {x.get("attempt"): x.get("ref_pin") for x in [unit_of.get("execution") or {},
+                                                             *unit_of.get("execution_history", [])]}
+        pin = pins.get(inv.get("attempt")) if inv.get("attempt") is not None else None
+        dispatched_at = (pin or {}).get("authoritative_commit") or obs.get("commit") or (
+            inv.get("snapshot") or {}).get("base_revision")
+        acks = unit_of.get("input_acknowledgements", [])
         for i in inv.get("inputs") or []:
-            if i.get("freshness") == "CURRENT" or i.get("basis") == "external":
+            if i.get("freshness") == "CURRENT" or i.get("basis") in {"external", "ref"}:
                 continue
             ack = next((a for a in acks if a["decision"] == i.get("acknowledgement")), None)
             if not ack or (ack["evidence"], ack["sha256"], ack["commit"]) != (i["id"], i["sha256"], dispatched_at):
@@ -1226,18 +1405,23 @@ def _failed_turn_violations(aew: Path, runs: list[str], entries: list[dict[str, 
     return problems
 
 
-def _oracle_step_after_delivery(events: list[dict[str, Any]], fact: dict[str, Any]) -> bool:
-    ends = [(n, row) for n, row in enumerate(events) if row.get("event") == "opencode.session.step.ended"]
+def _oracle_step_after_delivery(logged: list[dict[str, Any]], fact: dict[str, Any]) -> bool:
+    from aew.harness import run_events as RE
+
+    # Any adapter's own names, as the neutral step and delivery events. This shares the product's map, so a wrong map
+    # would fool both: the literal OpenCode vocabulary cases in test_message_delivery.py check the map itself.
+    events = RE.neutral(logged, RE.builtin_map())
+    ends = [(n, row) for n, row in enumerate(events) if row.get("event") == RE.STEP_ENDED]
     second = fact["at"][:19]
     if fact.get("via") == "wait":
         return any(
-            start.get("event") == "opencode.session.step.started" and str(start.get("at", ""))[:19] > second
-            and isinstance(handle := start.get("assistantMessageID"), str)
-            and any(n > i and row.get("assistantMessageID") == handle for n, row in ends)
+            start.get("event") == RE.STEP_STARTED and str(start.get("at", ""))[:19] > second
+            and isinstance(handle := start.get(RE.STEP), str)
+            and any(n > i and row.get(RE.STEP) == handle for n, row in ends)
             for i, start in enumerate(events)
         )
     for i, row in enumerate(events):
-        if row.get("event") == "opencode.session.inbox.delivered" and row.get("inboxID") == fact.get("transport_ref"):
+        if row.get("event") == RE.INPUT_DELIVERED and row.get(RE.REF) == fact.get("transport_ref"):
             return any(n > i for n, _ in ends)
     return any(str(row.get("at", ""))[:19] > second for _, row in ends)
 

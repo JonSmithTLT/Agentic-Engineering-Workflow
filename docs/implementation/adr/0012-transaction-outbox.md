@@ -293,6 +293,15 @@ confirmation's id, what it binds (the plan's SHA-256 or the candidate commit), w
 was given, and the operator endpoint's principal (`operator_decisions.consume`). The ids are counted in `.aew/local`,
 which is not kept, so the binding and the time beside each id keep the log unambiguous if they count again.
 
+## Note of 2026-11-30: committed work checkpoints (F8)
+
+When a project adopts requirements intake, `plan.accept` records the `accepted_plan` value of
+`work.binding` as it accepts the revision.
+A Ticket moving to `DONE` is already a `work.state` event. The F8 Lead wake reads these events from
+the committed transition chain. It saves its starting cursor before the first scan and advances past
+queued checkpoints after delivery. The wake gives the operator the
+work item, change, and next step in the Lead chat. It grants no authority.
+
 ## Checks before relying on this ADR
 
 - The probes ran against `tree/` at `dcd43f1` with a venv in this directory (`.venv/`, editable install of `tree/`). Re-run `repro/log_growth_probe.py` then `repro/log_recovery_probe.py` (the second needs the token the first leaves in `repro/work/token.txt`).

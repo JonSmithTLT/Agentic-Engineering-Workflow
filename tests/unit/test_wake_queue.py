@@ -46,6 +46,25 @@ class FakePoster:
         self.where = dict.fromkeys(self.where, Q.DELIVERED)
 
 
+def test_committed_operator_answer_wakes_the_idle_lead_once_across_restart(tmp_path):
+    lab = Lab(tmp_path)
+    question = {"id": "Q-1", "answer": None}
+    lab.state["work"] = {"S-0001": {"requirements_intake": {"questions": [question]}}}
+    lab.queue().tick()
+    assert not lab.poster.posts
+
+    question["answer"] = {"decision": "D-0001", "text": "Read the answer on its recorded objective"}
+    lab.queue().tick()
+    [(_, rendered)] = lab.poster.posts
+    body = json.loads(rendered.splitlines()[1])
+    assert body["why"] == ["operator_answer"]
+    assert body["operator_answers"] == [{"objective": "S-0001", "question": "Q-1", "decision": "D-0001"}]
+    assert question["answer"]["text"] not in rendered
+    lab.poster.deliver()
+    lab.queue().tick()
+    assert len(lab.poster.posts) == 1
+
+
 class Lab:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -674,6 +693,26 @@ def test_a_superseded_broker_leaves_the_new_generations_serving_mark(lab: Lab) -
     assert Q.serving(lab.root) == 8
 
 
+def test_clearing_the_serving_mark_waits_out_a_reader_that_holds_it(lab: Lab) -> None:
+    """A reader holding the mark (a Lead's wait, `aew status`, an indexer) refuses its removal on Windows: the clear
+    waits it out as a replace does, never fails on the first refusal (main push run 45941273545, job 140316044983)."""
+    from windows_sharing import held_by_a_reader
+
+    Q.mark_serving(lab.root, 7)
+    with held_by_a_reader(lab.root / Q.SERVING_REL):
+        Q.clear_serving(lab.root, 7)
+    assert Q.serving(lab.root) is None
+
+
+def test_a_reader_that_outlasts_the_wait_leaves_the_mark_and_says_so(lab: Lab) -> None:
+    from windows_sharing import held_by_a_reader
+
+    Q.mark_serving(lab.root, 7)
+    with held_by_a_reader(lab.root / Q.SERVING_REL, release_after=None), pytest.raises(PermissionError):
+        Q.clear_serving(lab.root, 7)
+    assert Q.serving(lab.root) == 7
+
+
 # ---------------------------------------------------------------------------------------------- loop_waiting (CL-R07)
 
 
@@ -846,7 +885,7 @@ def test_a_wake_held_while_the_loop_changes_its_stop_tells_the_stop_it_has_now(l
 def test_the_lead_is_told_of_loop_waiting_where_it_is_told_of_its_other_push_only_reason():
     from aew.harness.opencode.projection import lead_wake_text
 
-    text = lead_wake_text()
+    text = lead_wake_text(checkpoints=True)
     for why in K.PUSHED_ONLY:
         assert f"    - `{why}`: {K.WAKE_GUIDE[why].means}." in text
     assert "`loop`" in text

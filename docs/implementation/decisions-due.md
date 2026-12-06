@@ -17,6 +17,22 @@ show <row>` prints beside the item: two changes that both extend one `what` conf
 
 ## Owed, soonest first
 
+### E118
+
+**Due by:** Now · **Owner:** designer · **Needs:** decision
+
+**What:** The mechanism that moves the contained Lead's server out of its shell's reach; E118's other fix is built
+
+**Blocks:** -
+
+### E161
+
+**Due by:** Now · **Owner:** operator · **Needs:** decision
+
+**What:** Where the operator's own skill shares an id with one of AEW's and the operator's body wins: say so in the uncontained Lead's text and record, or give AEW's shipped ids a prefix (`aew-`) so they cannot collide; decided on the live test's `colliding` record
+
+**Blocks:** -
+
 ### E367
 
 **Due by:** Now · **Owner:** designer · **Needs:** decision
@@ -49,14 +65,6 @@ show <row>` prints beside the item: two changes that both extend one `what` conf
 
 **Blocks:** -
 
-### E379
-
-**Due by:** V-01 · **Owner:** designer · **Needs:** decision
-
-**What:** The V-01 burn-down's Q3: "Does the operator's publish approval cover a compatible rebuild of the same change on a moved head, re-verified, or does every new candidate need its own approval?" vertical-uat.md §4 says no further question. The projection asks again. The operator owns the threshold.
-
-**Blocks:** -
-
 ### E380
 
 **Due by:** V-01 · **Owner:** designer · **Needs:** decision
@@ -72,6 +80,22 @@ show <row>` prints beside the item: two changes that both extend one `what` conf
 **What:** The design of the V-01 wire track's actions that have none (the burn-down's Q7 and C12): `ATTACH_LEAD` and `REATTACH_LEAD`, which STG-03's closure left "proposed, with no row", and `APPROVE_INTEGRATION` (I4-06, I4-B7), which had no row. E381, E382 and E383 now hold their work; the shape of each is the designer's
 
 **Blocks:** E382, E383
+
+### E390
+
+**Due by:** V-01 · **Owner:** designer · **Needs:** design
+
+**What:** The G3 wire's owner-list amendment as pinned bytes: `ConsumeRequest.owner` gains `WIS`, `CNI` and `R01`, and SET_STEERING_MODE's `ADC` label and its overlay bridge are retired, with no other change; anything beyond that goes back to the operator before it is pinned (the operator's decision of 2026-11-30, which adopted the content)
+
+**Blocks:** -
+
+### STG-26
+
+**Due by:** V-01 · **Owner:** designer · **Needs:** design
+
+**What:** The host assessor's design, in its own session after the V-01 wire design: the suite's cases and oracle, its independent review, and how a qualified assessment is recorded and read at each effect (AP5-01, AP5-R01)
+
+**Blocks:** -
 
 ### E99
 
@@ -134,6 +158,38 @@ show <row>` prints beside the item: two changes that both extend one `what` conf
 **Due by:** Unscheduled · **Owner:** designer · **Needs:** adoption
 
 **What:** An amendment to E123's custody ruling of 2026-11-02 and to I-6 that writes the operator's decisions of 2026-11-24 into the contract (managed key custody opt in per provider, today's path custody the default; credential operations operator-only, activation a G3 action), with the persistence a host without a TPM may claim
+
+**Blocks:** -
+
+### E402
+
+**Due by:** Unscheduled · **Owner:** designer · **Needs:** decision
+
+**What:** How O-WORDS is enforced once the refusal schema (DX3, under F47.6) exists, settled in the operator's discussion with the designer after the UAT
+
+**Blocks:** -
+
+### E403
+
+**Due by:** Unscheduled · **Owner:** designer · **Needs:** decision
+
+**What:** Which approvals that need security move to G3, and what becomes of the revision, digest and candidate bindings the operator types today (kept, filled by AEW, or dropped)
+
+**Blocks:** -
+
+### E405
+
+**Due by:** Unscheduled · **Owner:** designer · **Needs:** design
+
+**What:** The shape of the operator-only unsafe mode for weaker contexts (an unsafe toggle, a G3 PIN or a typed-back code, the operator's three options), with whether it is time-boxed or per run and whether each use is recorded in SYS-37
+
+**Blocks:** -
+
+### E406
+
+**Due by:** Unscheduled · **Owner:** designer · **Needs:** design
+
+**What:** The design of batched publishing: what forms a batch (operator-triggered, or a Story boundary), how a rebuild of one member affects the batch, and what the one consent binds
 
 **Blocks:** -
 

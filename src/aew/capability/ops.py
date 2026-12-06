@@ -1,4 +1,4 @@
-"""The capability register's operations (STG-15, A-38: CAPR-03, CAPR-04, CAPR-05, CAPR-12, CAPR-13).
+"""The capability register's operations.
 
 * :func:`listing`: every capability's status on this host, its provider, its cause and its fix. A read: ``aew
   capability list`` and ``aew doctor`` show it, and need no authorization.
@@ -7,17 +7,17 @@
   pin, never a record or a setting, so it changes no authority and needs none.
 * :func:`fetch`: the download itself, of the tools the operator chose: at their prompt (:mod:`.consent`), by name
   (`aew capability fetch`), or by naming one to `aew capability check`. AEW downloads no tool unless the operator
-  chooses it (the operator, 2026-11-05), so nothing else reaches it. Each payload is downloaded and checked against
-  its pin with no lock held, and the register's lock is taken only to install it (the designer's ruling, STG-15).
+  chooses it, so nothing else reaches it. Each payload is downloaded and checked against
+  its pin with no lock held, and the register's lock is taken only to install it.
 * :func:`record_contained` and :func:`flag_missing`: at a contained context's launch, the health checks' results
   from inside, and what the run got without AEW's pinned copy, on its record and once on the operator's terminal.
-  Neither ever stops a launch (CAPR-12), and neither fetches. What the context gets is :mod:`.bind`'s.
+  Neither ever stops a launch, and neither fetches. What the context gets is :mod:`.bind`'s.
 * The operator's changes, ``import``, ``add``, ``remove`` and ``host-copies``, change what a contained context gets,
-  so they are the operator's alone (CAPR-05; the designer's CAP-1 ruling 1): a change is previewed
+  so they are the operator's alone: a change is previewed
   (:func:`preview`), shown at the operator endpoint's console, and applied by the endpoint (:func:`apply`) once the
   operator typed its code back. :func:`apply` takes the endpoint's ``OperatorPrincipal``, which only the endpoint
   constructs, and applies exactly what was shown: the bundle bytes the preview read, the record text it validated.
-  A change that fails validation changes nothing, and says why (CAPR-13).
+  A change that fails validation changes nothing, and says why.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def listing(directory: Path | None = None) -> dict[str, Any]:
 def _capabilities_of(name: str, entry: dict[str, Any]) -> list[str]:
     if entry["record"] is not None:
         return list(entry["record"]["capabilities"])
-    # A refused record still names what it serves: the shipped record's capabilities and its own (review F11)
+    # A refused record still names what it serves: the shipped record's capabilities and its own
     named = records.capability_ids(records.shipped().get(name)) + records.capability_ids(entry.get("held"))
     return list(dict.fromkeys(named))
 
@@ -152,10 +152,10 @@ OPTIONAL_LINE = "capability:optional"  # doctor's one line for the optional tool
 
 
 def doctor_checks() -> list[tuple[str, str, str]]:
-    """``aew doctor``'s capability lines, read from the same listing (S01-21): PASS where the capability is usable,
-    otherwise WARN, never FAIL, since no provider is required for AEW to run (CAPR-12). An optional tool that is
+    """``aew doctor``'s capability lines, read from the same listing: PASS where the capability is usable,
+    otherwise WARN, never FAIL, since no provider is required for AEW to run. An optional tool that is
     absent only because the operator never chose it or declined it is not a warning: those share one UNAVAILABLE line
-    that names each and how to download it (review of #349, m3), so a WARN stays for a needed tool, a refused pin, a
+    that names each and how to download it, so a WARN stays for a needed tool, a refused pin, a
     failed check or a failed fetch."""
     view = listing()
     out = []
@@ -190,8 +190,8 @@ def check(selector: str | None = None, *, offline: bool = False, directory: Path
     """Verify and check every provider, or the one ``selector`` names (a provider or a capability ID), and record the
     results. A payload that does not match its pin is refused and removed. A payload this host lacks is downloaded
     only where ``selector`` named it and ``offline`` is not set, since naming it is the operator's choice; one the
-    operator declined is not, and the line says how to get it (the operator, 2026-11-05). Each copy's health check
-    runs inside a sandbox, as its uses run (CAPR-13), so what it says is what a contained run sees; only where no
+    operator declined is not, and the line says how to get it. Each copy's health check
+    runs inside a sandbox, as its uses run, so what it says is what a contained run sees; only where no
     sandbox can be made does it run here, and the status says so. A host copy is checked where AEW's copy cannot
     serve and host copies are on. It is the operator's to run: an agent's own `aew` (a worker run's, the contained
     Lead's) is refused. A keep-out keyed on the process's declaration, not the boundary: inside a sandbox the
@@ -231,7 +231,7 @@ OPERATORS_OWN = {"check": ("`aew capability check`", "it may download a tool"),
 def refuse_an_agents_own(command: str) -> None:
     """`aew capability check` and `fetch` are the operator's, at their own terminal: an agent's own `aew` (a worker
     run's, the contained Lead's) is refused before anything is read, as AEW downloads no tool the operator did not
-    choose (the operator, 2026-11-05)."""
+    choose."""
     if process_kind.kind() == process_kind.NON_WRITER:
         shown, why = OPERATORS_OWN[command]
         raise PermissionDenied(f"{shown} is the operator's, at their own terminal: {why} and it writes this host's "
@@ -258,11 +258,11 @@ def absent(names: list[str], directory: Path | None = None) -> dict[str, str | N
 
 
 def fetch(names: list[str], *, directory: Path | None = None) -> dict[str, list[str]]:
-    """Download the pinned payload of each of ``names`` this host lacks, as the operator chose (the operator,
-    2026-11-05): from its record's source, read to at most its pinned size and checked against the archive's pin and
+    """Download the pinned payload of each of ``names`` this host lacks, as the operator chose: from its record's
+    source, read to at most its pinned size and checked against the archive's pin and
     the executable's before anything is placed. It is downloaded with no lock held, and the register's lock is taken
-    only to install it, where a record or pin that changed meanwhile installs nothing (the designer's ruling, STG-15,
-    2026-11-05). A download that fails or is cut short is never placed: it is held in memory, and the install writes a
+    only to install it, where a record or pin that changed meanwhile installs nothing. A download that fails or
+    is cut short is never placed: it is held in memory, and the install writes a
     temporary file it renames into place or removes. Installing it clears the operator's earlier "no" to it. Returns
     what happened, per name, in AEW's words."""
     key = records.platform_key()
@@ -316,14 +316,14 @@ def _acquire(name: str, entry: dict[str, Any], state: dict[str, Any], *, directo
             _refuse(state, name, key, pinned, f"the installed payload {path} does not match its pin: {wrong}")
             P.discard(name, pinned, directory)
             said.append(f"refused its installed payload ({wrong})")
-        elif path.exists():  # it matches its pin: an earlier refusal (a refused import or fetch) no longer holds (F4)
+        elif path.exists():  # it matches its pin: an earlier refusal (a refused import or fetch) no longer holds
             _installed(state, name, key)
     return said
 
 
 def _check_health(names: list[str], eff: dict[str, dict[str, Any]], state: dict[str, Any],
                   facts: dict[str, str | None], done: dict[str, list[str]], root: Path) -> None:
-    """Each named provider's health check: in one sandbox, as its uses run (CAPR-13), or here where none can be made."""
+    """Each named provider's health check: in one sandbox, as its uses run, or here where none can be made."""
     from aew.harness import containment
 
     seen = containment.tool_checks(bind.plan(root, state=state, names=names))
@@ -405,8 +405,7 @@ def missing(tools: dict[str, Any] | None, directory: Path | None = None) -> list
         entry = effective[name]
         aew = status.aew_copy(name, entry["record"], entry["problem"], state, facts=facts, directory=directory)
         # A copy whose last check passed but did not serve this run (its result not recorded yet: the short lock gave
-        # way, or the register is masked): the run's own evidence says why, never "never checked" (quick check of
-        # #330, m-c)
+        # way, or the register is masked): the run's own evidence says why, never "never checked"
         why = aew.reason or ("check_failed" if any(t.get("kind") == status.AEW_COPY and not t.get("ok")
                                                    for t in tool.get("tried") or []) else "not_served_here")
         since = _since(state, name, why)
@@ -426,14 +425,14 @@ def _since(state: dict[str, Any], name: str, why: str | None) -> str | None:
 
 
 def flag_key(flag: dict[str, Any]) -> str:
-    """A flag's state: the operator's terminal hears of a tool once per state (the designer's rule 2)."""
+    """A flag's state: the operator's terminal hears of a tool once per state."""
     return f"{flag['served']}:{flag['reason']}:{flag['since']}"
 
 
 def will_flag(name: str, directory: Path | None = None) -> bool:
     """Whether the next launch's flag on the operator's terminal will name ``name``, as far as the host can tell before
     its sandbox exists: what would serve (a host copy, or the stub) and why AEW's copy does not, against the state the
-    terminal last heard. The Lead's start says nothing of a tool the flag is about to name (review of #343, n6)."""
+    terminal last heard. The Lead's start says nothing of a tool the flag is about to name."""
     try:
         state = store.read(directory)
     except AEWError:
@@ -454,14 +453,14 @@ GOT = {"host": "the host's unpinned copy", "stub": "a stub that fails"}
 
 
 def _command_of(entry: dict[str, Any]) -> str:
-    """A missing tool's command. A run recorded before the field was named ``command`` named it ``tool`` (D2's O-CMD
-    sweep: a payload's ``tool`` names a typed Lead tool), and its record is read as it was written."""
+    """A missing tool's command. Older runs stored this field as ``tool``, so read either record form. In a current
+    payload, ``tool`` names a typed Lead tool."""
     return str(entry.get("command") or entry.get("tool"))
 
 
 def flag_line(flag: dict[str, Any]) -> str:
     """The operator's one line for a tool a run got without AEW's pinned copy: attention, not blocked-on-you, as the
-    run goes on (the designer's rule 3)."""
+    run goes on."""
     got = f"{GOT['host']} at {flag['path']}" if flag["served"] == "host" else GOT["stub"]
     since = f" (at {flag['since']})" if flag.get("since") else ""
     fix = flag["fix"] or "`aew capability check`"  # a printed command: its own constant, which both finders read
@@ -478,10 +477,10 @@ def _to_terminal() -> bool:
 
 
 def flag_missing(tools: dict[str, Any] | None, directory: Path | None = None) -> list[dict[str, Any]]:
-    """The operator's flag for what a launch bound without AEW's pinned copy (the operator, 2026-11-05): every run's
+    """The operator's flag for what a launch bound without AEW's pinned copy: every run's
     record keeps its list (returned here); the operator's terminal gets one line per tool and state, not one per
     launch, and the next one once that tool's state changes; a tool bound again clears it. A worker's own `aew` and a
-    process with no terminal print nothing (the designer's rule 2)."""
+    process with no terminal print nothing."""
     flags = missing(tools, directory)
     if not tools or process_kind.kind() == process_kind.NON_WRITER:
         return flags
@@ -503,7 +502,7 @@ def flag_missing(tools: dict[str, Any] | None, directory: Path | None = None) ->
     try:
         for flag in show:
             sys.stderr.write(flag_line(flag) + "\n")
-    except OSError:  # the terminal went away: the line is lost, the launch goes on (CAPR-12; quick check of #330, m-d)
+    except OSError:  # the terminal went away: the line is lost, the launch goes on
         pass
     return flags
 
@@ -512,7 +511,7 @@ def run_record(flags: list[dict[str, Any]]) -> dict[str, Any]:
     """What a run's label keeps of the tools it got without AEW's pinned copy (:func:`flag_missing`'s list), in the
     shape a run's missing skills take: each tool in ``unavailable``, its closed reason in ``reasons``, and the whole of
     each in ``detail``. Every run keeps its own, whatever the operator's line said before: nothing removes a tool from
-    a run's record (the operator, 2026-11-05)."""
+    a run's record."""
     return {"unavailable": [f["command"] for f in flags], "reasons": {f["command"]: f["reason"] for f in flags},
             "detail": flags}
 
@@ -520,9 +519,9 @@ def run_record(flags: list[dict[str, Any]]) -> dict[str, Any]:
 def results(missing_tools: dict[str, Any] | None) -> list[dict[str, str]]:
     """What the Lead's results say of the tools a run went without, from its record's ``missing_tools``
     (:func:`run_record`), as they say what its evidence found: each tool's command, what the run got instead, and why
-    AEW's pinned copy did not serve. A missing tool acts as a missing skill does: logged, never voided (the operator,
-    2026-11-05). The run's own label is the source, never today's register, which may have changed or be unreadable
-    since (review of #356, m1).
+    AEW's pinned copy did not serve. A missing tool acts as a missing skill does: logged, never voided. The run's
+    own label is the source, never today's register, which may have changed or be unreadable
+    since.
 
     Only AEW's closed words pass from the record: a command of a command's form (``bind.COMMAND``, as every record's
     is), :data:`GOT`'s word for what served, and :data:`status.NOT_SERVING_WHY`'s reason. An entry with anything else
@@ -557,14 +556,14 @@ def unavailable(missing_tools: dict[str, Any] | None, directory: Path | None = N
 def available(tools: dict[str, Any] | None, directory: Path | None = None) -> list[dict[str, str]]:
     """The tools a contained run has, from its self-test (``probe.self_test``'s ``tools``, as its label records it):
     each one a copy served, AEW's or the host's, as ``{command, purpose}``, in the plan's order. Its system text names
-    them, so an agent knows them by the names it calls them, `yq-go` and `uctags` among them (the Lead's ruling on
-    card-capability resolution, 2026-11-07). The name is the one the bind placed on its ``PATH``, as the label records
-    it (``bind.settle``, AEW's own, host-side); the register gives only what it is for. Only a served copy of a provider
+    them by the names the agent can call, including `yq-go` and `uctags`. Each name is the one placed on ``PATH`` by
+    the bind and recorded on the label (``bind.settle``, AEW's own, host-side). The register gives only what it is for.
+    Only a served copy of a provider
     in force is named, and not one whose command the register now names otherwise: its purpose would be another
-    tool's (review of #353, m2)."""
+    tool's."""
     try:
         eff = status.effective(store.read(directory)) if tools else {}
-    except AEWError:  # never a reason a launch fails (CAPR-12): with no register read, no tool is named
+    except AEWError:  # never a reason a launch fails: with no register read, no tool is named
         eff = {}
     out = []
     for name, tool in (tools or {}).items() if isinstance(tools, dict) else ():
@@ -587,9 +586,9 @@ def placed(label: dict[str, Any] | None, *, contained: bool) -> dict[str, Any]:
 
 
 def record_contained(tools: dict[str, Any] | None, directory: Path | None = None) -> None:
-    """Record what a sandbox's self-test found (``probe.self_test``'s ``tools``): the status follows the check inside
-    (CAPR-03, CAPR-13). Written only where a result changed, so an ordinary launch takes no lock; never stops anything
-    (CAPR-12): where it cannot be written, as inside a sandbox, or behind a long holder of the lock, the next one
+    """Record what a sandbox's self-test found (``probe.self_test``'s ``tools``): the status follows the check
+    inside. Written only where a result changed, so an ordinary launch takes no lock; never stops anything: where
+    it cannot be written, as inside a sandbox, or behind a long holder of the lock, the next one
     does."""
     if not tools:
         return
@@ -708,7 +707,7 @@ def preview(kind: str, args: dict[str, Any], *, directory: Path | None = None) -
 
 def _basis(state: dict[str, Any]) -> str:
     """What an operator change is shown against, and applied only on: the operator's records and the host-copies
-    setting (review F10). The health checks' results are not part of it: a check changes no authority."""
+    setting. The health checks' results are not part of it: a check changes no authority."""
     return sha256_text(json.dumps({"operator_records": state.get("operator_records") or {},
                                    "host_copies": state.get("host_copies")}, sort_keys=True))
 
@@ -724,7 +723,7 @@ def apply(principal: Any, change: Change, *, directory: Path | None = None) -> d
         raise PermissionDenied("a change to the capability register is the operator's, approved at the operator "
                                "endpoint (`aew operator serve --dev`); nothing else applies one",
                                reason="operator_principal_required")
-    if change.kind == ADD:  # the network before the lock, never under it (the designer's ruling, STG-15)
+    if change.kind == ADD:  # the network before the lock, never under it
         change.data["downloaded"] = _add_downloads(change, directory)
     with store.locked(directory) as root:
         state = store.read(root)
@@ -780,7 +779,7 @@ def _match_bundle(files: list[Path], eff: dict[str, dict[str, Any]], key: str) -
             for n, k, p in candidates:
                 if Path(p["source"]).name == f.name and k == key:
                     # A file larger than its pin is read only to the pin's size, so its own digest is not known: its
-                    # size is what is said (review F13)
+                    # size is what is said
                     reason = (f"the bundle's {f.name} is larger than its pin ({size} bytes; pinned "
                               f"{p['archive_size']} bytes)" if size > p["archive_size"] else
                               f"the bundle's {f.name} does not match its pin (sha256 {sha}, {len(data)} bytes; "
@@ -837,7 +836,7 @@ def _apply_import(change: Change, state: dict[str, Any], root: Path) -> dict[str
 
 def check_record_size(text: str | bytes, source: str) -> None:
     """Refuse a record text one operator endpoint request cannot carry: at the requesting terminal before it is sent
-    (its bytes, before they are decoded), and at the endpoint (review F12)."""
+    (its bytes, before they are decoded), and at the endpoint."""
     if len(text if isinstance(text, bytes) else text.encode("utf-8")) > MAX_RECORD_TEXT:
         raise UsageError(f"{source} is larger than {MAX_RECORD_TEXT} bytes, the most one operator endpoint request "
                          "carries; one record is far smaller", path=source, limit=MAX_RECORD_TEXT)
@@ -895,7 +894,7 @@ def _add_downloads(change: Change, directory: Path | None) -> dict[str, bytes | 
 
 
 def _apply_add(change: Change, state: dict[str, Any], root: Path) -> dict[str, Any]:
-    """Validated before it takes effect (CAPR-13): each record's payload is taken from the bundle shown or from what
+    """Validated before it takes effect: each record's payload is taken from the bundle shown or from what
     :func:`_add_downloads` brought before the lock was taken, and checked against its pin, and its health check must
     pass; otherwise nothing changes. Nothing here reaches the network: the register's lock is held."""
     key = records.platform_key()

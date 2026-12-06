@@ -1,10 +1,10 @@
-"""`aew map`: the structural codebase map (register F22.1; design v0.5 §2, §3; ADR-0015).
+"""`aew map`: the structural codebase map.
 
 A map is derived navigation context, never authority: no command here changes control
 state. ``map generate`` writes under ``.aew/local/maps/`` and is Lead-authenticated (Lead-reachable in a Lead
 session); ``map show``, ``map search`` and ``map diff`` are reads.
 
-Inside a worker's run, ``map show`` and ``map search`` go through the run's bridge (register F15.8), which answers at
+Inside a worker's run, ``map show`` and ``map search`` go through the run's bridge, which answers at
 the invocation's own base: a flag that would name another basis (``--commit``, ``--root``, ``--work``) is refused there,
 never quietly ignored.
 """
@@ -16,6 +16,7 @@ from typing import Any
 
 from aew.cli.commands import _add_json, _engine, _lead_token, add_token
 from aew.errors import UsageError
+from aew.maps import reads
 
 
 def _text(result: dict[str, Any], as_json: bool) -> Any:
@@ -65,9 +66,9 @@ CONTEXT_READ_NARROWED = ("role card {card} narrows this invocation's operations 
 
 def _bridge_read(op: str, args: dict[str, Any]) -> Any:
     """A worker's map read through its run's bridge. A run that offers no map operation is refused with its cause and
-    what to do instead (the review of #576, m8), never only that the bridge "does not offer" it. The map reads ride
+    what to do instead, never only that the bridge "does not offer" it. The map reads ride
     ``context.read`` (``harness_ops.operations_of``), so the switch is the cause only when the invocation is offered
-    ``context.read``; otherwise its role card's restriction is (#576's quick check, q1). The bridge's own ``offered``
+    ``context.read``; otherwise its role card's restriction is. The bridge's own ``offered``
     lists its rows, never ``context.read``, so the invocation's operations come from ``whoami``, the same owner."""
     from aew.errors import PermissionDenied
     from aew.harness import bridge
@@ -78,22 +79,15 @@ def _bridge_read(op: str, args: dict[str, Any]) -> Any:
         offered = (exc.details or {}).get("offered")
         if not isinstance(offered, list) or op in offered:
             raise
+        if op in bridge.MAP_SEMANTIC_OPERATIONS and "map.show" in offered:
+            raise PermissionDenied("this run was launched without the syntax map profile",
+                                   reason="map_symbols_off", operation=op) from None
         who = bridge.call("whoami", {})
         if "context.read" in (who.get("operations") or []):
             raise PermissionDenied(MAPS_READS_OFF, reason="maps_reads_off", operation=op) from None
         card = (who.get("role_card") or {}).get("id")
         raise PermissionDenied(CONTEXT_READ_NARROWED.format(card=card), reason="context_read_narrowed", operation=op,
                                card=card) from None
-
-
-def _context(a: argparse.Namespace, engine: Any, *, scope_paths: tuple[str, ...] = ()) -> Any:
-    """The Lead's or the operator's read context: ``--commit``, else the authoritative head, from this project."""
-    from aew.maps import query, service
-
-    commit = a.commit or service._default_commit(engine)
-    return query.Context(repo_root=engine.repo_root, aew_root=engine.aew_root, commit=commit,
-                         chosen_by=query.EXPLICIT if a.commit else query.AUTHORITATIVE_HEAD,
-                         recipient=query.CLI_RECIPIENT, workspace=engine.repo_root, scope_paths=scope_paths)
 
 
 def _show(a: argparse.Namespace) -> Any:
@@ -105,8 +99,7 @@ def _show(a: argparse.Namespace) -> Any:
         if a.root or not a.work:
             raise UsageError("--scope ticket reads a Ticket's scope: give --work T-n (and not --root; --commit sets "
                              "the basis)")
-        engine = _engine(a)
-        ctx = _context(a, engine, scope_paths=tuple(engine.work_scope_paths(a.work)))
+        ctx = service.read_context(_engine(a), commit=a.commit, work=a.work)
         return _text(query.serve(ctx, "map.show", {"section": a.section or "", "scope": "ticket"}), a.json)
     if a.work:
         raise UsageError("--work goes with --scope ticket")
@@ -114,12 +107,26 @@ def _show(a: argparse.Namespace) -> Any:
 
 
 def _search(a: argparse.Namespace) -> Any:
-    from aew.maps import query
+    from aew.maps import query, service
 
     args = {"text": a.text, "kind": a.kind, "limit": str(a.limit) if a.limit is not None else ""}
     if _in_worker_run(a, "commit"):
         return _text(_bridge_read("map.search", args), a.json)
-    return _text(query.serve(_context(a, _engine(a)), "map.search", args), a.json)
+    return _text(query.serve(service.read_context(_engine(a), commit=a.commit), "map.search", args), a.json)
+
+
+def _syntax(a: argparse.Namespace) -> Any:
+    from aew.maps import query, service
+    from aew.surface.context import switches_for
+    from aew.surface.contract import MAP_SYMBOLS
+
+    op = f"map.{a.map_cmd}"
+    args = {"text": a.text, "limit": str(a.limit) if a.limit is not None else ""}
+    if _in_worker_run(a, "commit", "work"):
+        return _text(_bridge_read(op, args), a.json)
+    engine = _engine(a)
+    ctx = service.read_context(engine, commit=a.commit, work=a.work, symbols=MAP_SYMBOLS in switches_for(engine))
+    return _text(query.serve(ctx, op, args), a.json)
 
 
 def _diff(a: argparse.Namespace) -> Any:
@@ -179,13 +186,25 @@ def register(sub: argparse._SubParsersAction) -> None:
     q = msub.add_parser("search", help="find a path at a commit, exact first, then a lexical search of the workspace "
                                        "when no path matches; every hit is a candidate (read-only)")
     q.add_argument("text", metavar="TEXT", help="a path, a path's last components, or text")
-    q.add_argument("--kind", choices=("any", "path"), default="any",
-                   help="path: tracked paths only, never the lexical fallback (default: any)")
-    q.add_argument("--limit", type=int, metavar="N", help="at most N hits (default 20, at most 100)")
+    # The choices and bounds are the map reads' owner's (aew.maps.reads), as the Lead's tool takes them.
+    q.add_argument("--kind", choices=reads.KINDS, default=reads.KINDS[0],
+                   help=f"path: tracked paths only, never the lexical fallback (default: {reads.KINDS[0]})")
+    q.add_argument("--limit", type=int, metavar="N",
+                   help=f"at most N hits (default {reads.SEARCH_LIMIT}, at most {reads.SEARCH_LIMIT_MAX})")
     q.add_argument("--commit", metavar="H", help="the commit paths are resolved at (default: the authoritative "
                                                   "branch's head; a worker's is its invocation's base)")
     _add_json(q)
     q.set_defaults(handler=_search)
+
+    for name, subject, help_text in (("symbol", "NAME", "find approximate definitions by name"),
+                                    ("outline", "PATH", "show the approximate outline of one tracked file")):
+        q = msub.add_parser(name, help=help_text)
+        q.add_argument("text", metavar=subject)
+        q.add_argument("--limit", type=int, metavar="N")
+        q.add_argument("--commit", metavar="H")
+        q.add_argument("--work", metavar="T-n")
+        _add_json(q)
+        q.set_defaults(handler=_syntax)
 
     q = msub.add_parser("diff", help="section-by-section differences between two maps, each a stored root or a commit "
                                      "generated in memory (read-only)")

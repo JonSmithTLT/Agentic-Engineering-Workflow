@@ -42,10 +42,11 @@ from aew.harness.containment.layout import (
     retire_private_git,
     tree_masks_line,
 )
-from aew.harness.containment.netns import NOT_PROVIDED
+from aew.harness.containment.netns import NETWORK_MODES, NOT_PROVIDED
+from aew.harness.containment.relay import PROVIDER_RELAY_STATES, RELAY_CONFIGURED, RELAY_NONE
 
 __all__ = ["Layout", "bwrap_argv", "for_check", "for_run", "tree_masks_line", "retire_private_git", "establish",
-           "label", "normalize", "weaker",
+           "label", "normalize", "network_facts", "weaker",
            "mode", "network", "supported", "REQUIRED", "ALLOW_WEAKER", "ALLOW_WEAKER_REMEDY", "NO_CONTAINMENT_REMEDY",
            "UNSUPPORTED_PLATFORM",
            "CONTAINED", "WORKDIR_ONLY", "PROXY_ONLY",
@@ -96,7 +97,7 @@ def label(*, contained: bool, mechanism: str | None = None, self_test: dict[str,
     else:
         ownership = "job_object" if sys.platform == "win32" else "process_group"
     net_label: dict[str, Any] = {"mode": layout.network if contained and layout is not None else network(),
-                                 "provider_relay": "none"}  # a run whose network started a relay says so in ``net``
+                                 "provider_relay": RELAY_NONE}  # a run whose network started a relay says so in ``net``
     net_label.update(net or {})
     out: dict[str, Any] = {"filesystem": CONTAINED if contained else WORKDIR_ONLY,
                            "process_ownership": ownership, "network": net_label, "mechanism": mechanism}
@@ -152,17 +153,38 @@ def normalize(value: Any) -> dict[str, Any]:
     a string."""
     if isinstance(value, dict) and value.get("filesystem"):
         if isinstance(value.get("network"), str):
-            return {**value, "network": {"mode": value["network"], "provider_relay": "none"}}
+            return {**value, "network": {"mode": value["network"], "provider_relay": RELAY_NONE}}
         return value
     return {"filesystem": WORKDIR_ONLY, "process_ownership": "job_object" if sys.platform == "win32"
-            else "process_group", "network": {"mode": network(), "provider_relay": "none"}, "mechanism": None}
+            else "process_group", "network": {"mode": network(), "provider_relay": RELAY_NONE}, "mechanism": None}
+
+
+def network_facts(value: Any) -> dict[str, str | None]:
+    """The recorded network facts of a run's ``containment`` label of any age: its ``mode``, its ``provider_relay``,
+    and the ``relay_family`` check of a configured relay (register E143). Read through :func:`normalize`, the reading
+    ``harness status`` uses, so the site's E148 route and ``harness status`` agree on every label a producer writes,
+    of any age: a label before CS-3b has no relay, and a missing label (before M4-B) is the uncontained run's, with
+    this platform's :func:`network`. The one difference: ``harness status`` shows the label as stored, so a value
+    outside its closed vocabulary (no producer writes one) shows raw there and is None here, never passed on (#649's
+    review, F2; #656's review, m1)."""
+    from aew.harness.base import RELAY_FAMILY_SHOWN  # base imports this package
+
+    net = normalize(value).get("network")
+    net = net if isinstance(net, Mapping) else {}
+    mode, relay, family = net.get("mode"), net.get("provider_relay"), net.get("relay_family")
+    known = (*NETWORK_MODES, NOT_PROVIDED)
+    return {"mode": mode if isinstance(mode, str) and mode in known else None,
+            "provider_relay": relay if isinstance(relay, str) and relay in PROVIDER_RELAY_STATES else None,
+            "relay_family": family if relay == RELAY_CONFIGURED and isinstance(family, str)
+            and family in RELAY_FAMILY_SHOWN else None}
 
 
 def establish(*, role: str, scope: str, workspace: str, run_dir: Path, scratch: str, bridge_dir: str | None,
               policy: dict[str, Any] | None, project: str | None = None, env: Mapping[str, str] | None = None,
               bridge: str | None = None, egress_policy: Any = None, state_dir: str | None = None,
               relayed_terminal: Mapping[str, Any] | None = None,
-              skills_dir: str | None = None) -> tuple[Layout | None, dict[str, Any]]:
+              skills_dir: str | None = None, pack: str | None = None, work_unit: str | None = None,
+              aew_root: str | None = None) -> tuple[Layout | None, dict[str, Any]]:
     """The run's layout, self-tested, and its label. ``(None, weaker label)`` when containment is unavailable and
     the policy allows that; raises ``ContainmentUnavailable`` when the policy requires it. ``env`` is the launching
     environment, for the credential paths and sockets it names (default: this process's). The layout's network is the
@@ -170,8 +192,9 @@ def establish(*, role: str, scope: str, workspace: str, run_dir: Path, scratch: 
     when the launch is refused, and otherwise the caller's to remove); ``bridge`` (the run's bridge socket) and
     ``egress_policy`` (its egress allowlist, or None) are what the self-test's row 1 checks. The Lead's session
     (STG-05 CS-4) passes its own OpenCode ``state_dir`` (``layout.for_run``) and its ``relayed_terminal``
-    (``probe.self_test``: row 4's Lead form). A run's ``skills_dir`` is its copy of its skills, bound read-only
-    (``layout.for_run``)."""
+    (``probe.self_test``: row 4's Lead form). A run's ``skills_dir`` is its copy of its skills, and ``pack`` its own
+    pinned pack, each bound read-only, and its ``work_unit`` the unit, in ``aew_root``, whose evidence and threads an
+    independent role's run does not see (``layout.for_run``; row 7)."""
     from aew.capability import ops as capability
     from aew.harness.containment import netns, probe
 
@@ -194,7 +217,8 @@ def establish(*, role: str, scope: str, workspace: str, run_dir: Path, scratch: 
         try:
             layout = for_run(role=role, scope=scope, workspace=workspace, run_dir=run_dir, scratch=scratch,
                              bridge_dir=bridge_dir, policy=settings, project=project, runs=run_dir.parent, env=env,
-                             network=net_mode, net_dir=net_dir, state_dir=state_dir, skills_dir=skills_dir)
+                             network=net_mode, net_dir=net_dir, state_dir=state_dir, skills_dir=skills_dir,
+                             pack=pack, work_unit=work_unit, aew_root=aew_root)
             # The bridge's directory holds the run's own socket, and the network directory the run's own relay and
             # egress proxy, which the inventory lists as its own.
             test = probe.self_test(layout, sentinel_dir=Path(workspace).parent, sibling_dir=Path(workspace).parent,

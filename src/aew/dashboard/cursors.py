@@ -1,4 +1,4 @@
-"""Opaque cursors (design note §4.5 and §4.6).
+"""Opaque cursors.
 
 Three kinds, for three sequences:
 
@@ -9,11 +9,11 @@ Three kinds, for three sequences:
 * a **hot cursor** pages a projection of hot state by id (keyset: ``after`` is the last id served) at one control
   revision; when the revision changed the page is gone (``409 CURSOR_EXPIRED``, "restart this bounded query");
 * a **keyset cursor** pages data outside control state (the stored maps by root, a map's inputs by position) with no
-  revision at all, so a control commit never expires it (register F20.8).
+  revision at all, so a control commit never expires it.
 
 Cursors are base64url JSON, unsigned, and validated against the request they return to: ``route``, ``project``,
 ``filters`` and ``limit`` must match, the numbers must be in range. A forged cursor can only pick a page of a
-read-only, bounded projection, so signing would add nothing (R12).
+read-only, bounded projection, so signing would add nothing.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def _int(payload: dict[str, Any], key: str) -> int:
 
 @dataclass(frozen=True)
 class Pinned:
-    """A pinned cursor (R11): the next page holds numbers ``< before`` and ``<= pin``."""
+    """A pinned cursor: the next page holds numbers ``< before`` and ``<= pin``."""
 
     route: str
     project: str
@@ -120,7 +120,7 @@ class Pinned:
 
 @dataclass(frozen=True)
 class Hot:
-    """A hot cursor (R14): keyset paging by id within one control revision."""
+    """A hot cursor: keyset paging by id within one control revision."""
 
     route: str
     project: str
@@ -148,7 +148,7 @@ class Hot:
 
 @dataclass(frozen=True)
 class Keyset:
-    """A keyset cursor over data that is not control state (register F20.8; the change note §4.2): the stored maps by
+    """A keyset cursor over data that is not control state: the stored maps by
     root (``after`` is the last root served) or a map's inputs by position (``after`` is the next position). It
     carries no revision, so a control commit never expires it; ``filters`` bind it to its scope (an inputs cursor
     names its root, so it is ``CURSOR_INVALID`` on another map). It never carries a path, so it stays far below

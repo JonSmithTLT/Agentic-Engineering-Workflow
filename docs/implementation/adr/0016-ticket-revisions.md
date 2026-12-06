@@ -72,3 +72,42 @@ Once S3 binds evidence to a registry identity, changing version 1 in place would
 - The digests are platform independent by construction (canonical JSON, NFC, LF), pinned by fixed vectors (`test_digests_are_platform_independent`), including a record stored with CRLF line endings.
 - The engine cannot tell mechanically whether free text carries acceptance meaning, so the body and external references are in `acceptance`, and the title's misuse is found by review or confirmation (register F4's build note; S7's override).
 - A group's digest changes when a field is added to it, even an absent one (it joins the payload as `null`). That is why the registry is versioned once bindings exist.
+
+## Amendment 2026-11-27 — the reserved keys leave the registry (register E88)
+
+E88 removes the nine reserved F4 bookkeeping keys from the current registry
+before their writers land. The coordination-message schema retains its own
+required `ticket_revision` field, which stays null on dormant projects.
+
+The F4 plan's §3.3 table governs each key's classification when its slice
+introduces a writer. That slice adds the registry entry in the same pull
+request, as checked by invariant 50 and the schema classification test.
+
+## Amendment 2026-11-30 — requirements inputs (F8)
+
+F8's `requirements_intake` and `requirement_trace` feed the acceptance group.
+The `present_exact` rule hashes the stored value when the key exists and
+omits the key when absent. Tickets created with no intake and no trace keep
+their current group digests. This updates the v1 registry before S3 binds
+evidence to its identity, following §1.5.
+
+The absent-field rule in §1.2 and its consequence above describe the default.
+`present_exact` leaves the payload unchanged when its field is absent.
+
+## Amendment 2026-11-30 — independent plan disposition (E160)
+
+An operator's `plan_assessment_disposition` feeds the `gate_set` group. The
+`present_exact` rule hashes the stored value if the field exists and omits an
+absent field, an exception to the default `null` rule in §1.2. Tickets without
+a disposition keep their existing group digests. This changes v1 before S3
+binds evidence to its identity, following §1.5.
+
+## Amendment 2026-11-30 — scoped Ticket verification (F8)
+
+A verifier of a mutating Ticket with an F8 trace receives the scoped inputs and their digest at dispatch. A sealed
+verification associates every scoped requirement with one goal-backwards claim. The existing plan and evaluated
+snapshot bindings still apply. Ingest and later gate evaluation check the scoped digest against the current traced
+items and related operator decisions. A report on superseded inputs stays in history and stops counting toward the
+current verification gates. A report stays current after a change to an unrelated requirement.
+For a Ticket with F8 intake, the scoped verification gates hold independently of the Lead's general gate waiver.
+An operator's requirement waiver needs its own scoped action and authority rule.

@@ -1308,11 +1308,13 @@ systems:
     request. The surface has its surface-map entry, and a real run's usage is read back through it. The Lead's own usage (U4, `aew usage lead`)
     is built as the designer's Lead part says.
   remaining:
-  - slice: 'R9''s last part: `aew usage show` (built with the status summary and its surface-map entry: F25''s note of 2026-11-07) also shows
-      requests, tokens in the declared rate basis and the largest request (designer-decisions-2026-11-06-rate-limit-unit.md,
-      ruling 2); `aew usage runs` is covered by `show <invocation>` and is not built as its own command (F25''s note of 2026-11-07)'
+  - slice: 'R9''s last part: `aew usage show` (built with the status summary and its surface-map entry: F25''s note of 2026-11-07,
+      and its requests: F25''s note of 2026-11-27) also shows tokens in the declared rate basis, after provider profiles declare
+      `rate_basis` (STG-14), and the largest request, after the run-usage record carries it (designer-decisions-2026-11-06-rate-limit-unit.md,
+      ruling 2), and, if the designer rules that ruling 2''s requests include them, compaction, title and retried calls, after the record
+      carries them (F25''s note of 2026-11-27); `aew usage runs` is covered by `show <invocation>` and is not built as its own command (F25''s note of 2026-11-07)'
     row: F25
-    estimate: 1 small PR (estimate)
+    estimate: 1-2 small PRs (estimate), the basis after STG-14's rate_basis
   - slice: 'U4: the Lead''s own usage, provider and cost (`aew usage lead`); the Lead part waits for the designer'
     row: F25
     estimate: not sized
@@ -1328,7 +1330,8 @@ systems:
   who: designer (the HOLD-21 match), then operator (release the CLI and status line), then Lead
   reason: The write side runs on every launch and every Lead transaction, and the read side is built over its projections
     (`aew usage show` and the status line, F25's note of 2026-11-07; the price table at init and `/aew-usage`, its note of
-    2026-11-08). Left are ruling 2's fields in `aew usage show`, the Lead's own usage (U4) and the live-lane proof (E239).
+    2026-11-08; requests in `aew usage show`, its note of 2026-11-27). Left are ruling 2's basis and largest request in
+    `aew usage show`, the Lead's own usage (U4) and the live-lane proof (E239).
   evidence:
   - src/aew/harness/usage.py (262 lines), src/aew/engine/usage_ops.py (705), src/aew/harness/usage_live.py (751) (wc -l
     at c11a61ea)
@@ -1401,16 +1404,9 @@ systems:
     gaps closed. The other four rules stay in shadow until the operator decides. No product surface: it is done when CI
     fails on a new violation of an enforced rule.'
   remaining:
-  - slice: 'E140''s last condition after the O-CMD flip: each pull request open at the flip runs once on the flipped base
-      before it merges, and the first nightly on the flipped base shows neither rule new or stale'
-    row: E140
-    estimate: no PR (the runs themselves)
   - slice: 'E141: scan the worker preamble, role cards, MCP text and readable.py, and judge a bare command named in a sentence'
     row: E141
     estimate: 1-2 PRs (estimate, census)
-  - slice: O-SECRET's one canonical prohibition (D2's canonical form), with E155's hand path and E119 §1's wording (designer-decisions-2026-11-06-d2-o-secret-canonical-prohibition.md)
-    row: E169
-    estimate: 1 PR (estimate)
   decision: 'decided: frozen whole by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md),
     item 6 (stays in shadow); then O-SECRET enforced alone and the D2 machinery kept, on the operator''s decisions: E140
     (2026-11-04, "enforce those two") and 2026-11-19 (triage the discovery rules once, then switch them on). The nightly
@@ -1421,22 +1417,22 @@ systems:
   recommendation: freeze
   who: operator (E140, 2026-11-04; 2026-11-19), every rule's mode; the Lead builds each flip
   reason: 'The operator''s order is on the record: "enforce those two" (docs/implementation/future-work.yaml (row E140,
-    at c11a61ea)). E140 PR 2 has merged, so only the flip is left of E140. It has no product surface and no reference record
+    at c11a61ea)). E140 closed on 2026-12-06 with both flips in. It has no product surface and no reference record
     (test tooling), so wired and as_built are empty. Some failures already hold in shadow: allow-list growth, a lowered
     mode without the operator-merge label, and a capture error.'
   evidence:
-  - 'state: O-SECRET enforces from 2026-11-19 and O-CMD follows with E140''s remaining slice; board_state stays built_off
-    until that flip, so the state moves once'
-  - 'tests/helpers/discovery/modes.py:18-25: O-SECRET enforce (:23), the other five shadow; :1-8 a mode changes only by the
-    operator''s decision'
+  - 'state: O-SECRET enforces from 2026-11-19 and O-CMD from its flip after its triage (2026-11-25); board_state still reads built_off,
+    which E141''s note of 2026-12-06 leaves for the Lead to reconsider'
+  - 'tests/helpers/discovery/modes.py:18-25: O-CMD (:20) and O-SECRET (:23) enforce, the other four shadow; :1-8 a mode
+    changes only by the operator''s decision'
   - 'tools/ci/discovery_ratchet.py:1-25: what fails in every mode (list growth, a lowered mode, capture errors) and what
     fails only in enforce'
   - '.github/workflows/ci.yml, the `assurance` job''s step "D2: no new violation of an enforced output rule, and the
     allow-list only shrinks": the ratchet on every run; .github/workflows/discovery.yml:3-7: the static-text
     lane, collected by no required job'
   - 'tests/conftest.py:27,38,49: the capture plugin'
-  - 'tests/helpers/discovery/allowed.yaml:199-217: 18 O-CMD keys, after the triage removed the 10 that nine full-tier
-    main runs no longer observed; no O-SECRET section (was 55 and 4 at 5625b8e1)'
+  - 'tests/helpers/discovery/allowed.yaml: no O-CMD and no O-SECRET key since O-CMD''s flip removed its last 18 (was 55 and
+    4 at 5625b8e1)'
   - docs/implementation/future-work.yaml (row E140, at c11a61ea) (E140); its Notes still say the tooling is open, which
     merged as abfa0727 (stale, BOARD v2 §6); row E141; the Now list names E140
   - 'docs/implementation/future-work.yaml (row F47.6, at c11a61ea): F47.6 closed 2026-10-24, held in HOLD-02; :375 lists
@@ -1555,8 +1551,8 @@ systems:
   - docs/implementation/notes.d/E175/2026-11-25-feat-sys13-ms5b.md
 - id: SYS-14
   name: Knowledge system (Arm B raw-history search; M6b capture, admission and recall)
-  purpose: Capture, admit and recall project knowledge for agents; today only an explicit, switched full-text search over
-    archived history.
+  purpose: Capture, admit and recall project knowledge for agents; today only an explicit full-text search over archived
+    history, on for a new project, which the Lead reads through a relayed command.
   serves_claims:
     closing_works:
     - K-01's own increment, after V-01 (the operator's selection before I-7, 2026-10-25)
@@ -1611,25 +1607,25 @@ systems:
     key: recall.raw_history_search
     default: 'off'
     default_evidence: src/aew/policy/execution.py:STRING_SWITCHES
+    new_project_default: explicit
     owner: operator
     turning_on_changes: explicit, once adopted, registers `aew history search` for an operator terminal or a Lead shell
-      (refused inside an invocation) and serves the dashboard's /history/search route and its web page; nothing becomes
-      visible to a model
+      (refused inside an invocation; the contained Lead's read is relayed to its broker, lead_broker.RELAYED_READS) and
+      serves the dashboard's /history/search route and its web page; no typed tool serves it. A new project holds explicit
+      (`aew init`'s template); an existing one without the key reads off and is offered it at the operator's terminal (the
+      switch offer's recall_raw_history_search row)
   state:
-    board_state: built_off
+    board_state: partly_built
     built: partly
     wired:
     - cli:history search
     - dashboard:/history/search
-    on_by_default: false
+    on_by_default: true
     used_in_default_flow: 'no'
   finish_line: 'For V-01: K-01''s H profile as built (the explicit raw-history search), with the Lead''s relayed read of
     it on by default (E185, A-57 KP-B1). After V-01: K-01''s L profile (Lessons nominated,
     admitted and served) and F35''s pack serving, built, on and exercised in a real run.'
   remaining:
-  - slice: 'The Lead''s read of Arm B, on by default: a relayed `aew` command, not a typed tool (A-57, KP-B1)'
-    row: E185
-    estimate: 1 PR (estimate)
   - slice: 'After V-01: K-01''s L profile and F35''s pack serving'
     row: F35
     estimate: 4-8 PRs (estimate)
@@ -1666,15 +1662,19 @@ systems:
   recommendation: freeze
   who: Lead (the Lead's relayed read, E185); workers with F15.3 (HOLD-06, the match places it)
   reason: Arm B is what the register's V-01 milestone selects for knowledge (history and source lookup only, K-01's H profile,
-    future-work.yaml (§1 text, at c11a61ea)), off by default and absent while off. The operator has answered whether agents
-    reach H. The Lead reads it through a relayed command, on by default (E185, A-57 KP-B1), and workers' search is part of
-    E253. The rest is after V-01.
+    future-work.yaml (§1 text, at c11a61ea)), on for a new project and absent while off. The operator has answered whether
+    agents reach H. The Lead reads it through a relayed command, on by default (E185, closed; A-57 KP-B1), and workers'
+    search is part of E253. The rest is after V-01.
   evidence:
-  - src/aew/engine/recall.py:1-8 off by default and absent while off; refused inside an invocation
-  - src/aew/engine/recall.py:97-108,140-151 the switch read from adopted bytes only, failing closed
-  - src/aew/engine/recall.py:149 on only when the adopted policy's raw_history_search == explicit
-  - src/aew/policy/execution.py:148 STRING_SWITCHES row for recall.raw_history_search, first value (the default) off
-  - src/aew/schemas/execution.schema.json:103 the schema default off
+  - src/aew/engine/recall.py module docstring on for a new project and absent while off; refused inside an invocation
+  - src/aew/engine/recall.py:recall_search_enabled, search_enabled the switch read from adopted bytes only, failing closed;
+    on only when the adopted policy's raw_history_search == explicit
+  - src/aew/policy/execution.py:STRING_SWITCHES row for recall.raw_history_search, first value (an absent key) off;
+    TEMPLATE writes NEW_PROJECT_RAW_HISTORY_SEARCH, explicit
+  - src/aew/switch_offer.py:OFFERS the recall_raw_history_search row offers an absent key explicit
+  - src/aew/harness/lead_broker.py:RELAYED_READS history search, relayed for the contained Lead; HistoryCommands.history_search
+    takes the lock-free committed path in a non-writer
+  - src/aew/schemas/execution.schema.json the schema default off
   - src/aew/cli/history_commands.py:17-20,88-99 `history search` registered only when recall_search is true
   - src/aew/cli/main.py:55-81,175 recall_search_for() decides registration from the adopted policy
   - src/aew/dashboard/server.py:321-330 /history/search is a conditional route
@@ -1786,7 +1786,6 @@ systems:
   - modules:aew.engine.assurance_ops
   - cli-commands:dispatch explain
   - cli-commands:plan lint
-  - tools:explain
   touches:
   - src/aew/engine/dispatch.py
   - src/aew/engine/assurance.py
@@ -1800,7 +1799,7 @@ systems:
     wired:
     - cli:dispatch explain
     - cli:plan lint
-    - tool:explain
+    - tool:work_show
     on_by_default: true
     used_in_default_flow: 'yes'
   finish_line: 'M4-A''s part is done (the guards are on and run on every mutating dispatch). The rest: the Workflow Contract
@@ -1831,7 +1830,7 @@ systems:
   - src/aew/engine/api.py:463,516-517 (Assurance built; every owner's dispatch guards registered)
   - src/aew/engine/api.py:782-800 (plan lint)
   - src/aew/cli/work_commands.py:305 (dispatch explain), :353 (plan lint), :327-339 (--assurance none, --review, --verify)
-  - src/aew/surface/contract.py:195 (explain tool); src/aew/surface/run.py:102,194; src/aew/surface/projection.py:315 (dispatch_explain)
+  - src/aew/surface/contract.py (work_show with explain true), src/aew/surface/run.py (_explain), src/aew/surface/projection.py (dispatch_explain)
   - 'grep: ''ASSURED'' appears in src only at src/aew/engine/dispatch.py:17'
   - docs/implementation/implementation-status.md:391-393 (Partly implemented (M4-A); gating dispatch on ASSURED needs a
     Workflow Contract amendment)
@@ -1946,15 +1945,6 @@ systems:
   as_built:
   - modules:aew.engine.ticket_fields
   - schemas:ticket-field-registry
-  - control-keys:unit:recorded_digests
-  - control-keys:unit:revisions
-  - control-keys:unit:revision_events
-  - control-keys:unit:revision_impact_holds
-  - control-keys:unit:revision_pending
-  - control-keys:unit:revision_refusals
-  - control-keys:unit:ticket_revision
-  - control-keys:unit:hierarchy_baseline
-  - control-keys:unit:coverage_obligations
   touches:
   - src/aew/engine/ticket_fields.py
   - src/aew/schemas/ticket-field-registry.v1.json
@@ -1971,25 +1961,16 @@ systems:
     on_by_default: false
     used_in_default_flow: 'no'
   finish_line: F4 per ADR-0016 and plan v8, slices S1 to S7, built and enabled for a project, with a revision recorded and
-    confirmed in a real run, after HOLD-08's release. Until then the finish line is S1 dormant and safe, and E126, E88 and
-    E87 done on their own rows.
+    confirmed in a real run, after HOLD-08's release. Until then the finish line is S1 dormant and safe; E87 is done on its own row.
   remaining:
-  - slice: 'E88: remove the nine reserved keys from the registry, after checking the coordination-message schema''s required
-      ticket_revision (on its own row)'
-    row: E88
-    estimate: 1 PR (estimate, census)
-  - slice: 'E87: a promotion carries a dropped parent''s obligations (carried_obligations) instead of being refused (on
-      its own row)'
-    row: E87
-    estimate: 1-2 PRs (estimate, census)
   - slice: 'F4 S2a onward: enablement, format raise, records, binding, confirmation, holds'
     row: F4
     estimate: about 15 PRs if released (estimate, census)
   decision: 'decided: frozen until I-5''s revision commands land (BOARD v2 §4), the designer agreeing; E126, E88 and E87
     stay on their own rows (operator, 2026-11-09: "i think thats mostly fine aas liong as teh client cert ahdnling is done", with E123 its condition)'
   recommendation: freeze
-  who: Lead for E88 and E87 (the freeze is decided)
-  reason: 'BOARD v2 §4: freeze; held in HOLD-08, S1 is dormant and safe, and E126 (built) and E88 proceed on their own rows. No
+  who: Lead (the freeze is decided; E87 is done)
+  reason: 'BOARD v2 §4: freeze; held in HOLD-08, S1 is dormant and safe, and E126 and E88 are complete. No
     src path calls S1''s pure functions, and the coordination placeholders refuse revisions safely; RecipientIndependent
     stays unreachable until a ''revision'' scope enters the control schema.'
   evidence:
@@ -1999,14 +1980,12 @@ systems:
   - src/aew/schemas/__init__.py:41 (registry schema registered)
   - src/aew/engine/coordination_ops.py:80,942-944 (CONFIRMER_SCOPE = 'revision', RecipientIndependent); src/aew/schemas/control.schema.json:272-278
     (scope enum has no 'revision')
-  - src/aew/engine/coordination_ops.py:1009-1013 (a revision ref is refused, reason no_ticket_revisions), :1120 (ticket_revision
+  - src/aew/engine/coordination_ops.py:1666 (a revision ref is refused, reason no_ticket_revisions), :1773 (ticket_revision
     written as None)
   - src/aew/engine/stage_intents.py:527 (TRA-25 waits for F4)
-  - src/aew/schemas/ticket-field-registry.v1.json:71,81,100-105,109 (the nine reserved keys E88 removes)
-  - src/aew/engine/hierarchy_ops.py:54,667 (PROMOTION and the promotion check E87 changes)
+  - src/aew/engine/hierarchy_ops.py:58,172,827-828 (PROMOTION, and the carry E87 built); src/aew/engine/hierarchy.py:111 (ancestor_obligations)
   - src/aew/engine/scope_ops.py effective_meta, the one accessor for a Ticket's effective scope (E126, built)
-  - 'docs/implementation/future-work.yaml (row HOLD-08, at c11a61ea) (HOLD-08: F4, F5), :1111 (E87), :1122 (E88), :1490
-    (E126, on the Now list)'
+  - 'docs/implementation/future-work.yaml (row HOLD-08, at c11a61ea) (HOLD-08: F4, F5), rows E87 (closed), E88 (closed), and E126'
 - id: SYS-19
   name: Validation evidence completeness (artifact digests, coverage disclosure, readiness, remote provider)
   purpose: Make a validation record say exactly what was evaluated and what it did not check, and name setup problems before
@@ -2380,11 +2359,6 @@ systems:
     checks the absolute `skills` path and a colliding id; exercised in a real Lead run. AEW-declared MCP servers are not
     in the Lead''s alpha.'
   remaining:
-  - slice: 'E136: what its four batches left: the two security skills on `security_reviewer` (the designer''s fit, designer-decisions-2026-11-04-skills-by-fit.md
-      section 4, judged in the pull request that builds it) once the operator has updated their drafts; and `researcher`''s
-      one foundational skill, once the source-research skill is written (E396)'
-    row: E136
-    estimate: 1 or 2 batched PRs after the operator's answers (estimate)
   - slice: 'the Lead''s skills (E161), built: the `lead` list and its skills, delegation-handoffs among them, the
       per-mode rules, a copy in a folder of each start''s own, the Lead''s text and the exposed skills in its record.
       Left: the operator''s live checks, tests/live/test_lead_skills_live.py on Windows (the absolute `skills` path, a
@@ -2403,17 +2377,16 @@ systems:
     E136's first batch adds two optional ones, E161 the Lead's three, E136's second batch two more and its third `technical-writing`,
     with the `technical_writer` card that requests it (E167); what ships is what the manifest lists. The system stays
     staged for the rest of the rollout. E136's fourth batch adds `empirical-evaluation` and `ci-evidence-triage`, the
-    second also on the Lead's list. Of E136's skills, the two security ones wait on the operator's update of their
-    drafts and `frontend-design` waits for its own card (E395). Every card but `researcher` requests one foundational skill
-    (the operator, 2026-11-26, a ruling for every role card; its cost is reported for each card and is no longer a precondition); `researcher` waits for a skill to be written (E396), and `engineer` and `plan_assessor`
-    hold interim ones (E397, E398). Also
+    second also on the Lead's list. E136's final delivery adds both optional security skills to `security_reviewer`.
+    Every installed card requests one foundational skill, including the dedicated `source-research`, `general-implementation`
+    and `plan-review` (E396, E397, E398). E395 tracks the Frontend Engineer proposal and its designer sign-off. Also
     E135's evaluation runner is built (eval/skill_eval, on SYS-01's instrument); its qualification
     is a release gate on E135's row, outside the finish line. The Lead's skills (E161) are built and wait on the operator's
     live checks.
   evidence:
   - src/aew/roles/cards/code_reviewer.yaml:16, security_reviewer.yaml:14, c_reviewer.yaml:11, c_engineer.yaml:13, python_engineer.yaml:12,
-    verifier.yaml:11 cards request skills, as technical_writer.yaml does (`technical-writing`); from E136's fourth batch
-    every built-in card but `researcher` requests exactly one
+    verifier.yaml:11 cards request skills, as technical_writer.yaml does (`technical-writing`); after E396–E398
+    every built-in card requests exactly one
   - 'src/aew/skills/__init__.py:1-25 the skills AEW''s install ships (E127): a hash manifest, plan() and deliver(); src/aew/skills/manifest.json
     lists what ships, each labelled unevaluated (acceptance-verification, adversarial-review, c-development, python-development,
     E142''s c-review and security-review, E136''s codebase-investigation, debugging-root-cause-analysis, test-design,
@@ -2643,12 +2616,13 @@ systems:
     it running. Only E123 is live work, the gate before a provider that requires a client certificate; BOARD v2 §4 freezes
     the rest (gateway, usage convergence, routing policy, reference profiles) in HOLD-20.'
   evidence:
-  - src/aew/harness/containment/relay.py:1-23 (credential swap for a sentinel, one fixed upstream; a host-local upstream
+  - src/aew/harness/containment/relay.py:1-83 (credential swap for a sentinel, one fixed upstream; a host-local upstream
     such as F18.8's gateway is allowed)
-  - 'src/aew/harness/containment/relay.py:449-454 (_tls_context: ssl.create_default_context() with a TLS 1.2 floor and no
-    load_cert_chain); a grep of src/ for load_cert_chain, client_cert, certfile, keyfile and mTLS finds nothing'
-  - 'src/aew/schemas/execution.schema.json: no certificate, key or CA field (a case-insensitive grep for ''cert'' and ''tls''
-    finds none)'
+  - 'src/aew/harness/containment/relay.py:1570-1575 (_tls_context: ssl.create_default_context() with a TLS 1.2 floor, for
+    a provider with no client certificate); the client certificate is E123''s, SYS-47: src/aew/harness/containment/client_cert.py:185-196
+    (context: load_cert_chain from the policy''s files). The gateway itself is not built: no other load_cert_chain in src/'
+  - 'src/aew/schemas/execution.schema.json:73 (client_certs, E123''s, SYS-47): the gateway, usage convergence and routing
+    policy have no field of their own'
   - src/aew/harness/containment/__init__.py:70-78 (containment mode is 'required' unless the policy says otherwise where
     containment is supported; Windows runs allow_weaker)
   - 'src/aew/harness/containment/netns.py:82-87 (network mode defaults to proxy_only on Linux, the relay''s route; Windows:
@@ -3787,14 +3761,17 @@ systems:
   - designer-decisions-2026-11-06-lead-small-changes-and-reports-v2.md
   register:
   - E157
-  as_built: []
+  as_built:
+  - tools:report_write
+  - cli-commands:report show
+  - modules:aew.engine.reports
+  - schemas:report
   touches:
   - src/aew/surface/contract.py
   - src/aew/surface/run.py
   - src/aew/engine/resume_ops.py
   - src/aew/engine/guide.py
   - src/aew/cli/commands.py
-  - src/aew/dashboard/**
   - docs/implementation/surface-map.yaml
   touches_new:
   - src/aew/engine/reports.py
@@ -3803,39 +3780,29 @@ systems:
   depends_on:
   - SYS-06
   state:
-    board_state: designed_only
-    built: 'no'
-    wired: []
-    on_by_default: false
+    board_state: awaiting_signoff
+    built: 'yes'
+    wired:
+    - tool:report_write
+    - cli:report show
+    on_by_default: true
     used_in_default_flow: 'no'
-  finish_line: A `report_write` tool on the Lead's MCP server, carried out by AEW as `checkpoint` is, writing a report record
-    kind held outside evidence (refused by every evidence, plan and gate resolver, kept out of worker packs and derived
-    knowledge, each pinned by a test), with a size bound per report and a count bound per session stated in the code, listed
-    by id and title only in `resume` and the Lead's projection, its body shown on an explicit read with control sequences
-    escaped (terminal) and no raw HTML or remote fetches (site), labelled a Lead-authored, unreviewed report and not evidence;
-    the Lead's text says when to write one; exercised in a real Lead run.
-  remaining:
-  - slice: 'report_write: the tool, the report record kind and its store, the resolver refusals and pack exclusion, the
-      size and count bounds, the show command and the site view, the label, and the Lead''s text (small-changes design §4;
-      first in the alpha list, §7 item 5)'
-    row: E157
-    estimate: 1 PR (estimate; the designer's reading, small-changes design §6)
-  decision: 'decided: waits until the limit''s count is under N = 12; build slots go to finishing, switching on and testing
-    whole features first (operator, 2026-11-06, relayed by the Lead; design workspace record 2026-11-06-operator-board-decisions-concurrency-steering-maps-knowledge.md,
-    pointer on item 4)'
+  finish_line: In a real Lead session, ask the Lead to use `report_write` for a short explanation. Follow the returned
+    `aew report show <id>` command, check the body and provenance label, then confirm that `resume` lists the id and title.
+  remaining: []
+  decision: 'decided: ship the backend and reusable plain-text read in E157. The dashboard route, C0 approval, UI and
+    browser verification belong to the separate frontend build (operator, 2026-11-26).'
   recommendation: finish
   who: Lead
-  reason: Adopted 2026-11-06 (2026-11-06-operator-Lead-leeway-Lead-change-planner-and-tooling.md item 4) and placed in the
-    alpha after the first-use list (item 8); first in the designer's alpha order (consult design, Placement); the register
-    row is the Lead's to file (the designer's reading, workspace record, 'How it is applied').
+  reason: The typed operation records an immutable report in one transaction under the existing Lead credential. Reports
+    have their own bounded store and explicit reads. The Lead receives the id and title in its summaries. The operator
+    retains the live Lead and CLI sign-off.
   evidence:
   - designer-decisions-2026-11-06-lead-small-changes-and-reports-v2.md §4 (the design), §6 (cost), §7 item 5 (order)
   - 2026-11-06-operator-Lead-leeway-Lead-change-planner-and-tooling.md items 4 and 8 (adoption and placement)
-  - 'src/aew/surface/contract.py:218-225: `checkpoint` is the one normal-profile mutation, a single engine transaction;
-    no `report_write` tool exists (no match for report_write anywhere in the tree at c11a61ea)'
-  - 'src/aew/surface/contract.py:153-154: NOTE_MAX = 8000, the handoff-text bound whose reasons the report''s size bound
-    is to follow'
-  - 'src/aew/harness/opencode/projection.py:217: the Lead''s rules deny `edit`, which report_write leaves unchanged'
+  - src/aew/engine/reports.py (bounded store, provenance and snapshot-scoped plain-text accessor)
+  - tests/unit/test_report_write.py (bounds, record identity, resolver and pack isolation, explicit read)
+  - tests/integration/test_lead_mcp.py (the broker session writes a report and the returned CLI command reads it)
 - id: SYS-41
   name: Lead consult (spawn a non-mutating agent for the Lead's own question)
   purpose: Let the Lead spawn a read-only agent (investigator, researcher, planner, later branch_reviewer) for its own question
@@ -3853,7 +3820,8 @@ systems:
   - E158
   - E164
   - E165
-  as_built: []
+  as_built:
+  - modules:aew.engine.consult_ops
   touches:
   - src/aew/surface/contract.py
   - src/aew/surface/run.py
@@ -3873,25 +3841,21 @@ systems:
   - SYS-06
   - SYS-40
   state:
-    board_state: designed_only
-    built: 'no'
+    board_state: partly_built
+    built: partly
     wired: []
     on_by_default: false
     used_in_default_flow: 'no'
   finish_line: 'A `consult` tool that in one call creates a class 0 non-mutating Ticket with `mode: consult`, writes and
     accepts its plan of record, dispatches the card with the question and paths, and returns the Ticket and run ids; a consult
     gate path in the gates policy whose default is `[execute_record]` only (no plan assessment, review or verification);
-    the next Lead-credentialed call ingests ended consults; the wake carries engine-set fields only and the body comes through
-    `consult_show`; `consumes` and other units'' obligations refuse a consult''s record; steps and deadline always set (profile,
+    the Lead''s explicit read, `consult_show`, returns the body framed as data, ingests it and completes the consult where the
+    guard allows (A-58 CL-R03); the wake carries engine-set fields only; `consumes` and other units'' obligations refuse a consult''s record; steps and deadline always set (profile,
     else the consult policy''s `max_steps` and `deadline_s`, defaults sourced from measured runs); Lead pins limited to
     execution-policy profiles plus an operator-owned `allowed_models` list, empty by default, with `aew policy model allow`
     and a profile add as operator-decided commands; an operator-requested review is dispatched and attached; exercised in
     a real Lead run.'
   remaining:
-  - slice: consult mode, its gate path, the tool, `consult_show` with the ingest, and the wake (consult design, Placement, PR 1;
-      A-58 CL-R03)
-    row: E158
-    estimate: '1 PR (estimate; the designer''s reading, consult design Placement: 2 PRs in all)'
   - slice: the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement,
       PR 2)
     row: E158
@@ -4082,9 +4046,6 @@ systems:
       the waiver refusal, and the operator's dismissal
     row: E160
     estimate: about 1 PR (estimate; same source)
-  - slice: the Lead's staffing text (one passage beside E127's staffing line) and engine enforcement of `requires_distinct_invocation_from`
-    row: E160
-    estimate: about 1 PR (estimate; same source)
   decision: 'decided: waits until the limit''s count is under N = 12; build slots go to finishing, switching on and testing
     whole features first (operator, 2026-11-06, relayed by the Lead; design workspace record 2026-11-06-operator-board-decisions-concurrency-steering-maps-knowledge.md,
     pointer on item 4)'
@@ -4099,6 +4060,9 @@ systems:
   - 2026-11-06-operator-Lead-leeway-Lead-change-planner-and-tooling.md items 5 and 8
   - 'E160 slice 1: the `plan_assessment` kind, its schema and the revision binding (`aew.knowledge.evidence`);
     a plan assessor dispatched with `aew plan assess` (E160 slice 2a) submits one, and no gate reads it yet'
+  - 'E160 slice 4: the staffing section says when to staff a planner and how its proposal becomes the plan
+    (`guide.planner_text`), and the engine refuses a submission by a run its role names in
+    `requires_distinct_invocation_from` (`EvidenceCommands._require_distinct_invocation`)'
   - 'src/aew/roles/archetypes/reviewer.yaml:30: `requires_distinct_invocation_from` is card data; no Python module in src/
     or tests/ reads it'
   - 'src/aew/knowledge/manifest.py:29-39: no class path carries a plan assessment gate'
@@ -4138,9 +4102,23 @@ systems:
   - src/aew/cli/history_commands.py
   - src/aew/dashboard/**
   - docs/implementation/surface-map.yaml
-  touches_new:
+  - src/aew/workspace/git.py
+  - src/aew/workspace/worktrees.py
+  - src/aew/engine/assurance_ops.py
+  - src/aew/engine/dispatch.py
+  - src/aew/engine/dependencies.py
+  - src/aew/engine/context_ops.py
+  - src/aew/engine/role_ops.py
+  - src/aew/engine/work_ops.py
+  - src/aew/knowledge/context.py
+  - src/aew/surface/contract.py
+  - src/aew/surface/availability.py
+  - src/aew/schemas/ticket-field-registry.v1.json
   - src/aew/roles/cards/branch_reviewer.yaml
+  - src/aew/engine/ref_review.py
   - tests/unit/test_ref_review.py
+  - tests/integration/test_ref_review_flow.py
+  touches_new: []
   depends_on:
   - SYS-22
   state:
@@ -4157,13 +4135,16 @@ systems:
     with a document the operator reads.
   remaining:
   - slice: 'the site''s half of the raw-body read (skills design (c)); the CLI half is built, `aew record body` with its
-      surface-map entry (E170''s note of 2026-11-26)'
+      surface-map entry, for a work unit''s record, an evidence record, a plan revision and a decision record (E170''s
+      notes of 2026-11-26 and 2026-11-27)'
     row: E170
     estimate: 1 small PR, the web developer's (estimate; the designer's reading, skills design (e))
-  - slice: 'a review of a named ref: ref pinning and merge-base at dispatch, the `ref_review` kind and its freshness, the
-      archetype''s new kind, the `branch_reviewer` card and its skill-fit check (skills design (d))'
+  - slice: 'a review of a named ref, its Lead-facing read side: `work show`, `status` and `resume` say the ref has moved
+      with the redispatch, the dashboard projection gains `review_ref` and the pin, the Lead guide names `branch_reviewer`
+      (skills design (d)); the pin, the `ref_review` kind, its freshness and the card are built (E168 PR 1, its note of
+      2026-11-27)'
     row: E168
-    estimate: 1-2 PRs (estimate; the designer's reading, skills design (e))
+    estimate: 1 PR (estimate; E168's plan, PR 2)
   decision: 'decided: it holds a slot while it is worked toward testing and sign-off (the operator, 2026-11-26, on its
     move to partly_built: "Sure thats fine as long as its being actively worked towards being ready to be tested and signed
     off on and not just partially built and left in that state."). Before that it waited until the limit''s count was
@@ -4304,10 +4285,10 @@ systems:
     through as the upstream sent it; how OpenCode backs off on it is not measured (E123''s note of 2026-11-09). Split from
     the frozen gateway (SYS-25) so the freeze does not stop it.'
   evidence:
-  - 'src/aew/harness/containment/client_cert.py:49-50 (the policy field containment.network.client_certs and its cert,
-    key and ca files), :184 (context: the relay''s TLS context presents the certificate)'
-  - 'src/aew/schemas/execution.schema.json:65 (client_certs, legality_affecting)'
-  - 'src/aew/harness/containment/relay.py:487-499 (a handshake failure answers 502 client_cert_required or client_cert_refused,
+  - 'src/aew/harness/containment/client_cert.py:50-51 (the policy field containment.network.client_certs and its cert,
+    key and ca files), :185-196 (context: the relay''s TLS context presents the certificate)'
+  - 'src/aew/schemas/execution.schema.json:73 (client_certs, legality_affecting)'
+  - 'src/aew/harness/containment/relay.py:1586-1609 (a handshake failure answers 502 client_cert_required or client_cert_refused,
     naming the policy field)'
   - 'src/aew/engine/workspace_ops.py:225-227 (a launch with no relay refuses the provider, client_cert.NO_RELAY); src/aew/engine/readiness.py:65-67
     (aew doctor''s client-cert row)'
@@ -4540,7 +4521,9 @@ systems:
   - E163
   as_built:
   - modules:aew.maps.query
+  - modules:aew.maps.reads
   - cli-commands:map search
+  - tools:map
   touches:
   - src/aew/maps/query.py
   - src/aew/harness/supervisor.py
@@ -4581,10 +4564,10 @@ systems:
     estimate: 1-2 PRs (estimate, census)
   - slice: 'F15.8''s map reads, unfrozen by the operator after E293 (2026-11-25: "unfreeze 15.8 after E293"): the shared
       query module, `aew map search` and the worker bridge rows map.show and map.search are built (the mapping series''
-      PR A); the Lead''s typed map tool (PR A2) and outline, symbol, callers and callees over F22.4''s facts (PR C)
-      remain'
+      PR A), and so is the Lead''s typed map tool under maps.reads (PR A2); outline, symbol, callers and callees over
+      F22.4''s facts (PR C) remain'
     row: F15.8
-    estimate: 2 PRs (the mapping series' plan, revision 2)
+    estimate: 1 PR (the mapping series' plan, revision 2)
   - slice: 'FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md):
       F15.8''s other items: evidence.show, check.suggest, tools.presentation and the in-sandbox aew-run server'
     row: F15.8
@@ -4632,6 +4615,9 @@ systems:
   evidence:
   - 'src/aew/maps/query.py: the shared map query module; src/aew/harness/bridge.py MAP_OPERATIONS: map.show and map.search;
     src/aew/policy/execution.py maps.reads, written structural by `aew init`'
+  - 'src/aew/surface/contract.py: the Lead''s typed `map` row behind the maps.reads switch (PR A2), its schema from
+    MAP_OPERATIONS and src/aew/maps/reads.py; src/aew/surface/run.py `_map` answers through aew.maps.query at
+    service.read_context, the context `aew map search` reads at'
   - 'src/aew/harness/bridge.py:12,52-56: the worker side is three bridge operations (whoami, check.run, submit) reached
     through the aew CLI, not MCP tools'
   - 'src/aew/surface/__init__.py:14: SERVER_NAME = "aew-lead"; aew-run and aew-knowledge appear only in this comment (grep
@@ -4713,8 +4699,8 @@ systems:
   - src/aew/errors.py
   depends_on: []
   state:
-    board_state: partly_built
-    built: partly
+    board_state: awaiting_signoff
+    built: 'yes'
     wired: []
     on_by_default: true
     used_in_default_flow: partly
@@ -4723,24 +4709,23 @@ systems:
     "Yup. ill have it removed outright"); open stage intents migrated; the amendments the designer''s ruling of 2026-11-10 lists landed with it; and an unrelated commit never
     staling a Lead mutation, checked at every class A admission boundary and through four direct writers, and exercised
     in a real run.'
-  remaining:
-  - slice: 'The switch-on: bindings required, the project-wide compare dropped, `expect_rev` removed outright, stage intents migrated,
-      and the amendments'
-    row: E329
-    estimate: 1 PR (the designer's ruling of 2026-11-10)
+  remaining: []
   decision: 'decided: finish, so that `expect_rev` goes away entirely (the operator, 2026-11-25: "my goal was expect rev
     goes away entirely. Aew knows what revision is taking place and expect rev doesnt really save us from anything")'
   recommendation: finish
-  who: Lead
+  who: operator (the real run, then the sign-off)
   reason: 'The designer''s decision of 2026-11-10 (design workspace ab975c1), decided by the operator the same day ("Yes,
     all three"), split the replacement into four PRs and seat resume. The specs and guards (E326), the class C bindings
     (E327), the class B bindings with CHANGED_SINCE_READ (E328) and seat resume (E330) are built, all optional beside the
-    project-wide check, which stays in force until the switch-on (E329). Recorded on the board when the operator placed
-    E329 on 2026-11-25; it was partly built and unrecorded before.'
+    project-wide check until the switch-on (E329). Recorded on the board when the operator placed E329 on 2026-11-25;
+    it was partly built and unrecorded before. The switch-on has merged and E329 closed on 2026-11-27 on the vertical
+    re-measure (evidence: the burn-down''s C4). What is left is the finish line''s real run, the operator''s check before
+    the sign-off.'
   evidence:
   - 'src/aew/engine/primitives.py CONTROL_OP_SPECS: a revision class and binding for each checked control operation'
   - 'src/aew/errors.py ChangedSinceRead: code CHANGED_SINCE_READ, the class B and C refusal'
   - 'src/aew/engine/approval.py and src/aew/engine/stage_intents.py: required scoped bindings and refusal before an intent opens'
   - 'tests/integration/test_scoped_binding_cutover.py: class A admission, direct writers and historical stage migration'
+  - 'docs/implementation/v01-burn-down.md: the re-measure at 8c85f377, revision_args and stale_retries 0 in all 8 cases (C4)'
   - 'docs/implementation/adr/0005-authority-credentials-operator.md: the E329 scoped-binding and E330 seat-resume amendments'
-  - 'docs/implementation/future-work.yaml (rows E326, E327, E328, E330): closed; E329 open'
+  - 'docs/implementation/future-work.yaml (rows E326 to E330): closed'

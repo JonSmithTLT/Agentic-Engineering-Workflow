@@ -50,12 +50,20 @@ TABLE = {key: kind for key, (kind, _why) in process_kind.ENTRY_POINTS.items()}
 CTX = reference_render.context()
 
 
+# Built on first use, not at import: collecting this module, as a `-k` or another file's run does,
+# parses nothing. The program is the render's own, shared through the context.
+def tree_program():
+    return F.program_of(CTX)
+
+
+@functools.cache
+def writer_analysis():
+    program = tree_program()
+    return W.analyse(program, frozenset(W.TOP_LEVEL), R.roots_of(CTX, set(TABLE)), TABLE, R.cli_of(CTX, program))
+
+
 def program(ctx=CTX):
     return F.Program.of({n: (s.tree, s.is_package) for n, s in ctx.sources().items() if s.tree is not None})
-
-
-PROGRAM = F.program_of(CTX)
-ANALYSIS = W.analyse(PROGRAM, frozenset(W.TOP_LEVEL), R.roots_of(CTX, set(TABLE)), TABLE, R.cli_of(CTX, PROGRAM))
 
 
 # ----------------------------------------------------------------------------------------- the two readers agree
@@ -64,7 +72,7 @@ def test_the_two_readers_find_the_same_write_primitive_calls_in_every_module():
     """Per module and per primitive, not destinations: the AST reading identifies a call by where its callee was
     imported from and the token reading by its spelling, so a tree that called a primitive through an import alias
     would show here (the planted alias is the AST's alone, in the unit module)."""
-    ast_counts = W.primitive_counts(PROGRAM)
+    ast_counts = W.primitive_counts(tree_program())
     disagree = {}
     for name, src in CTX.sources().items():
         if dict(ast_counts[name]) != dict(T.sites(src.text)):
@@ -76,7 +84,7 @@ def test_the_two_readers_find_the_same_write_primitive_calls_in_every_module():
 # --------------------------------------------------------------------------------------------- the declared set
 
 def test_the_declared_top_level_set_is_the_first_entry_of_the_writes_the_reading_places_and_nothing_more():
-    derived = W.derived_top_level(ANALYSIS.sites)
+    derived = W.derived_top_level(writer_analysis().sites)
     assert set(W.TOP_LEVEL) == derived, (
         f"declare {sorted(derived - set(W.TOP_LEVEL))}, or drop {sorted(set(W.TOP_LEVEL) - derived)}, in TOP_LEVEL")
     assert list(W.TOP_LEVEL) == sorted(W.TOP_LEVEL)
@@ -160,11 +168,11 @@ def test_a_name_spelled_aew_root_is_the_dot_aew_directory_by_forms_this_test_pin
 def test_the_write_mechanism_the_reading_excludes_is_still_the_mechanism():
     """`aew.util`, the store's `write_file` and its apply step are excluded as writers because they write for others:
     each must exist, and each must make the writes (else the exclusion hides nothing and should go)."""
-    counts = W.primitive_counts(PROGRAM)
+    counts = W.primitive_counts(tree_program())
     for module in sorted(W.MECHANISM_MODULES):
-        assert module in PROGRAM.modules and sum(counts[module].values()) > 0, module
+        assert module in tree_program().modules and sum(counts[module].values()) > 0, module
     for module, qual in sorted(W.MECHANISM_FUNCTIONS):
-        mod = PROGRAM.modules[module]
+        mod = tree_program().modules[module]
         func = mod.funcs[qual]
         # `write_file` picks its primitive in a conditional callee, which neither reader sees as a call: it names them
         names = {mod.aliases.resolve(n) for n in ast.walk(func.node) if isinstance(n, (ast.Name, ast.Attribute))}
@@ -188,9 +196,9 @@ def test_the_store_stages_a_file_in_two_places_and_the_page_says_the_one_that_is
             self.generic_visit(node)
 
     visitor = Stagers()
-    visitor.visit(PROGRAM.modules[W.STORE].tree)
+    visitor.visit(tree_program().modules[W.STORE].tree)
     assert sorted(visitor.where) == ["ControlStore._commit_unprofiled", "Session.write"]
-    sidecar = [w for w in ANALYSIS.writers.get("state/log/{}.events.yaml", [])]
+    sidecar = [w for w in writer_analysis().writers.get("state/log/{}.events.yaml", [])]
     assert sidecar and all(w.module != W.STORE for w in sidecar), "the page says nothing here names what creates it"
     page = W.build(CTX).pages["writers.md"]
     assert "the events sidecar `state/log/{}.events.yaml`" in page and "has no staging site among the writers" in page
@@ -207,8 +215,9 @@ def test_the_roots_the_reach_starts_from_are_the_owners_table_and_nothing_else()
 
 
 def test_every_writer_of_this_tree_names_entry_points_that_are_rows_of_the_table_and_their_kinds():
-    records = W.records_of(ANALYSIS)
-    assert W.record_problems({r.id: r.as_json() for r in records}, TABLE, ANALYSIS.roles, ANALYSIS.undecided) == []
+    records = W.records_of(writer_analysis())
+    analysis = writer_analysis()
+    assert W.record_problems({r.id: r.as_json() for r in records}, TABLE, analysis.roles, analysis.undecided) == []
     named = {k for r in records for w in (r.fact or {}).get("writers", []) for k in w["entry_points"]}
     assert named and named <= set(TABLE)
 
@@ -243,7 +252,7 @@ def function_of(handler: tuple[str, str]) -> tuple[str, str]:
 
 def static_commands() -> dict[tuple[str, ...], set[tuple[str, str]]]:
     out: dict[tuple[str, ...], set[tuple[str, str]]] = {}
-    for r in ANALYSIS.cut.registrations:
+    for r in writer_analysis().cut.registrations:
         for path in r.paths:
             out.setdefault(path, set()).update(function_of(h) for h in r.handlers)
     return out
@@ -260,17 +269,18 @@ def test_the_cut_is_the_real_parsers_own_map_command_for_command():
 
 
 def test_every_registration_of_this_tree_names_a_handler():
-    assert all(r.handlers for r in ANALYSIS.cut.registrations) and len(ANALYSIS.cut.registrations) > 100
+    registrations = writer_analysis().cut.registrations
+    assert all(r.handlers for r in registrations) and len(registrations) > 100
 
 
 def test_each_named_role_gets_the_handlers_of_the_commands_the_owner_gives_it_and_the_worker_role_none():
     """The roles' keys come from `process_kind.cli_entry_point` (asked, not listed): the handlers of the commands whose
     role it names are that role's, and the role the environment selects is no command's."""
-    roles = ANALYSIS.roles
+    roles = writer_analysis().roles
     expected: dict[str, set[tuple[str, str]]] = {}
     for path, handler in runtime_commands().items():
         expected.setdefault(process_kind.cli_entry_point(list(path), {}), set()).add(handler)
-    got = {role: {function_of(h) for h in handlers} for role, handlers in ANALYSIS.cut.handlers.items()}
+    got = {role: {function_of(h) for h in handlers} for role, handlers in writer_analysis().cut.handlers.items()}
     assert got == expected
     assert roles.worker not in got and roles.general in got
     assert roles.named and roles.all == {k for k in TABLE if "." not in k}
@@ -280,16 +290,17 @@ def test_each_named_role_gets_the_handlers_of_the_commands_the_owner_gives_it_an
 def test_the_cli_is_the_one_function_that_declares_the_roles_and_their_reach_starts_there():
     roots = R.roots_of(CTX, set(TABLE))
     assert R.cli_roots_of(CTX) == {("aew.cli.main", "_main")}
-    assert roots[("aew.cli.main", "_main")] == set(ANALYSIS.roles.all)
+    assert roots[("aew.cli.main", "_main")] == set(writer_analysis().roles.all)
 
 
 def test_no_store_write_is_reached_from_a_role_that_may_not_write_the_store():
     """DOC-01's finding, as a check: a store-transaction writer, or a direct writer outside `local/`, that a
     `non_writer` entry point reaches. The page lists what is found; this is the guarantee it reports."""
-    store, local = W.role_reach(ANALYSIS, W.records_of(ANALYSIS))
+    store, local = W.role_reach(writer_analysis(), W.records_of(writer_analysis()))
     non_writers = [k for k, kind in TABLE.items() if kind == W.NON_WRITER]
     assert non_writers and {k: sorted(store[k]) for k in non_writers} == {k: [] for k in non_writers}
-    assert not store[ANALYSIS.roles.worker] and not local[ANALYSIS.roles.worker], "nothing reaches the worker role"
+    worker = writer_analysis().roles.worker
+    assert not store[worker] and not local[worker], "nothing reaches the worker role"
 
 
 def test_the_with_limit_the_page_names_is_still_the_live_case():
@@ -297,14 +308,14 @@ def test_the_with_limit_the_page_names_is_still_the_live_case():
     holds that true: the function takes the lock by `with`, and the records do not list the dashboard
     role. When the reach follows `with`, this fails: update the page text and `WITH_CASE` (or drop the limit)."""
     module, qual, keys = W.WITH_CASE
-    func = PROGRAM.modules[module].funcs[qual]
+    func = tree_program().modules[module].funcs[qual]
     assert any(isinstance(n, ast.With) for n in ast.walk(func.node))
-    records = {r.key: r for r in W.records_of(ANALYSIS)}
+    records = {r.key: r for r in W.records_of(writer_analysis())}
     dashboard = process_kind.cli_entry_point(["dashboard", "serve"], {})
     for key in keys:
         reached = {k for w in (records[key].fact or {})["writers"] for k in w["entry_points"]}
         # the exact set, so a new role is a visible change: the supervisor is the page's per-function over-attribution
-        assert reached == {ANALYSIS.roles.general, "aew.harness.supervisor"}, (key, reached)
+        assert reached == {writer_analysis().roles.general, "aew.harness.supervisor"}, (key, reached)
         assert dashboard not in reached
 
 
@@ -318,9 +329,10 @@ def test_the_directory_the_finding_treats_as_local_is_one_the_project_keeps_out_
 
 def test_the_gate_the_records_name_exists_is_called_by_the_control_lock_and_is_tested_at_run_time():
     module, symbol = W.GATE_SYMBOL
-    assert symbol in PROGRAM.modules[module].funcs
-    lock = PROGRAM.modules["aew.engine.store"].funcs["ControlStore.control_lock"]
-    assert any(PROGRAM.modules["aew.engine.store"].aliases.resolve(c.func) == f"{module}.{symbol}" for c in lock.calls)
+    assert symbol in tree_program().modules[module].funcs
+    lock = tree_program().modules["aew.engine.store"].funcs["ControlStore.control_lock"]
+    aliases = tree_program().modules["aew.engine.store"].aliases
+    assert any(aliases.resolve(c.func) == f"{module}.{symbol}" for c in lock.calls)
     tests = ast.parse((ROOT / "tests" / "integration" / "test_non_writer_reads.py").read_text(encoding="utf-8"))
     assert W.GATE_TEST in {n.name for n in ast.walk(tests) if isinstance(n, ast.FunctionDef)}
 
@@ -332,7 +344,7 @@ KNOWN = {
     ("state/control.yaml", "aew.engine.store", "ControlStore._commit_unprofiled"),
     ("local/wake", "aew.engine.outbox", "bump_wake"),
     ("work/{}/completion.md", "aew.engine.integration_ops", "Integration._finish_publish"),
-    ("work/{}/completion.md", "aew.engine.nonmutating_ops", "NonMutating.work_accept"),
+    ("work/{}/completion.md", "aew.engine.nonmutating_ops", "NonMutating.complete_in"),
     ("local/lead/broker.json", "aew.harness.broker_liveness", "write"),
     ("local/notify/state.json", "aew.harness.notify", "Watcher._write_state"),
     ("state/handoffs/H-{}.md", "aew.engine.lead_ops", "Lead.write_handoff"),
@@ -347,24 +359,24 @@ KNOWN = {
 
 
 def test_the_reading_agrees_with_a_hand_reading_of_the_writers_whose_paths_matter():
-    found = {(t, w.module, w.symbol) for t, ws in ANALYSIS.writers.items() for w in ws}
+    found = {(t, w.module, w.symbol) for t, ws in writer_analysis().writers.items() for w in ws}
     assert KNOWN <= found, sorted(KNOWN - found)
 
 
 def test_the_sites_the_page_lists_as_outside_aew_are_the_outside_records():
     """Each site that the reading follows to a place outside `.aew` is a record (and the page lists the same sites)."""
-    records = {r.key for r in W.records_of(ANALYSIS) if r.key.startswith(f"{W.OUTSIDE_KEY}:")}
-    listed = {f"{W.OUTSIDE_KEY}:{m}:{s}:{p}" for sites in ANALYSIS.outside.values() for m, s, p in sites}
+    records = {r.key for r in W.records_of(writer_analysis()) if r.key.startswith(f"{W.OUTSIDE_KEY}:")}
+    listed = {f"{W.OUTSIDE_KEY}:{m}:{s}:{p}" for sites in writer_analysis().outside.values() for m, s, p in sites}
     assert records == listed and records
-    page = W.page(ANALYSIS, W.records_of(ANALYSIS), W.TOP_LEVEL)
-    assert all(f"`{m}:{s}` ({p})" in page for sites in ANALYSIS.outside.values() for m, s, p in sites)
+    page = W.page(writer_analysis(), W.records_of(writer_analysis()), W.TOP_LEVEL)
+    assert all(f"`{m}:{s}` ({p})" in page for sites in writer_analysis().outside.values() for m, s, p in sites)
 
 
 def test_the_store_transaction_writers_are_exactly_the_session_write_sites():
-    stage = {(s.module, s.symbol) for s in ANALYSIS.sites if s.primitive == "session.write"}
-    placed = {(w.module, w.symbol) for ws in ANALYSIS.writers.values() for w in ws
+    stage = {(s.module, s.symbol) for s in writer_analysis().sites if s.primitive == "session.write"}
+    placed = {(w.module, w.symbol) for ws in writer_analysis().writers.values() for w in ws
               if w.mechanism == W.STORE_TRANSACTION}
-    unplaced = {(m, s) for (m, s, p) in ANALYSIS.unresolved if p == "session.write"}
+    unplaced = {(m, s) for (m, s, p) in writer_analysis().unresolved if p == "session.write"}
     assert placed | unplaced == stage and stage
 
 

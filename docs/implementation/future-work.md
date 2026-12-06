@@ -52,15 +52,15 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 18 | closed: E127 | Delivering the first four skills, labelled unevaluated, and `optional_skills` on the card, closed by #342 |
 | 19 | closed: E130 | What the Lead is told points at its typed tools and cannot go stale, closed by #331 |
 | 20 | closed: E139 | Worker packs made true, each finding with a guard, closed by #333 (its review's follow-ons are E198) |
-| 21 | E140 | Enforcing the discovery layer's O-CMD and O-SECRET, in three PRs: the tooling merged as #332, the rules as #335, and the flip as #502 (O-SECRET) and #555 (O-CMD); what is left is the first runs on the flipped base |
+| 21 | closed: E140 | Enforcing the discovery layer's O-CMD and O-SECRET, closed by #332, #335, #502 and #555, with the nightly and #562's run on the flipped base |
 | 22 | closed: E143 | The relay route's model-family check and its follow-on (one allowlist function, row 1's list and the check on the status line), closed by #338 and #339 |
 | 23 | closed: E142 | Serving `security-review` and `c-review`, after E127, closed by #457 |
-| 24 | E136 | Serving the other eleven skills, batched, after E142 (unfrozen by the operator, 2026-11-11) |
+| 24 | closed: E136 | Serving the other eleven skills, batched, after E142, closed by #557, #574, #611, #619 and #643 |
 | 25 | closed: E137 | A publish that stops stale after its first commit, and the stranded stages like it, closed by #437 |
 | 26 | closed: E156 | Refuse a launch with no provider key, close the Lead's OpenCode provider, and Lead permission tightening, closed by #340 |
-| 27 | E157 | `report_write`: the Lead writes a report itself, kept apart from evidence |
+| 27 | closed: E157 | `report_write`, its separate store and explicit CLI read. The dashboard goes to the frontend build |
 | 28 | E158 | The consult: the Lead spawns a read-only card on a question in one call, in two PRs |
-| 29 | E164, E165 | The models the Lead may pin: the operator's allow command, and `--model` held to profiles plus the allow-list, always bounded |
+| 29 | E164, E165 | The models the Lead may pin: the operator's allow command, and `--model` held to profiles plus the allow-list, always bounded (E164 held: it waits for I-6's settings door, 2026-11-30) |
 | 30 | E159, E166 | The Lead change, with the light review, requested gates and `review_triggers` levels, and first configuration proposing those levels and keyed profiles |
 | 31 | E160 | The plan assessment gate and the `plan_assessor` card, with planner staffing in the Lead's text |
 | 32 | E161 | The Lead's skills, after E127 |
@@ -68,12 +68,12 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 34 | closed: E167 | The `technical_writer` card, and `technical-writing` on `code_reviewer`, with E136's batches, closed by #611 |
 | 35 | E170 | A command that prints a record's text as written |
 | 36 | E168 | A review of any branch or ref, with `branch_reviewer` |
-| 37 | E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept |
+| 37 | closed: E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept, closed by #700 |
 | 38 | closed: E171 | The tool-consent prompt, CAP-1's follow-on, with `aew capability fetch`, closed by #343 |
 | 39 | closed: E182 | The systems generator: `systems.yaml` and its check (PR 1), then the rendered board (PR 2), then state read from the code with the N = 12 check (PR 3), closed by #346, #415, #421 and #430 |
 | 40 | E175 | Lead-worker messaging, placed by the operator (2026-11-10): MS3 (E131, closed by #422), MS4+MS6, MS5, then MS5b with default-on |
 | 41 | E363 | The test suite's duplication down to what is required or beneficial, with the module heap guard (the operator, 2026-11-24) |
-| 42 | E329 | The revision check's switch-on: `expect_rev` goes away entirely (the operator, 2026-11-25) |
+| 42 | closed: E329 | The revision check's switch-on: `expect_rev` goes away entirely (the operator, 2026-11-25), closed by #596 and the vertical re-measure at `8c85f377` |
 | 43 | closed: E366 | The plan assessor's pack fitted to its scope, with a pack-truth test (the operator, 2026-11-25), closed by #594 |
 | 44 | E367 | The Lead's system text and tool list rewritten, with a truth test, after the guide's core plus pointers |
 | 45 | E368 | Worker packs as a core plus pointers, after E367 |
@@ -84,6 +84,10 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 **In the alpha, not a condition of first use** (the operator, 2026-11-06, a new category): they follow the first-use list and never hold it. In this order: `report_write` (item 27), the consult (item 28, with the model pins of item 29 beside its second PR), the Lead change (item 30), the plan assessment gate (item 31), then the Lead's skills after E127 (item 32). Items 33 to 35 are the Lead's placements in the same category, after those, and item 36 is the designer's, last, after first use. The six designs of 2026-11-06 among them (`report_write`, the consult, the Lead change, the plan assessment gate, the Lead's skills, and branch review with document work, last, after first use) are new systems, so each starts only under the limit on half-built work.
 
 **The limit on half-built work** (the operator, 2026-11-06): N = 12. A system counts when it is partly built, built but off, built but not wired, or staged, and its recommendation is finish or switch on (the designer's ruling of 2026-11-10). Systems marked keep, cut or freeze don't count, since no work is owed on them. `tools/systems.py` computes the count and `systems.py check` enforces it. No new system starts while the count is above N, or would be with it added, unless an allowance in the operator's own dated words covers it.
+
+**The feature freeze** (the operator, 2026-11-27): "Well yeah I can mostly agree with that we can freeze new features after we get everything in thr queue clear. Then we can work on a plan for cleanup, optimization, efficiency, etc. Makes sense?" *The coordinator's reading of the operator's words, not a quote:* the queue is the set of pull requests in flight when they said it: #658 (E87), #660 (E101), #661 (E168's first PR) and #662 (E185), all merged by `129bbaf4` on 2026-11-28, when the freeze began. #562 and #632 are drafts the operator holds, outside that set. From the freeze, Now items that add features (E168's second PR, E185's follow-ons and the like) wait; fixes, cleanup, efficiency, the runbook and a rehearsal for the personal alpha's gate run (E117), and E188's O-IDS work, which the operator asked to finish ("finish ids", 2026-11-28), continue. The freeze lasts until the operator lifts it; the plan for cleanup, optimization and efficiency comes next.
+
+**The wire's wave 1, an exception to the feature freeze** (the operator, 2026-11-30, design workspace record `2026-11-30-operator-start-wire-wave-1.md`, `b1a43a4`): "start wave 1 now, how are we at 10 i thought after this week we were at like 6?, E181 confirmed". *The designer's reading, recorded with the decision, not a quote:* #632's wave 1 (its PRs W0, A1, F1, F2, B1a, C1a, D1 and E181-R1) starts now under #632's constraint: dormant and additive, each PR with its pin test, and nothing the operator or the Lead uses changes before the UAT. E181's lift (the D-01 production reads, built now in their own lane) is confirmed. On the limit on half-built work, the designer counted 9 of 12 at `3975994f`; wave 1 opens SYS-29, SYS-46 and a system for E181, which takes the count to 12, within the limit, so no allowance is needed while nothing else opens. The rest of the freeze stands.
 
 **The systems generator** (item 39; the operator, 2026-11-06, "Now, PR 1 first"): its PR 1 takes the next free slot after the first-use one-offs in flight, and PRs 2 and 3 follow it. It doesn't delay first use.
 
@@ -757,6 +761,18 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 
 *Later notes: `notes.d/STG-15/`, oldest first (`python tools/register.py show STG-15`).*
 
+### STG-26
+
+**Work:** The host assessor (A-51, AP5): the installed, hash-pinned, independently reviewed suite that runs on a host from the actual identities and records whether its deployed profile meets each adopted row (`AP5-01`, `AP5-R01`). Until a profile has its qualified record, every profile is unmet (`AP5-R02`), so `APPROVE_INTEGRATION` (W09, V01-01 step 7) and `DELEGATE_NEW_WORKER` (step 6, which also waits for the resource-ceilings row) stay held. None is built: the repository holds no assessor, only the `HOST_ASSESSOR` value in the vendored D-01 read schema. Done when a Linux host's deployed profile has a qualified assessment, and V-01's strict cases that reach steps 6 and 7 run on it
+
+**Source (governing):** A-51, the AP5 position (`AP5-01`, `AP5-R01`, `AP5-R02`); the operator's decision of 2026-11-30 (design workspace record `2026-11-30-operator-build-the-host-assessor.md`, `91522c4`): "oh yeah build it this is basically a preflight. doctor is staticvc this would actively go out and test if aew can work in the enviroment yup makes sense"
+
+**Belongs to or gated by:** **Stage.** STG-26; V-01's strict cases that reach V01-01 steps 6 and 7 wait for it, and are not excused (the operator, 2026-11-30). Its own design session comes after the designer's V-01 wire design (the Lead's reading: as a new system, it starts under the limit on half-built work, §1)
+
+**Notes:** Filed by the register PR of 2026-11-30. One row per build stage, and each slice notes on it (designer, D-CS1-12, 2026-10-23). The operator's framing for the design, as the record words it (not a quote): an active preflight that goes out and tests whether AEW can work in the environment, beside `aew doctor`'s static checks. E308 records assessments and does not qualify a host
+
+*Later notes: `notes.d/STG-26/`, oldest first (`python tools/register.py show STG-26`).*
+
 ### HOLD-04
 
 **Work:** The register rows held on the adopted position A-04, the engineering workflow: 1 row still held after the hold match of 2026-11-06, with its old title and source in Notes
@@ -1242,30 +1258,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E86/`, oldest first (`python tools/register.py show E86`).*
 
-### E87
-
-**Work:** A promotion carries a dropped parent's obligations onto the promoted unit (`carried_obligations`) instead of being refused, as F4's plan v8 designs it (sections 3.3, 3.12 and 3.12a, which cover a Story or Epic move too). Since E84 (#274), such a promotion is refused, with the remedies its refusal names
-
-**Source:** The designer's follow-on after E84, from the operator's decision on S12-4's first flags batch (design workspace `fb1fabe`, "a link the Lead needs"); FLAG-12 keeps `carried_obligations` for it under `EW-U05.g` (the second batch, design workspace `ca01a32`)
-
-**When:** **Internal alpha**, beside the trace's flag work (S12-6): FLAG-12 clears when it is built
-
-**Notes:** Filed by the Lead after #274 merged. The plan's design is its starting point, not its authority: F4 is an Unscheduled row again (restored from HOLD-08 by the hold match, 2026-11-06)
-
-*Later notes: `notes.d/E87/`, oldest first (`python tools/register.py show E87`).*
-
-### E88
-
-**Work:** Remove nine reserved keys from `src/aew/schemas/ticket-field-registry.v1.json`'s bookkeeping list, as one change: FLAG-08's seven (`recorded_digests`, `revisions`, `revision_events`, `revision_impact_holds`, `revision_pending`, `revision_refusals`, `ticket_revision`) and FLAG-11's two (`hierarchy_baseline`, `coverage_obligations`). Check first that `coordination-message.schema.json`'s required `ticket_revision` field, which `coordination_ops` writes as null, does not rely on the registry's entry
-
-**Source:** The operator's decisions on S12-4's flags: the first batch with its correction (design workspace `fb1fabe`) and the second batch (`ca01a32`)
-
-**When:** **Internal alpha**, one of the trace's removals (S12-6)
-
-**Notes:** Removing the reserved keys leaves F4, an Unscheduled row since the hold match of 2026-11-06, in place: removing the keys does not remove F4. Its registry, its digest functions, its plan and E19-B stay, and the registry's meta-test (invariant 50) makes each later F4 slice add its key back before writing it
-
-*Later notes: `notes.d/E88/`, oldest first (`python tools/register.py show E88`).*
-
 ### E89
 
 **Work:** Re-point `spec_set` at the published contracts once D-A's first publication lands (FLAG-09). Retiring it instead would need a schema change, since `control.schema.json` requires it, and a read-as for old state
@@ -1626,30 +1618,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E135/`, oldest first (`python tools/register.py show E135`).*
 
-### E136
-
-**Work:** Serve the other eleven candidate skills from AEW's install, unevaluated, alpha only and labelled: `agent-security-review`, `security-control-validation`, `codebase-investigation`, `debugging-root-cause-analysis`, `test-design`, `engineering-planning`, `requirements-clarification`, `empirical-evaluation`, `ci-evidence-triage`, `mechanical-enumeration`, `technical-writing`. Each goes on the cards it fits as `optional_skills`, in explicit re-hash PRs that can be batched as each clears the checks. Fit includes one foundational skill, in `skills:`, for each role whose job has a method, its cost measured since it loads in every run of that card; and `python-development` and `c-development` as `optional_skills` on `code_reviewer`, with the `c_reviewer` card kept as it is
-
-**Source:** The operator, 2026-11-04: "Yes, serve them"; the designer's decisions of 2026-11-04, section 4; the designer's decision of 2026-11-06, the Lead's skills and MCP servers, and documents and branch reviews as work (v2), the Lead's two items
-
-**When:** **Now.** Item 24 of the Now list, after E142. Unfrozen by the operator, 2026-11-11: "yes serve the skills"; about three batched PRs, each with the per-skill public-text check
-
-**Notes:** Filed by the Lead. Fit is the Lead's reading, judged in each PR's review. `frontend-design` and `delegation-handoffs` have no card that can reach them and wait. That these PRs do not gate first use is the designer's reading
-
-*Later notes: `notes.d/E136/`, oldest first (`python tools/register.py show E136`).*
-
-### E140
-
-**Work:** Enforce the discovery layer's O-CMD and O-SECRET, in three PRs: the tooling (stale keys judged on completeness, a readable failure, safe removal, a lowered mode counted as growth), then the rules' precision and the text they fire on, then the flip, after `main` and a nightly show neither rule in new or stale
-
-**Source:** The operator, 2026-11-04: "enforce those two"; a measurement over 22 full-tier runs, where the flip alone turned every PR and `main` red
-
-**When:** **Now.** Item 21 of the Now list. The tooling merged as #332 (`abfa0727`), the rules as #335 (`a16f8a60`), and the flip of both rules is in (O-SECRET on 2026-11-19, O-CMD after its triage). What is left: each pull request open at the flip runs once on the flipped base before it merges, and the first nightly on the flipped base
-
-**Notes:** Filed by the Lead, and already being built. After the merge, each open PR needs a run on the flipped base before it merges. `aew-reviewer` reviews each
-
-*Later notes: `notes.d/E140/`, oldest first (`python tools/register.py show E140`).*
-
 ### E141
 
 **Work:** Follow-ons to E140: which text the discovery layer scans (the worker preamble, role cards, MCP text and `readable.py` are outside it), and a bare command named in a sentence, which `test_printed_commands_parse.py` passes and O-CMD fails
@@ -1664,7 +1632,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E144
 
-**Work:** `explain` with a `work_id`, entrypoint `harness.launch` and no `invocation` answers `-32603` from a `KeyError` at `engine/harness_ops.py:110`. It should be an input error
+**Work:** The explanation route (`work_show` with `explain: true`) answers `-32603` from a `KeyError` at `engine/harness_ops.py:110` when called with a `work_id`, entrypoint `harness.launch` and no `invocation`. It should be an input error
 
 **Source:** Found in the review of #328
 
@@ -1770,30 +1738,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E154/`, oldest first (`python tools/register.py show E154`).*
 
-### E155
-
-**Work:** `docs/guides/quickstart.md`'s hand-driven path tells the operator to give an implementer its credential, while `cli/credentials.py` tells them to keep it out of any agent's reach. Decide which holds, then make both say it
-
-**Source:** Found while making packs true, 2026-11-04
-
-**When:** **Now.** Item 37 of the Now list, carried by E169
-
-**Notes:** Filed by the Lead
-
-*Later notes: `notes.d/E155/`, oldest first (`python tools/register.py show E155`).*
-
-### E157
-
-**Work:** `report_write`: the Lead writes a report (an explanation, a plan, an answer) through a typed tool on AEW's own MCP server, with no gate and no write access added. Reports are their own record kind, outside evidence: AEW assigns the id and path, every evidence, plan and gate resolver refuses one, and they stay out of worker packs, derived knowledge and the Lead's later context (`resume` lists an id and title; the body comes on an explicit read, framed as data). Size and count bounds are stated in the code. The terminal escapes control sequences, and the site renders no raw HTML and fetches nothing remote. Every view labels it Lead-authored, unreviewed and not evidence, and a plan in it is a proposal, never a Ticket's plan
-
-**Source:** The operator's decision of 2026-11-06, more leeway for the Lead (design workspace `9ed0eb2`), item 4; the designer's decision of 2026-11-06, the Lead makes small changes and writes documents itself (v2), §4
-
-**When:** **Now.** Item 27 of the Now list, first in the alpha after the first-use list. A new system, so it starts only under the limit on half-built work, N = 12 (§1)
-
-**Notes:** Filed by the Lead. One PR. A document the operator wants in the repository is a Lead change (E159), not a report
-
-*Later notes: `notes.d/E157/`, oldest first (`python tools/register.py show E157`).*
-
 ### E158
 
 **Work:** The consult: one typed tool, `consult`, spawns a non-mutating card (investigator, researcher, planner, and `branch_reviewer` once built) on a question in one call. AEW creates a non-mutating Ticket with `mode: consult` at class 0, writes and accepts its plan, dispatches, and returns the Ticket and run ids at once. Its own gate path in the gates policy holds no assurance gate (no plan assessment, review or verification); the engine gate `execute_record`, which every non-mutating class carries, stays. The Lead's explicit read, `consult_show`, returns the body framed as data, does the ingest, and completes the consult in that call where the guard allows (A-58 `CL-R03`); the wake carries only fields the engine sets, in both deliveries. A consult's record is refused by `consumes`, proves no other unit's obligation, stays out of packs and derived knowledge, and is cited by any plan that draws on it. Steps and deadline are always bounded, from the profile or the consult policy, with measured defaults whose source is stated in the code; the Lead may ask for less, never more. Two PRs: the mode, gate path, tool, `consult_show` with the ingest, and the wake; then the bounds and allow-list, the isolation tests, `resume`'s list of unread records and the Lead's text
@@ -1868,11 +1812,11 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E164
 
-**Work:** `aew policy model allow <provider/model>`, and a profile add beside it: each is one command at the operator's terminal, refused in a Lead session and attributed through `require_operator_attribution`, that writes and adopts the execution policy's change in one step, with its surface-map entry. With them, `aew policy route <archetype> <provider/model>`: one typed operator action that routes an archetype to a model, reusing or adding that model's profile, and adopts the validated policy through the operator-terminal adopt (E331), with the displayed diff bound to the decision; the model must already be allowed, no restart is needed, and its record is functional, `NOT_ESTABLISHED` under IF13-10. The site's settings editor gets the same lever when the dashboard's settings work reaches the execution policy
+**Work:** `aew policy model allow <provider/model>`, and a profile add beside it: each is one command at the operator's terminal, refused in a Lead session and attributed through `require_operator_attribution`, that writes and adopts the execution policy's change in one step, with its surface-map entry. With them, `aew policy route <archetype> <provider/model>`: one typed operator action that routes an archetype to a model, reusing or adding that model's profile, and adopts the validated policy through the operator-terminal adopt (E331), with the displayed diff bound to the decision; the model must already be allowed, no restart is needed, and its record is functional, `NOT_ESTABLISHED` under IF13-10. The site's settings editor gets the same lever when the dashboard's settings work reaches the execution policy. The one-step write-and-adopt shape is superseded: the operator's ruling of 2026-11-30 delivers these as typed settings through I-6's settings door (notes.d/E164)
 
 **Source:** The operator's decision of 2026-11-06, more leeway for the Lead (design workspace `9ed0eb2`), its pointer on the models the Lead may pin; the designer's decision of 2026-11-06, the Lead's consult (v2), its pointer on adding a model; the operator's answers of 2026-11-10 on the alpha's G3-held steps (design workspace record `2026-11-11-operator-alpha-g3-steps.md`), question 3, which adds the route command and revises the 2026-11-06 STG-14 disposition for the alpha's terminal path
 
-**When:** **Now.** Item 29 of the Now list, beside E158's second PR, for its allow half. Its route half (`aew policy route`) adopts through E331 and comes last in the seat and settings chain (E336, E330, E331, E164)
+**When:** **Now.** Item 29 of the Now list, its placement held: it waits for I-6's settings door (the operator, 2026-11-30; its note of that day). Before that: beside E158's second PR, for its allow half; its route half (`aew policy route`) adopts through E331 and comes last in the seat and settings chain (E336, E330, E331, E164)
 
 **Notes:** Filed by the Lead. Without it, an allow-list that is empty by default only moves friction onto the operator
 
@@ -1913,18 +1857,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 **Notes:** Filed by the Lead. One to two PRs, the designer's reading. The review is retrieved as E170 prints it
 
 *Later notes: `notes.d/E168/`, oldest first (`python tools/register.py show E168`).*
-
-### E169
-
-**Work:** O-SECRET reads one canonical prohibition and stops parsing negation: "Never", one ask verb or two joined by "or", up to three words, the credential, then an ending from a closed list or none, at a sentence start, with code spans opaque and wrapped markdown lines joined. The negation constants and functions go, with their limits and tests, and the ablation and corpus scripts are rewritten; literal and unmasked values get no excuse. The non-ask guards and the safe path stay. The PR counts what the check flags on `main` and rewords each to the form or the safe path, naming any residual. With it, E155: the hand path stays, each role's block reading `AEW_INVOCATION_TOKEN` in the per-session hidden-input form and unsetting it at the end, and `_assignment`'s three placeholder carve-outs go
-
-**Source:** The designer's decision of 2026-11-06, O-SECRET reads one fixed prohibition and stops parsing negation (D2); the operator, 2026-11-06, on #335's review rounds
-
-**When:** **Now.** Item 37 of the Now list, at normal priority behind the chain; #335 and E140's flip, which it follows, have both merged
-
-**Notes:** Filed by the Lead. Best effort over the ask surface, not over English: one full review, then a confirm-only check, and a gap found later is a follow-on. If the rewording costs more than the machinery it replaces, it stops at #335's rules and the designer is told. O-CMD is unchanged. #335's last quick check left notes for it
-
-*Later notes: `notes.d/E169/`, oldest first (`python tools/register.py show E169`).*
 
 ### E170
 
@@ -2034,18 +1966,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E179/`, oldest first (`python tools/register.py show E179`).*
 
-### E185
-
-**Work:** History search for the Lead, on by default: `recall.raw_history_search` defaults on at `aew init`, an existing project is offered it through the shared switch offer, and the Lead reads it through a relayed `aew` command (`RELAYED_READS`, the lock-free committed path), not a typed tool. It serves only what the history store already holds, under its existing redaction, and the refusal inside an invocation stays. Workers' search is part of E253. Done when a new project has it on and the Lead's relayed read returns what the store holds
-
-**Source:** The operator, 2026-11-08: "yes unfreeze for planning and let the lead read history search", and to the designer the same day: "yeas i think knolwedge and the systems we are building once done should become on by default. Otherwise...why are we building them"; A-57's `KP-B1` and `KP-R32`; the operator's decision of 2026-11-06 on the build board's open decisions (design workspace `e8fde77`), item 5
-
-**When:** **Unscheduled**, the first part of E253, the shared switch offer it waited on has merged
-
-**Notes:** Filed by the Lead. Today `aew history search` is behind `recall.raw_history_search`, off by default, and refused inside an invocation, and no MCP tool serves it
-
-*Later notes: `notes.d/E185/`, oldest first (`python tools/register.py show E185`).*
-
 ### E187
 
 **Work:** A context-aware Lead hand-off: once the Lead's per-request context passes a threshold, it hands off to a fresh session with `resume`. The threshold is computed from the provider's declared limit and window and the observed request rate, never a fixed number. Done when a Lead past the computed threshold hands off and the fresh session resumes from the record
@@ -2060,11 +1980,11 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E188
 
-**Work:** The discovery layer's O-WORDS and O-IDS backlog: 70 keys new against the allow-list at `01380632`. Each is reworded, or listed with its reason. Shadow only: neither rule enforces, and the backlog doesn't hold E140's flip. Done when neither rule reports a key that is new against the allow-list
+**Work:** The discovery layer's O-IDS backlog: each key new against the allow-list is reworded, cleared by a product change, or listed with its reason, and then O-IDS is switched on. O-WORDS stays in shadow (report-only) and is E402's. Done when O-IDS reports no key that is new against the allow-list
 
-**Source:** The Lead's count of the shadow rules at `01380632`, 2026-11-06; the operator's decision of 2026-11-06 on the build board's open decisions (design workspace `e8fde77`), item 7
+**Source:** The Lead's count of the shadow rules at `01380632`, 2026-11-06; the operator's decision of 2026-11-06 on the build board's open decisions (design workspace `e8fde77`), item 7; the operator's decision of 2026-11-28, which narrows it to O-IDS and separates O-WORDS (E402)
 
-**When:** **Unscheduled**, after first use: the operator keeps the four rules other than O-CMD and O-SECRET in shadow through first use
+**When:** **Unscheduled**, the Lead places it: the operator lifted the hold through first use for O-IDS on 2026-11-28 ("for now get ids in", "finish ids"), so O-IDS is finished now, inside the feature freeze (§1), and switched to enforce once the triage's pull requests land. O-WORDS keeps the hold, and is E402's
 
 **Notes:** Filed by the Lead
 
@@ -2400,7 +2320,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Source:** Serves the requirements the hold match routes to this row: D-01 0.3.4's 16 reads (`GET /v1/read/assurance/{subject_kind}/{subject_id}`, `GET /v1/read/attachments`, `GET /v1/read/attachments/{attachment_id}`, `GET /v1/read/attention`, `GET /v1/read/capabilities`, `GET /v1/read/coverage`, `GET /v1/read/holds/{hold_id}/recovery`, `GET /v1/read/knowledge`, `GET /v1/read/knowledge/{knowledge_id}/versions/{version_id}`, `GET /v1/read/knowledge/{knowledge_id}/versions/{version_id}/activity`, `GET /v1/read/research/claims/{claim_id}`, `GET /v1/read/resolve`, `GET /v1/read/runs`, `GET /v1/read/work`, `GET /v1/read/work/{work_kind}/{work_id}`, `GET /v1/read/work/{work_kind}/{work_id}/packages`) and `AOI-02.a`, `AOI-02.b`, `AOI-02.c`, `AOI-02.d`, `AOI-03.a`, `AOI-03.b`, `AOI-03.c`, `AOI-03.d`, `AOI-04.a`, `AOI-04.b`, `AOI-04.c`, `AOI-04.d`, `AOI-04.e`, `AOI-04.g`, `AOI-04.h`, `AOI-05.a`, `AOI-05.c`, `AOI-10.a`, `AOI-10.b`, `D01-WR-02`, `D01-WR-03`, `D01-WR-04`, `D01-WR-06`, `D01-WR-07`, `D01-WR-08`, `D01-WR-08.b`, `D01-WR-08.c`, `D01-WR-08.d`, `D01-WR-08.e`, `D01-WR-09`, `D01-WR-10`, `D01-WR-11`, `D01-WR-12`, `D01-WR-13`, `D01-WR-14`, `D01-WR-15`, `D01-WR-18`, `D01-WR-19`, `D01-WR-20`, `D01-WR-21`, `D01-WR-22`, `D01-WR-24`, `D01-WR-25`, `D01-WR-26`, `D01-WR-27`, `D01-WR-28`, `D01-WR-29`, `D01-WR-30`, `O01-16`, `OP-01`, `OP-02`, `OP-04`, `OP-05`, `OP-06`, `OP-07`, `OP-09`, `OP-10`, `OW-01`, `OW-02`, `OW-04`, `OW-05`; position A-12; the operator's decision of 2026-11-06 on the hold match, `2026-11-06-operator-hold-match-batches.md` (design workspace `cffb1ee`), item 4 ("V-01, after I-6"). The A-22 extension's rules routed here, `D01-EXT-01`, `D01-EXT-02`, `D01-EXT-03`, `D01-EXT-04`, `D01-EXT-05`, `D01-EXT-06`, `D01-EXT-07`, `D01-EXT-08`, `D01-EXT-09`, `D01-EXT-10`, `D01-EXT-11`, `D01-EXT-12`, wait for its selection
 
-**When:** **V-01.** After I-6 (STG-14) (operator, 2026-11-06)
+**When:** **V-01.** Built now, in its own lane, as part of the wire's wave 1: its lift from after I-6 (STG-14; operator, 2026-11-06) was confirmed by the operator on 2026-11-30 (§1, the wave 1 exception)
 
 **Notes:** Filed by the hold match as the one new row HOLD-12's match owes; the match's other new-row routes are the designer's row specs to write
 
@@ -2492,7 +2412,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E231
 
-**Work:** The Lead's tool budget, decided before E158's brief: measure the per-request cost of the typed surface against what a shell fallback costs the Lead, then keep, raise, compact (ADR-0017's presentation) or consolidate. `lead-context-pool.yaml` records the approved pool for the contained Lead. TLS-21's offered-tool ceiling stays separate. If E158 needs a name, `explain` folds into `work_show`; E174, E177 and E173 look first at `resolve` choices or a `status` field
+**Work:** The Lead's tool budget, decided before E158's brief: measure the per-request cost of the typed surface against what a shell fallback costs the Lead, then keep, raise, compact (ADR-0017's presentation) or consolidate. `lead-context-pool.yaml` records the approved pool for the contained Lead. TLS-21's offered-tool ceiling stays separate. For E157, `explain` folds into `work_show` (operator, 2026-11-26). E158 needs its own slot decision. E174, E177 and E173 look first at `resolve` choices or a `status` field
 
 **Source:** The Lead's reading of 2026-11-08, for the operator and the designer; the designer's ruling of 2026-11-08
 
@@ -3326,7 +3246,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **When:** **Unscheduled.** After I-6 (STG-14), whose first IF-13 handlers it extends. Whether its design row comes now or after first use is the question the hold match put to the operator for HOLD-17; the batches record of 2026-11-06 does not answer it, so it stays the operator's. New design stops until the first receipt, except what first use surfaces (the operator's decision of 2026-11-02). Placed, not started: under N = 12 it starts only when the limit's count is under 12.
 
-**Notes:** One row for both heads: HOLD-20's route for IF12-07 names the same new row HOLD-17 owes for S01-05 and S01-27. It is A-17's row, with A-18. What it is not: the first handlers stay STG-14's (I-6, A-39, Now item 15): IF-13 recording a successor revision and requesting its transition (I6-04, with IF13-03), the LOWERS_ADOPTED_FLOOR refusal (I6-04.b), EFFECT_CONFIRMED never meaning effective (I6-04.e) and the revocation (I6-08). Qualifying a host's deployed profile from outside the measured lineage (IF13-05, IF13-07, S01-09) is the host assessor's build (A-51, STG-26), which has no register row yet; this row records assessments and does not qualify a host. Likewise S01-02's observed reachability digest needs S01-09's independent completeness basis, which is the host assessor's (A-51, STG-26): this row records that basis and does not produce it. IF13-13 is F31's (HOLD-17, V-01); IF13-18 is E129's, after first use; S01-12 to S01-14 and S01-28 are E97 with E98 (V-01); S01-29 is E123's. IF13-17's last sentence, data migration on its own owner path, is the upgrade path's (A-46, U-01, STG-22; U01-07, U01-R12), whose row the build board's SYS-33 lists as owed. Two further parts of this row from HOLD-17's routes: the 'organization' launch provider's work binding, which HOLD-17's F18.4 merge sends to IF-13's controller while the rest of F18.4 merges into E123 (its provider_access profile) and E35's H-2 (its pin qualification half); and S01-21's profile statuses, which HOLD-17 routes to this row as other work (so S01-21 is not among this row's requirements), while STG-15 keeps the capability status and the D-01 read wire (E181) keeps the site's reads. From the routes and the match: the direct-provider route through the relay already runs with no gateway or organizational certificate (relay.py:1-24), and S01-28's honest meter class is E97 with E98; F18.10's 'existing-host attach only where the gateway path is proven', dropped by the match, is one instance of this row's activation predicate (IF13-04, S01-24), with its gateway HOLD-20's F18.8; F18.6, restored Unscheduled, keeps a shared-principal host as a NOT_ESTABLISHED label (IF13-19) rather than a refusal; the match also routes AEW-FR-34's deployment-profile half here. Neighbours: profile reads exposed on the dashboard follow D-01's projection rules (IF13-16), whose production read wire is the V-01 row after I-6, E181, a neighbour, not this row; the site shows requested and effective here, while a site write comes later on the typed command path after I-6's G3-consented change (the batches record, item 3); E125, the local readiness surface, names setup problems before any Ticket. Filed from its row spec by the row-specs register PR
+**Notes:** One row for both heads: HOLD-20's route for IF12-07 names the same new row HOLD-17 owes for S01-05 and S01-27. It is A-17's row, with A-18. What it is not: the first handlers stay STG-14's (I-6, A-39, Now item 15): IF-13 recording a successor revision and requesting its transition (I6-04, with IF13-03), the LOWERS_ADOPTED_FLOOR refusal (I6-04.b), EFFECT_CONFIRMED never meaning effective (I6-04.e) and the revocation (I6-08). Qualifying a host's deployed profile from outside the measured lineage (IF13-05, IF13-07, S01-09) is the host assessor's build (A-51, STG-26), whose register row is STG-26; this row records assessments and does not qualify a host. Likewise S01-02's observed reachability digest needs S01-09's independent completeness basis, which is the host assessor's (A-51, STG-26): this row records that basis and does not produce it. IF13-13 is F31's (HOLD-17, V-01); IF13-18 is E129's, after first use; S01-12 to S01-14 and S01-28 are E97 with E98 (V-01); S01-29 is E123's. IF13-17's last sentence, data migration on its own owner path, is the upgrade path's (A-46, U-01, STG-22; U01-07, U01-R12), whose row the build board's SYS-33 lists as owed. Two further parts of this row from HOLD-17's routes: the 'organization' launch provider's work binding, which HOLD-17's F18.4 merge sends to IF-13's controller while the rest of F18.4 merges into E123 (its provider_access profile) and E35's H-2 (its pin qualification half); and S01-21's profile statuses, which HOLD-17 routes to this row as other work (so S01-21 is not among this row's requirements), while STG-15 keeps the capability status and the D-01 read wire (E181) keeps the site's reads. From the routes and the match: the direct-provider route through the relay already runs with no gateway or organizational certificate (relay.py:1-24), and S01-28's honest meter class is E97 with E98; F18.10's 'existing-host attach only where the gateway path is proven', dropped by the match, is one instance of this row's activation predicate (IF13-04, S01-24), with its gateway HOLD-20's F18.8; F18.6, restored Unscheduled, keeps a shared-principal host as a NOT_ESTABLISHED label (IF13-19) rather than a refusal; the match also routes AEW-FR-34's deployment-profile half here. Neighbours: profile reads exposed on the dashboard follow D-01's projection rules (IF13-16), whose production read wire is the V-01 row after I-6, E181, a neighbour, not this row; the site shows requested and effective here, while a site write comes later on the typed command path after I-6's G3-consented change (the batches record, item 3); E125, the local readiness surface, names setup problems before any Ticket. Filed from its row spec by the row-specs register PR
 
 *Later notes: `notes.d/E308/`, oldest first (`python tools/register.py show E308`).*
 
@@ -3485,18 +3405,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 **Notes:** Filed by the register PR for A-58
 
 *Later notes: `notes.d/E221/`, oldest first (`python tools/register.py show E221`).*
-
-### E329
-
-**Work:** The revision check's PR 4, the switch-on: every B and C binding becomes required, and a B or C operation without its binding is refused, with a test for each; the project-wide compare is dropped at every site, `lead_txn`, `message.record_lead`, takeover, handoff accept and `Session.commit`'s re-check; `expect_rev` is removed outright (the operator, 2026-11-25); open stage intents are migrated and the stage and loop retries simplified. The amendments the ruling lists (the specification's WC §5 and KC lines, ADR-0001, ADR-0004, ADR-0005, ADR-0009, ADR-0017, the typed Lead surface, crawl-walk-run, bounded recovery and the guides) land in the same PR. Tests cover the admission boundary for every A entry and exercise four direct writers through their own handlers. The vertical's `revision_args` and `stale_retries` are 0. The revision stays as the commit order, the log key, the history cursor, the dashboard's cursors and ETag, and a stamp on records
-
-**Source:** The designer's decision of 2026-11-10 replacing the project-wide revision check (design workspace `ab975c1`), parts 2, 4 and 5; the operator's yes of 2026-11-10 to dropping the project-wide check (decision 1): "Yes, all three"
-
-**When:** **Now** (the operator, 2026-11-25: "my goal was expect rev goes away entirely. Aew knows what revision is taking place and expect rev doesnt really save us from anything"). The last of the revision check's chain: E326, E327, E328 and E330, which it follows, are closed
-
-**Notes:** Filed by the register PR of 2026-11-10. What the operator accepted with it: an A operation that is legal but rests on an old reading of unrelated state can commit; the generation still stops a stale Lead
-
-*Later notes: `notes.d/E329/`, oldest first (`python tools/register.py show E329`).*
 
 ### E331
 
@@ -3894,42 +3802,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E395/`, oldest first (`python tools/register.py show E395`).*
 
-### E396
-
-**Work:** A source-research skill, the `researcher` card's one foundational skill. The Lead suggests it cover: finding and preferring primary sources; naming the subject, its version and the source for every conclusion; provenance, so a reader can find the source again; and stated uncertainty where the sources are silent or disagree. `researcher` holds no skill in `skills:` until it exists, and takes it there when it ships. The operator has it created ("so I can have them created"), and it reaches the repository as a candidate with its public-text check
-
-**Source:** The operator, 2026-11-26, on the table of one foundational skill per card: "Yup the table is good we just need to track the missing skills so I can have them created." What the skill should cover is the Lead's suggestion, not the operator's requirement
-
-**When:** **Unscheduled.** When the operator has had the skill created
-
-**Notes:** Filed by E136's fourth batch
-
-*Later notes: `notes.d/E396/`, oldest first (`python tools/register.py show E396`).*
-
-### E397
-
-**Work:** A general implementation skill, the `engineer` card's one foundational skill, replacing `test-design`, which it holds in the interim. The Lead suggests it cover how an implementer proceeds whatever the language: reading the Ticket, the plan and the scope before editing; specifying the behaviour with an executable check; changing incrementally and running the cheapest relevant check; stopping on a new failure; and self-review of the diff against the plan. When it ships, `engineer` requests it and offers `test-design` again. The operator has it created ("so I can have them created")
-
-**Source:** The operator, 2026-11-26, on the table of one foundational skill per card: "Yup the table is good we just need to track the missing skills so I can have them created." On tracking this skill: the Lead asked "Should I track a general implementation skill and a standalone plan-review skill, so those two cards aren't left on borrowed ones? I recommend yes to both, as two register rows.", and the operator answered "8. Yes to both". What the skill should cover is the Lead's suggestion, not the operator's requirement
-
-**When:** **Unscheduled.** When the operator has had the skill created
-
-**Notes:** Filed by E136's fourth batch
-
-*Later notes: `notes.d/E397/`, oldest first (`python tools/register.py show E397`).*
-
-### E398
-
-**Work:** A standalone plan-review skill, the `plan_assessor` card's one foundational skill, replacing `adversarial-review`, which it holds in the interim. It is split from `adversarial-review`'s plan-review reference, so an assessor does not load the code-review procedure to reach it. The Lead suggests it cover judging a plan before the work starts: whether the plan meets the requirement, its interfaces, dependencies and order, its risks and escalation triggers, and whether its tests and verification can show the work done. When it ships, `plan_assessor` requests it. The interim has a known gap: `adversarial-review`'s core steps 5 and 6 need execution a plan assessor lacks, and no run has checked how an assessor behaves with it. The operator has it created ("so I can have them created")
-
-**Source:** The operator, 2026-11-26, on the table of one foundational skill per card: "Yup the table is good we just need to track the missing skills so I can have them created." On tracking this skill: the Lead asked "Should I track a general implementation skill and a standalone plan-review skill, so those two cards aren't left on borrowed ones? I recommend yes to both, as two register rows.", and the operator answered "8. Yes to both". What the skill should cover is the Lead's suggestion, not the operator's requirement
-
-**When:** **Unscheduled.** When the operator has had the skill created
-
-**Notes:** Filed by E136's fourth batch
-
-*Later notes: `notes.d/E398/`, oldest first (`python tools/register.py show E398`).*
-
 ### E394
 
 **Work:** A second `ProcessTree.spawn()` on POSIX fails with `PermissionError`: the first member is started in a new session (`start_new_session`), so its group is in another session, and `setpgid` cannot move a later child of the supervisor into it (`_spawn` in `src/aew/harness/procs.py`). It fails closed, since nothing starts and nothing leaves the tree, and no caller in `src` spawns twice in one tree today. Either make a later member join the group, or have the tree say it holds one command
@@ -3992,11 +3864,11 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E379
 
-**Work:** The operator's publish approval covers a compatible rebuild of the same change: the rebuilt candidate on a moved head is re-verified (new evidence, as "reuse work product, not proof" requires), and AEW publishes it without a second question. Today the PUBLISH decision binds the validated candidate (`src/aew/surface/projection.py:270-289`), and the rebuilt one raises a new PUBLISH that the Lead asks again
+**Work:** A compatible rebuild of the same change needs a fresh publish approval, and the vertical expects it: the rebuilt candidate on a moved head is re-verified (new evidence, as "reuse work product, not proof" requires), and its publish is approved again, since an approval binds the exact package (I4-05, AOI-07.c, unchanged). Today the PUBLISH decision binds the validated candidate (`src/aew/surface/projection.py:270-289`) and the rebuilt one raises a new PUBLISH, which the ruling keeps. The work is the amendment of `vertical-uat.md` §4, the operator's own threshold, so that V1 compatible-move expects the second publish PIN within its budget rather than counting it as a breach. Done when V1 compatible-move reads that way
 
-**Source:** The V-01 burn-down plan (`docs/implementation/v01-burn-down.md`, C10), from the vertical's re-measure of 2026-11-26 at `3640b585`; `vertical-uat.md` §4, the compatible counterpart of the semantic conflict
+**Source:** The V-01 burn-down plan (`docs/implementation/v01-burn-down.md`, C10), from the vertical's re-measure of 2026-11-26 at `3640b585`; `vertical-uat.md` §4, the compatible counterpart of the semantic conflict; the operator's answer of 2026-11-30 to the plan's Q3 (design workspace record `2026-11-30-operator-fresh-publish-pin-and-batched-publishing.md`, `4f6ac51`), option (a): "a, keep the fresh PIN for now. on teh condition that this is on a push/publish and not every ticket or commit"
 
-**When:** **V-01**, the strict track of the burn-down; it waits for the designer's answer to the plan's Q3 on what a publish approval binds (W09, G3's approval binding)
+**When:** **V-01**, the strict track of the burn-down; Q3 answered by the operator on 2026-11-30
 
 **Notes:** Filed by the V-01 burn-down PR of 2026-11-26
 
@@ -4050,42 +3922,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E383/`, oldest first (`python tools/register.py show E383`).*
 
-### E384
-
-**Work:** `aew doctor` has a seat row: a Lead seat held by a session that is no longer running is a WARN naming the dead session and the fix (plain `aew opencode` resumes it, E330; a takeover where resume is refused). Today neither `src/aew/doctor.py:150-162` nor `Engine.doctor_checks` (`src/aew/engine/api.py:411`) reads the seat. With it, the vertical's `V3_HELD` cites this row instead of G3-C (`tests/acceptance/test_vertical_path.py:753`), which merged with STG-03
-
-**Source:** The V-01 burn-down plan (`docs/implementation/v01-burn-down.md`, C14), from the vertical's re-measure of 2026-11-26 at `3640b585`: V3 stale-lead-session, where doctor named neither cause nor fix
-
-**When:** **V-01**, the strict track of the burn-down, after E330 (merged)
-
-**Notes:** Filed by the V-01 burn-down PR of 2026-11-26
-
-*Later notes: `notes.d/E384/`, oldest first (`python tools/register.py show E384`).*
-
-### E386
-
-**Work:** The forced kill's own refusal is not the Lead's: in V2's forced case, the call in flight when the test kills the session mid-stage (`ticket_start`, refused `BROKER_UNREACHABLE`) is recorded as the scenario's, not counted under the Lead's `refusals`, a one-line rule beside E338's excuses
-
-**Source:** The V-01 burn-down plan (`docs/implementation/v01-burn-down.md`, C16), from the vertical's re-measure of 2026-11-26 at `3640b585`
-
-**When:** **V-01**, the strict track of the burn-down, beside E338
-
-**Notes:** Filed by the V-01 burn-down PR of 2026-11-26
-
-*Later notes: `notes.d/E386/`, oldest first (`python tools/register.py show E386`).*
-
-### E387
-
-**Work:** The vertical's offline world stays offline under `aew doctor`: its `provider-relay` rows (`src/aew/doctor.py:160`, `src/aew/harness/doctor_relay.py`) send the world's synthetic OpenCode login to the real provider host, which answers HTTP 401, in every V3 case. The world gives doctor's relay probe a local upstream, or the probe is held off in it, so no offline case reaches a real host
-
-**Source:** The V-01 burn-down plan (`docs/implementation/v01-burn-down.md`, C17), from the vertical's re-measure of 2026-11-26 at `3640b585`: an observation with no counter; it changes no verdict
-
-**When:** **V-01**, the strict track of the burn-down
-
-**Notes:** Filed by the V-01 burn-down PR of 2026-11-26
-
-*Later notes: `notes.d/E387/`, oldest first (`python tools/register.py show E387`).*
-
 ### E390
 
 **Work:** `DECIDE_WORK_PROPOSAL` on the O-01 wire: V01-01 step 5 (`plan`, W02; WIS the owner, G3-protected), so the operator's plan approval is a confirmed decision and the oracle derives the step as landed. Today it is not in the vendored O-01 registry, and the act is `plan accept` (`src/aew/cli/work_commands.py:367`). Its owner, WIS, is outside the pinned G3 wire's owner enum (`g3/aew_g3/g3-wire.schema.json`, `ConsumeRequest.owner`), so it cannot be consumed without a G3 wire change. E351 is the plan's decision kind in the projection, not this wire action
@@ -4134,17 +3970,77 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E393/`, oldest first (`python tools/register.py show E393`).*
 
-### E399
+### E401
 
-**Work:** An evidence record whose body holds a lone carriage return (one not followed by a line feed) is accepted at `submit`, and then its seal fails on every read. Later `evidence ingest` and `work accept` on that unit are refused too, also for a clean second record, until the file is removed by hand. The place to fix is the shared seal read, `knowledge.evidence.read`: it reads the file with universal newlines, so the carriage return comes back as a line feed and the text no longer matches the seal made at `submit`. Either the read keeps the bytes it sealed, or `submit` refuses or normalises such a body; a carriage return and line feed pair is unaffected. With a test that submits such a body and then ingests and accepts on the same unit
+**Work:** Bound recorded text in the pack sections that E198's quoting pass left unbounded or as they were, as #614 does for recovery items: an open finding's summary and location (quoted and whole since that pass; the implementer's, reviewer's and verifier's packs, where the section is mandatory and a bound needs a way to the whole finding first), and quote and bound a work unit's title in the requirement, hierarchy, request and child-work sections. The documents those sections print whole as Markdown by design (a requirement's body and acceptance criteria, an ancestor's, the accepted plan) are decided in the same pass: fenced as the record under review is, or left as they are with the reason. Done when `tests/unit/test_pack_truth.py`'s recorded-text guard plants in each of them, bounded
 
-**Source:** Found while building E170's CLI half (#623); the later refusals were found and confirmed by its review (m6), which asked for this row
+**Source:** E198's quoting pass (`fix/pack-recorded-text-quoting`, #639), which checked these sections and left them
 
-**When:** **Unscheduled**; the operator places it
+**When:** **Unscheduled**, any idle slot; compatible with E368's rewrite, which may move these sections
 
-**Notes:** Filed by #623, which does not fix it: the seal read is shared. That pull request's carriage-return test goes through a work unit's body, which is read as bytes
+**Notes:** Filed by the E198 quoting pass
 
-*Later notes: `notes.d/E399/`, oldest first (`python tools/register.py show E399`).*
+*Later notes: `notes.d/E401/`, oldest first (`python tools/register.py show E401`).*
+
+### E402
+
+**Work:** The discovery layer's O-WORDS enforcement, separated from E188: O-WORDS fires on every refusal without the refusal schema (`cause`, `remedy`, `owner`), and no product refusal carries it, so no finding can be cleared by changing a refusal's text. Until it is switched on it stays in shadow, reporting and failing nothing. Done when the product's refusals carry the schema (DX3, part of F47.6), the designer and the operator have settled how O-WORDS is enforced, and O-WORDS reports no key that is new against the allow-list
+
+**Source:** The operator's decision of 2026-11-28 on E188's triage: "So for now get ids in and words stays report onky until i can talk with the designer. Track words seperatly and finish ids", and "Yup this is a designer and inissue for after jat."
+
+**When:** **Unscheduled**, blocked on DX3 (the refusal schema, under F47.6) and on the operator's discussion with the designer after the UAT, read as the personal alpha's gate run (§1; E117's first real-model receipt)
+
+**Notes:** Filed by the register PR of 2026-11-28. SYS-12 (the discovery layer, D2)
+
+*Later notes: `notes.d/E402/`, oldest first (`python tools/register.py show E402`).*
+
+### E403
+
+**Work:** Approvals that need security are authorized by G3, not by ceremony (design): decide which approvals move to G3 codes and which need no binding the operator types. A design consideration, not a ruling: the digest and revision binding (`plan accept` and `work accept` with `--revision` and `--approval-digest`, `integrate publish --candidate`) still detects approving a revision other than the one read, which is staleness and not authority; AEW could fill that binding itself rather than make it the operator's step. Done when the designer's decision on which approvals take G3 and what becomes of the bindings is recorded
+
+**Source:** The operator's decision of 2026-11-28 on E188's triage, answering S6 (the operator's "r2" is the second question put to them, S6, not the triage's rule-precision R2): "For r2 funny enough thats exactly what i didnt like about the above. I dont see that as security that looks like ceremony. Like shown candidate hash can literally just be competed by the lead and they can approve it themselves. Real security isng3 approval otherwise this is obfuscation and ceremony and not security.  For now their fine. But eventually things that need security should probably just all be switched to g3 codes l, informal lead asked me for approval or just do it."
+
+**When:** **Unscheduled**, after the UAT, read as the personal alpha's gate run (§1; E117's first real-model receipt); the designer designs it before anything is built
+
+**Notes:** Filed by the register PR of 2026-11-28. Until then the bindings stay, and E188 lists their placeholders as residuals
+
+*Later notes: `notes.d/E403/`, oldest first (`python tools/register.py show E403`).*
+
+### E404
+
+**Work:** UX, stretch: where AEW knows every step of a lookup chain the operator would otherwise follow by hand (run x, read a value, plug it into y, then z, to get an output), and no step has a side effect, AEW collapses the chain and gives the output, or the whole command with the value filled in. Done when the operator's known chains of that shape are collapsed
+
+**Source:** The operator, 2026-11-28: "Only additionall stretch ux item is dome ask me to.do step x -> y -> z -> output if aew knows each step and to get that ojtput I have to follow that path and it doesn't do any side effects. For example that is fixed now but tucked before. I had to do lead show to get the expected rev just to plug that value into another shell command."
+
+**When:** **Unscheduled**, a stretch item after the UAT, read as the personal alpha's gate run (§1; E117's first real-model receipt)
+
+**Notes:** Filed by the register PR of 2026-11-28. The example the operator gives, the expected revision, went with E329
+
+*Later notes: `notes.d/E404/`, oldest first (`python tools/register.py show E404`).*
+
+### E405
+
+**Work:** An operator-only unsafe mode for weaker contexts: a way for the operator to let a context with less than full containment run tests or code, which is refused by default. The operator named three ways to switch it on: an unsafe toggle, a G3 PIN, or a typed-back code. Whichever the designer picks, it is on the operator's out-of-band channel, never a flag or a reason string a model can produce. Its first user is E168's ref review, whose checks on an uncontained host are refused (`ref_check_uncontained`). Open questions for the designer, not the operator's words: whether the mode is time-boxed or per run, and whether each use is recorded in the register of weaker contexts (SYS-37). Done when the designer's shape is built and a ref review's check runs uncontained only under it
+
+**Source:** The operator's ruling of 2026-11-27 on E168's Q1: "Im happy with following weaker context not allowed by default to run tests or code. Id like if we have time to add the unsafe toggle or a g3 pin or typed back code for unsafe mode for things like this."
+
+**When:** **Unscheduled**, once the operator lifts the feature freeze (§1); the designer shapes it before anything is built
+
+**Notes:** Filed by the register PR of 2026-11-28, as E168's note of 2026-11-27 asked
+
+*Later notes: `notes.d/E405/`, oldest first (`python tools/register.py show E405`).*
+
+### E406
+
+**Work:** Batched publishing: finished Tickets' packages are published together under one `APPROVE_INTEGRATION` consent. The confirmer lists every Ticket and its diff, and one PIN publishes the batch. Its design decides what forms a batch (operator-triggered, or a Story boundary), how a rebuild of one member affects the batch, and what the consent binds. Done when the designer's design is recorded and built, and one PIN publishes several Tickets' packages
+
+**Source:** The operator's decision of 2026-11-30 on the V-01 burn-down's Q3 (design workspace record `2026-11-30-operator-fresh-publish-pin-and-batched-publishing.md`, `4f6ac51`), item 3: "2, batched publishing with one PIN."
+
+**When:** **Unscheduled**, after V-01, which publishes one Ticket per case and is unchanged by it; the designer designs it before anything is built
+
+**Notes:** Filed by the register PR of 2026-11-30. The record names batching the main lever against the operator's concern about approval fatigue (E381's note of 2026-11-30)
+
+*Later notes: `notes.d/E406/`, oldest first (`python tools/register.py show E406`).*
 
 ## 7. Operator acceptance session (UAT, 2026-09-30)
 
@@ -4818,6 +4714,26 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E85/`, oldest first (`python tools/register.py show E85`).*
 
+### E87
+
+**Was:** A promotion carries a dropped parent's obligations onto the promoted unit (`carried_obligations`) instead of being refused, as F4's plan v8 designs it (sections 3.3, 3.12 and 3.12a, which cover a Story or Epic move too). Since E84 (#274), such a promotion is refused, with the remedies its refusal names
+
+**Closed:** 2026-11-27
+
+**By:** A promotion copies what the ancestors it leaves behind impose (floor, rationale, mandatory gates) onto the unit it creates as `carried_obligations`, which binds that unit's descendants as its own policy does; every reader of an inherited floor or gate reads it through `hierarchy.ancestor_obligations`, and E84's check stays as the backstop (ADR-0007's amendment of 2026-11-27; invariant 64). A Story or Epic move still refuses; carrying edges, scope, guardrails and holds stays F4's (its note of 2026-11-27)
+
+*Later notes: `notes.d/E87/`, oldest first (`python tools/register.py show E87`).*
+
+### E88
+
+**Was:** Remove nine reserved keys from `src/aew/schemas/ticket-field-registry.v1.json`'s bookkeeping list, as one change: FLAG-08's seven (`recorded_digests`, `revisions`, `revision_events`, `revision_impact_holds`, `revision_pending`, `revision_refusals`, `ticket_revision`) and FLAG-11's two (`hierarchy_baseline`, `coverage_obligations`). Check first that `coordination-message.schema.json`'s required `ticket_revision` field, which `coordination_ops` writes as null, does not rely on the registry's entry
+
+**Closed:** 2026-11-27
+
+**By:** Removed the nine reserved bookkeeping keys. Coordination messages still carry the independent required `ticket_revision` field, null while F4 is dormant. F4 restores registry entries when it introduces writers.
+
+*Later notes: `notes.d/E88/`, oldest first (`python tools/register.py show E88`).*
+
 ### E92
 
 **Was:** Forward plain `http://` requests through the contained egress under the same R-6 host check, instead of refusing them and naming the https form
@@ -4988,6 +4904,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E133/`, oldest first (`python tools/register.py show E133`).*
 
+### E136
+
+**Was:** Serve the other eleven candidate skills from AEW's install, unevaluated, alpha only and labelled, on the cards they fit
+
+**Closed:** 2026-12-06
+
+**By:** The batches #557, #574, #611 and #619 (public text #563 and #642), and #643's delivery of the reviewed security candidates; the row's note of 2026-11-27 records the requested deliveries complete. What is left lives on its own rows: E395 (the frontend card), E135 (qualification) and E161 (the Lead's live follow-up)
+
+*Later notes: `notes.d/E136/`, oldest first (`python tools/register.py show E136`).*
+
 ### E137
 
 **Was:** `integration_publish` can stop STALE_REVISION after its first commit, when another commit lands before it finishes. The ref does not move, but the Ticket stays `publishing`, a second publish is refused with a misleading reason, typed calls are refused, the lease blocks other integrations, and the only exit is shell `aew integrate reconcile`. The result says none of this. Other judgment stages also strand at their last committed step. Suspected, not confirmed: the custody worker's registration, which takes no expected revision
@@ -5017,6 +4943,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** #333 (`c4874f7b`). P6 is met by E127's system text. Its review's M4 and `_input_summaries` follow-on, in this row's note of 2026-11-06, are E198. The notes on what the Lead is told that were owed here are on E162
 
 *Later notes: `notes.d/E139/`, oldest first (`python tools/register.py show E139`).*
+
+### E140
+
+**Was:** Enforce the discovery layer's O-CMD and O-SECRET, in three PRs: the tooling, the rules' precision, then the flip
+
+**Closed:** 2026-12-06
+
+**By:** The tooling #332, the rules #335, O-SECRET's flip #502 and O-CMD's #555; the last condition met: the nightly 45698876718 on the flipped base decided neither rule new or stale, and #562, the last pull request open at the flip, ran on the flipped base (run 46093518359 at `8ebd6af3`, green) and merged on 2026-11-28
+
+*Later notes: `notes.d/E140/`, oldest first (`python tools/register.py show E140`).*
 
 ### E142
 
@@ -5058,6 +4994,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E153/`, oldest first (`python tools/register.py show E153`).*
 
+### E155
+
+**Was:** `docs/guides/quickstart.md`'s hand-driven path tells the operator to give an implementer its credential, while `cli/credentials.py` tells them to keep it out of any agent's reach. Decide which holds, then make both say it
+
+**Closed:** 2026-12-06
+
+**By:** #700, with E169: the hand path stays (the designer, 2026-11-06), and each role's block in the quickstart reads `AEW_INVOCATION_TOKEN` in the per-session hidden-input form, runs its commands with no prefix and ends by removing it (`lead_credential.unset_forms`), so the credential stays out of any agent's reach as `cli/credentials.py` says
+
+*Later notes: `notes.d/E155/`, oldest first (`python tools/register.py show E155`).*
+
 ### E156
 
 **Was:** Refuse a launch that can't work for want of a provider key (`provider_key_missing`), close the Lead's OpenCode `opencode` and `opencode-go` providers, record refused proxy targets in the run record only, and Lead permission tightening
@@ -5068,6 +5014,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E156/`, oldest first (`python tools/register.py show E156`).*
 
+### E157
+
+**Was:** The Lead writes bounded reports through `report_write`. AEW assigns the id and path, keeps reports apart from evidence, plans, gate inputs and worker packs, and provides an explicit read. The dashboard view was part of the design.
+
+**Closed:** 2026-11-26
+
+**By:** The SYS-40 backend delivery builds the typed tool, report store, Lead summaries, `aew report show` and plain-text backend accessor. The operator assigned the dashboard route, UI and browser verification to the separate frontend build on 2026-11-26. The SYS-40 board records the live Lead and CLI sign-off still owed.
+
+*Later notes: `notes.d/E157/`, oldest first (`python tools/register.py show E157`).*
+
 ### E167
 
 **Was:** A `technical_writer` card on the implementer archetype, to write or revise the repository's documentation (never the generated reference), with `technical-writing` in `skills:`; and `technical-writing` in `code_reviewer`'s `optional_skills`, with no separate document-review card. The checks are the project's own, proposed from the map and adopted by the operator
@@ -5077,6 +5033,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** #611, E136's third batch: `technical-writing` ships from AEW's install, labelled unevaluated; the `technical_writer` card extends the implementer archetype with it in `skills:`, and `code_reviewer` offers it in `optional_skills` (ADR-0006, amendment 2026-11-26; the row's note of 2026-11-26). A project's document checks stay its own configuration. No model has run the card: a real run that ends with a document the operator reads is SYS-45's finish line, and qualification stays owed (E135)
 
 *Later notes: `notes.d/E167/`, oldest first (`python tools/register.py show E167`).*
+
+### E169
+
+**Was:** O-SECRET reads one canonical prohibition and stops parsing negation, with E155's hand path, and `_assignment`'s three placeholder carve-outs go
+
+**Closed:** 2026-12-06
+
+**By:** #700: `rules.canonical_prohibition` is the one excuse beside the non-ask guards and the safe path; the negation constants, functions, limits and tests are gone, and the ablation and corpus scripts are rewritten. The count on the base: one static key, the quickstart's three placeholder lines, reworded to the safe path; no residual
+
+*Later notes: `notes.d/E169/`, oldest first (`python tools/register.py show E169`).*
 
 ### E171
 
@@ -5127,6 +5093,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** #378 (`ee3f0737`), #441 (`39de9d9f`) and #480 (`434f8a2a`): every card's pack carries the slice, with each card's added bytes recorded (#378); review items 2, 3 and 5 to 8 (#441); items 1 and 4, the dispatch result's pack without the slice body (`slice_bytes`) and the offer to existing projects, with the switch-on (#480)
 
 *Later notes: `notes.d/E184/`, oldest first (`python tools/register.py show E184`).*
+
+### E185
+
+**Was:** History search for the Lead, on by default: `recall.raw_history_search` defaults on at `aew init`, an existing project is offered it through the shared switch offer, and the Lead reads it through a relayed `aew` command (`RELAYED_READS`, the lock-free committed path), not a typed tool, serving only what the history store holds under its existing redaction, with the refusal inside an invocation kept
+
+**Closed:** 2026-11-27
+
+**By:** #662: `aew init`'s execution template writes `recall.raw_history_search: explicit` (an absent key still reads off); the switch offer's `recall_raw_history_search` row offers an absent key; `aew history search` is in `lead_broker.RELAYED_READS`, and in a non-writer it takes `history_search_committed`; the client refuses inside an invocation before it relays. Tests: a new project has it on, the Lead's relayed read returns what the store holds and nothing unredacted, an invocation is still refused, and the offer takes an existing project. Workers' search stays with E253
+
+*Later notes: `notes.d/E185/`, oldest first (`python tools/register.py show E185`).*
 
 ### E189
 
@@ -5298,6 +5274,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E328/`, oldest first (`python tools/register.py show E328`).*
 
+### E329
+
+**Was:** The revision check's PR 4, the switch-on: every B and C binding becomes required, and a B or C operation without its binding is refused; the project-wide compare is dropped at every site; `expect_rev` is removed outright (the operator, 2026-11-25); open stage intents are migrated; the amendments the ruling lists land in the same PR; and the vertical's `revision_args` and `stale_retries` are 0
+
+**Closed:** 2026-11-27
+
+**By:** #596 (`2db9b762`): every class B and C binding required, the project-wide compare dropped, `expect_rev` removed from the public Python, CLI and tool arguments, open stage intents migrated by `aew migrate`, and the amendments landed (`notes.d/E329/`). The vertical re-measure on `main` at `8c85f377` (V-01 burn-down, C4) showed `revision_args` and `stale_retries` at 0 in all 8 cases the alpha reads, where `revision_args` was 7, 9, 4 and 99 at `f848983e`; each case ran once
+
+*Later notes: `notes.d/E329/`, oldest first (`python tools/register.py show E329`).*
+
 ### E330
 
 **Was:** Seat resume: `aew opencode` resumes a held seat with a new seat operation, distinct from takeover. It applies only when the seat was taken by `aew opencode` (the seat records the acquisition's kind, host and user), on the same host and user, the old session's recorded process is gone, no handoff is pending, and the caller is not inside an AEW session, is not a non-writer process and has a terminal. It moves to a new generation with the old credentials revoked, carries the active invocations so no worker is killed, and records a `seat_resume` decision naming the operator, both generations, what was carried and the processes left. A typed-back code is asked once, only when invocations are carried or processes are left, and it names each. A live other Lead, a seat not taken that way, another host or user, a pending handoff or a failed check refuses, naming the holder and `aew lead takeover`. With it: `aew opencode` takes a vacant seat without `--acquire`, and the typed-token route stays when `AEW_LEAD_TOKEN` is set or a flag asks for the hidden prompt; and the vertical driver's `reopen()` starts `aew opencode` on the held seat, so resume takes it, where the alpha verdict fails the takeover branch and the strict instrument keeps it as its counted fallback. The amendments (ADR-0005's resume paragraph, ADR-0009's held-seat lines, and the flagless start's, which the designer words) land with it
@@ -5438,6 +5424,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E377/`, oldest first (`python tools/register.py show E377`).*
 
+### E384
+
+**Was:** `aew doctor` has a seat row: a Lead seat held by a session that is no longer running is a WARN naming the dead session and the fix (plain `aew opencode` resumes it, E330; a takeover where resume is refused), and the vertical's `V3_HELD` cites this row instead of G3-C (cluster C14 of the V-01 burn-down, `docs/implementation/v01-burn-down.md`)
+
+**Closed:** 2026-11-27
+
+**By:** #640: doctor's `lead-seat` row, judged as resume judges the seat (one `resume_refusal` that resume and the row both read), PASS while the holding OpenCode session runs and WARN naming it, plain `aew opencode`, and the takeover once it is gone; no row for a vacant seat or one whose process this terminal cannot judge (another host or user, or inside a contained Lead's or a worker's sandbox). Strictly additive, pinned: every other doctor row and verdict is unchanged. The vertical's V3 stale-lead-session case now names cause and fix and stays red only on the open fallback (C12)
+
+*Later notes: `notes.d/E384/`, oldest first (`python tools/register.py show E384`).*
+
 ### E385
 
 **Was:** The #213 reconstruction sees the contained TUI's diagnostics: its children directory, which the autopsy names in the scripts directory, was outside the contained Lead's writable roots, so the TUI's childdiag events were lost with the sandbox (cluster C15 of the V-01 burn-down, `docs/implementation/v01-burn-down.md`; the fix STG-13's note of 2026-10-30 tracked)
@@ -5447,6 +5443,26 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** PR #602 (`e58ffdb1`): the offline world's `containment.writable` fixture holds the test's children directory while an autopsy session runs, and the G3-213 vertical case passes on its unchanged assertions. Filed and closed by the V-01 burn-down PR (#601), which merged second
 
 *Later notes: `notes.d/E385/`, oldest first (`python tools/register.py show E385`).*
+
+### E386
+
+**Was:** The forced kill's own refusal is not the Lead's: in V2's forced case, the call in flight when the test kills the session mid-stage (`ticket_start`, refused `BROKER_UNREACHABLE`) was counted under the Lead's `refusals` (cluster C16 of the V-01 burn-down, `docs/implementation/v01-burn-down.md`)
+
+**Closed:** 2026-11-27
+
+**By:** PR #636: the scripted operator tells the ledger which Lead session it killed and how many of its calls were already recorded, and the ledger records the first call that session records after the kill, when it is refused `BROKER_UNREACHABLE` and no other call follows it, as the scenario's (`killed_in_flight`, shown in the summary) instead of counting it under `refusals`; any other code, any other session, or a call the killed session made after it still counts (`vertical-uat.md` §4's `refusals` row amended). The re-measure of 2026-11-27 (`f848983e`) did not observe the refusal, so no counter moves today
+
+*Later notes: `notes.d/E386/`, oldest first (`python tools/register.py show E386`).*
+
+### E387
+
+**Was:** The vertical's offline world stays offline under `aew doctor`: its `provider-relay` rows sent the world's synthetic OpenCode login to the real provider host, which answered HTTP 401, in every V3 case (cluster C17 of the V-01 burn-down, `docs/implementation/v01-burn-down.md`)
+
+**Closed:** 2026-11-27
+
+**By:** PR #635 (`1dfa6418`), test-only: the offline world (`scripted_operator.new_world`) starts its own provider, a loopback listener closed with the lab, and its `containment.network.upstreams` fixture names it as the upstream of every provider AEW knows an address for, so doctor's and init's relay probes of the world's login are answered there (HTTP 200) and no offline case reaches a real host. `aew doctor` itself is unchanged. `test_the_offline_worlds_doctor_never_sends_its_login_to_a_real_provider_host` proves it; the V3 and V1 verdicts are as on `main`
+
+*Later notes: `notes.d/E387/`, oldest first (`python tools/register.py show E387`).*
 
 ### E388
 
@@ -5467,6 +5483,46 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** Closed into F19 as F19's feature-cell backlog, where its work continues (the operator, 2026-11-26: "Yes to all 7 on the F19 proposal"; the second of the Lead's seven questions was "E389: close it into F19 as F19's feature-cell backlog, or keep the row? I recommend closing it into F19, which matches what you said about not having two systems.", so the yes is to the Lead's stated recommendation). Delivered: [the F19 refinement proposal](../research/f19-refinement-proposal-2026-11-26.md) (research, not adopted; ledger FRP), filed and answered in part, not adopted. What the operator decided and what stays open are in F19's note of 2026-11-26
 
 *Later notes: `notes.d/E389/`, oldest first (`python tools/register.py show E389`).*
+
+### E396
+
+**Was:** A source-research skill, the `researcher` card's one foundational skill. The Lead suggests it cover: finding and preferring primary sources; naming the subject, its version and the source for every conclusion; provenance, so a reader can find the source again; and stated uncertainty where the sources are silent or disagree. `researcher` holds no skill in `skills:` until it exists, and takes it there when it ships. The operator has it created ("so I can have them created"), and it reaches the repository as a candidate with its public-text check
+
+**Closed:** 2026-11-27
+
+**By:** PR #643 and ADR-0006's 2026-11-27 delivery amendment. `source-research` 0.1.0 ships as the `researcher` v3 foundation, from the public text reviewed in #642. The card retains optional `empirical-evaluation`.
+
+*Later notes: `notes.d/E396/`, oldest first (`python tools/register.py show E396`).*
+
+### E397
+
+**Was:** A general implementation skill, the `engineer` card's one foundational skill, replacing `test-design`, which it holds in the interim. The Lead suggests it cover how an implementer proceeds whatever the language: reading the Ticket, the plan and the scope before editing; specifying the behaviour with an executable check; changing incrementally and running the cheapest relevant check; stopping on a new failure; and self-review of the diff against the plan. When it ships, `engineer` requests it and offers `test-design` again. The operator has it created ("so I can have them created")
+
+**Closed:** 2026-11-27
+
+**By:** PR #643 and ADR-0006's 2026-11-27 delivery amendment. `general-implementation` 0.1.0 ships as the `engineer` v6 foundation, from the public text reviewed in #642. `test-design` returns to the optional list.
+
+*Later notes: `notes.d/E397/`, oldest first (`python tools/register.py show E397`).*
+
+### E398
+
+**Was:** A standalone plan-review skill, the `plan_assessor` card's one foundational skill, replacing `adversarial-review`, which it holds in the interim. It is split from `adversarial-review`'s plan-review reference, so an assessor does not load the code-review procedure to reach it. The Lead suggests it cover judging a plan before the work starts: whether the plan meets the requirement, its interfaces, dependencies and order, its risks and escalation triggers, and whether its tests and verification can show the work done. When it ships, `plan_assessor` requests it. The interim has a known gap: `adversarial-review`'s core steps 5 and 6 need execution a plan assessor lacks, and no run has checked how an assessor behaves with it. The operator has it created ("so I can have them created")
+
+**Closed:** 2026-11-27
+
+**By:** PR #643 and ADR-0006's 2026-11-27 delivery amendment. `plan-review` 0.1.0 ships as the `plan_assessor` v4 foundation, from the public text reviewed in #642. The assessor uses its existing read-only operations and needs no execution.
+
+*Later notes: `notes.d/E398/`, oldest first (`python tools/register.py show E398`).*
+
+### E399
+
+**Was:** An evidence record whose body held a lone carriage return was accepted at `submit` and then failed its seal on every read, refusing later `evidence ingest` and `work accept` on its unit
+
+**Closed:** 2026-12-06
+
+**By:** Closed by #701: `knowledge.evidence.seal` stores the body's line breaks as line feeds before sealing it (E399's note of 2026-12-06)
+
+*Later notes: `notes.d/E399/`, oldest first (`python tools/register.py show E399`).*
 
 ### F1
 

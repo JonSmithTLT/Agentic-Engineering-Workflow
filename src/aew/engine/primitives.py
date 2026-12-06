@@ -51,6 +51,12 @@ SPECS: dict[str, PrimitiveSpec] = {s.primitive_id: s for s in (
     # E160 slice 2: a plan assessor of the accepted revision; its card is the built-in assessor's unless one is named.
     PrimitiveSpec("plan.assess", POLICY_RESOLVED, (), POLICY, (), "control_state+workspace+credential",
                   "plan_revision_and_counting_assessment", "plan.assess"),
+    PrimitiveSpec("requirements.propose", JUDGMENT_BEARING, ("requirements_intake",), (), (),
+                  "control_state", "objective_draft", None),
+    PrimitiveSpec("requirements.trace", JUDGMENT_BEARING, ("requirements_intake",), (), (),
+                  "control_state", "requirements_digest_and_plan", None),
+    PrimitiveSpec("requirements.ask", JUDGMENT_BEARING, ("requirements_intake",), (), (),
+                  "control_state", "requirements_digest_and_question_ids", None),
     PrimitiveSpec("harness.launch", MECHANICAL, (), ("execution",), (), "control_state+credential+harness_process",
                   "prior_run", "harness.launch"),
     # Run 1 of a dispatch made with `launch` (M4-E E5a; plan v3 §1, E4, E5, N4): recorded in that dispatch's own commit
@@ -137,6 +143,17 @@ SPECS: dict[str, PrimitiveSpec] = {s.primitive_id: s for s in (
     # The Lead's checkpoint (F15.1: the typed surface's one normal-profile mutation): a handoff note and next action,
     # in one transaction.
     PrimitiveSpec("checkpoint", MECHANICAL, (), (), (), "control_state", "append", None),
+    # The Lead's consult (A-58 CL-R03): the Ticket, its plan accepted by AEW and its card's dispatch, in one commit with
+    # run 1 when launched; its legality is `work.dispatch`'s guards, decided inside that commit on the unit it creates.
+    # The question is the Lead's own judgment, so a consult never runs unconfirmed.
+    PrimitiveSpec("consult.start", JUDGMENT_BEARING, ("consult_question",), POLICY, (),
+                  "control_state+workspace+credential", "active_attempt", "work.dispatch"),
+    # The Lead's read of a consult's answer, which commits: it takes the record in (the executor ends: `credential`,
+    # `harness_process`) and completes the consult where its gates allow.
+    PrimitiveSpec("consult.show", MECHANICAL, (), ("gates",), (), "control_state+credential+harness_process",
+                  "current_attempt_record", None),
+    # A Lead report (E157): appended like a checkpoint, guarded only by its session's report limit under the lock.
+    PrimitiveSpec("report.write", MECHANICAL, (), (), (), "control_state", "append", None),
     # The Lead's own steering (M4-E E2): a lowering or a request, one transaction; it never raises authority.
     PrimitiveSpec("steering", MECHANICAL, (), ("execution",), (), "control_state", "prior_override_or_append", None),
     # A Lead coordination message (F9-A plan v4 D-17): recorded on its thread under the control lock, committing
@@ -206,7 +223,7 @@ def commit_ops(primitive_id: str) -> frozenset[str]:
 # that dispatch's transaction and admitted by its decision (M4-E E5a; plan v3 §1). The stage journal records it in the
 # dispatch's commit, as the next step (`stage_intents.StepBinding.covers`), and it never runs as a step of its own.
 COVERED_BY_PREVIOUS: dict[str, frozenset[str]] = {
-    "dispatch.launch": frozenset({"work.assign", "work.dispatch", "invoke.create.mutating",
+    "dispatch.launch": frozenset({"work.assign", "work.dispatch", "consult.start", "invoke.create.mutating",
                                   "invoke.create.non_mutating", "invoke.create.parent"}),
 }
 
@@ -227,6 +244,9 @@ CONTROL_OP_SPECS: dict[str, tuple[ControlOpSpec, ...]] = {
     "authority.accept": (ControlOpSpec("C", "candidate file SHA"),),
     "authority.reject": (ControlOpSpec("C", "candidate file SHA"),),
     "checkpoint": (ControlOpSpec("A", "Lead's own checkpoint"),),
+    "consult.start": (ControlOpSpec("A", "consult admission and in-lock dispatch decision"),),
+    "consult.show": (ControlOpSpec("A", "the consult's current attempt and record integrity"),),
+    "report.write": (ControlOpSpec("A", "Lead's session report limit"),),
     "evidence.ingest": (ControlOpSpec("A", "current running attempt and evidence integrity"),),
     "harness.launch": (ControlOpSpec("B", "current run id", request_id=True),),
     "history.audit": (ControlOpSpec("A", "audited root still current"),),
@@ -259,6 +279,12 @@ CONTROL_OP_SPECS: dict[str, tuple[ControlOpSpec, ...]] = {
     "migrate": (ControlOpSpec("A", "source schema and live-run guards"),),
     "migrate.closure": (ControlOpSpec("A", "legacy closure pins recomputed under lock"),),
     "plan.accept": (ControlOpSpec("C", "proposed plan SHA"),),
+    "requirements.propose": (ControlOpSpec("A", "current root objective and draft revision"),),
+    "requirements.trace": (ControlOpSpec("C", "current root requirements digest and accepted Ticket plan"),),
+    "requirements.ask": (ControlOpSpec("C", "current root requirements digest and affected requirement IDs"),),
+    "requirements.answer": (ControlOpSpec("C", "current requirements digest and open question ID"),),
+    "requirements.approve": (ControlOpSpec("C", "current requirements digest and class"),),
+    "plan.assessment_decide": (ControlOpSpec("C", "current assessment and operator disposition"),),
     "plan.adopt": (ControlOpSpec("A", "named accepted evidence and its pinned SHA"),),
     "plan.assess": (ControlOpSpec("A", "dispatch decision and the revision's counting assessment"),),
     "plan.propose": (ControlOpSpec("A", "append a plan revision", request_id=True),),

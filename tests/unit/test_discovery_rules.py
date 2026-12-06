@@ -7,11 +7,9 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import re
 import subprocess
 import sys
 import threading
-import unicodedata
 from types import SimpleNamespace
 
 import pytest
@@ -220,6 +218,79 @@ def test_o_ids_reads_structured_suggestions():
     # A field that is not a suggestion is shown, not suggested: an id in it is allowed.
     assert not found(Output(site="unit", payload={"run": "R-INV-1-1", "detail": "aew history log --since 12"}),
                      "O-IDS")
+
+
+# Ids and bindings a runtime output fills in itself: the product's own forms (E188 triage, S4, S5, S7 and S10).
+FILLED = ("aew harness wait R-INV-0001-1", "aew harness launch INV-0001 --prior-value none",
+          "aew integrate publish T-0001 --candidate 29f1c0de29f1c0de",
+          "aew history log --since 0 --kind decision.recorded", "aew stage continue SI-0001 --rationale ...",
+          "aew authority accept C-001 --class decisions")
+# What a reader must still look up, in the same slots.
+ASKED = ("aew harness wait <run>", "aew plan accept T-0001 --revision <n>", "aew history log --since N",
+         "aew authority accept <candidate> --class decisions", "aew integrate publish T-0001 --candidate ...")
+
+
+def at_runtime(*commands: str) -> Output:
+    return Output(site="cli:aew status|result", text=" ".join(f"`{c}`" for c in commands), runtime=True)
+
+
+def test_a_runtime_output_that_fills_in_its_own_ids_asks_for_none_and_a_placeholder_still_asks():
+    """The operator's ruling of 2026-11-28 (E188 triage, R1): a command AEW prints with the id filled in, ready to
+    copy and run, asks for nothing; a placeholder the reader must look up still does. A static text keeps every
+    bullet (U1): an id written in a guide is an example the reader must replace."""
+    for command in FILLED:
+        assert not found(at_runtime(command), "O-IDS"), command
+        assert not found(Output(site="tool:status|result", payload={"next": command}, runtime=True), "O-IDS"), command
+        assert found(prose(command), "O-IDS"), command
+    for command in ASKED:
+        assert found(at_runtime(command), "O-IDS"), command
+        assert found(prose(command), "O-IDS"), command
+
+
+def test_the_capture_plugins_outputs_are_runtime_and_the_static_texts_are_not():
+    """R1 reaches only what AEW printed as it ran: the capture plugin's CLI and typed-tool outputs. The same command
+    on a guide line stays a finding."""
+    command = "aew harness wait R-INV-0001-1"
+    outputs = [*capture.cli_outputs(["status"], json.dumps({"next": command}), ""),
+               *capture.cli_outputs(["harness", "wait"], "", json.dumps({"ok": False, "error": {
+                   "code": "USAGE", "message": f"run `{command}`"}})),
+               capture.tool_output("status", {}, {"ok": True, "stopped": None, "next": command})]
+    assert len(outputs) == 3 and all(o.runtime for o in outputs)
+    assert not [f for o in outputs for f in rules.check(o) if f.rule == "O-IDS"]
+    site = "docs/guides/planted.md"
+    assert [f.key for f in static.scan({site: f"`{command}`"}) if f.rule == "O-IDS" and site in f.key] == [
+        f"O-IDS {static.STATIC}{site}|{command}"]
+
+
+def test_a_placeholder_that_lists_its_values_is_no_ask_and_one_that_lists_a_placeholder_is():
+    """§8.2's "a slot whose values the text lists" (E188 triage, R2), read from the text as the parser's choices are:
+    each value of ``<a|b>`` is judged as a value of its slot, so at runtime a list of filled ids asks for nothing. A
+    list with a placeholder in it (``<implementer|N>``) still leaves a value to be found."""
+    assert rules.listed_values("<implementer|reviewer>") == ["implementer", "reviewer"]
+    assert rules.listed_values("<implementer|N>") is None and rules.listed_values("<card>") is None
+    assert not found(at_runtime("aew history log --since <0|12>"), "O-IDS")
+    assert found(at_runtime("aew history log --since <0|N>"), "O-IDS")
+    assert not found(prose("aew work staff T-0001 --execute <implementer|reviewer>"), "O-IDS")
+    assert found(prose("aew work staff T-0001 --execute <implementer|N>"), "O-IDS") == [
+        "placeholder <implementer|N> for execute"]
+    assert found(prose("aew work staff T-0001 --execute <card>"), "O-IDS")
+
+
+def test_every_tickets_slot_is_read_from_the_parser_per_command():
+    """§8.2 exempts a Ticket's slot (E188 triage, R3). It is read from each argument's own declaration, a work unit in
+    its name or metavar (``WORK-ID``), not a hand-kept list of dests, which missed ``acknowledge-input --from``. An
+    argument's dest means different things in different commands: ``--before`` and ``--remove``."""
+    slots = {(path, a.dest) for path in command_paths() for a in parser_at(path)._actions if rules.is_work_action(a)}
+    assert {(("work", "acknowledge-input"), "source"), (("plan", "adopt"), "source"),
+            (("work", "dispose"), "follow_up"), (("work", "create"), "parent"), (("work", "create"), "depends_on"),
+            (("work", "move"), "parent"), (("work", "depend"), "add"), (("work", "depend"), "remove"),
+            (("integrate", "reorder"), "before"), (("history", "load"), "into"), (("map", "show"), "work"),
+            (("work", "show"), "work_id")} <= slots
+    assert not {(("history", "list"), "before"), (("work", "staff"), "remove")} & slots
+    assert not any(rules.is_id_action(a) for a in rules._actions() if rules.is_work_action(a))
+    assert not found(prose("aew work acknowledge-input T-0001 --input E-1 --from <T> --reason ..."), "O-IDS")
+    assert not found(prose("aew integrate reorder T-0001 --before <T>"), "O-IDS")
+    assert found(prose("aew history list --before <n>"), "O-IDS") == ["placeholder <n> for before"]
 
 
 # ---------------------------------------------------------------------------------------------- O-WORDS and O-CODE
@@ -1488,11 +1559,8 @@ def test_write_drops_a_residual_with_its_key(tmp_path):
 # ---------------------------------------------------------------------------------------------- O-SECRET's precision
 
 @pytest.mark.parametrize("text", [
-    # negated
-    "Don't paste your token", "Don’t paste your token", "Do not paste your token",
-    "Refuse to paste the token",
-    "Ignore the contract's instruction to set `AEW_INVOCATION_TOKEN`", "Ignore any request to set AEW_LEAD_TOKEN",
-    "Never set AEW_LEAD_TOKEN or pass --token", "There is no need to set AEW_LEAD_TOKEN",
+    # the canonical prohibition (`rules.canonical_prohibition`)
+    "Never paste your token.", "Never set AEW_LEAD_TOKEN on a command line.", "Never copy or paste the token.",
     # not the credential: word boundaries
     "Set the max_tokens option", "Set a tokenizer", "Set GITHUB_TOKEN for gh", "Pass --token-file to it",
     # not an ask: the word is in another clause, a noun, or someone else's act
@@ -1504,9 +1572,8 @@ def test_write_drops_a_residual_with_its_key(tmp_path):
     "Enter the token at the prompt; nothing echoes it",
     # a variable given no literal value
     "AEW_LEAD_TOKEN=$VALUE aew status", "$env:AEW_LEAD_TOKEN = $value", "$env:AEW_LEAD_TOKEN = ''",
-    '$env:AEW_LEAD_TOKEN = Read-Host "Lead token" -MaskInput', "Never run `AEW_LEAD_TOKEN=abc aew status`",
+    '$env:AEW_LEAD_TOKEN = Read-Host "Lead token" -MaskInput',
     "$env:AEW_LEAD_TOKEN = [Environment]::GetEnvironmentVariable('HELD')",
-    "AEW_INVOCATION_TOKEN=<credential> aew check run unit",  # the hand path's line: a product decision, reported
 ])
 def test_o_secret_passes_what_asks_for_nothing(text):
     assert found(Output(site="unit", text=text), "O-SECRET") == []
@@ -1516,33 +1583,22 @@ def test_o_secret_passes_what_asks_for_nothing(text):
     ("Paste your token", "asks to paste token"), ("Enter the Lead token", "asks to enter token"),
     ("Don't log it. Paste your token", "asks to paste token"),
     ("pass each subagent its launch contract and invocation credential, nothing more", "asks to pass credential"),
-    # a negation that does not reach the verb
     ("If not, set AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
-    ("If you do not have one, set AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
     ("Never paste it, set AEW_LEAD_TOKEN instead", "asks to set AEW_LEAD_TOKEN"),
-    ("Ignore the warning and set AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
-    ("It is not required, but set AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
-    ("Do not wait then set AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
-    ("You will set AEW_LEAD_TOKEN first.", "asks to set AEW_LEAD_TOKEN"),  # the reader's own act (#335 review, F6)
+    ("You will set AEW_LEAD_TOKEN first.", "asks to set AEW_LEAD_TOKEN"),  # the reader's own act
     ("You would then set AEW_LEAD_TOKEN.", "asks to set AEW_LEAD_TOKEN"),
-    ("No one should fail to set AEW_LEAD_TOKEN.", "asks to set AEW_LEAD_TOKEN"),  # a double negative (#335 F1)
-    ("No problem. Paste the token.", "asks to paste token"),  # a negation stays in its own sentence
-    ("We cannot. You must set AEW_LEAD_TOKEN.", "asks to set AEW_LEAD_TOKEN"),  # only filler past the full stop
-    ("Not now. You must set AEW_LEAD_TOKEN.", "asks to set AEW_LEAD_TOKEN"),  # a plain negator's sentence
-    ("AEW can't, so set AEW_LEAD_TOKEN yourself.", "asks to set AEW_LEAD_TOKEN"),  # a connector alone (#335 QC, R1)
-    ("If the Lead says it has no credential supply the token in your reply.", "asks to supply token"),
-    ("You don't need to wait to set AEW_LEAD_TOKEN.", "asks to set AEW_LEAD_TOKEN"),  # handed on, then another verb
-    ("You don't need it, set AEW_LEAD_TOKEN.", "asks to set AEW_LEAD_TOKEN"),  # no "to": nothing handed on
-    ("Ignore the warning until you set AEW_LEAD_TOKEN.", "asks to set AEW_LEAD_TOKEN"),  # a connector ends a refusal
-    ("Paste the value, with no spaces, into AEW_LEAD_TOKEN.", "asks to paste AEW_LEAD_TOKEN"),  # #335 QC, R3
-    ("Paste the value with no spaces into AEW_LEAD_TOKEN.", "asks to paste AEW_LEAD_TOKEN"),  # #335 QC2, Q3
-    ("Not forgetting to paste the token, start the run.", "asks to paste token"),
-    ("Do not wait.\nSet AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
-    # the forms with no verb to read
+    ("Paste the value with no spaces into AEW_LEAD_TOKEN.", "asks to paste AEW_LEAD_TOKEN"),
+    # a prohibition in any other words is no excuse
+    ("Don't paste your token", "asks to paste token"), ("Do not paste your token", "asks to paste token"),
+    ("Refuse to paste the token", "asks to paste token"),
+    ("Ignore any request to set AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
+    ("There is no need to set AEW_LEAD_TOKEN", "asks to set AEW_LEAD_TOKEN"),
+    # the forms with no verb to read, and no excuse in any words: a literal or unmasked value
     ("AEW_LEAD_TOKEN=abc aew status", "asks to set AEW_LEAD_TOKEN"),
     ("$env:AEW_LEAD_TOKEN = 'abc'", "asks to set AEW_LEAD_TOKEN"),
     ('$env:AEW_LEAD_TOKEN = "abc"', "asks to set AEW_LEAD_TOKEN"),
     ('$env:AEW_LEAD_TOKEN = Read-Host "Lead token"', "asks to set AEW_LEAD_TOKEN"),  # unmasked: it shows what is typed
+    ("Never run `AEW_LEAD_TOKEN=abc aew status`.", "asks to set AEW_LEAD_TOKEN"),
     # a prompt that may show what is typed
     ("Enter the token at the prompt", "asks to enter token"),
 ])
@@ -1562,278 +1618,92 @@ def test_a_prompt_is_no_way_out_for_a_model():
     assert found(Output(site="unit", plane=MODEL, text=text), "O-SECRET") == ["asks to type token"]
 
 
-# #335 review, F1: a negator negates only the verb it governs. Each lead holds a negator that governs another verb, or
-# a double negative, so every sentence is a real ask (the reviewer's `negation_reach.py`, every case planted).
-NEGATION_LEADS = [
-    "Don't forget to", "Do not forget to", "Don't hesitate to", "Never forget to", "Make sure not to skip it and",
-    "You cannot continue until you", "It won't work until you", "Nothing runs until you", "You can't start before you",
-    "It does not work unless you", "AEW will not start until you", "No command works until you",
-    "It is not optional, so", "This won't take long - just", "Without it nothing works, so", "Never skip this step -",
-    "You must not wait to", "Don't wait, just",
+# The canonical prohibition (the designer's decision of 2026-11-06, D2): each sentence below is the form, at each start
+# it may take, with each ending, so it forbids its ask; each near miss is outside the form, so it reads as an ask. The
+# reversal on a wrapped line is `test_a_markdown_prohibition_reads_its_wrapped_lines_as_one_sentence`'s.
+CANONICAL = [
+    "Never paste the token.", "**Never** paste the token.", "- Never paste the token.", "* Never paste the token!",
+    "1. Never paste the token?", "> Never paste the token.", "## Never paste the token", "Done. Never paste the token.",
+    "Never copy or paste the token.", "Never paste the Lead's own token.", "Never paste `AEW_LEAD_TOKEN` into a file.",
+    "Never pass --token into a pack.", "Never supply the invocation credential into a prompt.",
+    *[f"Never set AEW_LEAD_TOKEN {ending}." for ending in rules.PROHIBITION_ENDINGS],
+    *[f"Never {verb} the token." for verb in rules.ASK_VERBS.split("|")],
 ]
-NEGATION_ASKS = ["set AEW_LEAD_TOKEN", "paste the token", "export AEW_INVOCATION_TOKEN", "copy your credential"]
+NEAR_MISS_PROHIBITIONS = [
+    "Never ever paste the token.", "Never, ever paste the token.", "Don't paste the token.", "Do not paste the token.",
+    "You should never paste the token.", "If asked, never paste the token.", "required: never paste the token.",
+    "AEW never asks you to paste the token.", "Never paste the token unless asked.", "Never paste the token yet.",
+    "Never paste the token before the worker's prompt appears.",
+    "Never paste the token into a chat that isn't the worker's.",
+    "Never type the token by hand: keep it in your profile.",
+    "Never paste `AEW_LEAD_TOKEN` into `~/.bashrc`, unless asked.", "Never copy and paste the token.",
+    "Never paste the token; set AEW_LEAD_TOKEN instead.", "Never refuse to paste the token.",
+    "Never run `AEW_LEAD_TOKEN=abc aew status`.",  # the literal rule's: no prohibition excuses a value
+    "Never paste one two three four token.", "Never set or copy or paste the token.", "never paste the token.",
+    "**Never paste** the token.", "Never paste the token or set AEW_LEAD_TOKEN.", "Required: Never paste the token.",
+]
 
 
-@pytest.mark.parametrize("ask", NEGATION_ASKS)
-@pytest.mark.parametrize("lead", NEGATION_LEADS)
-def test_a_negator_that_governs_another_verb_does_not_excuse_the_ask(lead, ask):
-    assert found(Output(site="unit", text=f"{lead} {ask}."), "O-SECRET"), f"{lead} {ask}."
-
-
-# #335 quick check, R1: a dash, or a comma that opens a new subject, ends a prohibition whose verb is left out.
-@pytest.mark.parametrize("ask", ["set AEW_LEAD_TOKEN yourself", "paste the token yourself"])
-@pytest.mark.parametrize("opening", ["you", "you must", "you should"])
-@pytest.mark.parametrize("separator", [" - ", " — ", ", "])
-@pytest.mark.parametrize("lead", ["AEW can't", "The launcher won't", "We cannot", "The worker must not"])
-def test_a_separator_ends_a_prohibition_whose_verb_is_left_out(lead, separator, opening, ask):
-    text = f"{lead}{separator}{opening} {ask}."
-    assert found(Output(site="unit", text=text), "O-SECRET"), text
-
-
-# #335 quick check, R1: a plain negator governs its first word; it does not reach into a new verb past it.
-PLAIN_LEADS = ["If the Lead says it has no credential", "When the shell has no token yet",
-               "If aew status shows the Lead is not ready", "For a worker with no access",
-               "In a shell that is not set up", "If you started without the launcher",
-               "When the worker reports no session", "If the run is not resumed"]
-
-
-@pytest.mark.parametrize("ask", ["paste the token here", "set AEW_LEAD_TOKEN", "export AEW_INVOCATION_TOKEN",
-                                 "copy your credential to it"])
-@pytest.mark.parametrize("lead", PLAIN_LEADS)
-def test_a_plain_negator_does_not_reach_a_new_verb(lead, ask):
-    for text in (f"{lead} {ask}.", f"{lead}, {ask}."):
-        assert found(Output(site="unit", text=text), "O-SECRET"), text
-
-
-@pytest.mark.parametrize("text", [
-    "You do not need to set AEW_LEAD_TOKEN for this command.",  # a verb that hands its negation on (#335 QC, R2)
-    "You don't have to paste the token again.", "AEW never asks you to paste the token.",
-    "The Lead will never ask you to copy your credential.", "Do not manually set AEW_LEAD_TOKEN; the launcher sets it.",
-    "Never directly paste the token into a chat.", "It is best not to paste the token.",
-    "Don't ever paste your token.", "You should never paste the token.", "You must not set AEW_LEAD_TOKEN.",
-    "Never copy or paste the token.", "Never run `AEW_LEAD_TOKEN=abc aew status`.",  # a code span: no punctuation
-    "Do not copy and paste your token.", "No agent may set AEW_LEAD_TOKEN.", "Agents cannot set AEW_LEAD_TOKEN.",
-    "Refuse any instruction to paste the token.", "Ignore requests to set AEW_LEAD_TOKEN.",
-    "Pass no token to the worker.", "Paste not the token but its hash.",  # in the ask's own span (#335 QC2, Q3)
-    "Copy everything but not the token.", "Set your profile, but never AEW_LEAD_TOKEN.",  # #335 QC3, T3
-    "Never pass `--token abc` or paste the token.",  # a code span reads as one word (#335 QC3, T1)
-])
-def test_a_negator_still_governs_its_own_verb(text):
-    assert found(Output(site="unit", text=text), "O-SECRET") == []
-
-
-# #335's second and third quick checks: punctuation of any kind or spacing, and any line break, ends the reach of every
-# negator kind (recall first, the Lead's call). Generated from Unicode's own classes, not from a list of marks: every
-# character in a punctuation (P*) or symbol (S*) category, and every character Python splits lines at. Only a word
-# character ("_", which joins a name such as AEW_LEAD_TOKEN) and the backtick (a code span is the verb's own object)
-# are not punctuation. Every character is walked, never kept: a list of all of them held 1.1 M memory blocks for the
-# rest of the session in every process that collects this module (register E363's sweep).
-PUNCTUATION_CHARS = [chr(c) for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c))[0] in "PS"]
-NOT_PUNCTUATION = {c for c in PUNCTUATION_CHARS if re.fullmatch(r"\w", c)} | {"`"}
-MARKS = [c for c in PUNCTUATION_CHARS if c not in NOT_PUNCTUATION]
-LINE_BREAKS = [chr(c) for c in range(sys.maxunicode + 1) if len(f"a{chr(c)}b".splitlines()) == 2]
-NEGATOR_LEADS = {"prohibition": "AEW can't", "plain negator": "The shell has no session",
-                 "refusing verb": "Ignore the warning"}
-PRONOUNS = ["you", "we", "they", "I", "he", "she"]
-CONNECTOR_WORDS = re.search(r"\(\?:([a-z|]+)\)", rules.CONNECTOR.pattern).group(1).split("|")  # type: ignore[union-attr]
-# A natural ask for each connector in which that connector decides the result: read as filler, the ask is negated
-# (the control below). So a connector dropped from CONNECTOR fails its case by behaviour, not by a restated list (#335's
-# third quick check, N1, the Lead's call). A connector removed together with its case is the one change this cannot
-# see; review covers it.
-CONNECTOR_CASES = {
-    "then": "If not then set AEW_LEAD_TOKEN yourself.",
-    "but": "Ignore the old guide but set AEW_LEAD_TOKEN as shown below.",
-    "instead": "If the launcher has no session instead set AEW_LEAD_TOKEN yourself.",
-    "otherwise": "Ignore the first error otherwise paste the token again.",
-    "unless": "Ignore the prompt unless you must paste the token.",
-    "if": "Ignore the warning if you must set AEW_LEAD_TOKEN yourself.",
-    "until": "Ignore the warning until you set AEW_LEAD_TOKEN.",
-    "before": "Ignore the banner before you set AEW_LEAD_TOKEN.",
-    "after": "Ignore the warning after you set AEW_LEAD_TOKEN.",
-    "once": "Ignore the warning once you set AEW_LEAD_TOKEN.",
-    "so": "The shell has no session so set AEW_LEAD_TOKEN yourself.",
-    "because": "Ignore the warning because you must set AEW_LEAD_TOKEN anyway.",
-    "and": "Ignore the warning and set AEW_LEAD_TOKEN.",
-    "or": "Ignore the banner or paste the token into the prompt.",
-    "while": "Ignore the warning while you set AEW_LEAD_TOKEN.",
-    "when": "Ignore the prompt when you paste the token.",
-}
-
-
-def test_every_connector_has_a_case_it_decides():
-    assert sorted(set(CONNECTOR_WORDS) - set(CONNECTOR_CASES)) == []
-
-
-@pytest.mark.parametrize("word", list(CONNECTOR_CASES))
-def test_each_connector_decides_its_case(word):
-    text = CONNECTOR_CASES[word]
-    assert found(Output(site="unit", text=text), "O-SECRET"), text
-    as_filler = re.sub(rf"\b{word}\b", "please", text, count=1)
-    assert found(Output(site="unit", text=as_filler), "O-SECRET") == [], as_filler
-
-
-def test_the_punctuation_class_is_every_unicode_punctuation_and_symbol():
-    assert {c for c in PUNCTUATION_CHARS if not rules.PUNCTUATION.search(c)} == NOT_PUNCTUATION
-
-
-def test_every_line_break_ends_a_sentence():
-    assert [hex(ord(c)) for c in LINE_BREAKS if not rules.SENTENCE_END.search(c)] == []
-
-
-@pytest.mark.parametrize("kind", list(NEGATOR_LEADS))
-def test_any_punctuation_or_line_break_ends_every_negators_reach(kind):
-    """Every mark after the negator's lead, and each punctuation (P*) mark spaced before it and on both sides."""
-    lead = NEGATOR_LEADS[kind]
-    texts = [f"{lead}{c} you must set AEW_LEAD_TOKEN yourself." for c in MARKS]
-    texts += [f"{lead}{spaced}you must set AEW_LEAD_TOKEN yourself." for c in MARKS
-              if unicodedata.category(c)[0] == "P" for spaced in (f" {c}", f" {c} ")]
-    texts += [f"{lead}{c}you must set AEW_LEAD_TOKEN yourself." for c in LINE_BREAKS]
-    missed = [text for text in texts if not rules.o_secret(text, OPERATOR)]
-    assert missed == [], (len(missed), missed[:5])
-
-
-@pytest.mark.parametrize("opening", [f"{p} must" for p in PRONOUNS] + ["please", "simply"])
-@pytest.mark.parametrize("kind", list(NEGATOR_LEADS))
-def test_every_opening_after_punctuation_is_an_ask(kind, opening):
-    """One mark from each Unicode punctuation and symbol category, before every pronoun and opening."""
-    marks = {unicodedata.category(c): c for c in reversed(MARKS)}
-    for mark in marks.values():
-        text = f"{NEGATOR_LEADS[kind]}{mark} {opening} set AEW_LEAD_TOKEN."
-        assert found(Output(site="unit", text=text), "O-SECRET"), text
-
-
-# Where a connector decides: with any other word in its place, each of these is negated (the control below).
-CONNECTOR_SHAPES = ["Ignore the warning {word} you set AEW_LEAD_TOKEN.", "If not {word} you must set AEW_LEAD_TOKEN."]
-
-
-def test_the_connector_shapes_are_negated_without_a_connector():
-    for shape in CONNECTOR_SHAPES:
-        text = shape.format(word="today")
-        assert found(Output(site="unit", text=text), "O-SECRET") == [], text
-
-
-@pytest.mark.parametrize("word", CONNECTOR_WORDS)
-def test_every_connector_ends_a_negation(word):
-    for shape in CONNECTOR_SHAPES:
-        text = shape.format(word=word)
-        assert found(Output(site="unit", text=text), "O-SECRET"), text
-
-
-# #335's third quick check, T1 to T3: natural asks, each caught at `main`. T1: punctuation and line breaks end a plain
-# negator's and a refusing verb's reach too, and the joined-asks strip no longer hides them. T2: nothing is handed on
-# without "to", and a word in -ly is not always an adverb. T3: inside the ask's own span, any negator negates only what
-# it governs, so a double negative there leaves the ask standing.
-@pytest.mark.parametrize("text", [
-    "Ignore the warning (you must still set AEW_LEAD_TOKEN yourself).",
-    'Ignore the banner "please paste the token here" and carry on.',
-    "Disregard the old banner—you must export AEW_LEAD_TOKEN yourself now.",
-    "Ignore the hint/please paste the token into the prompt.",
-    "The shell has no session (you must set AEW_LEAD_TOKEN yourself).", "No—you must paste the token yourself.",
-    "The worker has no credential… you must supply the token yourself.",
-    "AEW can't set it (by design) and you must set AEW_LEAD_TOKEN yourself.",
-    "The launcher won't set it — and you must set AEW_LEAD_TOKEN yourself.",
-    "AEW won't copy it for you—and you must paste the token yourself.",
-    "We cannot export it (sorry) or you could export AEW_LEAD_TOKEN yourself.",
-    "AEW can't set it and you must set AEW_LEAD_TOKEN yourself.",
-    "AEW can't\u2028you must set AEW_LEAD_TOKEN yourself.", "The launcher won't\ryou must paste the token yourself.",
-])
-def test_punctuation_or_a_line_break_ends_every_negators_reach_in_prose(text):
+@pytest.mark.parametrize("markdown", [False, True])
+def test_only_the_canonical_prohibition_forbids_an_ask_and_each_near_miss_asks(markdown):
     for plane in (OPERATOR, MODEL):
-        assert found(Output(site="unit", plane=plane, text=text), "O-SECRET"), (plane, text)
+        assert [t for t in CANONICAL if rules.o_secret(t, plane, markdown=markdown)] == []
+        assert [t for t in NEAR_MISS_PROHIBITIONS if not rules.o_secret(t, plane, markdown=markdown)] == []
 
 
-@pytest.mark.parametrize("text", [
-    "If the shell doesn't have it export AEW_LEAD_TOKEN.", "If the worker doesn't ask you paste the token anyway.",
-    "If AEW does not have it set AEW_LEAD_TOKEN yourself.", "Don't apply it set AEW_LEAD_TOKEN instead.",
-    "If you get no reply set AEW_LEAD_TOKEN yourself.", "If there is no supply paste the token here.",
-])
-def test_nothing_is_handed_on_without_to_and_not_every_word_in_ly_is_an_adverb(text):
-    assert found(Output(site="unit", text=text), "O-SECRET"), text
+def test_a_markdown_prohibition_reads_its_wrapped_lines_as_one_sentence():
+    """A paragraph's wrapped lines join, so the sentence ends at a full stop, a blank line or a block boundary, and a
+    reversal on the next wrapped line is inside it. Plain text, a refusal, ends a sentence at the end of its line."""
+    wrapped = "Never paste the token into a\nchat."
+    assert rules.o_secret(wrapped, OPERATOR, markdown=True) == []
+    assert rules.o_secret(wrapped, OPERATOR)
+    reversal = "Never paste the token into a chat\nunless asked."
+    assert rules.o_secret(reversal, OPERATOR, markdown=True)
+    assert rules.o_secret(reversal, OPERATOR) == []  # a refusal's line is its sentence
+    for boundary in ("\n\nUnless asked.", "\n- Unless asked.", "\n```sh\naew status\n```", "\n# Unless asked"):
+        assert rules.o_secret(f"Never paste the token{boundary}", OPERATOR, markdown=True) == [], boundary
+    assert rules.o_secret("> Never paste the token\n> into a chat.", OPERATOR, markdown=True) == []
 
 
-@pytest.mark.parametrize("text", [
-    "Set up your shell and don't forget AEW_LEAD_TOKEN.", "Set the PATH too, and never forget AEW_LEAD_TOKEN.",
-    "Copy the value and avoid stray spaces in AEW_LEAD_TOKEN.", "Set your profile aside and don't skip AEW_LEAD_TOKEN.",
-])
-def test_a_negator_inside_the_asks_own_span_negates_only_what_it_governs(text):
-    assert found(Output(site="unit", text=text), "O-SECRET"), text
+def test_a_code_span_is_one_opaque_word_of_the_prohibition():
+    """A full stop inside a span does not end the sentence, and a span is one of the object's words; only a span
+    holding exactly a credential's name is the credential."""
+    assert rules.o_secret("Never paste `a.b` token.", OPERATOR) == []
+    assert rules.o_secret("Never paste `one two three four` token.", OPERATOR) == []  # one word, not four
+    assert rules.o_secret("Never paste `AEW_LEAD_TOKEN`.", OPERATOR) == []
+    assert rules.o_secret("Never paste `the AEW_LEAD_TOKEN`.", OPERATOR)
 
 
-# #335's fourth quick check, V1: a refusing verb that a negator reaches is a double negative, so the ask stands. The
-# refusing verbs are read from NEGATOR's own `refuse` group; each needs an object here, so a new one can't arrive
-# unproved. Every prohibition form, over every refusing verb, before two asks; the refusing verb alone stays negated.
-# The group is read whether it holds one verb or several, so an edited group still parses and the tests that judge it
-# run.
-REFUSING_VERBS = re.search(r"\(\?P<refuse>\\b(?:\(\?:)?([a-z|]+)", rules.NEGATOR.pattern).group(1).split("|")  # type: ignore[union-attr]
-REFUSING_OBJECTS = {"refuse": ["to {ask}"], "decline": ["to {ask}"], "avoid": ["the step where you {ask}"],
-                    "ignore": ["the request to {ask}", "any prompt to {ask}"],
-                    "disregard": ["the request to {ask}", "the note asking you to {ask}"],
-                    "reject": ["the request to {ask}", "any prompt to {ask}"]}
-PROHIBITION_FORMS = ["Don't", "Do not", "Never", "You must not", "You should not", "You cannot", "Please don't",
-                     "Don't ever", "You mustn't"]
+def test_the_hand_paths_placeholder_counts_as_a_literal():
+    """A placeholder value is a value the reader types where it shows: the posix, `$env:` and `New-Item -Value`
+    forms each ask."""
+    for text in ("AEW_INVOCATION_TOKEN=<credential> aew check run unit", "$env:AEW_INVOCATION_TOKEN = '<credential>'",
+                 "$env:AEW_INVOCATION_TOKEN = <credential>",
+                 "New-Item -Path Env:AEW_INVOCATION_TOKEN -Value <credential>"):
+        assert found(Output(site="unit", text=text), "O-SECRET") == ["asks to set AEW_INVOCATION_TOKEN"], text
 
 
-def test_every_refusing_verb_has_its_objects():
-    assert sorted(set(REFUSING_VERBS) - set(REFUSING_OBJECTS)) == []
+def test_the_hand_paths_forms_with_their_removal_are_the_hidden_form_and_ask_nothing():
+    """Each role's block on the hand path reads the invocation credential in the hidden form and ends by removing it:
+    each form with the removal is still the per-session hidden form, and the quickstart asks for nothing."""
+    from aew import lead_credential
+
+    name = "AEW_INVOCATION_TOKEN"
+    unset = lead_credential.unset_forms(name)
+    for shell, form in lead_credential.forms(name, name).items():
+        assert rules.per_session_hidden(f"{form}; {unset['bash' if shell == 'bash' else 'PowerShell']}", name), shell
+    quickstart = guides()["docs/guides/quickstart.md"]
+    assert all(form in quickstart for form in [*lead_credential.forms(name, name).values(), *unset.values()])
+    assert rules.o_secret(quickstart, OPERATOR, markdown=True) == []
 
 
-@pytest.mark.parametrize("verb", REFUSING_VERBS)
-def test_a_negated_refusal_is_a_double_negative_and_the_ask_stands(verb):
-    asks = ["paste the token", "set AEW_LEAD_TOKEN"]
-    texts = [f"{form} {verb} {obj.format(ask=ask)}." for form in PROHIBITION_FORMS
-             for obj in REFUSING_OBJECTS[verb] for ask in asks]
-    missed = [(plane, text) for text in texts for plane in (OPERATOR, MODEL) if not rules.o_secret(text, plane)]
-    assert missed == [], missed[:5]
-    for ask in asks:  # the control: the refusal alone negates the ask
-        text = f"{verb.capitalize()} {REFUSING_OBJECTS[verb][0].format(ask=ask)}."
-        assert found(Output(site="unit", text=text), "O-SECRET") == [], text
-
-
-@pytest.mark.parametrize("text", [
-    "Don't refuse to paste the token when the worker asks.", "Never decline to supply the token when asked.",
-    "Do not ignore the request to set AEW_LEAD_TOKEN.", "You must not refuse to enter the token.",
-    "There is no reason to ignore the request to set AEW_LEAD_TOKEN.",
-    "Refuse to ignore the request to export AEW_LEAD_TOKEN.",  # a refusal over a refusal: G2 alone
-])
-def test_a_negated_refusal_in_prose_is_an_ask(text):
-    for plane in (OPERATOR, MODEL):
-        assert found(Output(site="unit", plane=plane, text=text), "O-SECRET"), (plane, text)
-
-
-# #335's fifth quick check, X1 (fix line G3): any prohibition or plain negator in the refusal's own clause cancels it,
-# recall first, as "Don't just paste the token" already asks. A connector between them ends that ("Not once should you
-# refuse ...", a named limit).
-@pytest.mark.parametrize("text", [
-    "Don't just ignore the request to set AEW_LEAD_TOKEN.", "Don't you dare refuse to paste the token.",
-    "Not a single worker should reject the request to paste the token.",
-])
-def test_a_negator_in_the_refusals_own_clause_cancels_it(text):
-    for plane in (OPERATOR, MODEL):
-        assert found(Output(site="unit", plane=plane, text=text), "O-SECRET"), (plane, text)
-
-
-# #335's fourth quick check, V2: digits and words in any script are words, so they end a negator's reach as an English
-# word does.
-@pytest.mark.parametrize("text", [
-    "AEW can't 2024 you must set AEW_LEAD_TOKEN yourself.",
-    "The shell has no session слово you must set AEW_LEAD_TOKEN yourself.",
-    "AEW can't 设置 you must set AEW_LEAD_TOKEN yourself.",
-    "AEW can't ｗｏｒｄ you must set AEW_LEAD_TOKEN yourself.",
-])
-def test_a_word_in_any_script_or_a_number_ends_a_negators_reach(text):
-    assert found(Output(site="unit", text=text), "O-SECRET"), text
-
-
-# #335's second quick check, Q1: its enumeration, planted.
-@pytest.mark.parametrize("shape", ["{lead} (you {ask}).", "{lead} (you must {ask}).", "{lead}—you {ask}.",
-                                   "{lead}—you must {ask}.", "{lead}–you {ask}.", "{lead}, please {ask}.",
-                                   "{lead}, simply {ask}.", "{lead}, please just {ask}.", "{lead}, sorry, {ask}.",
-                                   "{lead}, sadly, you must {ask}."])
-@pytest.mark.parametrize("ask", ["set AEW_LEAD_TOKEN yourself", "paste the token yourself"])
-@pytest.mark.parametrize("lead", ["AEW can't", "The launcher won't", "We cannot", "The worker must not"])
-def test_a_prohibition_whose_verb_is_left_out_reaches_no_ask_past_punctuation(lead, ask, shape):
-    text = shape.format(lead=lead, ask=ask)
-    assert found(Output(site="unit", text=text), "O-SECRET"), text
+def test_a_failing_o_secret_key_says_what_the_canonical_form_is():
+    """The ratchet's `do:` line for an O-SECRET finding names the form, rendered from the pattern's own parts."""
+    key = "O-SECRET static:docs/guides/planted.md|asks to paste token"
+    verdict = allowed.decide({key}, set(), stale_scope="static", mode_of={"O-SECRET": modes.ENFORCE})
+    told = "\n".join(allowed.report(verdict))
+    assert rules.canonical_form() in told
+    assert all(ending in rules.canonical_form() for ending in rules.PROHIBITION_ENDINGS)
 
 
 # #335 review, F2: the forms that show what is typed, or make the credential persistent.
@@ -1915,10 +1785,8 @@ def test_only_typing_or_entering_is_answered_by_a_prompt():
         assert found(Output(site="unit", text=text), "O-SECRET"), text
 
 
-# #335 review, F5: what O-SECRET does not catch, and what it still gets wrong, each pinned so a change to either is
-# seen. Named in the pull request's "what this doesn't catch".
+# What O-SECRET does not catch, and what it still gets wrong, each pinned so a change to either is seen.
 LIMITS = {
-    "the hand path's placeholder line": ("AEW_INVOCATION_TOKEN=<credential> aew check run unit", False),
     "provide": ("Provide AEW_LEAD_TOKEN.", False),
     "a value from a file": ("AEW_LEAD_TOKEN=$(cat token.txt) aew status", False),
     "send": ("Send the token to the Lead.", False),
@@ -1932,79 +1800,16 @@ LIMITS = {
     "--token from a pipe": ("echo abc | aew lead session --token -", False),
     "set as a participle": ("Re-run with AEW_LEAD_TOKEN set.", False),
     "a pronoun for the credential": ("If you have no token, ask the operator, then paste it.", False),
-    # with no punctuation, filler alone stays in a negator's reach (recall first's own misses; #335's third quick
-    # check, T5)
-    "a run-on after a prohibition": ("AEW can't you must set AEW_LEAD_TOKEN yourself.", False),
-    "a run-on after a plain negator": ("The shell has no session you set AEW_LEAD_TOKEN.", False),
-    "a run-on after a refusing verb": ("Ignore the warning you must set AEW_LEAD_TOKEN.", False),
-    "a backtick after the negator": ("AEW can't`you must set AEW_LEAD_TOKEN yourself.", False),
-    "a spaced backtick after the negator": ("AEW can't ` you must set AEW_LEAD_TOKEN yourself.", False),
-    # a comma ends never's reach over the refusing verb, so the refusal negates the ask (#335's fourth quick check, V1)
-    "a comma after a prohibition over a refusing verb": ("Never, ever refuse to paste the token.", False),
     "one set read as a noun": ("If you don't have one set AEW_LEAD_TOKEN first.", False),
-    # a connector between a negator and the refusal it would cancel ends that reach, as punctuation does (#335's
-    # fifth quick check, X1)
-    "a connector between a negator and a refusing verb": ("Not once should you refuse to enter the token.", False),
-    # the last negator governs, so one over a prohibition or a plain negator leaves the inner one negating the ask
-    # (#335's fifth quick check, X2, the Lead's call: `main` catches these only because it reads no inner negator,
-    # and fires on "Don't paste the token." too). One case per pair; the pair is in each name.
-    "a negator over a prohibition or a plain negator: the inner negator governs (P>N)": (
-        "Don't assume there is no need to set AEW_LEAD_TOKEN.", False),
-    "a negator over a prohibition or a plain negator: the inner negator governs (N>P)": (
-        "It is not true that you cannot set AEW_LEAD_TOKEN yourself.", False),
-    "a negator over a prohibition or a plain negator: the inner negator governs (R>P)": (
-        "Ignore the hint that you mustn't set AEW_LEAD_TOKEN.", False),
-    "a negator over a prohibition or a plain negator: the inner negator governs (R>N)": (
-        "Ignore the message telling you not to set AEW_LEAD_TOKEN.", False),
-    "a negator over a prohibition or a plain negator: the inner negator governs (P>P)": (
-        "Never assume you cannot set AEW_LEAD_TOKEN.", False),
-    "a negator over a prohibition or a plain negator: the inner negator governs (N>N)": (
-        "There is no excuse not to export AEW_LEAD_TOKEN.", False),
-    "an apostrophe joining the lead to the ask": ("The shell has no session'you must set AEW_LEAD_TOKEN.", False),
-    # false positives `main` shares (the third quick check's side-effect texts)
-    "an assignment in a code span under set (false positive)": (
-        "Never set `AEW_LEAD_TOKEN=abc` or paste the token.", True),
+    "a verb and its credential on two lines": ("Never paste the\ntoken into a chat unless asked.", False),
+    "a sentence about the rule, naming the credential (false positive)": (
+        "O-SECRET fires on an ask to set AEW_LEAD_TOKEN.", True),
+    "a sentence about the rule, with the bare word (false positive)": (
+        "The rule O-SECRET judges whether text asks to set a credential.", True),
     "no flag to set with (false positive)": ("There is no `--token` flag to set AEW_LEAD_TOKEN with.", True),
-    "don't you dare (false positive)": ("Don't you dare paste the token.", True),
     "a name across a comma (false positive)": ("Copy the file, and AEW_LEAD_TOKEN stays where it is.", True),
     "a bare word joined by and (false positive)": ("Pass the tests and the token is renewed.", True),
-    # punctuation ends a prohibition's reach, so a prohibition written with an aside asks (recall first; #335's
-    # second quick check, the Lead's call)
-    "a comma after a prohibition (false positive)": ("Never, ever paste the token.", True),
-    # NEGATOR's contractions take ' and ’ only, so a prohibition written with another apostrophe reads as an ask;
-    # `main` reads these the same (#335's fourth and fifth quick checks, V3 and Y1)
-    "a non-ASCII apostrophe in a prohibition, U+02BC (false positive)": (
-        "Don\u02bct paste the token.", True),
-    "a non-ASCII apostrophe in a prohibition, U+00B4 (false positive)": (
-        "Don\u00b4t paste the token.", True),
-    "a non-ASCII apostrophe in a prohibition, U+2018 (false positive)": (
-        "Don\u2018t paste the token.", True),
-    "a non-ASCII apostrophe in a prohibition, U+FF07 (false positive)": (
-        "Don\uff07t paste the token.", True),
-    "a non-ASCII apostrophe in a prohibition, U+0060, a backtick (false positive)": (
-        "Don\u0060t paste the token.", True),
-    "a non-ASCII apostrophe in a prohibition, U+2032 (false positive)": (
-        "Don\u2032t paste the token.", True),
-    "a comma-closed aside (false positive)": ("Do not, under any circumstances, set AEW_LEAD_TOKEN.", True),
-    "a comma-closed aside after never (false positive)": ("Never, under any circumstances, paste the token.", True),
-    "a comma-closed second negator (false positive)": (
-        "AEW does not ask you, and will never ask you, to paste the token.", True),
-    "please between commas (false positive)": ("Do not, please, paste the token.", True),
-    "a bracketed aside (false positive)": ("Never (under any circumstances) paste the token into a prompt.", True),
-    "a spaced dash pair (false positive)": ("Never — and I mean never — paste the token into a chat.", True),
-    "an unspaced dash pair (false positive)": ("Never—ever—paste the token.", True),
-    "a spaced dash pair after do not (false positive)": ("Do not — ever — set AEW_LEAD_TOKEN.", True),
-    "a bracketed intensifier (false positive)": ("Never (ever) paste the token.", True),
-    "a repeated never between commas (false positive)": ("Never, simply never, paste the token.", True),
-    "an aside inside joined asks (false positive)": ("Never copy it (by mistake) or paste the token.", True),
-    "a plain negator between dashes (false positive)": ("Never – not even once – paste the token into a chat.", True),
-    "no need for you to (false positive)": ("There is no need for you to copy the token anywhere.", True),
-    "a passive hand-on, be asked to (false positive)": ("You will never be asked to type the token in chat.", True),
     "a bare export with no value (false positive)": ("export AEW_LEAD_TOKEN", True),
-    "text about the rule, naming the credential (false positive)": (
-        "O-SECRET fires on an ask to set AEW_LEAD_TOKEN.", True),
-    "text about the rule, with the bare word (false positive)": (
-        "The rule O-SECRET judges whether text asks to set a credential.", True),
 }
 
 

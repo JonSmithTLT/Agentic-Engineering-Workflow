@@ -32,7 +32,7 @@ import hashlib
 import os
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -479,8 +479,33 @@ def read_transitions(aew_root: Path, since: int, through: int, *, outbox: dict[s
         yield out
 
 
-def newest_transitions(aew_root: Path, state: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """Walk backward from the committed head, resolving sealed copies and checking each link as it is read."""
+def operator_checkpoints(aew_root: Path, state: Mapping[str, Any], after: int) -> tuple[int, list[dict[str, Any]]]:
+    """A bounded page of operator-visible workflow milestones from the committed transition chain."""
+    if state.get("outbox") is None:
+        return state["revision"], []
+    through = min(state["revision"], after + 64)
+    records = read_transitions(aew_root, after, through, outbox=state.get("outbox"))
+    found = []
+    for record in records:
+        for event in record.get("events") or []:
+            if event["kind"] == "work.binding" and event.get("field") == "accepted_plan":
+                change, next_step = "Plan accepted", "Check admission and start ready work."
+            elif event["kind"] == "work.state" and event.get("unit") == "ticket" and event.get("to") == "DONE":
+                change, next_step = "Ticket completed", "Continue with ready work or close the parent."
+            else:
+                continue
+            found.append({"work_id": event["id"], "change": change, "next": next_step,
+                          "revision": record["revision"]})
+        if len(found) >= 16:
+            return record["revision"], found
+    return through, found
+
+
+def newest_transitions(aew_root: Path, state: dict[str, Any], *, events: bool = True) -> Iterator[dict[str, Any]]:
+    """Walk backward from the committed head, resolving sealed copies and checking each link as it is read. With
+    ``events`` false, each record is yielded without resolving its complete events (an overflow's sidecar is not
+    read): for a reader that needs only the chain and what a record itself holds, so a sidecar it never uses cannot
+    refuse it (the review of #650, F5)."""
     start = (state.get("outbox") or {}).get("since")
     revision: int = state["revision"]
     if start is None or revision < start:
@@ -494,7 +519,7 @@ def newest_transitions(aew_root: Path, state: dict[str, Any]) -> Iterator[dict[s
         parent = view.record(rev - 1) if rev > start else None
         if record["h"] != transition_hash(parent["h"] if parent else GENESIS_H, record):
             raise IntegrityError(f"revision {rev}: the transition hash chain is broken", revision=rev)
-        yield dict(record, events=view.events(record))
+        yield dict(record, events=view.events(record)) if events else dict(record)
         if parent is not None:
             record = parent
 

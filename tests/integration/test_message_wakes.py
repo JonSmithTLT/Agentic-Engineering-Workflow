@@ -7,14 +7,17 @@ import json
 import threading
 
 import pytest
+from aewflow import complete_investigation, create_investigation, sample_project
 from test_coordination_store import world
 from test_message_send import broker, cli
 
+from aew.engine.api import Engine
 from aew.harness import bridge
 from aew.harness import contract as K
 from aew.harness import progress as P
 from aew.harness import told_messages as T
 from aew.harness import wake_queue as W
+from aew.knowledge.manifest import DEFAULT_GATES
 
 
 class Poster:
@@ -96,6 +99,72 @@ def queue(w, b, poster, *, clock=lambda: 100.0):
 
 def shape(poster, n=-1):
     return json.loads(poster.attempts[n][2].splitlines()[1])
+
+
+def test_operator_answer_is_redelivered_when_the_admitting_session_is_lost(tmp_path):
+    poster = Poster()
+    answer = {"decision": "D-0001", "text": "Read the question's durable answer"}
+    state = {"work": {"S-0001": {"requirements_intake": {"questions": [{"id": "Q-1", "answer": answer}]}}}}
+
+    def restart(generation):
+        return W.WakeQueue(tmp_path, poster=poster, state=lambda: state, quiet_s=lambda: 10000,
+                           clock=lambda: 100.0, new_id=poster.new_id, generation=generation,
+                           messages=lambda: {"awaiting_lead": [], "omitted": 0})
+
+    restart(1).tick()
+    assert poster.attempts[0][0] == "session-a"
+    assert shape(poster)["why"] == [K.OPERATOR_ANSWER]
+    poster.target = "session-b"
+    second = restart(2)
+    second.tick()
+    assert poster.attempts[1][0] == "session-b"
+    assert shape(poster)["operator_answers"] == [{"objective": "S-0001", "question": "Q-1", "decision": "D-0001"}]
+    poster.delivered = True
+    second.tick()
+    restart(3).tick()
+    assert len(poster.attempts) == 2
+
+
+@pytest.mark.parametrize("write_failure", [False, True], ids=["restart-before-first-scan", "initial-write-failure"])
+def test_f8_checkpoint_wake_reports_committed_plan_and_completion_once(tmp_path, monkeypatch, write_failure):
+    project = sample_project(tmp_path, gates={**DEFAULT_GATES, "requirements_intake": True})
+    engine = Engine.discover(project.root)
+    poster = Poster()
+
+    def restart(generation):
+        return W.WakeQueue(engine.aew_root, poster=poster, state=engine.store.current, quiet_s=lambda: 10000,
+                           clock=lambda: 100.0, new_id=poster.new_id, generation=generation,
+                           messages=lambda: {"awaiting_lead": [], "omitted": 0}, checkpoint_start=project.rev())
+
+    start = project.rev()
+    with monkeypatch.context() as failures:
+        if write_failure:
+            def fail_write(*_args):
+                raise OSError("temporary failure saving the wake cursor")
+
+            failures.setattr(W, "atomic_write", fail_write)
+        first = restart(1)
+        ticket = create_investigation(project, tmp_path)
+        if write_failure:
+            first.tick()
+            assert not poster.attempts
+    assert (W.read(engine.aew_root) or {}).get("checkpoint_revision") == (None if write_failure else start)
+    complete_investigation(project, ticket)
+    (first if write_failure else restart(2)).tick()
+    assert shape(poster)["why"] == [K.OPERATOR_CHECKPOINT]
+    checkpoints = shape(poster)["checkpoints"]
+    assert [(c["work_id"], c["change"]) for c in checkpoints] == [(ticket, "Plan accepted"),
+                                                                        (ticket, "Ticket completed")]
+    assert checkpoints[0]["revision"] < checkpoints[1]["revision"]
+    poster.target = "session-b"
+    resumed = restart(3)
+    resumed.tick()
+    assert shape(poster)["checkpoints"] == checkpoints
+    assert f"{ticket} — Plan accepted." in poster.attempts[-1][2]
+    poster.delivered = True
+    resumed.tick()
+    restart(4).tick()
+    assert len(poster.attempts) == 2
 
 
 @pytest.mark.parametrize("with_message", [False, True], ids=["loop-only", "mixed"])

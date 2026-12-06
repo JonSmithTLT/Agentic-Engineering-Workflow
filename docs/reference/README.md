@@ -18,6 +18,30 @@ What the code is, enumerated from the code. It states what the code is, never wh
 - [state-transitions.md](state-transitions.md): State transition maps
 - [writers.md](writers.md): Writers
 
+## Packages
+
+One page per second-level package of `src/aew` (and `aew.md` for the top and the modules directly under it), quoted from the docstrings: the package's, each module's, and the first paragraph of each public class's and function's, sorted by name. A docstring the code lacks is shown as missing and listed at the end of its page; a requirement or register ID in one is shown as `{id}`, as these files hold none; a docstring holding an absolute path or a timestamp is said to be not shown. A change to a docstring re-renders its own lines.
+
+- [packages/aew.md](packages/aew.md): Package `aew`
+- [packages/capability.md](packages/capability.md): Package `aew.capability`
+- [packages/cli.md](packages/cli.md): Package `aew.cli`
+- [packages/coordination.md](packages/coordination.md): Package `aew.coordination`
+- [packages/dashboard.md](packages/dashboard.md): Package `aew.dashboard`
+- [packages/engine.md](packages/engine.md): Package `aew.engine`
+- [packages/harness.md](packages/harness.md): Package `aew.harness`
+- [packages/history.md](packages/history.md): Package `aew.history`
+- [packages/kit.md](packages/kit.md): Package `aew.kit`
+- [packages/knowledge.md](packages/knowledge.md): Package `aew.knowledge`
+- [packages/maps.md](packages/maps.md): Package `aew.maps`
+- [packages/policy.md](packages/policy.md): Package `aew.policy`
+- [packages/roles.md](packages/roles.md): Package `aew.roles`
+- [packages/schemas.md](packages/schemas.md): Package `aew.schemas`
+- [packages/skills.md](packages/skills.md): Package `aew.skills`
+- [packages/snapshot.md](packages/snapshot.md): Package `aew.snapshot`
+- [packages/stg02.md](packages/stg02.md): Package `aew.stg02`
+- [packages/surface.md](packages/surface.md): Package `aew.surface`
+- [packages/workspace.md](packages/workspace.md): Package `aew.workspace`
+
 ## The machine index
 
 `index.json` is rendered on demand and not committed: `python tools/reference.py render` writes it here, where git ignores it, and `python tools/reference.py counts` prints its `counts`, as CI does for every pull request. The pages above are drawn from the same index, rendered in memory. `records` is keyed by record id (`<family>:<key>`); `counts` measures records per family and per coverage label and the unresolved total, and carries a `digest` of every record and gap; `gaps` is a summary computed from the records, every distinct unresolved item once with its family (nothing lives only there). Schema `aew/reference-index/v1`.
@@ -33,4 +57,4 @@ What the code is, enumerated from the code. It states what the code is, never wh
 
 ## When a change moves it
 
-A pull request that changes enumerated code (a module, its imports, an entry point, a spawn site, a place that writes under `.aew`, a CLI command's handler) runs `python tools/reference.py render` and commits the pages under `docs/reference/` (the index is rendered on demand, and git ignores it). A new directory or file directly under `.aew` is declared first (`TOP_LEVEL` in `tools/reference_families/writers.py`); until it is, its writes are listed as unresolved. After a merge conflict here, run `python tools/reference.py resolve`: the output is a function of the code, so the second change to merge re-renders. A branch that committed `index.json` before it was git-ignored meets a conflict on it when it merges `main`: settle that one with `git rm --cached docs/reference/index.json`, then run `render`. Two pull requests can merge without a conflict and leave a page stale, and `check` on the merged code then fails: `resolve` settles that too. A pull request that adds a record names the requirement IDs it serves in its description (`AGENTS.md`, section 7): IDs only, and never in these files.
+A pull request that changes enumerated code (a module, its imports, a docstring, an entry point, a spawn site, a place that writes under `.aew`, a CLI command's handler) runs `python tools/reference.py render` and commits the pages under `docs/reference/` (the index is rendered on demand, and git ignores it). A new directory or file directly under `.aew` is declared first (`TOP_LEVEL` in `tools/reference_families/writers.py`); until it is, its writes are listed as unresolved. After a merge conflict here, run `python tools/reference.py resolve`: the output is a function of the code, so the second change to merge re-renders. A branch that committed `index.json` before it was git-ignored meets a conflict on it when it merges `main`: settle that one with `git rm --cached docs/reference/index.json`, then run `render`. Two pull requests can merge without a conflict and leave a page stale, and `check` on the merged code then fails: `resolve` settles that too. A pull request that adds a record names the requirement IDs it serves in its description (`AGENTS.md`, section 7): IDs only, and never in these files.

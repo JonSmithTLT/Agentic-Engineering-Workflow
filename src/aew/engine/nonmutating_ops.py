@@ -26,11 +26,13 @@ from aew.engine import approval, transitions
 from aew.engine import freshness as F
 from aew.engine import gates as G
 from aew.engine import hierarchy as H
+from aew.engine import ref_review as R
 from aew.engine.base import TxnContext
 from aew.engine.dependencies import dependency_blockers, effective_edge_set
 from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import blocker_from, checked
 from aew.engine.request_ids import ControlRequest
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.seams import (
     GATE,
     GATE_CONTEXT,
@@ -121,7 +123,7 @@ class Inputs:
         for edge in H.effective_edges(state, work_id):
             u = H.upstream(state, edge["id"])  # an archived upstream keeps its accepted record in archived_refs (R4)
             rec = ((u or {}).get("execution") or {}).get("record")
-            if u and is_nm_ticket(u) and u["state"] == "DONE" and rec and rec["id"] not in seen:
+            if u and is_nm_ticket(u) and not H.is_consult(u) and u["state"] == "DONE" and rec and rec["id"] not in seen:
                 seen.add(rec["id"])
                 out.append({"id": rec["id"], "sha256": rec["sha256"], "kind": rec["kind"], "from": edge["id"],
                             "declared_on": edge.get("inherited_from") or work_id})
@@ -263,15 +265,19 @@ class NonMutating:
     def dispatch_observer(self, ctx: TxnContext, work_id: str, *, card: Any, scope: str, commit: str,
                           attempt: int | None = None, subject: dict[str, Any] | None = None,
                           inputs: list[dict[str, Any]] | None = None,
-                          children_digest: str | None = None) -> tuple[str, str, dict[str, Any]]:
-        """A read-only invocation with its own detached observation worktree at ``commit``."""
+                          children_digest: str | None = None,
+                          assessment_inputs: dict[str, Any] | None = None,
+                          env: dict[str, str] | None = None) -> tuple[str, str, dict[str, Any]]:
+        """A read-only invocation with its own detached observation worktree at ``commit``; ``env``: the git environment
+        its checkout runs in (a ref review's reads objects only and downloads no LFS content:
+        ``ref_review.CHECKOUT_ENV``, register E168)."""
         state = ctx.state
         inv_id = format_id("INV", state["counters"].get("invocation", 0) + 1)
         self.prune_observations(state)
         ws = worktrees.allocate_detached(
             repo_root=self.k.repo_root, aew_root=self.k.aew_root, workspaces_root=self.k.workspaces_root(),
             work_id=work_id, name=f"obs/{inv_id}", workspace_id=f"obs-{inv_id}", commit=commit,
-            referenced_paths=self._referenced_paths(state))
+            referenced_paths=self._referenced_paths(state), env=env)
         state["work"][work_id].setdefault("invocations", [])  # parents gain an invocation list on first dispatch
         try:
             snap = self.invocations.snapshot_of(ws["path"], ws["workspace_id"])
@@ -288,6 +294,8 @@ class NonMutating:
                                     "fingerprint": snap["relevant_inputs_fingerprint"], "status": "active",
                                     "allocated_at": utc_now()},
                        attempt=attempt, subject=subject, inputs=list(inputs or []))
+            if assessment_inputs is not None:
+                inv["assessment_requirements"] = assessment_inputs
             self.packs.build_pack(ctx, inv_id)
         except BaseException:
             worktrees.remove(self.k.repo_root, ws["path"])
@@ -388,6 +396,7 @@ class NonMutating:
     def dispatch_guards(self) -> list[DispatchGuard]:
         return [DispatchGuard("nm.kind", self._g_kind),
                 DispatchGuard("redispatch.state", self._g_redispatch_state),
+                DispatchGuard("ref.pin", self._g_ref_pin),
                 DispatchGuard("plan.binding", self._g_plan_binding),
                 DispatchGuard("dependencies", self._g_dependencies),
                 DispatchGuard("card.executor", self._g_card),
@@ -409,6 +418,21 @@ class NonMutating:
                 f"{work_id} is {unit['state']}; a new attempt starts from ASSIGNED or RUNNING "
                 "(reconcile an INTERRUPTED Ticket first)"))
         return None
+
+    def _g_ref_pin(self, state: dict[str, Any], work_id: str, facts: dict[str, Any]) -> Any:
+        """A ref review's attempt is pinned to the commit its ref points at now, with its merge-base against the
+        authoritative commit (``ref_review.pin``; register E168). ``facts["base"]`` stays the authoritative commit,
+        which readiness, dependencies and inputs judge; the observation, and the untrusted-filter guard, read
+        ``observe_at``."""
+        ref = state["work"][work_id].get("review_ref")
+        if not ref:
+            return None
+
+        def resolve() -> None:
+            facts["ref_pin"] = R.pin(self.k.repo_root, ref, authoritative_branch=self.k.authoritative_branch,
+                                     authoritative_commit=facts["base"])
+            facts["observe_at"] = facts["ref_pin"]["commit"]
+        return checked(resolve)
 
     def _g_plan_binding(self, state: dict[str, Any], work_id: str, facts: dict[str, Any]) -> Any:
         return checked(lambda: self.units.require_plan_binding(state, work_id))
@@ -467,8 +491,10 @@ class NonMutating:
             record = (unit.get("execution") or {}).get("record")
             if not record:
                 raise IllegalTransition(f"{work_id} has no accepted record to {slot}")
-            facts.update(card=chosen, archetype=chosen.archetype, record=record,
-                         evidence=self.inputs.find_unit_evidence(work_id, record["id"]))
+            ev = self.inputs.find_unit_evidence(work_id, record["id"])
+            facts.update(card=chosen, archetype=chosen.archetype, record=record, evidence=ev)
+            if unit.get("review_ref"):  # it observes the pinned commit, which the untrusted-filter guard reads (E168)
+                facts["observe_at"] = ev["evaluated_snapshot"]["base_revision"]
         return checked(check)
 
     # ---- the plan assessor's entrypoint (E160 slice 2; SYS-43): `aew plan assess <W>`, for a Ticket or a parent
@@ -490,6 +516,17 @@ class NonMutating:
                     f"{work_id} --revision <n> --approval-digest <shown digest>`) first",
                     reason="no_accepted_plan", work_id=work_id)
             facts["plan_revision"] = binding
+            intake = RequirementIntake(self.k)
+            requirements = intake.scoped_inputs(state, work_id)
+            if requirements is None and intake.ticket_has_intake(state, work_id):
+                raise GateUnsatisfied(f"{work_id} needs a current requirements trace before plan assessment",
+                                      reason="requirement_trace_stale", work_id=work_id)
+            open_questions = [question["id"] for question in (requirements or {}).get("questions", [])
+                              if question["answer"] is None]
+            if open_questions:
+                raise GateUnsatisfied(f"{work_id}'s plan assessment depends on open requirements questions",
+                                      reason="requirement_question_open", work_id=work_id, questions=open_questions)
+            facts["assessment_requirements"] = requirements
             facts["base"] = self.k.authoritative_commit()
         return checked(check)
 
@@ -547,7 +584,8 @@ class NonMutating:
             facts = decision.facts
             chosen = facts["card"]
             inv_id, inv_token, snapshot = self.dispatch_observer(ctx, work_id, card=chosen, scope=E.ASSESSMENT_SCOPE,
-                                                                 commit=facts["base"])
+                                                                 commit=facts["base"],
+                                                                 assessment_inputs=facts["assessment_requirements"])
             state["invocations"][inv_id]["plan_revision"] = facts["plan_revision"]
             ctx.summary = (f"{inv_id} ({chosen.id}) dispatched to assess {work_id}'s plan "
                            f"v{facts['plan_revision']['revision']}")
@@ -558,7 +596,7 @@ class NonMutating:
                 "pack": slices.for_lead(inv.get("pack")), "dispatch": decision.to_dict(),
                 "revision": ctx.session.committed_revision}
 
-    def _start_attempt(self, ctx: TxnContext, work_id: str, unit: dict[str, Any], facts: dict[str, Any],
+    def start_attempt(self, ctx: TxnContext, work_id: str, unit: dict[str, Any], facts: dict[str, Any],
                        commit: str) -> tuple[str, str]:
         """The mechanics of a new attempt, once its dispatch decision allowed it."""
         state = ctx.state
@@ -567,14 +605,20 @@ class NonMutating:
         self._end_attempt(state, unit, "a new attempt starts", "superseded")
         attempt = unit.get("attempts", 0) + 1
         unit["attempts"] = attempt
-        inv_id, inv_token, _ = self.dispatch_observer(ctx, work_id, card=chosen, scope="observation", commit=commit,
-                                                      attempt=attempt, inputs=inputs)
+        # A ref review observes the commit its attempt pinned, read with objects only (register E168); every other
+        # attempt observes the authoritative commit its dispatch judged.
+        ref_pin = facts.get("ref_pin")
+        observed = ref_pin["commit"] if ref_pin else commit
+        inv_id, inv_token, _ = self.dispatch_observer(ctx, work_id, card=chosen, scope="observation", commit=observed,
+                                                      attempt=attempt, inputs=inputs,
+                                                      env=R.CHECKOUT_ENV if ref_pin else None)
         unit["execution"] = {
             "attempt": attempt, "invocation": inv_id, "archetype": chosen.archetype,
             "card": {"id": chosen.id, "version": chosen.meta.get("version"), "sha256": chosen.sha256},
-            "expected_kind": E.EXECUTE_KIND[chosen.archetype], "selected_by": selected_by,
-            "observed_commit": commit, "record": None, "started_at": utc_now(),
+            "expected_kind": E.execute_kind(unit, chosen.archetype), "selected_by": selected_by,
+            "observed_commit": observed, "record": None, "started_at": utc_now(),
             "dependencies": effective_edge_set(state, work_id),
+            **({"ref_pin": ref_pin} if ref_pin else {}),
         }
         # The pack states the attempt's output contract, which exists only now: pin the pack that durable state
         # regenerates (M3-D1; a harness launch refuses a drifted pack).
@@ -612,12 +656,12 @@ class NonMutating:
             unit = self.units.unit(state, work_id)
             decision = self.dispatch.decide_in(ctx, "work.dispatch", work_id, card_id=card)
             commit = decision.facts["base"]
-            inv_id, inv_token = self._start_attempt(ctx, work_id, unit, decision.facts, commit)
+            inv_id, inv_token = self.start_attempt(ctx, work_id, unit, decision.facts, commit)
             execution = unit["execution"]
             change = self.units.set_state(unit, "ASSIGNED", f"dispatched {inv_id} ({execution['card']['id']}, attempt "
                                      f"{execution['attempt']}, expects {execution['expected_kind']}, "
                                      f"selected by {execution['selected_by']})", state=state)
-            ctx.summary = f"{work_id} dispatched: {inv_id} observes {commit[:12]}"
+            ctx.summary = f"{work_id} dispatched: {inv_id} observes {execution['observed_commit'][:12]}"
             self.units.before_commit(ctx)
         inv = ctx.state["invocations"][inv_id]
         return {"ok": True, "work_id": work_id, "invocation": inv_id, "invocation_token": inv_token,
@@ -653,7 +697,7 @@ class NonMutating:
                      "or satisfy a gate of the new one.\n")
             self._end_attempt(state, unit, f"superseded ({record}): {reason}", "superseded",
                               reason=reason, decision=record)
-            inv_id, inv_token = self._start_attempt(ctx, work_id, unit, decision.facts, commit)
+            inv_id, inv_token = self.start_attempt(ctx, work_id, unit, decision.facts, commit)
             unit.setdefault("history", []).append(
                 {"from": unit["state"], "to": unit["state"], "at": utc_now(), "event": "attempt_superseded",
                  "reason": f"{reason} ({record}); attempt {unit['execution']['attempt']} = {inv_id}"})
@@ -680,12 +724,14 @@ class NonMutating:
         if kind != execution["expected_kind"]:
             raise ValidationFailed(f"attempt {execution['attempt']} of {inv['work_unit']} must produce a "
                                    f"{execution['expected_kind']} (pinned at dispatch), not a {kind}")
-        section = {"discovery_record": "discovery", "research_record": "research", "plan_proposal": "proposal"}[kind]
         result = submitted.get("result", "pass")
         if result not in E.RECORD_RESULTS:
             raise ValidationFailed(f"a record's result is {E.one_of(E.RECORD_RESULTS)}")
-        return {"evaluated_snapshot": inv["snapshot"], "attempt": inv["attempt"], "result": result,
-                section: submitted.get(section) or {}}
+        bound = {"evaluated_snapshot": inv["snapshot"], "attempt": inv["attempt"], "result": result}
+        if kind == E.REF_REVIEW:  # the review, its verdict and the pin it reviewed (register E168)
+            return {**bound, **E.ref_review_binding(execution["ref_pin"], submitted)}
+        section = {"discovery_record": "discovery", "research_record": "research", "plan_proposal": "proposal"}[kind]
+        return {**bound, section: submitted.get(section) or {}}
 
     def _check_execute_record(self, state: dict[str, Any], work_id: str, evidence_id: str) -> dict[str, Any]:
         unit = self.units.unit(state, work_id)
@@ -727,20 +773,26 @@ class NonMutating:
         with self.k.lead_txn(token, "evidence.ingest") as ctx:
             ctx.events.append({"kind": "evidence.ingested", "work": work_id, "evidence_kind": "execute",
                                "ids": [evidence_id]})
-            state = ctx.state
-            unit = self.units.unit(state, work_id)
-            ev = self._check_execute_record(state, work_id, evidence_id)
-            execution = unit["execution"]
-            self.gates.pin_evidence(ctx, unit, ev)
-            execution["record"] = {"id": ev["id"], "sha256": ev["_sha256"], "kind": ev["kind"], "result": ev["result"]}
-            self.invocations.complete_invocation(state, ev["producer"]["invocation"])
-            execution.update(ended="completed", ended_at=utc_now(), end_reason=f"record {ev['id']} ingested")
-            ctx.refs.append(ev["_path"])
-            ctx.summary = f"{work_id} record {evidence_id} ingested ({ev['result']})"
+            record = self.ingest_in(ctx, work_id, evidence_id)
+            ctx.summary = f"{work_id} record {evidence_id} ingested ({record['result']})"
             self.units.before_commit(ctx)
         self.prune_observations()
-        return {"ok": True, "work_id": work_id, "record": execution["record"],
+        return {"ok": True, "work_id": work_id, "record": record,
                 "revision": ctx.session.committed_revision, **ctx.result_advisories()}
+
+    def ingest_in(self, ctx: TxnContext, work_id: str, evidence_id: str) -> dict[str, Any]:
+        """Take the current attempt's record ``evidence_id`` in, inside the caller's transaction: it is pinned as the
+        attempt's record and its executor ends (credential revoked, observation retired). The unit stays RUNNING."""
+        state = ctx.state
+        unit = self.units.unit(state, work_id)
+        ev = self._check_execute_record(state, work_id, evidence_id)
+        execution = unit["execution"]
+        self.gates.pin_evidence(ctx, unit, ev)
+        execution["record"] = {"id": ev["id"], "sha256": ev["_sha256"], "kind": ev["kind"], "result": ev["result"]}
+        self.invocations.complete_invocation(state, ev["producer"]["invocation"])
+        execution.update(ended="completed", ended_at=utc_now(), end_reason=f"record {ev['id']} ingested")
+        ctx.refs.append(ev["_path"])
+        return dict(execution["record"])
 
     def execute_record_status(self, state: dict[str, Any], work_id: str, records: dict[str, dict[str, Any]],
                               commit: str | None) -> dict[str, Any]:
@@ -879,26 +931,37 @@ class NonMutating:
                                       unmet={"execute_record": "MISSING"})
             approval.compare("work.accept", rec["id"] if rec else work_id, binding,
                              approval.execution_record_digest(rec) if rec else None, work_id=work_id)
-            rule = transitions.check(unit["state"], "DONE", "accept")
-            self.units.check_guard(rule.guard, ctx, work_id, unit, "DONE")
-            gc = ctx.accepted_gates  # type: ignore[attr-defined]
-            execution = unit["execution"]
-            decision = self.k.new_decision(
-                ctx, "evidence_acceptance", f"{work_id} record {execution['record']['id']} accepted", work_unit=work_id,
-                evidence_refs=[r["path"] for r in unit.get("evidence", []) if r["id"] == execution["record"]["id"]],
-                reason=reason, body=f"{execution['record']['id']}@record:{binding}\n" if binding else "")
-            path = f"work/{work_id}/completion.md"
-            text = self._evidence_only_completion(state, work_id, unit, gc, decision)
-            ctx.session.write(path, text)
-            ctx.refs.append(path)
-            unit["completion_record"] = path
-            unit["completion_sha256"] = sha256_text(text)
-            change = self.units.set_state(unit, "DONE", reason or f"record accepted ({decision})", state=state)
+            decision, path, change = self.complete_in(ctx, work_id, reason=reason, binding=binding)
             ctx.summary = f"{work_id} accepted -> DONE ({decision})"
             self.units.before_commit(ctx)
         self.prune_observations()
         return {"ok": True, "work_id": work_id, "decision": decision, "completion_record": path,
                 "transition": change, "revision": ctx.session.committed_revision}
+
+    def complete_in(self, ctx: TxnContext, work_id: str, *, reason: str | None = None,
+                    binding: str | None = None) -> tuple[str, str, dict[str, str]]:
+        """Accept the unit's ingested record and take it to DONE, inside the caller's transaction, where its guard
+        allows (every gate current, no open mandatory finding): the acceptance decision, the evidence-only completion
+        record and the transition, as (decision id, completion path, change). A refusal raises before anything
+        changes."""
+        state = ctx.state
+        unit = self.units.unit(state, work_id)
+        rule = transitions.check(unit["state"], "DONE", "accept")
+        self.units.check_guard(rule.guard, ctx, work_id, unit, "DONE")
+        gc = ctx.accepted_gates  # type: ignore[attr-defined]
+        execution = unit["execution"]
+        decision = self.k.new_decision(
+            ctx, "evidence_acceptance", f"{work_id} record {execution['record']['id']} accepted", work_unit=work_id,
+            evidence_refs=[r["path"] for r in unit.get("evidence", []) if r["id"] == execution["record"]["id"]],
+            reason=reason, body=f"{execution['record']['id']}@record:{binding}\n" if binding else "")
+        path = f"work/{work_id}/completion.md"
+        text = self._evidence_only_completion(state, work_id, unit, gc, decision)
+        ctx.session.write(path, text)
+        ctx.refs.append(path)
+        unit["completion_record"] = path
+        unit["completion_sha256"] = sha256_text(text)
+        change = self.units.set_state(unit, "DONE", reason or f"record accepted ({decision})", state=state)
+        return decision, path, change
 
     def _evidence_only_completion(self, state: dict[str, Any], work_id: str, unit: dict[str, Any],
                                   gc: dict[str, Any], decision: str) -> str:
@@ -909,7 +972,8 @@ class NonMutating:
             "decision": decision,
             "plan": {"revision": plan.get("accepted"), "sha256": plan.get("sha256")},
             "execution": {k: execution.get(k) for k in ("attempt", "invocation", "archetype", "card", "expected_kind",
-                                                        "selected_by", "observed_commit")},
+                                                        "selected_by", "observed_commit", "ref_pin")
+                          if k in execution},
             "accepted_record": execution["record"],
             "record_freshness": (gc["gates"].get("execute_record") or {}).get("freshness"),
             "gates": {g: v["status"] for g, v in gc["gates"].items()},
@@ -942,7 +1006,8 @@ class NonMutating:
             # The reviewer/verifier observes exactly the source the executor observed.
             inv_id, inv_token, snapshot = self.dispatch_observer(
                 ctx, work_id, card=chosen, scope="observation", commit=ev["evaluated_snapshot"]["base_revision"],
-                subject={"id": record["id"], "sha256": record["sha256"]})
+                subject={"id": record["id"], "sha256": record["sha256"]},
+                env=R.CHECKOUT_ENV if ctx.state["work"][work_id].get("review_ref") else None)  # E168, as its executor's
             ctx.summary = f"{inv_id} ({chosen.id} / {chosen.archetype}) dispatched for {work_id}'s {record['id']}"
         inv = ctx.state["invocations"][inv_id]
         return {"ok": True, "invocation": inv_id, "invocation_token": inv_token, "role": chosen.archetype,

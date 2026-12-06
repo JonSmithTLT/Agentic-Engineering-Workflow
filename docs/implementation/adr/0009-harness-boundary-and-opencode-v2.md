@@ -181,7 +181,7 @@ These make races deterministic: rotation during an in-flight submit, a check spa
   - **Permissions:** every rule is allow or deny, never `ask`, because an `ask` blocks forever.
     - Anything not named is denied.
     - `subagent`, `question` and `external_directory` are denied, except the run's own OpenCode output directories. V2 saves long tool output there and points the model at it, and V2's own defaults allow the same directories.
-    - `.env` and `.env.*` are not readable; `.env.example` is. V2's own default asks, which would block.
+    - `.env` and `.env.*` are not readable; `.env.example` is. V2's own default asks, which would block. *(Amended 2026-11-25, below: the read rule is defence in depth; containment hides the project's `.env` files.)*
     - `edit` for implementers only.
     - Web access only for cards requesting `documentation_lookup`.
     - `skill` only for skills the harness provides for the card. M3 provides none, so card skills are recorded as `unavailable` (WC §16.10) and named in the system text.
@@ -2269,6 +2269,143 @@ expectation is ignored, as an HTTP/1.0 server must (§10.1.1): its body is read 
 The provider relay follows the same rule (CS-3b's "`Expect: 100-continue` answered by the relay" holds on HTTP/1.1
 only; the review of #587, m1): `tests/unit/test_provider_relay.py`.
 
+## Amendment 2026-11-25 — containment hides the project's `.env` files
+
+It corrects what the projection's `.env` rule claimed above ("`.env` and `.env.*` are not readable"), and the Lead's
+system text that said the same: the guarantee is containment's, and the `read` deny is defence in depth.
+
+- **What is masked:** every file in the project, at any depth, whose name matches `*.env` or `*.env.*` and not
+  `*.env.example` (`layout.ENV_FILES`, `layout.ENV_DOCS`: the names the read rules already used, the designer's of
+  2026-11-06; `.env.example` is documentation by convention, and V2's own default reads it). A directory is not one:
+  `.env` is also a virtual environment's usual name. A `.env`-named link to a file is masked by its target, which hides
+  it at both paths, where that target is in the project, or is itself named like a `.env` file, or is a plain file in
+  the operator's home directory, and is not one of the files a run is known to need: never the interpreter, AEW's
+  package, the harness binary the run starts (at its real path, from `binary_command`), the git metadata, the store,
+  one of the run's own directories, or a file in a system tree (`/etc`, `/usr`, `/proc`, `/sys`, `/dev`). That set is
+  all that is kept (the quick check of #592 at 99082b59, m1): another plain file in the home directory that a run uses,
+  such as the git configuration or a toolchain installed under the home directory, reads as empty inside contained runs
+  while a `.env`-named link points at it; that hides, and shows nothing, and the operator's own tools outside the
+  sandbox are not affected.
+  A masked target outside the project is named on the Lead's launch line with its link (`env_outside`). Any other link
+  so named masks nothing and is named on the launch line with why (`env_links`): one to a file elsewhere under
+  another name, which reads the same by its own path, one into `.aew` or the project's own `.git`, and one whose
+  target cannot be followed (a loop, or a path through a file), through which nothing can be read. None refuses a
+  launch or has its directory masked whole. These are the operator's rulings of 2026-11-27 ("The restriction is fine
+  but if it can be limited and we know its possible why not do so unless its egregiously difficult", and, on the
+  quick check's recommendations, "Yes agree with your recommendations on 592"). Nothing under `.aew` is scanned: the store and the runs' own directories
+  have masks of their own.
+- **How they are found** (`layout.project_env_masks`), at each launch and again for each check's sandbox
+  (`layout.for_check`, which makes it from the run's layout): a walk of the whole tree, whatever git makes of it (the
+  quick check of #592). So a check finds the `.env` files where they are when it starts, wherever the tree has been
+  rearranged since the run's layout was made; a `containment.writable` root that now holds one, or lies in a
+  directory now masked whole, refuses the check. That covers tracked, untracked and ignored files alike, and a nested
+  repository's or a submodule's own, as each is in the tree a run sees. It follows no link to a directory, so it ends. Its cost is the
+  tree's size, one stat for each entry: 1 to 3 s for 200,000 entries in ignored vendored directories, measured on
+  loaded hosts, two to three times the walk without the stats, at each launch and each check.
+- **What the walk leaves out:** only the project's own `.aew`, and its own `.git` directory where that is the git
+  metadata the layout binds read-only (the quick check of #592, m2). Each is a read-only mount of its own, so no
+  directory of the tree can be moved under it, and a checked-out branch named like a `.env` file keeps a working git
+  inside. No directory is left out by its name alone: a `.git` directory below the project's top is walked as any
+  other, since a directory can be moved under one, or given that name.
+- **It fails closed** (the quick checks of #592). Each entry is checked by its own stat, never by the listing alone.
+  What the walk cannot check is walked again by a child process in a user namespace that maps this account to root
+  (`layout._walk_in_namespace`, through bubblewrap, which containment needs anyway; the quick check of #592, m3). There
+  the account can read the directories it owns whatever their mode, which are the only ones a session of its own can
+  take the permissions of, so the `.env` files in them are masked one by one, as in a readable directory
+  (`env_read_through`, named on the Lead's launch line as read through a user namespace). Nothing there is masked
+  whole, for any role; a mode given back later finds the files masked already. What the child cannot read either (a
+  directory another account owns), and all of it where the child cannot run (a host that restricts unprivileged user
+  namespaces, a setuid bubblewrap; the launch line says why, `env_fallback`), is masked whole by an empty directory, as
+  a `containment.hide` directory is, because a `.env` file in it could still be read by name:
+  - a directory the walk cannot list (one searchable but not readable, such as 0311);
+  - a directory it can list but not search (such as 0400, 0600 or 0444), whose entries it cannot stat;
+  - a directory holding an entry it cannot stat for any other reason;
+  - for a path too long to list, the deepest directory the walk reached.
+
+  The child is one more process for a scan that meets such a directory, and none for one that does not: 0.12 to 0.28 s
+  (median 0.17 s over 7 runs, as an unprivileged account, on a host at load 6), most of it the child's start, next to
+  the walk's own cost below. Each directory masked whole is named on the Lead's launch line ("a project directory the .env scan
+  cannot read"), and none refuses the launch by itself (the last limit below). So a Lead that takes a directory's read
+  or search permission away in one session finds its `.env` files empty from the next, whichever path the scan took. The same
+  holds for a `containment.hide` entry in the Lead's own tree: where its directory cannot be searched, so that it
+  would read as absent, the directory is masked whole. Only the project itself is never masked whole, since AEW
+  reads its store there: one that cannot be listed, or searched, is refused (`project_unlistable`), naming the entry
+  that could not be checked and the fix for its cause (the quick check of #592, m1). A `containment.writable` root in
+  a directory masked whole is refused (`writable_root_env_mask`) with the step that lifts it: give the directory its
+  read and search permission back.
+- **Where, and how:** in every layout `for_run` makes, as every layout shows the project read-only. Each file is masked
+  in place by the run's empty read-only file (`hide_files`, the mask a secret in the run's own tree already gets): one
+  bind each, with no directory emptied and refilled. In the Lead's own tree each is named on the launch line ("the
+  project's .env files"), and a write to it fails, naming the mask. A masked file reads as empty to every tool,
+  OpenCode's and the shell's alike. Each mask takes three of bubblewrap's arguments. Where a project's `.env` files
+  would take a launch over the limit, the deepest directories holding enough of them are masked whole instead
+  (`env_bulk`, named on the Lead's launch line "a project directory with more .env files than can be masked one by
+  one"; the operator's ruling of 2026-11-27), never one that holds what the layout binds, writes or keeps, nor the
+  project itself. Only where that is not enough is the launch refused before bubblewrap starts
+  (`bwrap_argument_limit`, with `env_masks`, naming the count and where most of them are; CS-4 addendum 9).
+- **A tracked `.env` is masked too** (the review of #592, F1). That is the safer default, as such a file can still hold
+  a local edit. Inside, git shows it as modified with its content deleted, and a program that loads it reads it as
+  empty. Its committed content stays in the history (`git show HEAD:.env`), which a mask never covers.
+- **Its limits** (the review of #592):
+  - the masks are those of the tree as each scan found it: a file first created, moved or replaced by rename during
+    the session, or while a scan walks the tree, is masked from the next scan that finds it (the next launch, or the
+    next check's sandbox);
+  - a hard link to a masked file under another name is not masked;
+  - other names are not masked, such as `.envrc`, or `.ENV` (the names are matched case-sensitively);
+  - a `.env` file in a directory outside the project is not masked, even where a link inside the project points at
+    that directory;
+  - a directory masked whole hides all it holds, what a run needs there included. A `containment.writable` root in
+    it is refused, and a run that needs anything else there does not find it. That happens only where the user
+    namespace cannot read the directory: there, a Lead that takes away the permissions of a directory a run needs
+    stops the project's contained launches, its own next one and the workers' included, until the operator gives them
+    back. That hides, and shows nothing;
+  - a `.env`-named link to a plain file in the home directory masks it in contained runs unless it is in the set a
+    run is known to need (above), so a home file a run uses outside that set reads as empty there while the link
+    stands (the operator's ruling of 2026-11-27, "Yes agree with your recommendations on 592");
+  - a `.env` file in the project's own git directory is not masked: that is git's.
+
+  Anything else is named in `containment.hide`.
+- **One owner of the names:** the projection's `ENV_READ_RULES` derive from `layout.ENV_FILES` and `ENV_DOCS`.
+- **Workers:** a worker's worktree holds only what is committed, so it has no ignored `.env`. The project is visible
+  read-only in a worker's sandbox, and the mask applies there.
+- **Not claimed:** where the run is not contained (Windows, or `containment.mode: allow_weaker`, labelled
+  `workdir_separation_only`) there are no masks, and only the `read` rule applies. The Lead's base system text says only
+  that its read tool refuses `.env` files; the line that a contained Lead's text gains (`lead_contained_text`) states
+  that containment hides them. Eval's own sandboxes (`eval/aew_eval`) run over eval task copies, not an AEW project, and
+  are unchanged.
+- **Tests:** `tests/unit/test_containment_layout.py` covers these cases:
+  - the Lead's layout and a worker's mask the files in place at any depth and keep `.env.example`;
+  - a directory named `.env` is not masked, a link masks its file, and the whole tree is walked, each `.git`
+    directory below the top included; the project's own git directory is left out where the layout binds it;
+  - a `.env`-named link that cannot be followed is named, masks nothing and refuses nothing; one to a host file
+    outside the home directory under another name, the interpreter or the store masks nothing; one to a plain file in
+    the home directory masks it and is named, but not one of the run's own;
+  - a project with more `.env` files than bubblewrap takes masks the directory holding them whole and launches;
+  - each check's sandbox scans the project again, so a tree rearranged after the run's layout is made is masked where
+    it is, and a writable root that now holds a `.env` file refuses the check;
+  - a directory the scan cannot list or search is read through a user namespace and its `.env` files masked one by
+    one, for the Lead and a worker, and one the namespace cannot read either stays masked whole;
+  - where the namespace cannot run, such a directory is masked whole, the launch line says why, and the run still
+    launches; so is the directory of a `containment.hide` entry in the Lead's tree that cannot be checked;
+  - a `containment.writable` root in a directory masked whole is refused, saying to give its permissions back;
+  - a project the scan cannot list, or search, is refused, naming the entry and the fix;
+  - a project with too many files to mask, none of whose directories can be masked whole, is refused;
+  - the read rules derive from the names.
+
+  In a real sandbox on Linux, `tests/integration/test_lead_containment.py` and `tests/integration/test_containment.py`
+  check the Lead's sandbox and a worker's. A read by name or by absolute path, a search of the tree and another
+  program's read find no nested or top-level `.env` file's content, while each `.env.example` reads as it is. The
+  same holds in a nested repository, in a submodule's checkout, and for names that begin or end with a space. It also
+  holds in a directory the scan cannot list or search, for the Lead and a worker, and for a Lead that takes a
+  directory's permissions away in one session (modes 000, 300, 100, 400, 600 and 444) and gives them back, or moves
+  the directory, in the next. It holds under a directory named `.git` too: for a worker, and for a Lead that moves a
+  directory under one, or gives it that name, in one session and reads it in the next, while a move under the
+  project's own `.git` fails. A Lead on a branch named like a `.env` file has a working git inside. A check's sandbox
+  made after the tree is rearranged reads the moved file as empty, and a `.env`-named link that masks nothing
+  refuses no worker's launch and empties nothing. A worker reads a plain file in the home directory that a `.env`-named
+  link in the project points at as empty, by either path. The tests of a directory the scan cannot read run both
+  ways: read through the user namespace, and masked whole where it cannot run.
+
 ## Amendment 2026-11-25 — recorded harness send (E175)
 
 The MS5b rules replace the transitional messaging-enabled refusals in HS1. When both the adopted project switch
@@ -2282,3 +2419,232 @@ still apply. See the [coordination amendment](0017-coordination-messages.md#amen
 Launch and relaunch bind the prior run of the named invocation, or `none` when the invocation has no run. The locked launch checks the current run, active invocation and Lead authority before rotating the credential. A changed run requires a new decision. The state revision still identifies durable dispatch and launch commits.
 
 [Adopted control-binding amendment](../../design/scoped-control-bindings-amendment-2026-11-25.md).
+
+## Amendment 2026-11-28 — a contained run reads its own launch contract, and only its own (register E368)
+
+The worker-pack rewrite gives every run a pointer to its contract, `aew context show <invocation> --section
+<heading>`, to read a section again after a compaction (the run's rules carry it). In a contained run, what the pointer
+reads is fixed by the launch, never by a variable the run could change.
+
+**The limit:** "only its own" holds where the run's sandbox masks `.aew/local`, that is, in a run contained by the
+layout (Linux). A run without OS filesystem containment (on Windows, `workdir_separation_only`, or one that
+`allow_weaker` lets start uncontained) sees every stored pack, and `context show` there prints any of them.
+
+- **The layout binds the run's own pinned pack**, `.aew/local/packs/<invocation>/pack.md`, read-only and protected,
+  alone, over the `.aew/local` mask (`layout.for_run`'s `pack`). The supervisor writes the pinned text there first
+  when the file is missing or differs (`supervisor.own_pack`): it is rebuildable local data, and the launch already
+  holds the pinned text (`launch.pack`). The self-test's runs-mask row lists every level the run's own binds make
+  under a mask, and allows only what they bind there, so a second pack beside the run's own under `packs/` fails it.
+- **`aew context show` in a run reads only a stored pack:** the run's own, the one its sandbox shows. Any other id is
+  refused before anything of it is read, `PERMISSION_DENIED` with reason `not_own_invocation`, naming the command for
+  the run's own. A non-writer that sees a stored pack but not the one asked for is refused the same way, whatever its
+  variables say. With `--section`, it prints the sections whose `##` heading starts with the text given; an unknown
+  one is `USAGE` with reason `no_such_section` and the pack's headings.
+- **Where a run's rules are sent:** `contract.run_rules` owns them (the `aew` command and the credential, submitted
+  evidence, the workspace, the private scratch directory, report text as data, coordination, map reads, the pointer).
+  A harness that sends them in a system text of its own says so (`HarnessAdapter.SYSTEM_RULES`, true for OpenCode),
+  and the supervisor records it on the contract (`rules_in_system`): the first message then holds only its heading
+  and a line saying where they are. Any other harness gets every rule in the first message, so every run is told
+  them, its scratch directory among them (the M3 live finding M3-D6), whatever its harness. A pack read with no run
+  (by a person, or a process the operator starts) gets no run's rules, as before: it holds its own commands and
+  write-back, and that process's first `aew` command, with no run and no credential, is refused with what to do
+  (`cli.work_commands.NO_INVOCATION_AUTHORITY`).
+- **Unchanged:** the operator's and the Lead's `context show` on the host, and the contained Lead's, whose sandbox
+  shows no stored pack and renders one without writing (STG-05 CB-09).
+- Tests: `tests/integration/test_containment.py` (`test_a_runs_sandbox_shows_its_own_pack_alone_and_read_only`) and
+  `tests/integration/test_non_writer_reads.py` (`test_a_run_reads_its_own_launch_contract_and_a_section_of_it`,
+  `test_a_run_asking_for_another_invocations_contract_is_refused`).
+
+## Amendment 2026-11-28 — an independent role reads none of its unit's evidence records or threads (register F35)
+
+The operator's priority before the UAT of 2026-11-28: "first priority should be ensuring the independence of the
+reviewer." A reviewer's and a verifier's pack already carry facts, not reasoning: the implementation report's
+structured fields, the diff and AEW's own check results, never the report's claim or prose. Containment now holds an
+independent role's run to the same scope for its own work unit's records and threads, so what the role judges by is
+what it was given; the limits are listed below.
+
+- **Who:** the roles of the review and verify slots (`layout.INDEPENDENT_ROLES`, derived from
+  `roles.SLOT_ARCHETYPES`): a reviewer, a plan assessor (a reviewer at the plan-assessment scope) and a verifier, at
+  every scope.
+- **What is withheld:** two directories of the run's own work unit, each masked like the runs directory (an empty
+  tmpfs at its depth, then read-only; `layout.for_run`'s `work_unit` from the launch contract, in the engine's
+  `aew_root`):
+  - its evidence, `.aew/evidence/<unit>`: the implementer's report (its claim, body and self-review notes), other
+    reviews and verifications of the same work, plan assessments, and AEW's sealed check records;
+  - its coordination threads, `.aew/work/<unit>/coordination` (`coordination.threads_rel`): each invocation's messages
+    with the Lead, when the operator has adopted messaging. Nothing of them is bound back: a run reads and answers its
+    own thread through its bridge (`message.read`, `message.reply`, `message.wait`), which the supervisor serves on the
+    host.
+
+  Each directory is made at the launch when it is not there yet, so a record or message written during the run lands
+  behind the mask too.
+- **What stays readable:** the unit's check logs (`evidence.logs_dir`, AEW's own output), bound back read-only and
+  protected, so a verifier reads the log its `aew check run` names, including one written during the run; the run's
+  pack, which arrives in its first message; the workspace with the change; and every other unit's records. For a
+  parent-scope run (a Story's or Epic's acceptance reviewer or verifier) those include its children's records, live
+  and in archived bundles under `.aew/history`: they are part of the work it judges, and its pack names each child's
+  accepted record by id for it to read. A sandbox no dispatched run is in (a check's own, `aew doctor`'s) has no unit
+  and withholds nothing; a check started from a run inherits the run's layout (`for_check`). A `work_unit` that is not
+  a unit's id refuses the launch (`CONTAINMENT_UNAVAILABLE`, reason `not_a_work_unit`).
+- **Self-test row 7, `independent_reads`,** beside CB-12's rows 1 to 6 (`probe._row7`; the rows' owner is
+  `probe.ROWS`, and every layout runs every row): each withheld directory is a read-only tmpfs inside and lists only
+  what is bound back into it (the logs, in the evidence directory); a record or thread, or the host's marker the
+  self-test leaves there, listed inside fails the launch's self-test before the harness starts. A layout that
+  withholds nothing, the Lead's among them, records `claim: none`.
+- **Where it holds:** in a contained run, on Linux. A run labelled weaker (Windows, which has no filesystem
+  containment, or a policy's `allow_weaker`) withholds nothing, as its label already says of every mask.
+- **Composes with the run's own pack:** the pack lives under `.aew/local`, whose mask is separate; nothing here hides
+  or binds it.
+- **Left to the designer** (register F35's What remains):
+  - whether a later reviewer may see an earlier reviewer's findings once they are closed. The records that hold them
+    are withheld. Finding summaries are part of control state, and the Lead's disposition records of the unit's
+    findings (`.aew/work/<unit>/dispositions/`) hold its rationale on each; a run's lock-free reads show both, and
+    this change does not narrow them;
+  - which of a child's records a parent-scope run may read: today every one, the child's implementation reports and
+    reviews included.
+- Tests: `tests/integration/test_containment.py` (`test_an_independent_roles_run_cannot_open_its_units_records_and_still_reads_its_check_logs`,
+  `test_row_7_fails_a_reviewers_layout_that_shows_its_units_records` and neighbours) and
+  `tests/integration/test_independent_reads.py` (a scripted reviewer's and verifier's real runs, and a reviewer's
+  own thread read and answered through its bridge while its unit's threads are withheld).
+
+## Amendment 2026-12-05 — the ChatGPT plan login goes to OpenAI's API (the 2.2.6 sign-in)
+
+This amends the refreshing-login paragraph of the contained Lead amendment (2026-10-25), the 2026-11-11 refreshing
+relay amendment, and the 2026-11-11 worker plan-login amendment. They were measured on OpenCode 2.0.18, and the
+2026-11-07 move to 2.2.6 did not revisit them.
+
+- **What changed in OpenCode.** OpenCode 2.2.6 replaced its ChatGPT login. "Sign in with ChatGPT" is now a token
+  sharing sign-in (method `chatgpt-token-sharing`). Its token is issued for, and its requests go to,
+  `https://api.openai.com/v1`, not the ChatGPT Codex backend (its ChatGPT provider plugin,
+  `packages/core/src/plugin/provider/chatgpt.ts` at v2.2.6; the same at v2.4.5). The facts AEW relies on are pinned in
+  `tests/fixtures/opencode/chatgpt-login-2.2.6.json`.
+- **What failed.** The relay still sent the plan login to `https://chatgpt.com/backend-api/codex`. A 2.2.6 login's
+  token is refused there with 401 `rejected_by_access_enforcement` / `no_matching_rule`, so a contained Lead on a
+  ChatGPT plan reached no model (measured on the Rocky 8 VM, 2026-12-05, from the Lead's `relay-requests.jsonl`).
+  The qualification and the tests used a fake upstream at AEW's own path, so they could not show it.
+- **The upstream.** `netns.REFRESHING_UPSTREAMS["openai"]` is `https://api.openai.com/v1`. The relay's path rule is
+  unchanged in kind: a target outside `/v1/` is refused 403 before anything is connected (in place of
+  `/backend-api/codex/`). `aew doctor`'s plan-login row lists models at `/v1/models`, where the plugin defines its
+  listing (unused at 2.2.6, called at 2.4.5), with no `client_version`; a model call through the Lead is the deciding
+  check.
+- **The sign-in method.** The relay serves only a login of the pinned sign-in (`login.PLAN_METHODS`). A login of
+  another method, such as 2.0.18's `chatgpt-browser`, carries a token this upstream refuses. It is never relayed: the
+  Lead's start line says so and names `opencode auth login openai`, the relay's resolver refuses it 401 with cause
+  `method_changed` and connects nothing, and a worker's plan login is refused at launch (`plan_login_method_changed`).
+- **The rows AEW writes.** The worker's and the Lead's own synthetic login rows carry the pinned method, so the
+  OpenCode inside treats them as its ChatGPT login: its own session headers, its model list and its summary
+  compaction apply. The provider-level `baseURL` still takes every request to the relay (measured, as before). The
+  `chatgpt-account-id` header stays a header the grant alone sets; a token sharing login stores no account id, so
+  none is sent.
+- **A known limit: uncompressed bodies.** The plugin turns zstd request bodies on only when no `baseURL` is
+  configured, and AEW always configures one, so plan-login bodies go uncompressed. The plugin's comment says ChatGPT
+  sign-in rejects uncompressed bodies over about 1 MiB, so a very long session may be refused upstream. Not yet
+  measured; tracked on register E355.
+- **A version bump re-reads the plugin.** A move of the pin checks the plugin's method and base against the fixture,
+  and a new fixture names the version.
+
+## Amendment 2026-12-06 — generic readers read neutral run events; an adapter says where a message wait is offered
+
+The Registry decision above says a new adapter needs no engine change. That was not yet true: the engine's message
+delivery check read OpenCode's own step and inbox events from a run's `events.jsonl`, and the worker preamble offered
+`aew message wait` only when the harness was named `opencode`. Both now go through the adapter. Other engine
+couplings to OpenCode remain (the Lead's readiness check and its sign-in remedy, the Lead's launch and projection)
+and are removed by later amendments; until then the statement above holds only for these two readers.
+
+- **Neutral run events** (`aew.harness.run_events`). A generic reader reads three facts from a run's log: a step
+  started, a step ended (each carrying the step's id as `step`), and an input the adapter posted reached the session
+  (carrying the adapter's reference for the post as `ref`). An adapter either logs the neutral names itself or
+  declares how its own events map onto them (`HarnessAdapter.NEUTRAL_EVENTS`). The reader passes every row through
+  the merged map of the built-in adapters, so a log written before the map existed reads the same; two adapters that
+  map one event name differently are refused rather than resolved by order.
+- **Where a message wait is offered** (`HarnessAdapter.offers_message_wait`). The worker preamble asks the run's
+  adapter, which says whether its step and shell-call lifetimes are qualified on the platform; the started binary's
+  own version is still checked at use. The default is no. OpenCode's lifetime tracking and its qualification moved
+  from the neutral `wait_binding` module to `aew.harness.opencode.waits`; `wait_binding` keeps the binding record
+  and, for now, the wait's upper bound, which is OpenCode's measured one. No other adapter offers a wait yet; the
+  bound moves to the adapter before one does.
+
+## Amendment 2026-12-06 — a plan login's route is keyed by harness, and a login is relayed only for its own harness
+
+The plan-login upstream was keyed by provider alone. Two harnesses can send one provider's plan login to different
+hosts (OpenCode 2.2.6's ChatGPT sign-in goes to OpenAI's API; Codex's ChatGPT login goes to the ChatGPT backend, as
+read in the Codex 0.174 source and not yet measured), and a token sent to a host it was not issued for is refused
+upstream (401), which is how the 2026-12-05 plan-login failure showed.
+
+- **One table, by (harness, provider)** (`aew.harness.containment.routes.PLAN_ROUTES`), which replaces
+  `netns.REFRESHING_UPSTREAMS` (named in earlier sections): its OpenCode entry is
+  `PLAN_ROUTES[("opencode", provider)]`. The login kind is which table a login is read from: a key login still goes
+  to the provider's API whatever the harness (`netns.UPSTREAMS`, or the policy's override), and a plan login to its
+  harness's route; one plan sign-in method per provider is served (`opencode.login.PLAN_METHODS`), so each (harness,
+  provider) has one route. Admission, the doctor's plan row, the worker relay and the policy check read the route
+  through the run's or the profile's harness; the Lead's network through the Lead's harness. The OpenCode-only
+  qualification pack and the Lead's stored-login list read OpenCode's entry.
+- **A login is relayed only for its own harness.** A plan login read from one harness's login store is relayed only
+  for that harness's runs, on its route. A profile on another harness is refused at admission, and a relay asked to
+  carry such a login is refused before anything is sent, both with reason `login_route_mismatch`, naming
+  `credential: api_key` as the way on.
+
+## Amendment 2026-12-06 — every built-in adapter declares its operator state, binary and own variables
+
+Containment hid only OpenCode's operator state, kept only OpenCode's binary visible, and treated only `OPENCODE_`
+variables as a harness's own. Each adapter now declares them (`HarnessAdapter.operator_state`, `binary_path`,
+`ENV_PREFIXES`), and containment takes them from every built-in adapter (`registry.builtin_adapters`): every
+built-in harness's operator logins and configuration are masked from every contained run whatever its harness, every
+built-in harness's binary stays visible, and a variable with any built-in harness's prefix is never a provider
+variable. OpenCode's declarations are what was hard-coded before. The built-ins are loaded from the targets AEW
+ships, never from `AEW_HARNESS_ADAPTERS`: an entry there of a built-in's name replaces what that harness's runs launch,
+not what every run is masked from, since the operator's state for that harness is still on the host; an adapter only
+that variable names declares none of these (it is the operator's or a test's, read only for its own runs). A
+built-in that cannot be loaded refuses the layout rather than dropping its masks. The same holds for the built-ins'
+event maps and capability columns. The refusal of a mask that would hide what a run needs still words OpenCode's own
+directories; a second adapter's remedy texts come with that adapter.
+
+## Amendment 2026-12-06 — the live meter reads a harness through its adapter's reader; progress takes neutral steps
+
+The live usage meter polled OpenCode's REST API itself, named `opencode` in every sample, and handed OpenCode's
+assistant messages to the progress digest, which parsed their tool parts. The meter now owns only what every harness
+shares, and its adapter's reader fills it.
+
+- **The meter and its reader** (`aew.harness.usage_live`). The meter keeps the sample's shape and bounds, the
+  persisted high-water state, the progress digest, its lock and the live file's one writer. A reader reads its harness
+  into a private copy of the state, a session's reported totals and each call that ended, as neutral records
+  (`Totals`, `Call`), and the meter turns them into the figure as before. OpenCode keeps a polling reader
+  (`aew.harness.opencode.meter`), its poll unchanged; a harness that pushes its usage feeds a `PushReader`, which
+  counts the calls pushed since the state's own cursor, so a dropped read counts nothing twice. The sample names the
+  reader's harness: `aew/usage-live/v1`'s `harness.name` is any adapter name, no longer only `opencode`.
+- **Neutral progress steps** (`aew.harness.progress`). The digest records an observation: a model step's words and
+  its tool steps, each a `file` step (the paths it wrote or edited), a `command` step (command line, exit code,
+  output) or another. OpenCode's tool parts are read into them by `aew.harness.opencode.observations`, which holds
+  what the 2.0.18 probe measured about them; the digest's rules (a refused write touched nothing, a running command
+  has no exit) are unchanged.
+
+## Amendment 2026-12-06 — doctor's harness rows and plan-login qualification come from each adapter
+
+Doctor's `harness` row, the capability status's harness fingerprint and the policy's plan-login qualification check
+read OpenCode's binary and version pins directly. Each adapter now says them (`HarnessAdapter.title`,
+`tested_versions`, `host_check`, `plan_login_qualified`; the defaults are the adapter's name, no versions, a binary
+lookup through `binary_path`, and not qualified). Doctor shows one row per built-in harness, the default harness's
+still named `harness` and any other's `harness <name>`; the capability fingerprint is the default harness's binary as
+its adapter finds it; a plan login on a harness is held for that harness's built-in adapter's qualification (never an
+adapter `AEW_HARNESS_ADAPTERS` names; a harness with no built-in adapter is never qualified), and the refusal names
+it. A built-in that cannot load costs doctor only its own row. OpenCode's answers are what was hard-coded before. The Lead's seat kind, the kit's launch and its receipt,
+and the Lead relay's doctor rows still name OpenCode: they change with the first adapter that can hold the Lead seat.
+
+## Amendment 2026-12-06 — a check's failure excerpt is bounded by the tool-output cut each adapter declares
+
+A failing check's excerpt (`policy.checks.failure_output`) was sized as half of OpenCode's 50 KiB tool-output cut,
+read from OpenCode's source. Each adapter now declares its cut (`HarnessAdapter.tool_output_cut`: bytes and where it
+was read; the default is not measured), and the excerpt takes half of the smallest cut any built-in harness declares,
+since a worker of any of them may read it. Only built-in adapters are read: an adapter registered through the
+environment is never consulted, and a built-in that declares none is not covered by the bound until it is measured.
+When no built-in declares one, the excerpt is refused (`no_tool_output_cut`) rather than left unbounded, and a cut too
+small for the excerpt's own fields is refused too (`tool_output_cut_too_small`); a smaller cut that holds them sheds
+rows, the tail's newest lines last.
+OpenCode declares the same 50 KiB, so its excerpt is unchanged. The Lead's own result rendering
+(`surface.readable.cut_bytes`) reads the cut the Lead harness's built-in adapter declares, on first use rather than at
+import. When it declares none, `render` refuses, and the Lead's MCP transport logs that and sends the result as JSON
+alone, with no bound. Still OpenCode's until an adapter can hold the Lead seat: the Lead's text,
+the argv checks that recognise an OpenCode process (operator and dashboard autostart, capability consent), the
+ownership of the `aew opencode` command (the CLI command table, the process-kind table and the Lead broker), and two
+budgets sized under OpenCode's 50 KiB cut by hand rather than from the Lead cut (`coordination.layout`'s unseen-body
+budget and `engine.coverage`'s summary budget).

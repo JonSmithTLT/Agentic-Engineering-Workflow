@@ -8,6 +8,7 @@ credential here is a synthetic value. Every socket has a timeout and is closed i
 
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import socket
@@ -24,7 +25,7 @@ import pytest
 from tcp_pair import tcp_pair
 
 from aew.errors import ValidationFailed
-from aew.harness.containment import netns, relay
+from aew.harness.containment import netns, relay, routes
 from aew.harness.containment.relay import ProviderRelay, Proxy, Upstream
 from aew.harness.opencode import login
 from aew.harness.opencode.login import WorkerKey
@@ -178,7 +179,7 @@ def _check_stored_worker_relay(monkeypatch, *, other_export: bool):
     ))
     monkeypatch.setattr(ProviderRelay, "start", lambda self: self)
     layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir="unused")
-    network = netns.RunNetwork.start(layout, provider="openai", provider_env=[variable, *exports],
+    network = netns.RunNetwork.start(layout, harness="opencode", provider="openai", provider_env=[variable, *exports],
                                     policy={}, env=exports, relay_needed=True, stored=WorkerKey(synthetic, (1, 10)))
     client, served = socket.socketpair()
     client.settimeout(TIMEOUT)
@@ -418,7 +419,7 @@ def write_refreshing_store(db):
         with con:
             con.execute("CREATE TABLE credential (integration_id, method_id, active, time_updated, value)")
             value = json.dumps({"type": "oauth", "access": "synthetic-access", "expires": (time.time() + 3600) * 1000})
-            con.execute("INSERT INTO credential VALUES ('openai', 'chatgpt', 1, 1, ?)", (value,))
+            con.execute("INSERT INTO credential VALUES ('openai', 'chatgpt-token-sharing', 1, 1, ?)", (value,))
     finally:
         con.close()
 
@@ -513,7 +514,7 @@ def test_the_lead_network_only_builds_refreshing_relays_to_the_builtin_upstream(
         if override:
             assert not network.relays and not network.login_sentinels and not reads
         else:
-            assert network.relays["openai"][1].upstream.url == netns.REFRESHING_UPSTREAMS["openai"]
+            assert network.relays["openai"][1].upstream.url == routes.PLAN_ROUTES[("opencode", "openai")]
             assert len(reads) == 1
     finally:
         network.dir = None
@@ -861,8 +862,9 @@ def test_the_label_names_the_upstream_and_never_a_credential():
     ("POST /v1/chat/completions", "X-Api-Key: {stale}"),
     ("POST /v1/chat/completions", "X-Request-Id: {stale}"),
     ("POST /v1/chat/completions", "ChatGPT-Account-Id: {stale}"),
+    ("POST /v1/chat/completions", "Accept-Encoding: gzip, {stale}"),
     ("GET /v1/models?key={stale}", "Accept: */*"),
-], ids=["bearer", "api-key", "other-header", "account-header", "target"])
+], ids=["bearer", "api-key", "other-header", "account-header", "accept-encoding", "target"])
 def test_a_placeholder_this_relay_does_not_hold_is_refused_and_nothing_connects(line, header):
     """A sentinel no relay of the run issued (an earlier session's, kept in a store), in a credential header, in any
     other header or in the request's target, is refused 401 with its reason and what to do, before anything is
@@ -889,8 +891,6 @@ def test_a_placeholder_this_relay_does_not_hold_is_refused_and_nothing_connects(
 
 
 def _gzip(data: bytes) -> bytes:
-    import gzip
-
     return gzip.compress(data)
 
 
@@ -1290,7 +1290,7 @@ def test_only_the_adopted_policy_widens_a_runs_relay_and_a_bad_entry_refuses_its
 
     def network(policy: dict[str, Any] | None) -> netns.RunNetwork:
         return netns.RunNetwork.start(layout, provider="openai", provider_env=["OPENAI_API_KEY"], policy=policy,
-                                      env={"OPENAI_API_KEY": SECRET}, relay_needed=True)
+                                      env={"OPENAI_API_KEY": SECRET}, harness="opencode", relay_needed=True)
 
     listed = {"containment": {"network": {"relay_operations": {"openai": ["POST /embeddings"],
                                                                "anthropic": ["POST /files"]}}}}
@@ -1536,7 +1536,8 @@ def test_the_relays_bounds_are_stated_and_the_run_network_passes_its_policys_sha
     monkeypatch.setattr(ProviderRelay, "start", lambda self: self)
     layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir=str(tmp_path), private_network=True)
     net = netns.RunNetwork.start(layout, provider="openai", provider_env=["OPENAI_API_KEY"], policy=None,
-                                 env={"OPENAI_API_KEY": SECRET}, relay_needed=True, policy_sha256="cd" * 32)
+                                 env={"OPENAI_API_KEY": SECRET}, relay_needed=True, policy_sha256="cd" * 32,
+                                 harness="opencode")
     try:
         assert [kw["policy_sha256"] for kw in seen] == ["cd" * 32]
     finally:
@@ -2083,7 +2084,7 @@ def test_the_adopted_policy_opts_body_fields_in_per_provider_and_a_bad_entry_ref
 
     def network(policy: dict[str, Any] | None) -> netns.RunNetwork:
         return netns.RunNetwork.start(layout, provider="openai", provider_env=["OPENAI_API_KEY"], policy=policy,
-                                      env={"OPENAI_API_KEY": SECRET}, relay_needed=True)
+                                      env={"OPENAI_API_KEY": SECRET}, harness="opencode", relay_needed=True)
 
     opted = {"containment": {"network": {"relay_body_fields": {"openai": ["previous_response_id"],
                                                                 "anthropic": ["mcp_servers"]}}}}
@@ -2150,3 +2151,304 @@ def test_a_policy_cannot_list_a_model_call_and_so_take_its_body_out_of_scope():
             ProviderRelay(Upstream(UPSTREAM), {}, operations=(entry,))
         assert caught.value.details["reason"] == "bad_relay_operation"
     assert relay._operation("POST", "/v1/responses", "/v1", {("POST", "/responses")}) == "model"
+
+
+# ------------------------------------------------- a failed answer's body, and each provider's own credential header
+
+class _Answer:
+    """What the client got, as a socket ``http.client`` can parse a response from."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    def makefile(self, *_: Any, **__: Any) -> Any:
+        import io
+
+        return io.BytesIO(self.data)
+
+
+def parsed(answer: bytes) -> tuple[int, Any, bytes]:
+    """The status, headers and body of ``answer`` as an HTTP client reads them, its framing held to the letter: a body
+    short of its length, or chunked and cut before its last chunk, raises ``http.client.IncompleteRead``."""
+    response = http.client.HTTPResponse(_Answer(answer))  # type: ignore[arg-type]
+    response.begin()
+    return response.status, response.headers, response.read()
+
+
+def answered(parts: list[bytes], *, version: str = "HTTP/1.1", pause: float = 0.0,
+             credentials: dict[str, str] | None = None) -> tuple[bytes, list[dict[str, Any]], ProviderRelay]:
+    """A model call carrying the relay's sentinel, answered by an upstream that sends ``parts`` (``pause`` apart), then
+    closes: what the client got, the record and the relay."""
+    seam, entries = Seam(), []
+    with relayed(seam, record=entries.append, credentials=credentials) as (service, client, token):
+        client.sendall(f"POST /v1/responses {version}\r\nAuthorization: Bearer {token}\r\n"
+                       "Content-Length: 0\r\n\r\n".encode())
+        upstream = seam.upstream()
+        read_head(upstream)
+        for i, part in enumerate(parts):
+            if i and pause:
+                time.sleep(pause)
+            upstream.sendall(part)
+        upstream.close()
+        answer = read_all(client)
+    return answer, entries, service
+
+
+FAILED = f'{{"error": {{"message": "Incorrect API key provided: {SECRET}", "code": "invalid_api_key"}}}}'.encode()
+CLEANED = FAILED.replace(SECRET.encode(), relay.REDACTED)
+LONG = b"x" * (2 * relay.EXCERPT_RAW_BYTES) + FAILED  # its credential lies past the bytes the relay holds first
+
+
+def _failed(framing: str, message: bytes = FAILED, status: bytes = b"401 Unauthorized") -> list[bytes]:
+    """A failed answer that carries ``message``, as the upstream sends it, framed by ``framing``."""
+    head = b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\n"
+    if framing == "length":
+        return [head + b"Content-Length: %d\r\n\r\n" % len(message) + message]
+    if framing == "chunked":  # in chunks of seven bytes, so the credential crosses several of them
+        return [head + b"Transfer-Encoding: chunked\r\n\r\n" + _chunked(message)]
+    if framing == "gzip":
+        body = _gzip(message)
+        return [head + b"Content-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(body) + body]
+    if framing == "close":
+        return [head + b"\r\n" + message]
+    if framing == "slow":  # its second half comes after the relay has stopped holding: chunked as it goes on
+        half = len(message) // 2
+        return [head + b"Transfer-Encoding: chunked\r\n\r\n" + _chunked(message[:half])[:-5],
+                _chunked(message[half:])]
+    raise AssertionError(framing)
+
+
+@pytest.mark.parametrize("framing", ["length", "chunked", "gzip", "close", "slow"])
+@pytest.mark.parametrize("message", [FAILED, LONG], ids=["short", "past-the-hold"])
+def test_a_credential_the_upstream_reflects_never_reaches_the_sandbox(framing, message, monkeypatch):
+    """The relay removes a credential from a failed answer's body before it reaches the run, whatever the body's
+    framing, coding or size, and however the upstream splits it: the rest of the body goes on whole, framed so the
+    client reads it to its end, with the status and other headers the upstream sent."""
+    monkeypatch.setattr(relay, "EXCERPT_DRAIN_S", 0.2)
+    answer, entries, service = answered(_failed(framing, message), pause=0.5 if framing == "slow" else 0.0)
+    assert SECRET.encode() not in answer
+    status, fields, body = parsed(answer)
+    assert status == 401 and fields["Content-Type"] == "application/json" and fields["Connection"] == "close"
+    assert body == message.replace(SECRET.encode(), relay.REDACTED) and "Content-Encoding" not in fields
+    [entry] = entries
+    assert (entry["outcome"], entry["status"], entry["ended"]) == ("forwarded", 401, "complete")
+    assert service.counts() == {"allowed": 1, "upstream_status:401": 1}
+
+
+def test_a_failed_answer_cleaned_as_it_comes_goes_to_an_http_1_0_client_ended_by_the_close(monkeypatch):
+    """An HTTP/1.0 client is never sent chunks: a failed answer the relay cleans as it streams ends with the close."""
+    monkeypatch.setattr(relay, "EXCERPT_DRAIN_S", 0.2)
+    answer, _, _ = answered(_failed("slow"), version="HTTP/1.0", pause=0.5)
+    status, fields, body = parsed(answer)
+    assert status == 401 and "Transfer-Encoding" not in fields and "Content-Length" not in fields
+    assert body == CLEANED and SECRET.encode() not in answer
+
+
+@pytest.mark.parametrize("framing", ["length", "chunked", "gzip", "close"])
+@pytest.mark.parametrize("status", [b"400 Bad Request", b"429 Too Many Requests", b"500 Internal Server Error",
+                                    b"529 Overloaded"])
+def test_a_failed_answer_that_holds_no_credential_reaches_the_sandbox_byte_for_byte_as_before(framing, status):
+    """A provider's own error (a rate limit, an overload, a refusal) holds no credential: the client gets exactly what
+    the upstream sent, its framing and coding untouched, and no refusal header of the relay's."""
+    message = b'{"error": {"type": "provider_error", "message": "upstream says no"}}'
+    [sent] = _failed(framing, message, status)
+    answer, entries, _ = answered([sent])
+    head, _, body = sent.partition(b"\r\n\r\n")
+    assert answer == relay._close_head(head + b"\r\n\r\n") + body
+    assert b"X-AEW-Refusal" not in answer and entries[0]["outcome"] == "forwarded"
+
+
+def test_a_failed_answer_on_a_route_that_holds_no_credential_is_never_held():
+    """A route with nothing to swap in (a client certificate's) has nothing to take out: a failed answer streams as it
+    comes, its head before its body, as before."""
+    seam = Seam()
+    with relayed(seam, credentials={}) as (_, client, _):
+        client.sendall(b"POST /v1/responses HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+        upstream = seam.upstream()
+        read_head(upstream)
+        upstream.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\n\r\n")
+        head, _ = read_head(client)  # the head is here before any of the body is sent
+        assert head.startswith(b"HTTP/1.1 503 ")
+        upstream.sendall(b"busy")
+        upstream.close()
+        assert read_all(client) == b"busy"
+
+
+def test_a_failed_answer_cut_while_it_is_cleaned_never_reads_as_whole():
+    """An upstream that breaks after the relay stopped holding a failed answer: the client's chunked body lacks its
+    last chunk, so it reads as cut, and the record keeps ``forwarded`` (the provider had settled the call)."""
+    message = LONG[:-len(FAILED)] + SECRET.encode()
+    head = b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: %d\r\n\r\n" % (len(message) + 100)
+    answer, entries, _ = answered([head + message])
+    assert SECRET.encode() not in answer
+    with pytest.raises(http.client.IncompleteRead):
+        parsed(answer)
+    [entry] = entries
+    assert (entry["outcome"], entry["status"], entry["ended"]) == ("forwarded", 500, "upstream_broken")
+
+
+def test_a_successful_streamed_answer_is_relayed_byte_for_byte_as_before():
+    """A 2xx answer, an SSE stream in chunks, goes to the client exactly as the upstream sent it, each event as it
+    comes: nothing is held, re-framed or rewritten."""
+    events = [b"data: {\"i\": %d}\n\n" % i for i in range(3)]
+    seam = Seam()
+    with relayed(seam) as (_, client, token):
+        client.sendall(f"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer {token}\r\n"
+                       "Content-Length: 0\r\n\r\n".encode())
+        upstream = seam.upstream()
+        read_head(upstream)
+        upstream.sendall(CHUNKED + b"%x\r\n%s\r\n" % (len(events[0]), events[0]))
+        got = b""
+        while events[0] not in got:  # the first event is here before the upstream sends the next
+            got += client.recv(4096)
+        rest = b"".join(b"%x\r\n%s\r\n" % (len(e), e) for e in events[1:]) + b"0\r\n\r\n"
+        upstream.sendall(rest)
+        upstream.close()
+        got += read_all(client)
+    assert got == relay._close_head(CHUNKED) + b"%x\r\n%s\r\n" % (len(events[0]), events[0]) + rest
+
+
+@pytest.mark.parametrize(("lines", "forwarded"), [
+    ([], "identity"),  # none at all would accept any coding
+    (["identity"], "identity"),
+    (["gzip, deflate, br, zstd"], "gzip, deflate"),
+    (["br;q=1.0, gzip;q=0.8, *;q=0.1"], "gzip;q=0.8, deflate;q=0.1, identity;q=0.1"),
+    (["identity;q=0, *"], "identity;q=0, deflate, gzip, x-gzip"),  # what * accepted among them, still accepted
+    (["gzip, *;q=0"], "gzip, deflate;q=0, identity;q=0"),
+    (["gzip;q=0, *"], "gzip;q=0, deflate, identity"),  # x-gzip is gzip: a * never offers the one refused
+    (["x-gzip;q=0, *"], "x-gzip;q=0, deflate, identity"),
+    (["*, *;q=0.5"], "deflate, gzip, identity, x-gzip"),  # the first * names them all
+    (["deflate;q=0.5, x-gzip, GZIP;q=0.9"], "deflate;q=0.5, x-gzip, GZIP;q=0.9"),  # the client's order and weights
+    (["br", "gzip, zstd"], "gzip"),  # two lines read as one list
+    (["br, zstd, gzip, br"], "gzip"),
+    (["br, zstd"], "identity"),
+    (["*"], "deflate, gzip, identity, x-gzip")])
+def test_the_relay_asks_the_upstream_only_for_codings_it_can_read(lines, forwarded):
+    """The upstream is asked only for codings the relay reads when it cleans a failed answer
+    (``relay.READABLE_CODINGS``): the client's own of those keep their order and weights, a ``*`` stands with its
+    weight for those the client does not name, and with none left the relay asks for identity."""
+    request = b"GET /v1/models HTTP/1.1\r\n" + b"".join(b"Accept-Encoding: %s\r\n" % v.encode() for v in lines)
+    upstream_got, answer, _ = exchange(Seam(), request + b"\r\n")
+    sent = headers(upstream_got.split(b"\r\n\r\n")[0])
+    assert [v for n, v in sent if n == "accept-encoding"] == [forwarded]
+    assert answer.endswith(b"ok")
+
+
+def test_a_successful_answer_in_a_coding_the_client_asked_for_reaches_it_byte_for_byte():
+    """Narrowing what the upstream is asked for changes only the coding it picks: a 2xx answer in one of them goes to
+    the client exactly as the upstream sent it."""
+    body = _gzip(b'{"data": [{"id": "m"}]}')
+    sent = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(body) + body
+    _, answer, _ = exchange(Seam(), b"GET /v1/models HTTP/1.1\r\nAccept-Encoding: gzip, br\r\n\r\n", sent)
+    assert answer == relay._close_head(sent.partition(b"\r\n\r\n")[0] + b"\r\n\r\n") + body
+
+
+ECHOED = f'Bearer realm="api", error="invalid_token", error_description="key {SECRET} refused"'.encode()
+
+
+@pytest.mark.parametrize("framing", ["length", "chunked", "gzip", "close", "slow", "no-body"])
+@pytest.mark.parametrize("message", [FAILED, b'{"error": "no"}'], ids=["body-holds-one", "body-holds-none"])
+def test_a_failed_answers_head_reaches_the_sandbox_without_a_held_credential(framing, message, monkeypatch):
+    """A failed answer's head is cleaned of the request's credential values like its body, in its reason phrase and
+    each field value, whatever the body's framing, and the client still reads the body to its end: the other headers
+    go on as the upstream sent them."""
+    monkeypatch.setattr(relay, "EXCERPT_DRAIN_S", 0.2)
+    status = b"401 Unauthorized " + SECRET.encode()
+    if framing == "no-body":
+        parts = [b"HTTP/1.1 304 " + SECRET.encode() + b"\r\nContent-Type: application/json\r\n\r\n"]
+    else:
+        parts = _failed(framing, message, status)
+    extra = b"WWW-Authenticate: " + ECHOED + b"\r\nX-Echo: " + SECRET.encode() + b"\r\nX-Request-Id: req-1\r\n"
+    parts[0] = parts[0].replace(b"\r\n", b"\r\n" + extra, 1)
+    answer, entries, _ = answered(parts, pause=0.5 if framing == "slow" else 0.0)
+    assert SECRET.encode() not in answer
+    code, fields, body = parsed(answer)
+    assert code == (304 if framing == "no-body" else 401) and fields["X-Request-Id"] == "req-1"
+    assert fields["WWW-Authenticate"] == ECHOED.replace(SECRET.encode(), relay.REDACTED).decode()
+    assert fields["X-Echo"] == relay.REDACTED.decode() and fields["Content-Type"] == "application/json"
+    assert answer.split(b"\r\n", 1)[0].endswith(b" " + relay.REDACTED)
+    if fields.get("Content-Encoding") == "gzip":  # a body that held none goes on as it came, in its coding
+        body = gzip.decompress(body)
+    assert body == (b"" if framing == "no-body" else message.replace(SECRET.encode(), relay.REDACTED))
+    assert entries[0]["ended"] == "complete"
+
+
+def test_a_failed_answers_head_keeps_its_framing_and_coding_as_they_came():
+    """Only a field's value outside the response's framing and coding is cleaned: the body is read by the framing the
+    upstream gave it. A head that holds no credential value is returned byte for byte."""
+    head = (b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 1234\r\nTransfer-Encoding: chunked\r\n"
+            b"Content-Encoding: gzip\r\nX-Trace: a1234z\r\n\r\n")
+    assert relay._scrub_head(head, ["1234", "gzip"]) == head.replace(b"a1234z", b"a" + relay.REDACTED + b"z")
+    assert relay._scrub_head(head, ["absent-value"]) == head and relay._scrub_head(head, []) == head
+    for line in (b"HTTP/1.1 401", b"HTTP/1.1", b"garbage"):  # a status line short of its parts, as it came
+        assert relay._scrub_head(line + b"\r\nX: y\r\n\r\n", ["abcd"]) == line + b"\r\nX: y\r\n\r\n"
+
+
+@pytest.mark.parametrize("value", [SECRET, "abcd", "aaaa"])
+def test_the_scrub_takes_a_value_out_wherever_the_bytes_are_split(value):
+    """The one redaction owner, fed as a stream: a value cut across any two pieces, or repeated, is taken out whole."""
+    data = b"before " + value.encode() + b" between " + value.encode() + b"aa after"
+    expected = data.replace(value.encode(), relay.REDACTED)
+    for cut in range(len(data) + 1):
+        scrubbed = relay._Scrub([value])
+        assert scrubbed.feed(data[:cut]) + scrubbed.feed(data[cut:]) + scrubbed.end() == expected, cut
+    assert relay.scrub(data, [value]) == expected
+
+
+# Each provider's normal request, as its SDK sends its key (OpenCode's integrations): OpenAI-shaped and OpenCode's own
+# route by a bearer token, Anthropic's, Azure OpenAI's and Google's in their own headers
+@pytest.mark.parametrize(("route", "header", "value"), [
+    ("openai", "Authorization", "Bearer {}"), ("opencode", "Authorization", "Bearer {}"),
+    ("anthropic", "x-api-key", "{}"), ("azure", "api-key", "{}"), ("google", "x-goog-api-key", "{}")])
+def test_each_providers_normal_request_still_gets_its_key(route, header, value):
+    token = relay.sentinel()
+    seam = Seam()
+    service = ProviderRelay(Upstream(UPSTREAM), {token: SECRET}, connect=seam, head_timeout=TIMEOUT,
+                            connect_timeout=TIMEOUT, body_timeout=TIMEOUT, route=route, login="key")
+    client, served = socket.socketpair()
+    client.settimeout(TIMEOUT)
+    thread = threading.Thread(target=service.handle, args=(served,), daemon=True)
+    thread.start()
+    try:
+        client.sendall(f"POST /v1/responses HTTP/1.1\r\n{header}: {value.format(token)}\r\n"
+                       "Content-Length: 0\r\n\r\n".encode())
+        upstream = seam.upstream()
+        head, _ = read_head(upstream)
+        upstream.sendall(OK)
+        upstream.close()
+        assert read_all(client).endswith(b"ok")
+    finally:
+        client.close()
+        thread.join(TIMEOUT)
+        service.close()
+        if seam.far is not None:
+            seam.far.close()
+    assert (header.lower(), value.format(SECRET)) in headers(head) and token.encode() not in head
+
+
+def test_the_certificate_routes_request_carries_no_key_and_still_goes():
+    """A provider reached by a client certificate alone: the relay holds no key and swaps nothing in, and the request
+    goes as it came."""
+    entries: list[dict[str, Any]] = []
+    got, answer, _ = exchange(Seam(), b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+                              credentials={}, record=entries.append)
+    assert answer.endswith(b"ok") and not any(k in CREDENTIAL_NAMES for k, _ in headers(got.split(b"\r\n\r\n")[0]))
+    assert entries[0]["swap"] == "none"
+
+
+CREDENTIAL_NAMES = relay.CREDENTIAL_HEADERS
+
+
+def test_the_leads_network_refuses_a_stored_plan_login_of_another_harness_and_starts_no_relay(monkeypatch):
+    from aew.errors import ContainmentUnavailable
+    from aew.harness import registry
+
+    started = []
+    monkeypatch.setattr(registry, "LEAD_HARNESS", "codex")
+    monkeypatch.setattr(netns, "listen", lambda _: None)
+    monkeypatch.setattr(relay, "ProviderRelay", lambda *a, **k: started.append(a))
+    layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir="unused")
+    with pytest.raises(ContainmentUnavailable) as caught:
+        netns.RunNetwork.start_lead(layout, keys={}, provider_env=[], policy={}, env={},
+                                    refreshing={"openai": lambda: ("synthetic-access", {})})
+    assert caught.value.details["reason"] == routes.MISMATCH and started == []

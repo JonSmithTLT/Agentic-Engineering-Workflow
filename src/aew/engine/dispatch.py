@@ -60,9 +60,10 @@ def current_channel() -> str:
 # New in M4-A (git.drivers: the M4-B review; conflict.files: register E151), evaluated after the rest; every one
 # reports, none stops the others.
 MUTATION = ("protected.overlap", "assurance.triggers", "class0.eligible", "git.drivers", "conflict.files")
+ADMISSION = ("requirements.questions", "plan.assessment")
 # The assurance guards apply only when the archetype being dispatched is known (``facts["archetype"]``); an entrypoint
 # that reaches them without resolving it would make them silently do nothing (area 3 note 5).
-NEEDS_ARCHETYPE = frozenset(MUTATION) - {"git.drivers"}
+NEEDS_ARCHETYPE = frozenset((*MUTATION, *ADMISSION)) - {"git.drivers"}
 
 
 class Entrypoint(NamedTuple):
@@ -77,18 +78,21 @@ class Entrypoint(NamedTuple):
 ENTRYPOINTS: dict[str, Entrypoint] = {e.name: e for e in (
     Entrypoint("work.assign", "cli", ("work", "assign"),
                ("assign.kind", "transition.assign", "source.commit", "readiness", "workspace.free", "cap.mutating",
-                "card.implementer", "inputs.current", "gates.satisfiable", *MUTATION),
+                "card.implementer", "inputs.current", "gates.satisfiable", *ADMISSION, *MUTATION),
                "READY -> ASSIGNED for a mutating Ticket: a mutation workspace and an implementer"),
     Entrypoint("work.dispatch", "cli", ("work", "dispatch"),
-               ("nm.kind", "transition.assign", "source.commit", "readiness", "plan.binding", "dependencies",
-                "inputs.current", "card.executor", "cap.non_mutating", "gates.satisfiable", "git.drivers"),
+               ("nm.kind", "transition.assign", "source.commit", "ref.pin", "readiness", "plan.binding", "dependencies",
+                "inputs.current", "card.executor", "cap.non_mutating", "gates.satisfiable", *ADMISSION,
+                "git.drivers"),
                "READY -> ASSIGNED for a non-mutating Ticket: an executor and its observation"),
     Entrypoint("work.redispatch", "cli", ("work", "redispatch"),
-               ("nm.kind", "redispatch.state", "source.commit", "plan.binding", "dependencies", "inputs.current",
-                "card.executor", "cap.non_mutating", "gates.satisfiable", "git.drivers"),
+               ("nm.kind", "redispatch.state", "source.commit", "ref.pin", "plan.binding", "dependencies",
+                "inputs.current", "card.executor", "cap.non_mutating", "gates.satisfiable", *ADMISSION,
+                "git.drivers"),
                "a non-mutating Ticket's next attempt, superseding the current one"),
     Entrypoint("invoke.create.mutating", "cli", ("invoke", "create"),
-               ("invoke.slot", "card.slot", "inputs.current", "workspace.live", "gates.satisfiable", *MUTATION),
+               ("invoke.slot", "card.slot", "inputs.current", "workspace.live", "gates.satisfiable",
+                *ADMISSION, *MUTATION),
                "an implementer, reviewer or verifier for a mutating Ticket (or its integration candidate)"),
     Entrypoint("invoke.create.non_mutating", "cli", ("invoke", "create"),
                ("nm.invoke", "gates.satisfiable", "git.drivers"),
@@ -101,7 +105,8 @@ ENTRYPOINTS: dict[str, Entrypoint] = {e.name: e for e in (
                ("assess.unit", "assess.card", "assess.once", "git.drivers"),
                "a plan assessor of a Ticket's or a parent's accepted plan revision, with its own observation (E160)"),
     Entrypoint("harness.launch", "cli", ("harness", "launch"),
-               ("launch.launchable", "launch.pack", "launch.not_live", "gates.satisfiable", *MUTATION),
+               ("launch.launchable", "launch.pack", "launch.not_live", "gates.satisfiable",
+                *ADMISSION, *MUTATION),
                "a harness run for an active invocation (launch or relaunch): the credential is rotated to it"),
     Entrypoint("integrate.prepare", "cli", ("integrate", "prepare"),
                ("integrate.ticket", "integrate.gates", "queue.order", "queue.lease"),

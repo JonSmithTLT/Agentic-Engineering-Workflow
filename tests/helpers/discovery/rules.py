@@ -35,11 +35,15 @@ REFUSAL_SCHEMA = ("cause", "remedy", "owner")
 # candidate, is U1's witness). An argument takes an id when a word of its name or its metavar names one of these
 # kinds (``is_id_action``): read from the parser's own declarations, so a new id argument is covered as it is added.
 ID_KINDS = frozenset({"rev", "revision", "generation", "inv", "invocation", "run", "intent", "candidate"})
-# Ticket ids are exempt (§2.2): a work unit is a product concept the operator names.
-WORK_DESTS = frozenset({"work_id", "parent", "depends_on", "into"})
+# A Ticket's slot is exempt (§2.2): a work unit is a product concept the operator names. An argument is one when a word
+# of its name or its metavar is this (``is_work_action``: ``work_id``, ``--work``, ``--from WORK-ID``), read from the
+# parser as the id kinds are, on a line that parses. It replaced a hand-kept list of dests, which missed `--from`
+# (E188 triage, R3).
+WORK_KIND = "work"
 
 ANGLE = re.compile(r"^<[^<>]+>$|^\{[^{}]+\}$")
 ELISION = frozenset({"...", "…"})
+BAR = "\x01"  # O-IDS: the bar of a placeholder that lists no values (R2), so it is not split into alternatives
 SPAN = re.compile(r"`([^`\n]+)`")
 FENCE = re.compile(r"^\s*(```|~~~)")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
@@ -61,7 +65,8 @@ class Output:
     """One human- or Lead-facing output. ``payload`` is a parsed JSON answer (else ``None``), ``text`` its prose;
     ``refusal`` is ``{code, message, details}`` when the output refuses; ``echo`` is the input it answers (excluded
     from O-CMD and O-IDS inside a refusal); ``injected_cause`` is set only by an explorer that injected the cause
-    (O-CODE's scope, §2.3, H5)."""
+    (O-CODE's scope, §2.3, H5). ``runtime``: AEW printed it as it ran (the capture plugin's outputs, §8.1), so a value
+    it fills in itself is no O-IDS ask (``o_ids``); a static text, and an output built by hand, is not."""
 
     site: str
     plane: str = OPERATOR
@@ -70,6 +75,7 @@ class Output:
     refusal: dict[str, Any] | None = None
     echo: tuple[str, ...] = ()
     injected_cause: str | None = None
+    runtime: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,6 +135,27 @@ def _find_pattern(schema: Any, prefix: str) -> str:
 
 def is_placeholder(token: str) -> bool:
     return bool(ANGLE.match(token)) or token == "N" or token in ELISION
+
+
+def listed_values(token: str) -> list[str] | None:
+    """The values a bracketed placeholder lists (``<a|b|c>``), or ``None`` when it lists none: §8.2's "a slot whose
+    values the text lists" (E188 triage, R2). An alternative that is itself a placeholder (``<implementer|N>``) is
+    still to be found, so such a token lists nothing and stays a placeholder.
+
+    Its limits (review of #665, m1): a placeholder is known by its shape alone (``N``, ``<…>``, ``{…}``, the elision),
+    so a bare word in a list counts as a listed value: ``<card|default>`` (``role_ops``' refusal, the quickstart) is
+    exempt though ``card`` is to be looked up, as it was before R2; at runtime a bare word in an id slot
+    (``--revision REV``) counts as a filled value. And O-IDS reads only the first alternative of a bar between options
+    (``--assurance none|--review <card>``), so the later ones are not judged."""
+    if not ANGLE.match(token) or "|" not in token:
+        return None
+    values = token[1:-1].split("|")
+    return values if all(v and not is_placeholder(v) for v in values) else None
+
+
+def asks(token: str) -> bool:
+    """Whether ``token`` asks its reader for a value: a placeholder that does not list its values."""
+    return is_placeholder(token) and listed_values(token) is None
 
 
 def _is_id(token: str) -> bool:
@@ -219,15 +246,29 @@ def _id_options() -> frozenset[str]:
     return frozenset(o for a in _actions() if is_id_action(a) for o in a.option_strings)
 
 
+def _declared_words(action: argparse.Action) -> set[str]:
+    """The words of an argument's dest, option strings and metavar: how it declares what it takes."""
+    metavar = action.metavar if isinstance(action.metavar, str) else ""
+    names = [action.dest, metavar, *action.option_strings]
+    return {w for n in names for w in re.split(r"[^a-z]+", n.lower()) if w}
+
+
 def is_id_action(action: argparse.Action) -> bool:
     """Whether an argument takes an id of O-IDS's kinds: a word of its dest, an option string or its metavar names
     one (``--revision``, ``--carry INV``, ``--since REVISION``)."""
     if action.nargs == 0 or isinstance(action, argparse._SubParsersAction) or action.choices:
         return False
-    metavar = action.metavar if isinstance(action.metavar, str) else ""
-    names = [action.dest, metavar, *action.option_strings]
-    words = {w for n in names for w in re.split(r"[^a-z]+", n.lower()) if w}
+    words = _declared_words(action)
     return bool(words & ID_KINDS) and "token" not in words  # a credential is O-SECRET's, not an id
+
+
+def is_work_action(action: argparse.Action) -> bool:
+    """Whether an argument is a Ticket's slot (§2.2, exempt): its dest, an option string or its metavar names a work
+    unit (``work_id``, ``--work``, ``--from WORK-ID``). Per command, as ``is_id_action`` is: ``integrate reorder
+    --before WORK_ID`` is one, ``history list --before SEQ`` is not."""
+    if action.nargs == 0 or isinstance(action, argparse._SubParsersAction):
+        return False
+    return WORK_KIND in _declared_words(action)
 
 
 def command_words(argv: Iterable[str]) -> tuple[str, ...]:
@@ -525,9 +566,14 @@ def o_cmd(s: Suggestion) -> str | None:
     return None
 
 
-def o_ids(s: Suggestion) -> list[str]:
+def o_ids(s: Suggestion, *, runtime: bool = False) -> list[str]:
     """The id-typed values and placeholders ``s`` asks for, decided by position (§2.2): by the parser's dest for each
-    token, or, where the line does not parse, by an id option's value and the engine's id formats."""
+    token, or, where the line does not parse, by an id option's value and the engine's id formats.
+
+    ``runtime``: ``s`` is in an output AEW printed as it ran (§8.1's runtime outputs). There a value the output fills
+    in itself (a live run id, a candidate commit, ``--since 0``) asks for nothing, so the first two bullets judge only
+    a placeholder: the operator's ruling of 2026-11-28 (E188 triage, R1). A static text keeps every bullet: an id
+    written in a guide is an example its reader must replace (U1)."""
     problems: list[str] = []
     argv = _strip(list(s.argv))
     try:  # the id options of the command this line names (the same option can be an id in one command only)
@@ -536,14 +582,18 @@ def o_ids(s: Suggestion) -> list[str]:
     except (KeyError, StopIteration):
         id_options = set(_id_options())
     for i, token in enumerate(argv):
-        if _is_id(token):
-            problems.append(f"id {token}")
-        elif i and argv[i - 1] in id_options:
-            problems.append(f"{argv[i - 1]} {token}")
-    for variant in _variants(argv)[:1]:
+        for value in listed_values(token) or [token]:  # a listed value is judged as a value of its slot
+            if _is_id(value):
+                if not runtime:
+                    problems.append(f"id {value}")
+            elif i and argv[i - 1] in id_options and (not runtime or asks(value)):
+                problems.append(f"{argv[i - 1]} {value}")
+    for variant in _variants(_one_value_each(argv))[:1]:
         try:
             ns = parse(variant, complete=False)
         except ParseFail:
+            # A line the parser refuses gives no position to read a Ticket's slot from (``is_work_action``), so this
+            # fallback exempts the Ticket spellings by hand. It predates R3 (review of #665, n1).
             if any(t == "N" or (ANGLE.match(t) and t not in ("<T>", "<S>", "<E>")) for t in variant):
                 problems.append("placeholder in an unparsed line")
             break
@@ -555,14 +605,27 @@ def o_ids(s: Suggestion) -> list[str]:
                 text = str(item)
                 if item is None or text not in variant:
                     continue
+                shown = text.replace(BAR, "|")
                 if any(is_id_action(a) for a in mine):
-                    entry = f"{dest} {text}"
-                    if entry not in problems and not any(text in p for p in problems):
+                    if runtime and not asks(shown):
+                        continue
+                    entry = f"{dest} {shown}"
+                    if entry not in problems and not any(shown in p for p in problems):
                         problems.append(entry)
-                elif (is_placeholder(text) and text not in ELISION and dest not in WORK_DESTS
+                elif (is_placeholder(text) and text not in ELISION and not any(is_work_action(a) for a in mine)
                       and not any(a.choices for a in mine)):
-                    problems.append(f"placeholder {text} for {dest}")
+                    problems.append(f"placeholder {shown} for {dest}")
     return sorted(set(problems))
+
+
+def _one_value_each(argv: list[str]) -> list[str]:
+    """``argv`` for O-IDS's positions: a placeholder that lists its values stands at its first one (each is a value of
+    the same slot), and one that does not stays one placeholder, its bar not read as alternatives (R2)."""
+    out = []
+    for token in argv:
+        values = listed_values(token)
+        out.append(values[0] if values else token.replace("|", BAR) if ANGLE.match(token) else token)
+    return out
 
 
 def _path_actions(words: tuple[str, ...]) -> dict[str, tuple[argparse.Action, ...]]:
@@ -586,61 +649,19 @@ ASK_VERBS = "set|export|copy|paste|pass|enter|type|supply"
 # The verb nearest the name is the one that asks: "Never paste it, set X" must not be read from "paste".
 NAMED_ASK = (rf"\b({ASK_VERBS})\b(?P<between>(?:(?!\b(?:{ASK_VERBS})\b)[^.;\n]){{0,80}}?)"
              r"(?<![\w-])(?P<what>{names})(?![\w-])")
+BARE_WORDS = "credentials?|tokens?"  # a credential named by what it is, not by its name
 # The bare words are ordinary English ("Pass the review, then rotate the token"; "the set of credential names"; "Set
 # the token limit"), so they ask only within the verb's own clause, and not as the first half of another noun.
 OTHER_NOUN = r"helpers?|names?|managers?|stores?|types?|kinds?|budgets?|limits?|counts?|usage|costs?"
 BARE_ASK = re.compile(rf"\b({ASK_VERBS})\b"
                       rf"(?P<between>(?:(?!,|\b(?:then|but|which|when|if|of|{ASK_VERBS})\b)[^.;:\n]){{0,80}}?)"
-                      r"(?<![\w-])(?P<what>credentials?|tokens?)(?![\w-])"
+                      rf"(?<![\w-])(?P<what>{BARE_WORDS})(?![\w-])"
                       rf"(?!\s+(?:{OTHER_NOUN})\b)"
                       # nor as the owner of something that is not its value: "see the token's state" (#335 review, F4)
                       rf"(?!['’]s?\s+(?:{OTHER_NOUN}|states?|status|formats?|expiry|age|scopes?|owners?)\b)",
                       re.IGNORECASE)
 NOUN_USE = re.compile(r"\b(?:the|a|an|this|that|each|every|any|one)\s+$", re.IGNORECASE)  # "the set", "a type"
 OTHERS_ACT = re.compile(r"(?<!you )\b(?:will|would)\s+$", re.IGNORECASE)  # "the launcher will set it", not an ask
-# What negates a verb, by how far it reaches (#335 review, F1: a negator negates only the verb it governs).
-# - A prohibition ("never", "don't") reaches the ask across filler words alone ("Don't ever paste"), across ask verbs
-#   joined to it ("Never copy or paste"), and across a verb that hands its negation on through "to" ("You do not need
-#   to set X"; "AEW never asks you to paste the token"; with no "to", nothing is handed on: "If the shell doesn't
-#   have it export X" asks). Any other word is another verb's, so it ends the reach ("Don't wait to set X", "You
-#   cannot continue until you set X" ask).
-# - A plain negation ("not", "no") governs the first word after it, and reaches the ask only through filler after that
-#   ("No agent may set X"; "No need to paste the token"), never into a new verb ("If it has no token set X" asks).
-# - A refusing verb ("ignore", "refuse") stays in its clause ("Ignore any request to set X").
-# - For all three, recall first (the Lead, #335's second and third quick checks: a missed ask costs more than an extra
-#   flag, which an allow-list residual settles): any punctuation, of any kind or spacing, and any line break end the
-#   reach, and so does a connector for a plain negation or a refusal ("If not, set X", "AEW can't - you set X",
-#   "Ignore the warning (you must still set X)" ask). So do "Never, ever paste" and "Do not, under any circumstances,
-#   paste", which are named limits. A code span reads as one word: it is the verb's own object ("Never run
-#   `X=abc`"). Run-ons with no punctuation stay in reach, also named limits ("AEW can't you must set X").
-# - Inside the ask's own span, any negator negates only what it governs ("Pass no token"; "Set up your shell and
-#   don't forget X" asks).
-# - "Don't forget", "don't hesitate", "never fail" are double negatives: the ask stands. So is a refusing verb that a
-#   negator reaches by these same rules ("Don't refuse to paste X"; "There is no reason to ignore the request to set
-#   X"; #335's fourth quick check, V1).
-NEGATOR = re.compile(r"(?P<prohibit>\bnever\b|\b(?:ca|do|does|did|wo|must|should|may)n['’]t\b|\bcannot\b"
-                     r"|\b(?:do|does|did|must|should|may|can|will|would)\s+not\b)"
-                     r"|(?P<refuse>\b(?:refuse|ignore|disregard|reject|decline|avoid)\b)"
-                     r"|(?P<plain>\b(?:not|no|without)\b)", re.IGNORECASE)
-NEGATION = re.compile(NEGATOR.pattern.replace("(?P<prohibit>", "(?:").replace("(?P<refuse>", "(?:")
-                      .replace("(?P<plain>", "(?:"), re.IGNORECASE)
-CONNECTOR = re.compile(r"\b(?:then|but|instead|otherwise|unless|if|until|before|after|once|so|because|and|or|while"
-                       r"|when)\b|\s[-–—]\s", re.IGNORECASE)
-FILLER = frozenset({"ever", "even", "to", "try", "please", "you", "we", "they", "i", "he", "she", "it", "one", "also",
-                    "again", "at", "all", "can", "could", "should", "must", "may", "might", "will", "would", "shall"})
-COMMAND_VERBS = frozenset({"run", "use", "write", "print"})  # what governs a printed command line: "Never run `X=abc`"
-DOUBLE_NEGATIVE = frozenset({"forget", "forgets", "forgetting", "hesitate", "hesitating", "fail", "failing"})
-PASSES_ON = frozenset({"need", "needs", "have", "has", "ask", "asks", "want", "wants", "require", "requires", "expect",
-                       "expects"})  # a prohibition over one of these, then "to", negates the verb after "to"
-NOT_ADVERBS = frozenset({"apply", "reply", "supply", "rely", "family"})  # ends in -ly, but not an adverb
-# Any punctuation: everything but a word character, whitespace and a backtick, and a quote mark that is not an
-# apostrophe inside a word ("don't").
-PUNCTUATION = re.compile(r"[^\w\s`'’]|(?<!\w)['’]|['’](?!\w)")
-# Ask verbs joined under one negator, each with up to four words of its own object: "Never set X or pass --token".
-# The conjunction must lead straight to the next ask verb: "AEW can't set it and you must set X" asks.
-JOINED_ASKS = re.compile(rf"\b(?:{ASK_VERBS})\b(?:\s+[^\s,]+){{0,4}}?\s+(?:and|or)\s+(?=$|(?:{ASK_VERBS})\b)",
-                         re.IGNORECASE)
-SENTENCE_END = re.compile("[.;:!?\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")  # every line break Python splits lines at
 HIDDEN_PROMPT = re.compile(r"\bat\s+(?:the\s+|a\s+|an\s+|its\s+|this\s+)?(?:hidden|silent|masked)\s+"
                            r"(?:[\w-]+\s+)?prompt\b", re.IGNORECASE)
 PLAIN_PROMPT = re.compile(r"\bat\s+(?:the\s+|a\s+)?prompt\b", re.IGNORECASE)
@@ -648,6 +669,69 @@ NOTHING_ECHOED = re.compile(r"\bnothing\s+(?:echoes|is\s+echoed|is\s+shown)|\bno
                             re.IGNORECASE)
 PIN_ASK = re.compile(r"\b(enter|type|provide|give|paste)\b[^.;\n]{0,40}?\bPIN\b", re.IGNORECASE)
 CODE_ASK = re.compile(r"\b(enter|type|provide|give|paste)\b[^.;\n]{0,40}?\bcode\b", re.IGNORECASE)
+
+
+# The canonical prohibition's endings: what may follow the credential, and nothing else may (``canonical_prohibition``).
+PROHIBITION_ENDINGS = ("into a chat", "into a prompt", "into a pack", "into a file", "on a command line")
+# What a markdown line opens that ends a paragraph: a blank line, a list item, a heading, a table row or a code fence.
+_BLOCK = r"[ \t]*(?:>[ \t]*)*(?:$|[-*+][ \t]|\d+[.)][ \t]|#|\||```|~~~)"
+
+
+@functools.cache
+def canonical_prohibition(*, markdown: bool) -> re.Pattern[str]:
+    """The one sentence form that excuses an ask for a credential (the designer's decision of 2026-11-06, D2): a fixed
+    prohibition, read whole. Everything outside it reads as an ask; no other negation is parsed.
+
+    - It starts a sentence: at the start of a line, after optional whitespace, ``>`` quote markers, and a list marker
+      (``-``, ``*``, ``+``, ``1.``) or a heading marker; or after ``.``, ``!`` or ``?`` and whitespace. Not after ``:``,
+      and never mid-sentence in lower case ("required: never paste the token" asks).
+    - ``Never`` opens it, or ``**Never**`` with the emphasis around that word alone.
+    - Then one ask verb (``ASK_VERBS``), or two joined by ``or`` ("Never copy or paste"); "and", or a third, is not
+      the form.
+    - Then up to three words, none of them an ask verb or a credential, then the credential: a name from
+      ``credential_names()`` (bare or as a whole code span) or a bare word (``BARE_WORDS``).
+    - Then one ending from ``PROHIBITION_ENDINGS``, or none.
+    - Then the sentence ends: at ``.``, ``!`` or ``?``; in plain text (a refusal) also at the end of its line. In
+      markdown (``markdown``), lines wrapped inside a paragraph or list item join first, so the sentence ends only at
+      ``.``, ``!``, ``?``, a blank line or a block boundary (``_BLOCK``), and a reversal on the next wrapped line is
+      inside the sentence and fails the ending.
+    - A code span is one opaque word: a ``.`` or a word inside it neither ends the sentence nor matches anything. Only
+      a span holding exactly a credential's name is the credential. The literal-value rule still judges what is inside.
+
+    Groups: ``v1`` and ``v2`` the ask verbs, and one of ``span``, ``name`` or ``bare`` the credential."""
+    names = "|".join(re.escape(n) for n in sorted(credential_names(), key=len, reverse=True))
+    end_of_word = r"(?![\w'’-])"
+    if markdown:
+        gap = rf"(?:[ \t]*\n(?!{_BLOCK})[ \t]*(?:>[ \t]*)*|[ \t]+)"
+        ends = rf"(?:[.!?](?!\w)|[ \t]*(?=\n{_BLOCK}|\Z))"
+    else:
+        gap, ends = r"[ \t]+", r"(?:[.!?](?!\w)|[ \t]*(?=\n|\Z))"
+    verb = rf"(?i:{ASK_VERBS}){end_of_word}"
+    credential = (rf"(?:`(?P<span>{names})`|(?<![\w-])(?P<name>{names}){end_of_word}"
+                  rf"|(?<![\w-])(?P<bare>(?i:{BARE_WORDS})){end_of_word})")
+    word = (rf"(?!(?:(?i:{ASK_VERBS})|(?i:{BARE_WORDS})|{names}){end_of_word})(?!`(?:{names})`)"
+            r"(?:`[^`\n]+`|[^\W_][\w'’-]*)")
+    endings = "|".join(gap.join(re.escape(w) for w in e.split()) for e in PROHIBITION_ENDINGS)
+    return re.compile(rf"(?:^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+|#{{1,6}}[ \t]+)?|(?<=[.!?])[ \t]+)"
+                      rf"(?:\*\*Never\*\*|Never){gap}(?P<v1>{verb})(?:{gap}or{gap}(?P<v2>{verb}))?{gap}"
+                      rf"(?:{word}{gap}){{0,3}}{credential}(?:{gap}(?i:{endings}))?{ends}", re.MULTILINE)
+
+
+def canonical_form() -> str:
+    """The canonical prohibition in words, from the pattern's own parts: what a flagged prohibition is reworded to."""
+    verbs = ASK_VERBS.replace("|", ", ")
+    endings = ", ".join(f'"{e}"' for e in PROHIBITION_ENDINGS)
+    return (f'"Never", one ask verb ({verbs}) or two joined by "or", up to three words, the credential, then one of '
+            f"{endings} or nothing, and the sentence ends; at a sentence start")
+
+
+def _prohibited(text: str, *, markdown: bool) -> set[tuple[int, int]]:
+    """``(verb, credential)`` positions of each ask a canonical prohibition in ``text`` forbids."""
+    out = set()
+    for m in canonical_prohibition(markdown=markdown).finditer(text):
+        what = next(m.start(g) for g in ("span", "name", "bare") if m.group(g) is not None)
+        out |= {(m.start(v), what) for v in ("v1", "v2") if m.group(v) is not None}
+    return out
 
 
 @functools.cache
@@ -669,12 +753,11 @@ def _assignment() -> re.Pattern[str]:
     - an unmasked ``Read-Host``, inline: ``$env:X = Read-Host ...``, ``= (Read-Host ...)``, ``= $(Read-Host ...)``.
     A value that is another variable, empty or a .NET call holds no literal (an unmasked read into a variable is
     :func:`_unmasked_reads`'), and the hidden-input forms are excused by ``per_session_hidden``. A ``<placeholder>``
-    holds no literal, for now: it is the hand path's documented line (``docs/guides/quickstart.md``), and whether it
-    stays is a product decision, not this rule's."""
+    counts as a literal: the reader would type the value where it shows."""
     names = "|".join(re.escape(n) for n in _credential_variables())
-    return re.compile(rf"(?<![\w$:.-])(?P<posix>{names})=(?![\s$`<]|$)"
-                      rf"|\$\{{?env:(?P<ps>{names})\}}?\s*=\s*(?!\[|\$(?!\(\s*Read-Host\b)|<|''|\"\")\S"
-                      rf"|\b(?:New|Set)-Item\b(?=[^\n;|]*-Value\s+[\"']?[^\s\"'$(<])[^\n;|]*?\bEnv:\\?(?P<item>{names})\b"
+    return re.compile(rf"(?<![\w$:.-])(?P<posix>{names})=(?![\s$`]|$)"
+                      rf"|\$\{{?env:(?P<ps>{names})\}}?\s*=\s*(?!\[|\$(?!\(\s*Read-Host\b)|''|\"\")\S"
+                      rf"|\b(?:New|Set)-Item\b(?=[^\n;|]*-Value\s+[\"']?[^\s\"'$(])[^\n;|]*?\bEnv:\\?(?P<item>{names})\b"
                       rf"|\bsetx\s+(?:/\w+\s+)*[\"']?(?P<setx>{names})[\"']?\s+\S"
                       rf"|SetEnvironmentVariable\(\s*[\"'](?P<net>{names})[\"']\s*,\s*[\"'][^\"']", re.IGNORECASE)
 
@@ -765,66 +848,6 @@ def per_session_hidden(snippet: str, name: str) -> bool:
             and not FILE_WRITE.search(snippet) and not echoed)
 
 
-def _negated(text: str, at: int, *, governs: frozenset[str] = frozenset()) -> bool:
-    """Whether the ask at ``at`` is negated from before it, in its own sentence (see ``NEGATOR``). ``governs``: words
-    that may stand between a prohibition and the ask as its own verb (``run`` before a printed command line)."""
-    start = max(max((m.end() for m in SENTENCE_END.finditer(text, max(0, at - 160), at)), default=0), at - 160)
-    before = text[start:at]
-    negators = list(NEGATOR.finditer(before))
-    if not negators:
-        return False
-    last = negators[-1]
-    if last.group("refuse") and _negated(text, start + last.start()):
-        return False  # a refusal that is itself negated is a double negative: "Don't refuse to paste X"
-    if last.group("refuse") and len(negators) > 1 and not negators[-2].group("refuse"):
-        gap = before[negators[-2].end():last.start()]
-        gap_content = [w for w in _words(gap) if not _filler(w)]
-        if (not PUNCTUATION.search(re.sub(r"`[^`\n]*`", "`", gap)) and not CONNECTOR.search(gap)
-                and not (gap_content[:1] and gap_content[0] in DOUBLE_NEGATIVE)):
-            return False  # recall first: any negator in the refusal's own clause cancels it
-    if PUNCTUATION.search(re.sub(r"`[^`\n]*`", "`", before[last.end():])):  # a code span is a word
-        return False
-    between = JOINED_ASKS.sub(" ", before[last.end():])
-    words = _words(between)
-    content = [w for w in words if not _filler(w)]
-    if content[:1] and content[0] in DOUBLE_NEGATIVE:
-        return False
-    if last.group("prohibit"):
-        # a connector is another word: "Never skip this step and set X", "until you set X"
-        passes = PASSES_ON if "to" in words else frozenset()
-        return all(_filler(w) or w in governs | passes for w in words)
-    if CONNECTOR.search(between):
-        return False
-    if last.group("refuse") or not content:
-        return True
-    # a plain negator governs its first word, and reaches the ask only through filler after it
-    tail = words[words.index(content[0]) + 1:]
-    return bool(tail) and all(_filler(w) for w in tail)
-
-
-DETERMINERS = frozenset({"the", "a", "an", "your", "my", "our", "their", "its", "this", "that"})
-
-
-def _negated_within(between: str) -> bool:
-    """Whether the ask's own span, from its verb to the credential, negates it ("Pass no token"; "Copy everything but
-    not the token"). Any negator there negates only what it governs (#335's second and third quick checks, Q3 and
-    T3): "Paste the value with no spaces into X" and "Set up your shell and don't forget X" ask."""
-    negators = list(NEGATOR.finditer(between))
-    if not negators:
-        return False
-    last = negators[-1]
-    return all(_filler(w) or w in DETERMINERS for w in _words(between[last.end():]))
-
-
-def _words(text: str) -> list[str]:
-    return [w.lower() for w in re.findall(r"(?:[^\W_]|['’])+", text)]  # digits and any script are words (#335 QC4)
-
-
-def _filler(word: str) -> bool:
-    """A word that changes nothing a negator governs: ``FILLER``, or an adverb in -ly ("Never directly paste")."""
-    return word in FILLER or (word.endswith("ly") and len(word) > 4 and word not in NOT_ADVERBS)
-
-
 def _lines_around(text: str, start: int, end: int) -> tuple[str, str, list[str]]:
     """The whole line holding ``text[start:end]``; the next line with text on it, past a code fence's own line; and the
     lines above it with text on them: inside a fenced block, every one of the block's, in order, and outside one, the
@@ -865,26 +888,30 @@ def _sanctioned(text: str, m: re.Match[str], plane: str) -> bool:
     return bool(HIDDEN_PROMPT.search(after) or (PLAIN_PROMPT.search(after) and NOTHING_ECHOED.search(after)))
 
 
-def o_secret(text: str, plane: str) -> list[str]:
+def o_secret(text: str, plane: str, *, markdown: bool = False) -> list[str]:
     """§2.2, m4: a PIN asked for anywhere but the operator console; a code asked for anywhere but the requesting
     terminal (so never of a model); a credential the reader is asked to set, copy or pass, by name or in its own
-    clause, or a credential variable given a literal value, unless it is the safe path (:func:`_sanctioned`)."""
+    clause, or a credential variable given a literal value. An ask is excused only by the non-ask guards
+    (``NOUN_USE``, ``OTHERS_ACT``, and ``BARE_ASK``'s own), the safe path (:func:`_sanctioned`) or the canonical
+    prohibition (:func:`canonical_prohibition`; ``markdown`` joins wrapped lines); a literal or unmasked value never
+    is."""
     problems = []
     named = list(_secret_ask().finditer(text))
     spans = [m.span() for m in named]
     bare = [m for m in BARE_ASK.finditer(text) if not any(a <= m.start() < b for a, b in spans)]
+    prohibited = _prohibited(text, markdown=markdown)
     for m in (*named, *bare):
         before = text[max(0, m.start() - 12):m.start()]
         if NOUN_USE.search(before) or OTHERS_ACT.search(before) or _sanctioned(text, m, plane):
             continue
-        if not _negated_within(m.group("between")) and not _negated(text, m.start()):
+        if (m.start(), m.start("what")) not in prohibited:
             problems.append(f"asks to {m.group(1).lower()} {m.group('what')}")
     assigned = [(m.group("posix") or m.group("ps") or m.group("setx") or m.group("net") or m.group("item"), m.start())
                 for m in _assignment().finditer(text)]
     for name, at in sorted([*assigned, *_unmasked_reads(text)], key=lambda found: found[1]):
         line, _, _ = _lines_around(text, at, at)
         asked = any(p.endswith(f" {name}") for p in problems)  # `export X=abc` is one ask, and its key stays
-        if not asked and not per_session_hidden(line, name) and not _negated(text, at, governs=COMMAND_VERBS):
+        if not asked and not per_session_hidden(line, name):
             problems.append(f"asks to set {name}")
     if plane != CONSOLE and PIN_ASK.search(text):
         problems.append("asks for a PIN outside the operator console")
@@ -916,14 +943,15 @@ def credential_argument(s: Suggestion) -> str | None:
     return f"asks to pass {given.split('=', 1)[0]}" if given else None
 
 
-def judge(s: Suggestion) -> list[tuple[str, str]]:
-    """``(rule, why)`` for every finding on one suggested input: O-CMD, O-IDS and O-SECRET's credential argument."""
+def judge(s: Suggestion, *, runtime: bool = False) -> list[tuple[str, str]]:
+    """``(rule, why)`` for every finding on one suggested input: O-CMD, O-IDS and O-SECRET's credential argument.
+    ``runtime`` as for ``o_ids``."""
     out: list[tuple[str, str]] = []
     why = o_cmd(s)
     if why:
         out.append(("O-CMD", why))
     if s.argv:
-        problems = o_ids(s)
+        problems = o_ids(s, runtime=runtime)
         if problems:
             out.append(("O-IDS", "; ".join(problems)))
         secret = credential_argument(s)
@@ -939,7 +967,7 @@ def check(output: Output, registry: dict[str, frozenset[str]] | None = None) -> 
     for s in suggestions(output):
         if _echoed(s, output):
             continue
-        findings.extend(Finding(rule, site, why) for rule, why in judge(s))
+        findings.extend(Finding(rule, site, why) for rule, why in judge(s, runtime=output.runtime))
     for tool in _tool_names(output.payload):
         if tool not in known_tools():
             findings.append(Finding("O-CMD", site, f"typed tool {tool!r} is not in the contract's catalog"))

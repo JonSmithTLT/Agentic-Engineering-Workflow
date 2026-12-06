@@ -1,5 +1,4 @@
-"""The history manifest's form: entries, the hash chain over them, and its bounded files (ADR-0011; implementation
-plan R1).
+"""The history manifest's form: entries, the hash chain over them, and its bounded files (ADR-0011).
 
 The authoritative history is an append-only sequence of entries. Each entry describes one immutable record (a
 terminal unit's bundle, an annotation, an audit record) by path and SHA-256. Entries are chained:
@@ -75,7 +74,7 @@ def _require_json(value: Any, where: str) -> None:
 
 
 def chain_hash(prev_h: str, entry: dict[str, Any]) -> str:
-    """h(n) from h(n-1) and entry n (``h`` itself is excluded)."""
+    """h(n) from h(n-1) and entry n (the entry's own ``h`` is excluded)."""
     body = {k: v for k, v in entry.items() if k != "h"}
     _require_json(body, f"entry {body.get('seq')}")
     return hashlib.sha256(bytes.fromhex(prev_h) + canonical_json(body)).hexdigest()

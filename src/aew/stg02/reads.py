@@ -1,4 +1,4 @@
-"""The four D-01 0.3.4 reads of the STG-02 journey, built from the two providers of :mod:`aew.stg02.world`.
+"""The four D-01 0.3.4 reads of the stg02 journey, built from the two providers of :mod:`aew.stg02.world`.
 
 Every read is for the authenticated recipient only: a member it may not see changes no count, page, cursor or error.
 Every consequential fact carries a stamp naming its owner (``FieldSource`` where a resource mixes owners, pinned as
@@ -34,7 +34,7 @@ class ReadProblem(Exception):
         self.code = code
 
 
-# The one owner an index item may list and its stamp may not name: gap entry STG02-BE-17, register E214.
+# The index can name this owner even when the record's owner stamp cannot.
 STAMPED_AS_CNI = "RESOURCE_POLICY_ISSUER"
 
 
@@ -43,7 +43,7 @@ class Reads:
         self.fx = fx
         self.engine = engine
         self.ledger = ledger
-        # AEW's engine has no per-recipient visibility (gap STG02-BE-16): its records are disclosed to this one
+        # AEW's engine has no per-recipient visibility: its records are disclosed to this one
         # recipient only, and to every other recipient they do not exist (no item, a nondisclosing 404 for their ids).
         self.real_recipient = real_recipient
         self._cursor_key = secrets.token_bytes(32)  # cursors are this process's; a restart makes them stale (409)
@@ -320,9 +320,9 @@ class Reads:
                             basis)
 
     def _index_item(self, o: dict[str, Any], recipient: str) -> dict[str, Any]:
-        # The item's source is its own owner (OP-01), with that owner's fixture epoch, and its issuer where the fixture
+        # The item's source is its own owner, with that owner's fixture epoch, and its issuer where the fixture
         # world has one, never HEB's. SourceStamp cannot name one owner the entry can, so that item's stamp alone is
-        # CNI's unqualified report of the record, until D-01's next revision (the designer's bridge, register E214). It
+        # CNI's unqualified report of the record (``STAMPED_AS_CNI``). It
         # qualifies nothing: wire.stamp sets unqualified. The item's own data stays its real owner's.
         stamped = "CNI" if o["owner"] == STAMPED_AS_CNI else o["owner"]
         s = W.stamp(stamped, "op-record:" + o["operation_ref"], self.fx.owner_epoch(stamped),

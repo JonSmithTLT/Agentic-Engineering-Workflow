@@ -37,7 +37,8 @@ ROLE_OPERATIONS: dict[str, frozenset[str]] = {
     # Non-mutating executors (ADR-0008): each submits exactly its own record kind; the investigator may
     # also gather runtime evidence by running project checks in its read-only observation workspace.
     "planner": frozenset({"submit.plan_proposal", "context.read"}),
-    "investigator": frozenset({"check.run", "submit.discovery_record", "context.read"}),
+    # A ref review only on a Ticket that names a ref (E168; ``evidence.kinds_for``).
+    "investigator": frozenset({"check.run", "submit.discovery_record", "submit.ref_review", "context.read"}),
     "researcher": frozenset({"submit.research_record", "context.read"}),
 }
 
@@ -250,6 +251,11 @@ CUSTODY_OPS = ("custody.register", "integrate.validate", "integrate.validated", 
                "integrate.validation_unavailable", "integrate.validation_released", "integrate.route",
                "integrate.release", "integrate.publishing")
 CUSTODY_PUBLISH = "integrate.publishing"
+# The closed family the operator commits at their own terminal with no Lead credential (register E331; review of #641,
+# point 4): settings adoption, authority decisions and plan dispositions and requirements decisions.
+# ``Kernel.operator_txn`` refuses any other op, and a test holds this set to its call sites.
+OPERATOR_OPS = frozenset({"manifest.adopt", "authority.accept", "authority.reject", "plan.assessment_decide",
+                         "requirements.answer", "requirements.approve"})
 
 
 def mint_custody(state: dict[str, Any], *, custodian: str, entry: str, attempt: int, lease_at: str) -> str:

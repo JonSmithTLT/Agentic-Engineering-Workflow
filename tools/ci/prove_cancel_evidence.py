@@ -22,6 +22,13 @@ from verify_evidence import observe_cancel
 
 
 def poll(find, seconds, purpose):
+    """Call ``find`` every 5 s until it returns a result, for ``seconds``.
+
+    A ``find`` that starts just before the window closes still runs to its end, and each gh read in it can take
+    flake_register.GH_READ_WORST_S when it times out on every attempt, so a wait can end that much per read after
+    ``seconds``. Only reads that time out every attempt come near it, and then the job's timeout-minutes in
+    evidence-proof.yml ends the job instead of this function's error.
+    """
     until = time.monotonic() + seconds
     failed = None
     while time.monotonic() < until:

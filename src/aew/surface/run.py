@@ -100,6 +100,8 @@ def _resume(c: Call) -> Any:
 
 
 def _work_show(c: Call) -> Any:
+    if c.a.get("explain"):
+        return _explain(c)
     c.subject = c.a["work_id"]
     return c.engine.work_show(c.a["work_id"])
 
@@ -179,6 +181,35 @@ def _checkpoint(c: Call) -> Any:
     return out
 
 
+def _report_write(c: Call) -> Any:
+    out = c.engine.report_write(token=c.token(), title=c.a["title"], body=c.a["body"],
+                                session_id=(c.ctx.lead_session or {}).get("session_id"))
+    c.committed("report.write", out, f"{out['label']} {out['id']}", [out["id"]])
+    return {**out, "next_action": out["show"]}
+
+
+def _consult(c: Call) -> Any:
+    """The Lead's consult (A-58 CL-R03): one commit creates it, accepts the plan AEW writes and dispatches the card
+    with run 1, then the run's supervisor takes the credential, as every typed dispatch's does. Its step is recorded
+    before the launch, so a launch that fails after the commit still reports what committed."""
+    out = c.engine.consult_start(token=c.token(), card=c.a["card"], question=c.a["question"],
+                                 paths=c.a.get("paths"), profile=c.a.get("profile"), launch=True)
+    c.subject = out["work_id"]
+    c.committed("consult.start", out, f"consult {out['work_id']} started: {out['invocation']} ({out['role_card']})",
+                [out["work_id"], out["invocation"]])
+    return c.engine.launch_dispatched(out)
+
+
+def _consult_show(c: Call) -> Any:
+    """A consult's answer, framed as data; a step only when the read committed (an ingest, a completion)."""
+    c.subject = c.a["work_id"]
+    out = c.engine.consult_show(token=c.token(), work_id=c.a["work_id"])
+    if out.get("steps"):
+        c.committed("consult.show", out, f"consult {out['work_id']}: " + " and ".join(out["steps"]),
+                    [out["work_id"]])
+    return out
+
+
 def _steering(c: Call) -> Any:
     """The Lead's own steering (M4-E E2; A1 §1.2): lower its mode, or record a raise request. A request grants
     nothing; only the operator raises, at the operator endpoint. The tool offers no confirmation request (register
@@ -209,11 +240,23 @@ def _message_send(c: Call) -> Any:
     return out | {"next": next_step[out["delivery"]]}
 
 
+def _map(c: Call) -> Any:
+    """A read of the codebase map (register F15.8, PR A2): the bridge row the read names, answered by
+    ``aew.maps.query`` at the context ``aew map search`` reads at (``service.read_context``), by the tool's own route.
+    A read writes no map state, so it never refreshes or selects a map."""
+    from aew.maps import query, service
+
+    row = contract.MAP_PREFIX + c.a["read"]
+    ctx = service.read_context(c.engine, work=c.a.get("work_id"), recipient=query.TOOL_RECIPIENT,
+                               arguments=query.NAMES, symbols=contract.MAP_SYMBOLS in c.ctx.switches)
+    return query.serve(ctx, row, {name: c.a.get(name, "") for name in contract.MAP_ALL_OPERATIONS[row]})
+
+
 RUNNERS: dict[str, Runner] = {
-    "status": _status, "resume": _resume, "work_show": _work_show, "explain": _explain,
+    "status": _status, "resume": _resume, "work_show": _work_show,
     "harness_status": _harness_status, "harness_wait": _harness_wait, "checkpoint": _checkpoint,
-    "steering": _steering, "resolve": stage.resolve_stage, "cli": _cli,
-    "message_send": _message_send,
+    "report_write": _report_write, "steering": _steering, "resolve": stage.resolve_stage, "cli": _cli,
+    "message_send": _message_send, "map": _map, "consult": _consult, "consult_show": _consult_show,
 }
 
 
@@ -370,6 +413,8 @@ def _compact(name: str, payload: Any, projection: dict[str, Any]) -> Any:
     if name not in FULL or not isinstance(payload, dict) or "project" not in payload:
         return payload
     out = dict(payload)
+    if name == "resume" and "reports" in projection:
+        out.pop("reports", None)  # the projection already carries the recent titles
     if "next_actions" in out and out["next_actions"] == projection.get("hints"):
         del out["next_actions"]
         if isinstance(out.get("order"), list):  # a resume's list of its parts names only the parts it holds (m2)
@@ -431,7 +476,7 @@ def record_message_result(engine: Any, result: dict[str, Any], token: str | None
         return
     from aew.surface import readable
 
-    if len(readable.render(result).encode()) > readable.CUT_BYTES:
+    if len(readable.render(result).encode()) > readable.cut_bytes():
         return  # the model's tool-output cut may remove the JSON line: never claim its bodies were carried
     if not any(isinstance(result.get(key), dict) and result[key].get("coordination", {}).get("awaiting_lead")
                for key in ("result", "projection")):

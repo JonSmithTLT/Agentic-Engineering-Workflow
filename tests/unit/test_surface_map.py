@@ -137,7 +137,7 @@ tool:ticket_draft|tool:ticket_prepare|tool:ticket_request_review|tool:ticket_req
 tool:ticket_start|tool:work_show
 """.replace("\n", "|").strip("|").split("|"))
 FROZEN_DIGEST = "1b32b35999eb5a75aeda9ec3723275afa2d6f439de42469d864ab19914ce5d81"
-GRADUATED: frozenset[str] = frozenset()  # entries that left the baseline (their disposition decided and honoured)
+GRADUATED: frozenset[str] = frozenset({"tool:explain"})  # E157 folded it into work_show.
 BASELINE = FROZEN - GRADUATED
 
 # The A1 slice plan's dispositions (reviewed CLEAR, §2.1 item 1): the rows that carry `planned`, and the proposed tools
@@ -245,8 +245,15 @@ def ideal_path_options() -> dict[str, list[str]]:
 
 
 def worker_commands() -> set[str]:
-    """The commands a worker runs through its run's custody bridge (bridge.OPERATIONS: `check.run` is `check run`)."""
-    return {op.replace(".", " ") for op in bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_OPERATIONS}
+    """The commands a worker runs: through its run's custody bridge (bridge.OPERATIONS: `check.run` is `check run`),
+    and the local reads its operations grant it, by the command its texts print (``context.OPERATION_COMMANDS`` for an
+    operation off the bridge: `context.read` is `context show`; register E368, review of #668 n2)."""
+    from aew.knowledge.context import OPERATION_COMMANDS
+
+    local = {" ".join(command.strip("`").split()[1:3]) for op, command in OPERATION_COMMANDS.items()
+             if op not in bridge.OPERATIONS}
+    bridged = bridge.OPERATIONS | bridge.MESSAGE_OPERATIONS | bridge.MAP_ALL_OPERATIONS
+    return {op.replace(".", " ") for op in bridged} | local
 
 
 def dests(name: str) -> set[str]:
@@ -1373,6 +1380,7 @@ class Sample:
     ticket: str
     invocation: str
     invocation_token: str
+    report: str
 
 
 def _git(root: Path, *args: str) -> str:
@@ -1449,6 +1457,10 @@ def build_sample(base: Path) -> Sample:
                   str(base / "objective.md")],
                  ["plan", "propose", "T-0001", "--file", str(base / "plan.md"), "--assurance", "none"],
                  ["plan", "accept", "T-0001", "--revision", "1"],
+                 # A decision with a body, for `record body D-0003` (E170's second slice): a dependency change records
+                 # what it added. Made before the assignment, while T-0001 is READY.
+                 ["work", "create", "ticket", "--title", "probe's second", "--class", "2", "--scope", "src/**"],
+                 ["work", "depend", "T-0002", "--add", "T-0001", "--reason", "the probe's decision with a body"],
                  ["work", "assign", "T-0001"]):
         if argv[:2] == ["plan", "accept"]:
             [plan] = engine.status("T-0001")["work_unit"]["plans"]
@@ -1456,12 +1468,17 @@ def build_sample(base: Path) -> Sample:
         code, out, err = run_cli(root, ["--print-credential", *argv],
                                  env={"AEW_LEAD_TOKEN": token})
         assert code == 0, (argv, err)
+        if argv[:2] == ["work", "depend"]:
+            assert json.loads(out)["decision"] == "D-0003", "the probe of `record body` names D-0003"
+        if argv[:2] == ["plan", "accept"]:  # and D-0002, a decision without a body: its fields are printed
+            assert json.loads(out)["decision"] == "D-0002", "the probe of `record body` names D-0002"
         invocation_token = json.loads(out).get("invocation_token") or invocation_token
     assert invocation_token, "work assign issued no invocation credential"
     engine = Engine.discover(root)
     engine.message_record_lead(token=token, to="INV-0001",
                                 body="The probe's worker reads its own coordination thread.")
-    s = Sample(base, root, token, "T-0001", "INV-0001", invocation_token)
+    report = engine.report_write(token=token, title="Sample report", body="Report text")
+    s = Sample(base, root, token, "T-0001", "INV-0001", invocation_token, report["id"])
     # Settle it: the first read after a commit deletes the spent redo records of the commits before it
     # (ControlStore._recover); that housekeeping belongs to the setup's commits, not to the first surface probed.
     for _ in range(3):
@@ -1506,7 +1523,7 @@ def probes(e: dict[str, Any]) -> list[list[str]]:
 
 def fill(argv: list[str], s: Sample) -> list[str]:
     values = {"{token}": s.token, "{ticket}": s.ticket, "{invocation}": s.invocation,
-              "{invocation_token}": s.invocation_token}
+              "{invocation_token}": s.invocation_token, "{report}": s.report}
     out = []
     for a in argv:
         for k, v in values.items():
@@ -2135,7 +2152,7 @@ def test_the_walk_and_the_ideal_path_are_the_live_ones():
     assert rows["configure"] == ["init"]  # its options are `ideal_path_options`'s: they're no words of the command
     assert ideal_path_options() == {"init": ["--check-command", "--model", "--provider"]}
     assert worker_commands() == {"whoami", "check run", "submit", "message reply", "message read", "message wait",
-                                 "map show", "map search"}
+                                 "map show", "map search", "map symbol", "map outline", "context show"}
 
 
 # Each enforced check fails, naming the item, on the drift it exists to catch.

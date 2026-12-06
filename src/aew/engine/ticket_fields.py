@@ -99,6 +99,7 @@ def canonical(value: Any, rule: str, *, where: str = "value") -> Any:
 
     - ``text``: :func:`canonical_text` on a string; ``text_list``: the same on each string, order kept.
     - ``exact``: the stored value.
+    - ``present_exact``: the stored value. The payload omits the key when the record has no such field.
     - ``sorted_set``: deduplicated and sorted (``class0_assertions``, inherited gate names): a declared collision.
     - ``edge_set``: ``{id, kind}`` per edge, deduplicated, sorted by id (then kind): a declared collision; an own and an
       inherited edge to the same unit with the same kind are one edge.
@@ -114,7 +115,7 @@ def canonical(value: Any, rule: str, *, where: str = "value") -> Any:
         if not isinstance(value, list):
             return value
         return [canonical_text(v) if isinstance(v, str) else v for v in value]
-    if rule == "exact":
+    if rule in {"exact", "present_exact"}:
         return value
     if rule == "sorted_set":
         if not isinstance(value, list):
@@ -389,6 +390,8 @@ def group_payloads(state: dict[str, Any], work_id: str, record_text: str, *,
         if f.rule == "via":  # hashed through the derived values it feeds
             continue
         source = record if f.store == "record" else unit if f.store == "control" else derived
+        if f.rule == "present_exact" and f.name not in source:
+            continue
         payloads[f.group][f.ref] = canonical(source.get(f.name), f.rule, where=f"{work_id} {f.ref}")
     fallback = payloads[reg.unassigned]
     for keys, value in unclassified_record.items():

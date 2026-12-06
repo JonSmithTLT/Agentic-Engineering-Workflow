@@ -13,6 +13,20 @@ intro: |
   material go in a later note on the item's row ([`notes.d/<row>/`](notes.d/README.md)), which `python tools/register.py
   show <row>` prints beside the item: two changes that both extend one `what` conflict, two notes never do.
 items:
+- row: E118
+  needs: decision
+  owner: designer
+  due: Now
+  what: The mechanism that moves the contained Lead's server out of its shell's reach; E118's other fix is built
+
+- row: E161
+  needs: decision
+  owner: operator
+  due: Now
+  what: 'Where the operator''s own skill shares an id with one of AEW''s and the operator''s body wins: say so in the uncontained
+    Lead''s text and record, or give AEW''s shipped ids a prefix (`aew-`) so they cannot collide; decided on the live test''s
+    `colliding` record'
+
 - row: E367
   needs: decision
   owner: designer
@@ -42,14 +56,6 @@ items:
     disposition, which decision does the projection offer (requeue, return to RUNNING, REPLAN_REQUIRED), whose is it, and
     through which typed route?"'
 
-- row: E379
-  needs: decision
-  owner: designer
-  due: V-01
-  what: 'The V-01 burn-down''s Q3: "Does the operator''s publish approval cover a compatible rebuild of the same change
-    on a moved head, re-verified, or does every new candidate need its own approval?" vertical-uat.md §4 says no further
-    question. The projection asks again. The operator owns the threshold.'
-
 - row: E380
   needs: decision
   owner: designer
@@ -67,6 +73,21 @@ items:
   blocks:
   - E382
   - E383
+
+- row: E390
+  needs: design
+  owner: designer
+  due: V-01
+  what: 'The G3 wire''s owner-list amendment as pinned bytes: `ConsumeRequest.owner` gains `WIS`, `CNI` and `R01`, and SET_STEERING_MODE''s
+    `ADC` label and its overlay bridge are retired, with no other change; anything beyond that goes back to the operator
+    before it is pinned (the operator''s decision of 2026-11-30, which adopted the content)'
+
+- row: STG-26
+  needs: design
+  owner: designer
+  due: V-01
+  what: 'The host assessor''s design, in its own session after the V-01 wire design: the suite''s cases and oracle, its
+    independent review, and how a qualified assessment is recorded and read at each effect (AP5-01, AP5-R01)'
 
 - row: E99
   needs: design
@@ -121,6 +142,34 @@ items:
   what: An amendment to E123's custody ruling of 2026-11-02 and to I-6 that writes the operator's decisions of 2026-11-24
     into the contract (managed key custody opt in per provider, today's path custody the default; credential operations
     operator-only, activation a G3 action), with the persistence a host without a TPM may claim
+
+- row: E402
+  needs: decision
+  owner: designer
+  due: Unscheduled
+  what: How O-WORDS is enforced once the refusal schema (DX3, under F47.6) exists, settled in the operator's discussion
+    with the designer after the UAT
+
+- row: E403
+  needs: decision
+  owner: designer
+  due: Unscheduled
+  what: Which approvals that need security move to G3, and what becomes of the revision, digest and candidate bindings the
+    operator types today (kept, filled by AEW, or dropped)
+
+- row: E405
+  needs: design
+  owner: designer
+  due: Unscheduled
+  what: The shape of the operator-only unsafe mode for weaker contexts (an unsafe toggle, a G3 PIN or a typed-back code,
+    the operator's three options), with whether it is time-boxed or per run and whether each use is recorded in SYS-37
+
+- row: E406
+  needs: design
+  owner: designer
+  due: Unscheduled
+  what: 'The design of batched publishing: what forms a batch (operator-triggered, or a Story boundary), how a rebuild of
+    one member affects the batch, and what the one consent binds'
 
 - row: STG-15
   needs: decision

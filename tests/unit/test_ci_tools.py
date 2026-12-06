@@ -289,6 +289,31 @@ def test_every_lane_report_is_named_for_its_run_attempt_and_coverage_comes_only_
     assert "always()" not in ratchet["if"] and "failure()" not in ratchet["if"]  # after the lane-report check passed
 
 
+def test_passing_lane_retries_an_unavailable_scanner_before_preparing_its_report():
+    lane = yaml.safe_load((ROOT / ".github/actions/lane/action.yml").read_text())["runs"]["steps"]
+    retry = next(step for step in lane if step.get("id") == "report_scanner")
+    prepare = next(step for step in lane if "SCANNER_AVAILABLE" in step.get("env", {}))
+    reports = next(step for step in lane if step.get("id") == "reports")
+    collect = next(step for step in lane if step.get("id") == "collect")
+    assert lane.index(collect) < lane.index(retry) < lane.index(prepare) < lane.index(reports)
+    assert retry["if"] == ("always() && steps.pytest.outcome == 'success' && steps.collect.outcome == 'success' "
+                           "&& steps.tools.outputs.scanner != 'true'")
+    assert retry["run"] == "python tools/ci/install_evidence.py --scanner-only" and retry["continue-on-error"]
+    availability = "${{ steps.report_scanner.outputs.scanner || steps.tools.outputs.scanner }}"
+    assert prepare["env"]["SCANNER_AVAILABLE"] == availability
+    # A scanner the retry recovered is kept for later jobs, or a cold cache stays cold (review of #562, m1); like the
+    # save after the first install, only verified bytes, and never a failure of the lane.
+    saves = [i for i, step in enumerate(lane) if str(step.get("uses", "")).startswith("actions/cache/save@")]
+    recovered = next(i for i in saves if "steps.report_scanner.outputs.scanner == 'true'" in lane[i]["if"])
+    assert lane.index(retry) < recovered < lane.index(prepare)
+    assert lane[recovered]["if"] == ("always() && steps.scanner-cache.outcome == 'success' && "
+                                     "steps.scanner-restore.outputs.cache-hit != 'true' && "
+                                     "steps.report_scanner.outputs.scanner == 'true'")
+    assert lane[recovered]["with"] == {"path": "${{ steps.scanner-cache.outputs.path }}",
+                                       "key": "${{ steps.scanner-cache.outputs.key }}"}
+    assert lane[recovered]["continue-on-error"] is True
+
+
 def test_test_evidence_uploads_use_the_scanned_staging_action_and_pytest_has_no_secrets():
     workflows = ROOT / ".github" / "workflows"
     action = ROOT / ".github" / "actions" / "publish-evidence" / "action.yml"
@@ -966,6 +991,29 @@ def _cache_steps(workflow: Path) -> list[dict]:
 def _cache_family(step: dict) -> str:
     """The key prefix a cache step reads or writes: a restore's ``restore-keys``, else its key before the run's part."""
     return (step["with"].get("restore-keys") or step["with"]["key"]).split("${{")[0]
+
+
+def test_a_lane_restores_the_pinned_scanner_from_the_cache_before_installing_and_saves_only_a_verified_one():
+    """Run 46048405164 (register E3): one Linux lane's three scanner downloads were refused, so the lane withheld its
+    passing report and `main` went red. The lane action restores the archive from the Actions cache before the
+    installer runs, and saves it after a miss only once the installer reported the scanner available (so only bytes
+    that matched the pinned digest are kept). The path and key come from the installer, never restated here, and there
+    is no restore-keys prefix that could restore another version's archive."""
+    steps = yaml.safe_load((ROOT / ".github/actions/lane/action.yml").read_text())["runs"]["steps"]
+    index = {step.get("id") or step.get("uses") or step.get("name"): i for i, step in enumerate(steps)}
+    entry, restore, tools = steps[index["scanner-cache"]], steps[index["scanner-restore"]], steps[index["tools"]]
+    assert entry["run"] == "python tools/ci/install_evidence.py --cache-entry"
+    assert tools["run"] == "python tools/ci/install_evidence.py"
+    save = next(i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/cache/save"))
+    assert index["scanner-cache"] < index["scanner-restore"] < index["tools"] < save
+    assert restore["uses"].startswith("actions/cache/restore@")
+    assert restore["env"] == {"SEGMENT_DOWNLOAD_TIMEOUT_MINS": "1"}  # a stalled restore is a miss in 1 min, not 10
+    for step in (restore, steps[save]):
+        assert step["with"] == {"path": "${{ steps.scanner-cache.outputs.path }}",
+                                "key": "${{ steps.scanner-cache.outputs.key }}"}
+        assert step["continue-on-error"] is True  # the cache can save a download, never fail a lane
+    assert "steps.tools.outputs.scanner == 'true'" in steps[save]["if"]
+    assert "steps.scanner-restore.outputs.cache-hit != 'true'" in steps[save]["if"]
 
 
 def test_setup_caches_only_the_pinned_bubblewrap_and_bounds_a_cold_download():
@@ -1656,15 +1704,18 @@ CORE_ONLY_READERS = ("tools/register.py", "tools/ci/tier.py", "tools/dashboard/i
                      # the build board's check: only tests/unit/test_systems.py runs it (the systems generator)
                      "tools/systems.py",
                      # the launch census's helper: only tests/unit/test_launch_census.py imports it (E112)
-                     "tests/helpers/launch_census.py")
+                     "tests/helpers/launch_census.py",
+                     # the tracker-id count: tests/unit/test_tracker_ids.py and the `static` job, which runs in every
+                     # tier, are its only runners (it reads src/ and the published contracts' names)
+                     "tools/ci/tracker_ids.py")
 # Rooted expressions without a literal base that do not read the repository widely (PR #163 review, V7-3), by file
 # and source text. Each needs its reason; anything new of this shape fails the guard until it is listed or rewritten.
 _CONTRACT = "ROOT / CT.CONTRACT_REL"  # the dashboard contract: its literal path is in src/aew/dashboard/contract.py,
 # which the guard reads (it is `full` through tier.SHARED)
 NONLITERAL_ALLOWED: dict[str, frozenset[str]] = {
     **{f"tests/integration/test_dashboard_{name}.py": frozenset({_CONTRACT})
-       for name in ("acceptance", "api", "conditional", "display_redaction", "history_search", "maps", "security",
-                    "session")},
+       for name in ("acceptance", "api", "attention", "conditional", "display_redaction", "history_search", "maps",
+                    "security", "session")},
     # DEBRIEF_ROOT is a directory under the system temp directory, not the repository
     "eval/m3/dogfood/dogfood.py": frozenset({"DEBRIEF_ROOT / name / 'lead-1'"}),
 }
@@ -2435,6 +2486,8 @@ HISTORY_READ_ALLOWED = {
         'm == commit or _git("merge-base", "--is-ancestor", commit, m, cwd=root).returncode == 0',
         'if not commit or _git("merge-base", "--is-ancestor", commit, ref, cwd=root).returncode != 0:',
         'return bool(commit and base) and _git("merge-base", "--is-ancestor", commit, base, cwd=root).returncode == 0',
+        'code = _git("merge-base", "--is-ancestor", a, b, cwd=root).returncode',  # rule 65's (E168)
+        'return _git("cat-file", "-e", f"{commit}^{{commit}}", cwd=root).returncode == 0',  # rule 65's (E168)
     )},
 }
 
@@ -2684,31 +2737,35 @@ def test_the_labels_unread_is_full(tmp_path, monkeypatch):
     assert "tier=full\n" in out.read_text(encoding="utf-8")
 
 
-def test_an_unreadable_label_in_the_recompute_says_so_and_is_retried_once(tmp_path, monkeypatch, capsys):
-    """PR #163 review, V7-1 and V7-5: a gh api failure is not a `full-ci` label. The call is retried once, reads up to
-    100 labels, and when it still fails the recompute says the flag could not be read."""
+def test_an_unreadable_label_in_the_recompute_says_so_and_a_transient_failure_is_retried(tmp_path, monkeypatch,
+                                                                                          capsys):
+    """A gh api failure is not a `full-ci` label. A transient failure is retried through flake_register's reader, up
+    to 100 labels are read, and when the read still fails the recompute says the flag could not be read."""
     import subprocess
 
-    calls: list[list[str]] = []
-
-    def failing(cmd: list[str]):
-        calls.append(cmd)
-        raise subprocess.CalledProcessError(1, cmd)
-
+    import flake_register
     from sleep_patch import patch_sleep
 
-    monkeypatch.setattr(tier, "_run", failing)
-    patch_sleep(monkeypatch, tier)
-    assert tier.live_labels("o/r", "7") is None
-    assert len(calls) == 2 and calls[0][2] == "repos/o/r/issues/7/labels?per_page=100"
+    calls: list[list[str]] = []
+    answers: list[Exception | bytes] = []
 
-    def flaky(cmd: list[str]):
+    def run(cmd: list[str], **_kwargs):
         calls.append(cmd)
-        if len(calls) == 3:
-            raise subprocess.CalledProcessError(1, cmd)
-        return subprocess.CompletedProcess(cmd, 0, stdout="full-ci\nbug\n")
+        answer = answers[len(calls) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return subprocess.CompletedProcess(cmd, 0, answer, b"")
 
-    monkeypatch.setattr(tier, "_run", flaky)
+    monkeypatch.setattr(flake_register.subprocess, "run", run)
+    patch_sleep(monkeypatch, flake_register)
+    unavailable = subprocess.CalledProcessError(1, ["gh"], b"", b"gh: HTTP 502\n")
+    answers[:] = [unavailable] * flake_register.GH_ATTEMPTS
+    assert tier.live_labels("o/r", "7") is None
+    assert len(calls) == flake_register.GH_ATTEMPTS
+    assert calls[0][:4] == ["gh", "api", "repos/o/r/issues/7/labels?per_page=100", "--jq"]
+
+    calls.clear()
+    answers[:] = [unavailable, b"full-ci\nbug\n"]
     assert tier.live_labels("o/r", "7") == ["full-ci", "bug"]  # the retry succeeded
 
     changed = tmp_path / "changed.txt"

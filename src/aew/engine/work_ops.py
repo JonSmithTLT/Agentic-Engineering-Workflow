@@ -13,12 +13,14 @@ from aew.engine import gates as G
 from aew.engine import hierarchy as H
 from aew.engine import operator_decisions as OD
 from aew.engine import priority as PRIORITY
+from aew.engine import ref_review as R
 from aew.engine import scope_ops as SC
 from aew.engine.base import TxnContext
 from aew.engine.dependencies import readiness_blockers, recompute_readiness
 from aew.engine.dispatch import Blocker
 from aew.engine.guards import NotQueryable, checked, refusal, require
 from aew.engine.request_ids import ControlRequest
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.seams import SOURCE, GuardRegistration
 from aew.errors import (
     DependencyUnsatisfied,
@@ -100,6 +102,11 @@ def entry_refused(work_id: str, hub: str, to: str, reason: str, why: str, *, ins
     if refused is not None:
         details["refused"] = {"code": refused.code, "message": refused.message, "details": refused.details}
     return GateUnsatisfied(f"{message}. Instead: {'; or '.join(texts)}", **details)
+
+
+def plan_path(work_id: str, revision: int) -> str:
+    """Where a unit's plan revision is recorded, under the store."""
+    return f"work/{work_id}/plan-v{revision}.md"
 
 
 class WorkUnits:
@@ -370,6 +377,10 @@ class WorkUnits:
                 up = H.upstream(state, dep_id)
                 if up is None:
                     raise NotFound(f"no work unit {dep_id}")
+            if H.is_consult(up):
+                raise UsageError(f"{dep_id} is a consult: its record answers the Lead's own question and is evidence "
+                                 "for no other unit, so no work depends on it. Open a non-mutating Ticket for a record "
+                                 "that other work consumes", reason="consult_not_an_input", dependency=dep_id)
             if H.is_parent(up):
                 dep_kind = dep_kind or "mutating"  # conservative: descendants' integrated outputs must be in the base
             else:
@@ -422,7 +433,7 @@ class WorkUnits:
             body=body, supersedes=supersedes, reason=reason, affected_paths=affected_paths,
             source_evidence=source_evidence, assurance=assurance,
         )
-        return revision, supersedes, record.render(), f"work/{work_id}/plan-v{revision}.md"
+        return revision, supersedes, record.render(), plan_path(work_id, revision)
 
     @staticmethod
     def rollup(state: dict[str, Any], work_id: str) -> dict[str, Any]:
@@ -510,6 +521,7 @@ class WorkCommands:
         class0_assertions: list[str] | None = None,
         priority: str | None = None,
         priority_reason: str | None = None,
+        review_ref: str | None = None,
         request_id: str | None = None,
     ) -> dict[str, Any]:
         args: dict[str, Any] = {
@@ -519,7 +531,8 @@ class WorkCommands:
             "rationale": rationale, "external_refs": external_refs, "body": body, "card": card,
             "promoted_from": promoted_from, "acceptance_checks": acceptance_checks,
             "acceptance_inputs": acceptance_inputs, "class0_assertions": class0_assertions,
-            "priority": priority, "priority_reason": priority_reason}
+            "priority": priority, "priority_reason": priority_reason,
+            **({"review_ref": review_ref} if review_ref is not None else {})}
         if request_id is None:
             self._check_create_arguments(args)  # preserve the no-ID path's pre-transaction validation
         request = ControlRequest.prepare(request_id, **args)
@@ -528,8 +541,9 @@ class WorkCommands:
                 return ctx.replayed
             # The guard's query (M4-E E4), then the same draft for real: the unit, its record and its counter.
             require(self.create_query(ctx.state, None, args))
-            work_id, unit, text = self._draft_unit(ctx.state, args, ctx.actor)
+            work_id, unit, text = self.draft_unit(ctx.state, args, ctx.actor)
             path = unit["record"]
+            self.clear_debris(path)
             ctx.session.write(path, text)
             ctx.refs.append(path)
             ctx.summary = f"created {kind} {work_id}: {title}"
@@ -558,7 +572,7 @@ class WorkCommands:
             actor = {"kind": "lead", "session_label": lead.get("session_label"), "generation": lead.get("generation")}
             scratch = {**state, "work": dict(state["work"]), "counters": dict(state.get("counters") or {}),
                        "archived_refs": dict(state.get("archived_refs") or {})}
-            wid, unit, _text = self._draft_unit(scratch, args, actor)
+            wid, unit, _text = self.draft_unit(scratch, args, actor)
             args.setdefault("found", {}).update(work_id=wid, unit=unit)
 
         return checked(check)
@@ -615,6 +629,15 @@ class WorkCommands:
                 raise UsageError(f"a {level} priority records why: give its reason (`priority_reason`, or "
                                  f"--priority-reason), the judgment `status` shows beside it; every level but "
                                  f"{PRIORITY.DEFAULT} needs one", priority=level)
+        if a.get("review_ref") is not None:
+            # Register E168: a review of a named ref is a non-mutating Ticket's deliverable; it changes no source.
+            if kind != "ticket" or a.get("mutating") is not False:
+                raise UsageError("a ref review changes no source: create it as a non-mutating Ticket (add "
+                                 "--non-mutating beside --review-ref, or give `non_mutating: true` in ticket_draft)",
+                                 reason="ref_review_mutating", review_ref=a["review_ref"])
+            if not isinstance(a["review_ref"], str) or not a["review_ref"].strip():
+                raise UsageError("a review ref names a branch, tag or remote-tracking ref; it is not blank",
+                                 reason="not_a_ref")
         if a.get("class0_assertions") and risk_class != 0:
             raise UsageError("--class0-assert records the Lead's Class 0 eligibility assertions; it applies only "
                              "with --class 0")
@@ -625,7 +648,15 @@ class WorkCommands:
                              "globs: give one glob per --scope and repeat --scope for each",
                              scope=joined)
 
-    def _draft_unit(self, state: dict[str, Any], a: dict[str, Any],
+    def clear_debris(self, record: str) -> None:
+        """Remove what a transaction that never committed pre-wrote for the unit id the counter just gave again (a
+        process that died between ``Session.write_now`` and its commit): its record and first plan. The counter only
+        rises once a creation commits, so nothing committed can be at a fresh id's paths."""
+        work_id = record.split("/")[-2]  # work/<id>/<record name>
+        for leftover in (record, plan_path(work_id, 1)):
+            (self.k.aew_root / leftover).unlink(missing_ok=True)
+
+    def draft_unit(self, state: dict[str, Any], a: dict[str, Any],
                     actor: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
         """Create the unit in ``state`` (the transaction's, or the query's copy): its id from the counter, its record
         text and its control entry, checked against the graph. Returns (id, unit, record text)."""
@@ -658,6 +689,9 @@ class WorkCommands:
             "risk_class": risk_class, "mutating": is_mutating, "depends_on": edges,
             "policy": policy, "created_at": utc_now(), "plan": None, "plans": [],
         }
+        if a.get("review_ref") is not None:  # its full name, fixed now; its commit is pinned at each dispatch (E168)
+            unit["review_ref"] = R.resolve(self.k.repo_root, a["review_ref"],
+                                           authoritative_branch=self.k.authoritative_branch)
         if kind == "ticket" and a.get("priority") is not None:
             unit["priority"] = {"level": a["priority"], "reason": a.get("priority_reason")}
         if kind == "ticket":
@@ -709,8 +743,7 @@ class WorkCommands:
                 raise UsageError(f"{work_id} is class {old}: reclassification raises the class (lowering it is a "
                                  "demotion, which needs its own recorded decision and is not offered here)",
                                  current=old)
-            floors = [(state["work"][a].get("policy") or {}).get("min_descendant_class")
-                      for a in H.ancestors(state, work_id)]
+            floors = [policy.get("min_descendant_class") for _, _, policy in H.ancestor_obligations(state, work_id)]
             floor = max([f for f in floors if f is not None], default=None)
             if floor is not None and risk_class < floor:
                 raise UsageError(f"an ancestor requires at least class {floor} for {work_id}: choose class {floor} or "
@@ -803,19 +836,7 @@ class WorkCommands:
             # The operator's decision (the ruling of 2026-11-26): a Lead session's acceptance needs their confirmation
             # of exactly this plan, given at the operator endpoint, and uses it up.
             confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision)
-            for p in unit["plans"]:
-                if p["status"] == "accepted":
-                    p["status"] = "superseded"
-            entry["status"] = "accepted"
-            unit["plan"] = {"accepted": revision, "path": entry["path"], "sha256": entry["sha256"],
-                            "ancestor_plans": self.units.ancestor_plan_snapshot(ctx.state, work_id)}
-            # The plan's declared review and verification become required gates (UAT 2026-09-30).
-            self.roles.bind_plan_assurance(unit, revision, entry.get("assurance"))
-            if H.is_parent(unit) and not unit.get("baseline_commit"):
-                unit["baseline_commit"] = self.k.authoritative_commit()
-            decision = self.k.new_decision(ctx, "plan_acceptance", f"{work_id} plan v{revision} accepted",
-                                         work_unit=work_id,
-                                         evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]])
+            decision = self.accept_entry(ctx, work_id, unit, entry, binding=binding)
             if unit["state"] == "REPLAN_REQUIRED":
                 # Work done under the superseded plan never continues implicitly: the old attempt's workspace
                 # stops being live and its invocations are cancelled; the next assignment starts fresh (review M2).
@@ -831,6 +852,29 @@ class WorkCommands:
             self.units.before_commit(ctx)
         return {"ok": True, "work_id": work_id, "accepted": revision, "decision": decision,
                 "revision": ctx.session.committed_revision}
+
+    def accept_entry(self, ctx: TxnContext, work_id: str, unit: dict[str, Any], entry: dict[str, Any], *,
+                     binding: str | None = None, body: str = "") -> str:
+        """Make the proposed plan revision ``entry`` the accepted one, inside the caller's transaction, once the caller
+        has checked who may accept it: the revision it replaces is superseded, its declared review and verification
+        become required gates, and the acceptance is recorded as a decision, whose id is returned."""
+        revision = entry["revision"]
+        for p in unit["plans"]:
+            if p["status"] == "accepted":
+                p["status"] = "superseded"
+        entry["status"] = "accepted"
+        unit["plan"] = {"accepted": revision, "path": entry["path"], "sha256": entry["sha256"],
+                        "ancestor_plans": self.units.ancestor_plan_snapshot(ctx.state, work_id)}
+        # The plan's declared review and verification become required gates (UAT 2026-09-30).
+        self.roles.bind_plan_assurance(unit, revision, entry.get("assurance"))
+        if H.is_parent(unit) and not unit.get("baseline_commit"):
+            unit["baseline_commit"] = self.k.authoritative_commit()
+        decision = self.k.new_decision(ctx, "plan_acceptance", f"{work_id} plan v{revision} accepted",
+                                       work_unit=work_id, body=body,
+                                       evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]])
+        if RequirementIntake(self.k).offered():
+            ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan"})
+        return decision
 
     def work_transition(self, *, token: str, work_id: str, to: str,
                         reason: str | None = None, prior_value: str | None = None) -> dict[str, Any]:
@@ -901,6 +945,8 @@ class WorkCommands:
             # The record is shown as written; the scope a reader acts on is the effective one (register E126).
             meta, _ = parse_frontmatter(out["record"], source=unit["record"])
             out["effective_scope"] = SC.effective_scope(meta, unit)
+        if ref := R.attempt_view(self.k.repo_root, work_id, unit):  # its pin, and whether the ref has moved since
+            out["ref_review"] = ref
         # F9-A (plan D-24, D-31): the unit's coordination threads, only while the switch is on or a thread exists, so
         # a project that never enabled messaging shows exactly what it showed before. Display only: nothing here is
         # read by a gate or a transition.

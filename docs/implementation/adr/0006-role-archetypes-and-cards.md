@@ -240,3 +240,146 @@ The operator's answers of 2026-11-26 to the questions E136's third batch left, u
 - **The Lead's list gains `ci-evidence-triage`** (the manifest's `lead`, the E161 amendment), by the same answer: attributing a red run is the Lead's act at each merge. The Lead's text names it, derived from the list (`projection.lead_skills_text`).
 - **`frontend-design` stays unserved.** The operator, 2026-11-26: "for 3 we should just track making a front-end focused specialized role card. It'll also align with the mcp servers and utilities we were planning on jnckuding anyway." That card is register E395, unscheduled, its shape the designer's.
 - Tests: `tests/unit/test_skill_delivery.py` (what ships; each card of a batch reaching its skills; every built-in card requesting exactly one foundational skill, or waiting for it on a named row that is open in the register; every built-in card offered exactly its mapped skills and nothing else; the default card's clause saying only what it has) and `tests/unit/test_lead_skills.py` (the Lead's list, its plan, rules, copy and text, with the fourth id).
+
+## Amendment 2026-11-27 — public skill candidates and Frontend Engineer proposal (E136, E395–E398)
+
+On 2026-11-27, the operator asked that “the updates and new skills should be researched as well”
+and to “Keep foundational skills small.” This batch publishes the researched
+entrypoints, linked details and evaluator material for public-text review.
+It records the intended delivery and version changes before the separate
+rehash pull request.
+
+- **Foundational candidates.** E396 proposes `source-research` 0.1.0 as
+  the sole foundation on `researcher` v2 → v3, retaining optional
+  `empirical-evaluation`. E397 proposes `general-implementation` 0.1.0
+  as the sole foundation on `engineer` v5 → v6, returning `test-design`
+  to its optional list. E398 proposes `plan-review` 0.1.0 as the sole
+  foundation on `plan_assessor` v3 → v4, replacing the interim
+  `adversarial-review`. Plan assessment uses read evidence and requires no
+  execution. The always-read entrypoints are 8,879, 8,827, and 8,830 UTF-8
+  bytes respectively.
+- **Security candidates.** E136 proposes `agent-security-review` 0.2.1
+  and `security-control-validation` 0.2.1 as optional on
+  `security_reviewer` v1 → v2. Its sole foundation remains
+  `security-review`. On 2026-11-27, the operator said the skills “should
+  describe method only.” The public text cites the adopted October 19 and October 24
+  scope and reachability decisions and describes defensive evidence methods.
+- **Frontend proposal.** On 2026-11-27, the operator said “Make browser
+  checks optional capabilities.” E395 proposes `frontend_engineer` v1 on `implementer`
+  with `frontend-design` 0.3.1 as its sole foundation. The E395 design note
+  holds the proposed card and the browser capability conditions. The designer
+  owns its sign-off. A later installation would measure and record the Lead
+  staffing change against the context pool cap and operator reserve.
+- **Delivery state.** This batch edits candidate and design records. Card
+  versions, shipped entries, and the Lead's context stay at their installed
+  revisions. Worker outcomes for the candidates are unevaluated.
+
+## Amendment 2026-11-27 — public candidate review follow-up (E136 and E395)
+
+The operator's follow-up on #642 said “if a contained agent can't reach
+something on its own, it is not filed.” `security-control-validation`
+0.2.2 states that October 24 rule in its AEW reference before delivery.
+The `agent-security-review` 0.2.1 evaluator record and the 0.2.2 evaluator
+record each describe the four current cases. The register note records
+that #642 cleared the draft-update hold.
+
+On 2026-11-27 the operator also clarified the E395 proposal's current
+environment. Contained workers will report browser checks as “not run”
+until a browser capability, supported execution environment, and preview
+access are provided. The designer still owns E395 sign-off and the
+installation-time license and provenance decision. The proposed card is v1.
+The four proposed delivery version bumps remain recorded above.
+
+## Amendment 2026-11-27 — deliver dedicated foundations and optional security skills (E136, E396–E398)
+
+On 2026-11-27, the operator confirmed “Implement the proposed plan” after asking for
+researched updates, small foundations and public security text that “should
+describe method only.” The public-text review in #642 cleared the exact
+candidate bundles in `e1cf8e690fe6d326b0aea1f68b6049db65e5ae07`.
+The public-text review in #646 cleared `security-control-validation` 0.2.2
+at `934a8cb4971dbe475e7005ef76ef267ac617940f`. This batch explicitly rehashes and copies the five approved runtime bundles,
+with evaluator files outside the install. Each is labelled unevaluated for
+the personal alpha.
+
+| Card | Version change | Foundational skill | Optional change |
+| --- | --- | --- | --- |
+| `researcher` | 2 → 3 | `source-research` 0.1.0 | Retains `empirical-evaluation` |
+| `engineer` | 5 → 6 | `general-implementation` 0.1.0 | Returns `test-design` to optional |
+| `plan_assessor` | 3 → 4 | `plan-review` 0.1.0 | Uses the existing read-only assessment contract |
+| `security_reviewer` | 1 → 2 | `security-review`, retained | Adds `agent-security-review` 0.2.1 and `security-control-validation` 0.2.2 |
+
+Each new dispatch pins its card and foundational skill. Optional skills are
+offered when shipped and are loaded for a relevant assignment. An invocation
+already in flight keeps the card and pack it pinned at dispatch.
+
+The foundational entrypoints are 8,879 B, 8,827 B and 8,830 B respectively.
+Their bundles are 9,964 B, 10,097 B and 9,815 B. The two optional additions
+copy 6,972 B and 8,115 B. These are UTF-8 and copied file bytes.
+
+The named Lead staffing section grows from 776 B to 804 B, including
+its heading. Its body grows from 746 B to 774 B. The contained pool gate's
+fixture measures 26,755 B with messaging on and 26,455 B with it off,
+a zero-byte change in both modes. The contained projection with the
+current Lead skill copy adds the existing 206 B listing in each mode.
+With the new staffing section loaded, those totals are 27,765 B and
+27,465 B, leaving 2,797 B and 3,097 B respectively under the 40,000 B cap
+after holding the 9,438 B operator reserve.
+
+Use the green delivery build at Monday's UAT preflight. If it has not
+qualified by then, use the previously approved baseline and record which
+skills are deferred. The offline checks exercise packaging, card dispatch
+and skill exposure. A run record must show actual model loading before
+any test or UAT observation is credited with it. E395 remains a proposal
+awaiting designer sign-off.
+
+## Amendment 2026-11-27 — the branch reviewer card (register E168; SYS-45)
+
+The designer's decision of 2026-11-06 (v2), section (d): a review of a named local ref is executed by a
+`branch_reviewer` card on the investigator archetype, whose pack is the requirement and the diff from the merge-base
+to the pinned commit (ADR-0008, amendment of the same date). Its skill is the Lead's fit choice, checked against each
+skill's description.
+
+| Card | Version | Extends | Outputs | Foundational skill | Optional skills |
+| --- | --- | --- | --- | --- | --- |
+| `branch_reviewer` | 1 | `investigator` | `ref_review` | `adversarial-review` 0.6.0 | `codebase-investigation`, `mechanical-enumeration`, `python-development`, `c-development` |
+
+**The fit check.** The design flagged that `adversarial-review` is the gate-review method (11-03 renamed
+`code-review` to it), so whether it fits a review that is itself the product needed checking against its own text.
+Its description is "Review code, plans, or fixes for reachable invariant violations ... Use for an assigned behavioral
+review with concrete artifacts and contracts". Its preconditions are "Pin the actual source/plan revision", "Establish
+the comparison base explicitly" and "Never reset or mutate the review target", which are this card's pin, merge-base and
+read-only observation; and "Map evidence into the host's required finding format; do not introduce a competing
+template" is the `ref_review` section's finding shape. It is a method for finding defects and says nothing about
+gating, so it fits a review that is the deliverable; what a deliverable adds (a requirement trace, what was and was
+not checked) is in the card's own responsibilities and the record's section. The alternative, `codebase-investigation`,
+is a discovery method ("how the existing system works"), so it is offered, not requested. If the Lead chooses
+otherwise, only the card and this table change.
+
+**Sizes** (UTF-8 bytes, as E136 measured): the card is 1,227 B; `adversarial-review`'s `SKILL.md` is 9,451 B and its
+copied bundle 25,219 B, already shipped for `code_reviewer`, so the install grows by the card alone. No budget exists
+for a worker's copy (register E368).
+
+`ROLE_OPERATIONS["investigator"]` and `archetypes/investigator.yaml` gain `submit.ref_review` and the `ref_review`
+evidence kind; what a run is offered is narrowed by its attempt's pinned kind (`evidence.kinds_for`). The archetype's
+prohibition, "mutating source, including the observation workspace", is unchanged and binds the card.
+
+## Amendment 2026-11-28 — one instruction for the optional skills, and the card section says only the worker's (register E368)
+
+The worker-pack audit of 2026-11-25 (its item 5) found the pack's "Optional skills (load one only if the `skill` tool
+lists it and your task matches)" beside the system text's "load each one whose description matches your task". Both
+were conditioned per skill, as the 2026-11-05 amendment says, but "load one only if" also reads as "at most one".
+Nothing of the rulings changes (skills by fit, `skills:` and `optional_skills`, what is exposed): only the words.
+
+- **One owner for the instruction,** `context.SKILL_FIT`: "load each one whose description matches your task". The
+  pack's line is "Optional skills (where the `skill` tool lists them, load each one whose description matches your
+  task)", and the system text's line takes the same words. This replaces the 2026-11-05 amendment's quoted wording of
+  the conditional line; the "Skills to load" line and the system text's clauses are unchanged.
+- **The role card section says only what the worker uses and the contract does not.** The card's `use_when`
+  ("Selection guidance ... used by the Lead") is the Lead's, read in `aew role show`, and is no longer sent to the
+  worker. A "Required knowledge" or "Authority-sensitive capabilities" line with nothing in it, and an "Expected
+  outputs" line equal to the write-back's kind, are left out. A carded pack's card section names every capability the
+  run holds, its archetype's as well as the card's (`roles.granted_capabilities`, the one owner a run's contract takes
+  too), with what serves each, so the contract's "Capabilities" line is printed only for a pack with no card.
+- Tests: `tests/unit/test_pack_truth.py` (`test_a_runs_three_texts_agree_with_every_switch_on`,
+  `test_a_role_card_restates_no_value_its_contract_says`, `test_a_pack_names_every_capability_its_run_holds`) and
+  `tests/unit/test_skill_delivery.py`.

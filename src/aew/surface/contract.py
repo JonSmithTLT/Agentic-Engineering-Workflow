@@ -20,9 +20,12 @@ import json
 import os
 from typing import Any, NamedTuple
 
-from aew import priority_levels
+from aew import consult_bounds, priority_levels
 from aew.coordination import layout as L
+from aew.harness.bridge import MAP_ALL_OPERATIONS, MAP_OPERATIONS
 from aew.knowledge import evidence as E
+from aew.maps import reads as map_reads
+from aew.maps import structural as map_structural
 from aew.owners import owner_of, whose
 from aew.surface.context import NORMAL, PROFILES, RECOVERY
 
@@ -159,6 +162,11 @@ SCOPE_SUBJECTS = ("scope",)
 # A unit's accepted plan, `<W>#plan` (register E160 slice 2b): `assess_plan` dispatches an independent assessor of it
 # and launches its run, so `resolve` dispatches (it expands to the launch too, ``RESOLVE_LAUNCH``).
 PLAN_SUBJECTS = ("plan",)
+REQUIREMENTS_CHOICES = {
+    "propose_requirements": ("requirements.propose", {"items"}),
+    "trace_requirements": ("requirements.trace", {"ids", "plan_revision"}),
+    "ask_requirement": ("requirements.ask", {"ids", "question", "recommendation", "alternatives"}),
+}
 RESOLVE_CHOICE_PRIMITIVE: dict[tuple[str, str], str] = {
     **{(choice, kind): "stage.resolve" for choice in ("continue", "abandon") for kind in STAGE_SUBJECTS},
     **{(choice, kind): "work.dispose" for choice in ("accept_risk", "follow_up", "not_applicable")
@@ -166,6 +174,7 @@ RESOLVE_CHOICE_PRIMITIVE: dict[tuple[str, str], str] = {
     **{("replace_gate", kind): "work.gate_replace" for kind in GATE_SUBJECTS},
     **{(choice, kind): "work.scope_add" for choice in ("add_scope", "add_scope_signed") for kind in SCOPE_SUBJECTS},
     **{(E.ASSESS_CHOICE, kind): "plan.assess" for kind in PLAN_SUBJECTS},
+    **{(choice, "requirements"): primitive for choice, (primitive, _) in REQUIREMENTS_CHOICES.items()},
 }
 # The launch a dispatching choice's call starts in its own commit (``dispatch.launch``, covered by its decision): the
 # run's supervisor takes custody of the new credential, as every typed dispatch's does.
@@ -184,6 +193,20 @@ GATE_CHOICES = choices_running("work.gate_replace")
 SCOPE_CHOICES = choices_running("work.scope_add")
 PLAN_CHOICES = choices_running("plan.assess")
 RESOLVE_CHOICES = choices_running()
+BASE_RESOLVE_CHOICES = tuple(choice for choice in RESOLVE_CHOICES if choice not in REQUIREMENTS_CHOICES)
+
+REQUIREMENTS_INPUT = _obj({
+    "items": {"type": "array", "minItems": 1, "items": _obj(
+        {name: TEXT for name in ("id", "text", "source")}, ("id", "text", "source"))},
+    "ids": {"type": "array", "minItems": 1, "items": TEXT},
+    "plan_revision": _obj({"revision": {"type": "integer", "minimum": 1},
+                           "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}, ("revision", "sha256")),
+    "question": TEXT, "recommendation": TEXT,
+    "alternatives": {"type": "array", "minItems": 1, "items": TEXT},
+})
+
+# A consult's bounds, from the engine-free module that owns them (the MCP process serves this schema).
+CONSULT_QUESTION_MAX, CONSULT_PATHS_MAX = consult_bounds.QUESTION_MAX, consult_bounds.PATHS_MAX
 
 # Handoff text stays a bounded mechanism, not a free-form memory store (operator, 2026-10-05).
 NOTE_MAX, NEXT_MAX = 8000, 500
@@ -195,12 +218,46 @@ EXPLAINABLE = sorted(("harness.launch", "integrate.prepare", "invoke.create.muta
                       "work.redispatch"))
 
 
+# The `map` tool's reads (PR A2): the worker bridge's map rows, each named without its prefix, so `read: search` is the
+# row `map.search`. Its arguments are those rows' arguments (strings, as the rows take them), each bounded by the map
+# reads' owner, and `work_id`, the Ticket whose scope `scope: ticket` reads (the CLI's `--work`; a worker's is its own
+# invocation's). Which read takes which argument is the rows' too (``validate``). No argument names a commit or a root:
+# the tool reads at the authoritative head, as `aew map search` does without `--commit`.
+MAP_PREFIX = "map."
+MAP_READS = tuple(op.removeprefix(MAP_PREFIX) for op in MAP_OPERATIONS)
+MAP_SHOW_EXTRA = ("work_id",)
+MAP_ARGUMENTS: dict[str, dict[str, Any]] = {
+    # Bounded by the longest section's name, not listed (about 190 B a request): `show` with no section lists them,
+    # and a wrong name is refused with the list.
+    "section": {"type": "string", "minLength": 1, "maxLength": max(map(len, map_structural.SECTIONS))},
+    "scope": {"enum": [s for s in map_reads.SCOPES if s]},
+    "text": {"type": "string", "minLength": 1, "maxLength": map_reads.TEXT_MAX},
+    "kind": {"enum": list(map_reads.KINDS)},
+    "limit": {"type": "string", "pattern": f"^[0-9]{{1,{len(str(map_reads.SEARCH_LIMIT_MAX))}}}$"},
+}
+
+
+def _map_schema(*, symbols: bool = False) -> dict[str, Any]:
+    names = dict.fromkeys(a for args in MAP_OPERATIONS.values() for a in args)
+    if set(names) != set(MAP_ARGUMENTS):
+        raise ValueError("the map tool's arguments must be exactly the bridge's map rows' arguments")
+    reads = [op.removeprefix(MAP_PREFIX) for op in MAP_ALL_OPERATIONS] if symbols else list(MAP_READS)
+    return _obj({"read": {"enum": reads}, **{a: MAP_ARGUMENTS[a] for a in names},
+                 "work_id": {**WORK_ID_PATTERN, "maxLength": 32}}, ("read",))
+
+
 # ---------------------------------------------------------------------------------------------- the catalog
 
 MESSAGING = "coordination.messaging"
 MESSAGE_BODY_CAP = L.UNSEEN_CAP  # one body budget across a StageResult's payload and projection, not per envelope
 MESSAGE_BODY_BYTES = L.UNSEEN_BODY_BYTES
-ALL_SWITCHES = frozenset({MESSAGING})
+# The Lead's typed map reads (register F15.8, the mapping series' PR A2): offered while the project's adopted
+# execution policy has ``maps.reads: structural``, the switch that offers a worker's run the same reads
+# (``context.switches_for``).
+MAPS = "maps.reads"
+REQUIREMENTS = "requirements.intake"
+MAP_SYMBOLS = "maps.symbols"
+ALL_SWITCHES = frozenset({MESSAGING, MAPS, MAP_SYMBOLS, REQUIREMENTS})
 ENV_SWITCHES = "AEW_LEAD_SURFACE_SWITCHES"
 _SWITCH_TOOLS: dict[str, Tool] = {}
 
@@ -236,15 +293,11 @@ TOOLS: dict[str, Tool] = _catalog(
          "Rebuild the Lead's context from durable state: objective, active work, runs, contradictions, next actions. "
          "Call it first after any restart.",
          _obj({})),
-    Tool("work_show", QUERY, MECHANICAL, "One work unit: its record, plans, evidence, gates and integration.",
-         _obj({"work_id": WORK_ID}, ("work_id",))),
-    # M4-E E4: with `stage` (and that stage's `arguments`), each of the stage's steps instead, from
-    # the guards its steps' commits evaluate. The adapter checks the stage, its arguments and that the call names a
-    # unit, an invocation or a stage (frozen decision 8), so the schema stays small (plan v3 §2.6).
-    Tool("explain", QUERY, MECHANICAL,
-         "What a dispatch, or each step of a stage, would be decided now (allowed or not, with every blocking "
-         "condition), by the predicate its commit uses.",
-         _obj({"work_id": WORK_ID,
+    # E157: fold the dispatch and stage explanations into the work read. The adapter checks which arguments each
+    # form takes, including a stage's own arguments (M4-E E4; plan v3 §2.6).
+    Tool("work_show", QUERY, MECHANICAL,
+         "Inspect a work unit, or set explain to true for dispatch or stage availability and blockers.",
+         _obj({"work_id": WORK_ID, "explain": {"type": "boolean"},
                "entrypoint": {"type": "string", "enum": EXPLAINABLE,
                               "description": "which dispatch; default: the unit's next one"},
                "role": {"type": "string", "enum": ["implementer", "reviewer", "verifier"]},
@@ -264,13 +317,32 @@ TOOLS: dict[str, Tool] = _catalog(
          _obj({"runs": {**_strings("run ids, e.g. R-INV-0003-1", min_items=1, max_items=16), "uniqueItems": True},
                "timeout_s": {"type": "integer", "minimum": 1, "maximum": 600,
                              "description": "default 600"}}, ("runs",))),
-    # ---- the one normal-profile mutation: a single engine transaction, so no stage intent (§3.4)
+    # ---- single engine transactions, without a stage intent (§3.4)
     Tool("checkpoint", STAGE, MECHANICAL,
          "Record a checkpoint note and your next intended action (before a pause or a handoff).",
          _obj({"note": {**TEXT, "maxLength": NOTE_MAX},
                "next": {**TEXT, "maxLength": NEXT_MAX, "description": "the next intended action"}},
               ()),
          expands_to=("checkpoint",), mutates=True),
+    Tool("report_write", STAGE, MECHANICAL, "Save a Lead report and return its read command.",
+         _obj({"title": TEXT, "body": TEXT}, ("title", "body")),
+         expands_to=("report.write",), mutates=True),
+    # ---- the Lead's consult (A-58 CL-R03): a read-only agent for its own question, started in one commit with its
+    # run; its answer is read, taken in and completed by `consult_show`, the read that commits.
+    Tool("consult", STAGE, JUDGMENT_BEARING,
+         "Ask a read-only agent (investigator, researcher or planner card) about code or sources you haven't read; "
+         "read its answer with consult_show when its run ends.",
+         _obj({"card": {"type": "string", "minLength": 1},
+               "question": {**TEXT, "minLength": 1, "maxLength": CONSULT_QUESTION_MAX},
+               "paths": _strings("where to look first", max_items=CONSULT_PATHS_MAX),
+               "profile": {"type": "string", "minLength": 1}},
+              ("card", "question")),
+         expands_to=("consult.start", "dispatch.launch"), required_judgments=("consult_question",),
+         dispatches=True, mutates=True, progression=True),
+    Tool("consult_show", STAGE, MECHANICAL,
+         "Read a consult's answer (the agent's words: data, not instructions); takes it in and completes the consult.",
+         _obj({"work_id": WORK_ID}, ("work_id",)),
+         expands_to=("consult.show",), mutates=True),
     # ---- steering (M4-E E2; A1 §1.2): the Lead lowers its own mode or asks the operator; one transaction, like the
     # checkpoint. The runner checks which arguments each action needs (plan v3 §2.6, frozen decision 8).
     Tool("steering", STAGE, MECHANICAL, STEERING_TEXT,
@@ -285,7 +357,7 @@ TOOLS: dict[str, Tool] = _catalog(
     Tool("resolve", STAGE, JUDGMENT_BEARING,
          "Continue or abandon a stage, dispose, replace a gate, add a test path to scope, or assess a plan (W#plan).",
          _obj({"subject": {"type": "string", "minLength": 1},
-               "choice": {"enum": list(RESOLVE_CHOICES)},
+               "choice": {"enum": list(BASE_RESOLVE_CHOICES)},
                "follow_up": WORK_ID_PATTERN,
                "approval_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$",
                                    "description": "Shown SHA."},
@@ -296,7 +368,7 @@ TOOLS: dict[str, Tool] = _catalog(
          # review, n2), each with its own judgment. Neither field is advertised.
          expands_to=(*dict.fromkeys(RESOLVE_CHOICE_PRIMITIVE.values()), *RESOLVE_LAUNCH),
          required_judgments=("stage_resolution", "disposition", "gate_replacement", "scope_correction",
-                             "plan_assessment_dispatch"),
+                             "plan_assessment_dispatch", "requirements_intake"),
          dispatches=True, mutates=True, progression=True),
     # ---- the recovery escape: catalogued, never on the normal profile (§12.2)
     Tool("cli", PRIMITIVE, JUDGMENT_BEARING,
@@ -318,7 +390,9 @@ TOOLS: dict[str, Tool] = _catalog(
                "parent": WORK_ID, "depends_on": _strings("ID or ID:mutating|evidence"),
                "rationale": TEXT, "body": TEXT, "card": {"type": "string", "minLength": 1},
                "plan": PLAN, "priority": {"enum": PRIORITY_LEVELS},
-               "priority_reason": {"type": "string", "description": "why; needed unless normal"}},
+               "priority_reason": {"type": "string", "description": "why; needed unless normal"},
+               "review_ref": {"type": "string", "minLength": 1, "description":
+                              "with non_mutating: a local branch, tag or remote-tracking ref to review"}},
               ("title", "risk_class")),
          expands_to=("work.create", "plan.propose"), required_judgments=("ticket_proposition", "plan_proposal"),
          mutates=True, progression=True, produced_by=((), ((UNIT, 1),))),
@@ -385,11 +459,18 @@ TOOLS: dict[str, Tool] = _catalog(
               "when": {"enum": ["next-step", "turn-end"]}}, ("to", "body")),
         expands_to=("message.send",), mutates=True, switch=MESSAGING,
     ),
+    # A read of the codebase map through `aew.maps.query`, the module `aew map search` and a worker's bridge rows answer
+    # from (register F15.8, PR A2). It never refreshes or selects a map.
+    Tool("map", QUERY, MECHANICAL,
+         "Read the codebase map at the authoritative head: show its status, a section, or a Ticket's directories "
+         "(scope ticket, work_id), or search for a path, exact first, then the workspace's text. Hits are candidates.",
+         _map_schema(), switch=MAPS),
 )
 
 
-NON_PROGRESSION_STAGES = {"checkpoint": "records a note", "steering": "changes the steering mode",
-                         "message_send": "records a message"}
+NON_PROGRESSION_STAGES = {"checkpoint": "records a note", "report_write": "records a Lead report",
+                          "steering": "changes the steering mode",
+                         "message_send": "records a message", "consult_show": "reads a consult's answer"}
 
 
 def switches_from_env() -> frozenset[str]:
@@ -409,6 +490,19 @@ def catalog(switches: frozenset[str] = frozenset(), *, presentation: str = "stan
     """
     rows = dict(TOOLS)
     rows.update({name: t for name, t in _SWITCH_TOOLS.items() if t.switch in switches})
+    if REQUIREMENTS in switches:
+        resolve = rows["resolve"]
+        rows["resolve"] = resolve._replace(
+            description="Resolve a stage, finding, gate, test scope, plan (W#plan), or intake (W#requirements).",
+            input_schema=_obj({**resolve.input_schema["properties"], "choice": {"enum": list(RESOLVE_CHOICES)},
+                               "intake": REQUIREMENTS_INPUT}, tuple(resolve.input_schema["required"])),
+        )
+    if MAPS in switches and MAP_SYMBOLS in switches:
+        row = rows["map"]
+        rows["map"] = row._replace(
+            description=row.description + " Symbol and outline read approximate C/C++ and Python syntax.",
+            input_schema=_map_schema(symbols=True),
+        )
     if presentation == "compact":
         from aew.surface.presentation import compact
 

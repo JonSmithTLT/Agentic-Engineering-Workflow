@@ -33,7 +33,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import fake_opencode
 import pytest
 from aewflow import DISCOVERY, SUBTRACT_PATCH, create_investigation, create_planned_ticket, sample_project
 from bounds import LEAD_SESSION_TIMEOUT_S
@@ -230,6 +229,13 @@ class FakeDriver(Driver):
         return path.read_text(encoding="utf-8") if path.exists() else None
 
 
+def _fake_opencode() -> Any:
+    """The fake OpenCode server, imported by its own driver only: another harness's driver sits beside it without it."""
+    import fake_opencode
+
+    return fake_opencode
+
+
 class FakeOpenCodeDriver(Driver):
     """The real OpenCode adapter against the fake V2 server. The execution policy names the provider secret as a
     provider variable, so the *server* holds it: the scenarios prove the agent's shell still does not."""
@@ -241,14 +247,14 @@ class FakeOpenCodeDriver(Driver):
 
     def create_lab(self, tmp_path: Path, *, lead_session: bool = False) -> HarnessLab:
         policy = {**POLICY, "harness": "opencode", "provider_env": ["OPENAI_API_KEY"]}
-        upstream = fake_opencode.ProviderUpstream()  # the provider the run's relay reaches (F28, Linux)
+        upstream = _fake_opencode().ProviderUpstream()  # the provider the run's relay reaches (F28, Linux)
         lab = HarnessLab.create(sample_project(tmp_path), tmp_path, policy=policy,
                                 extra_env={"OPENAI_API_KEY": PROVIDER_SECRET}, provider_upstream=upstream.url,
                                 lead_session=lead_session)
         lab.closers.append(upstream.close)
         lab.provider = upstream
         scripts = Path(lab.env[SCRIPTS_ENV])  # a root contained runs can see (the sandbox's /tmp is private)
-        launcher = fake_opencode.write_launcher(scripts / "fake-opencode", scripts)
+        launcher = _fake_opencode().write_launcher(scripts / "fake-opencode", scripts)
         lab.env["AEW_OPENCODE_BIN"] = str(launcher)
         return lab
 
@@ -259,7 +265,7 @@ class FakeOpenCodeDriver(Driver):
         return runlog.run_dir(lab.aew_root, run) / "harness"
 
     def _db(self, lab: HarnessLab, run: str) -> dict[str, Any]:
-        return fake_opencode.read_db(self.state_dir(lab, run) / "xdg-data" / "opencode" / "fake-db.json")
+        return _fake_opencode().read_db(self.state_dir(lab, run) / "xdg-data" / "opencode" / "fake-db.json")
 
     def sessions(self, lab, run):
         return set(self._db(lab, run))
@@ -276,8 +282,8 @@ class FakeOpenCodeDriver(Driver):
     def lead_command(self, lab, name, steps, acquire):
         """``aew opencode``: the fake TUI runs the Lead's steps in the environment ``aew opencode`` gave it."""
         scripts = Path(lab.env[SCRIPTS_ENV])
-        (scripts / fake_opencode.TUI_SCRIPT).write_text(json.dumps(steps), encoding="utf-8")
-        transcript = scripts / fake_opencode.TUI_TRANSCRIPT
+        (scripts / _fake_opencode().TUI_SCRIPT).write_text(json.dumps(steps), encoding="utf-8")
+        transcript = scripts / _fake_opencode().TUI_TRANSCRIPT
         transcript.unlink(missing_ok=True)
         return ["opencode", *(["--acquire", "--session-label", name] if acquire else [])], transcript
 

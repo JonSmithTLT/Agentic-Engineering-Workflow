@@ -343,6 +343,38 @@
             "required": ["revision", "sha256"],
             "properties": {"revision": {"type": "integer"}, "sha256": {"type": "string"}}
           },
+          "assessment_requirements": {
+            "description": "F8: the requirements in this Ticket's own trace, pinned for its plan assessor",
+            "type": "object", "required": ["objective", "requirements", "questions", "digest"],
+            "additionalProperties": false,
+            "properties": {
+              "objective": {"type": "string"},
+              "digest": {"$ref": "#/$defs/sha256"},
+              "requirements": {
+                "type": "array", "minItems": 1,
+                "items": {"type": "object", "required": ["id", "text", "source"], "additionalProperties": false,
+                          "properties": {"id": {"type": "string"}, "text": {"type": "string"},
+                                         "source": {"type": "string"}}}
+              },
+              "questions": {
+                "type": "array",
+                "items": {"type": "object", "required": ["id", "requirements", "question", "answer", "basis"],
+                          "additionalProperties": false,
+                          "properties": {"id": {"type": "string"}, "question": {"type": "string"},
+                                         "basis": {"enum": ["current", "historical"]},
+                                         "requirements": {"type": "array", "items": {"type": "string"}},
+                                         "answer": {"type": ["null", "object"],
+                                                    "required": ["text", "decision", "baseline"],
+                                                    "additionalProperties": false,
+                                                    "properties": {"text": {"type": "string"},
+                                                                   "decision": {"type": "string"},
+                                                                   "baseline": {"$ref": "#/$defs/sha256"}}}}}
+              }
+            }
+          },
+          "verification_requirements": {
+            "$ref": "#/properties/invocations/additionalProperties/properties/assessment_requirements"
+          },
           "specialty": {
             "type": [
               "string",
@@ -413,7 +445,7 @@
                 "maps": {
                   "description": "The worker map-reads switch's immutable launch snapshot (register F15.8); absent on old runs and on runs launched with it off.",
                   "type": "object", "additionalProperties": false, "required": ["reads"],
-                  "properties": {"reads": {"const": "structural"}}
+                  "properties": {"reads": {"const": "structural"}, "symbols": {"const": "ctags"}}
                 },
                 "provider_key_admission": {
                   "description": "Stored credential admission metadata. API keys carry the SQLite row ID and update time. Plan logins carry their kind.",
@@ -521,6 +553,20 @@
         }
       }
     },
+    "recent_lead_reports": {
+      "description": "Recent Lead-authored report titles, newest first. Report bodies are stored separately.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string", "maxLength": 120}
+        }
+      }
+    },
     "archived_refs": {
       "description": "Facts about archived units that hot dependency edges still need (plan R4), counted by those edges.",
       "type": "object",
@@ -532,7 +578,8 @@
           "mutating": {"type": ["boolean", "null"]},
           "state": {"enum": ["DONE", "CANCELLED"]},
           "refs": {"type": "integer", "minimum": 0},
-          "bundle_sha256": {"$ref": "#/$defs/sha256"}
+          "bundle_sha256": {"$ref": "#/$defs/sha256"},
+          "mode": {"enum": ["consult"]}
         }
       }
     },
@@ -640,6 +687,16 @@
       "propertyNames": {"pattern": "^ANM-[0-9]{4,}$"},
       "additionalProperties": {"$ref": "#/$defs/anomaly"}
     },
+    "obligation_carry": {
+      "description": "Register E87: the project holds obligations a promotion carried (`carried_obligations` on a unit). Registered by the first promotion that carries, and retained, so that an engine that cannot read a carry refuses the file instead of opening it and lowering the carried work (the downgrade rule; #658's review, M1).",
+      "type": "object",
+      "required": ["since_rev", "decision"],
+      "additionalProperties": false,
+      "properties": {
+        "since_rev": {"type": "integer", "minimum": 1},
+        "decision": {"type": "string", "pattern": "^D-[0-9]+$"}
+      }
+    },
     "coordination_store": {
       "description": "F9-A (ADR-0017 D12; plan v4 D-39): the project is registered for coordination messaging. Registered once, at init, at adoption of enabled messaging, or at migration of a v1 project with enabled messaging. Threads may exist after the switch is turned off, so the registration is retained.",
       "type": "object",
@@ -705,7 +762,8 @@
             {"required": ["queue"]},
             {"required": ["steering"]}, {"required": ["stage_intents"]},
             {"required": ["coordination_store"]}, {"required": ["coordination_unseen"]},
-            {"required": ["anomalies"]}, {"required": ["control_requests"]}
+            {"required": ["anomalies"]}, {"required": ["control_requests"]},
+            {"required": ["obligation_carry"]}
           ]
         }
       }
@@ -716,6 +774,10 @@
     }
   ],
   "$defs": {
+    "requirement_ids": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^R-[1-9][0-9]*$"}
+    },
     "steering_mode": {"enum": ["crawl", "walk", "run", null]},
     "queue_lease": {
       "type": "object",
@@ -882,6 +944,103 @@
         "depends_on"
       ],
       "properties": {
+        "requirements_intake": {
+          "type": "object",
+          "required": ["draft"],
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "type": "object",
+              "required": ["version", "digest", "path", "brief", "brief_sha256", "class"],
+              "additionalProperties": false,
+              "properties": {
+                "version": {"type": "integer", "minimum": 1},
+                "digest": {"$ref": "#/$defs/sha256"},
+                "path": {"type": "string", "pattern": "^work/[EST]-[0-9]+/requirements-v[1-9][0-9]*\\.json$"},
+                "brief": {"type": "string", "pattern": "^work/[EST]-[0-9]+/requirements-v[1-9][0-9]*\\.md$"},
+                "brief_sha256": {"$ref": "#/$defs/sha256"},
+                "class": {"type": "integer", "minimum": 0, "maximum": 4}
+              }
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "baseline", "requirements", "question", "recommendation", "alternatives", "reason", "answer"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {"type": "string", "pattern": "^Q-[1-9][0-9]*$"},
+                  "baseline": {"$ref": "#/$defs/sha256"},
+                  "requirements": {"$ref": "#/$defs/requirement_ids"},
+                  "item_digests": {"type": "object", "additionalProperties": {"$ref": "#/$defs/sha256"}},
+                  "question": {"type": "string", "minLength": 1},
+                  "recommendation": {"type": "string", "minLength": 1},
+                  "reason": {"type": "string", "minLength": 1},
+                  "alternatives": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+                  "answer": {
+                    "type": ["object", "null"],
+                    "required": ["text", "decision", "baseline"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {"type": "string", "minLength": 1},
+                      "decision": {"type": "string", "pattern": "^D-[0-9]{4,}$"},
+                      "baseline": {"$ref": "#/$defs/sha256"}
+                    }
+                  }
+                }
+              }
+            },
+            "approval": {
+              "type": "object",
+              "required": ["digest", "version", "class", "decision", "channel"],
+              "additionalProperties": false,
+              "properties": {
+                "digest": {"$ref": "#/$defs/sha256"},
+                "version": {"type": "integer", "minimum": 1},
+                "class": {"const": 2},
+                "decision": {"type": "string", "pattern": "^D-[0-9]{4,}$"},
+                "channel": {"const": "operator-tty"}
+              }
+            }
+          }
+        },
+        "requirement_trace": {
+          "type": "object",
+          "required": ["objective", "baseline", "requirements", "plan_revision", "item_digests"],
+          "additionalProperties": false,
+          "properties": {
+            "objective": {"type": "string", "pattern": "^[EST]-[0-9]+$"},
+            "baseline": {"$ref": "#/$defs/sha256"},
+            "requirements": {"$ref": "#/$defs/requirement_ids"},
+            "item_digests": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {"pattern": "^R-[1-9][0-9]*$"},
+              "additionalProperties": {"$ref": "#/$defs/sha256"}
+            },
+            "plan_revision": {
+              "type": "object",
+              "required": ["revision", "sha256"],
+              "additionalProperties": false,
+              "properties": {
+                "revision": {"type": "integer", "minimum": 1},
+                "sha256": {"$ref": "#/$defs/sha256"}
+              }
+            }
+          }
+        },
+        "plan_assessment_disposition": {
+          "type": "object",
+          "required": ["assessment", "assessment_integrity", "decision"],
+          "additionalProperties": false,
+          "properties": {
+            "assessment": {"type": "string", "minLength": 1},
+            "assessment_integrity": {"$ref": "#/$defs/sha256"},
+            "decision": {"type": "string", "pattern": "^D-[0-9]{4,}$"},
+            "risk_class": {"type": "integer", "minimum": 1, "maximum": 4},
+            "dismissed_findings": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+          }
+        },
         "legacy_digest": {
           "description": "An open parent's children digest when its project migrated to v2 (ADR-0011 plan R3): evidence bound to the v1 digest stays current while the v2 digest is still v2_at_migration.",
           "type": "object",
@@ -901,6 +1060,23 @@
               "path": {"type": "string", "pattern": "^work/[^/]+/stage-intents/SI-[0-9]{4,}\\.yaml$"},
               "sha256": {"$ref": "#/$defs/sha256"},
               "closed_rev": {"type": "integer", "minimum": 1}
+            }
+          }
+        },
+        "carried_obligations": {
+          "description": "Register E87: what a promotion carried onto the Story or Epic it created from the ancestors it left behind, which binds that unit's descendants exactly as its own policy does (aew.engine.hierarchy.imposed). Written by the promotion only; each entry names its origin (`from`), the ancestor left behind that held it (`via`) and the promotion decision.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "via", "decision", "min_descendant_class", "mandatory_gates"],
+            "additionalProperties": false,
+            "properties": {
+              "from": {"type": "string"},
+              "via": {"type": "string"},
+              "decision": {"type": "string"},
+              "min_descendant_class": {"type": ["integer", "null"], "minimum": 0, "maximum": 4},
+              "mandatory_gates": {"type": "array", "items": {"type": "string"}},
+              "rationale": {"type": ["string", "null"]}
             }
           }
         },
@@ -1033,6 +1209,15 @@
         },
         "mutating": {
           "type": "boolean"
+        },
+        "mode": {
+          "description": "A non-mutating Ticket's mode: `consult` is one the Lead started with the typed `consult` tool, for its own question. Its record is never evidence for another unit (A-58 CL-R03).",
+          "enum": ["consult"]
+        },
+        "review_ref": {
+          "description": "Register E168: the full name of the local ref a non-mutating Ticket reviews, fixed at creation (refs/heads/, refs/tags/ or refs/remotes/); each attempt pins its commit (execution.ref_pin).",
+          "type": "string",
+          "pattern": "^refs/(heads|tags|remotes)/."
         },
         "depends_on": {
           "type": "array",

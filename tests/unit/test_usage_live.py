@@ -21,9 +21,11 @@ from aew import schemas
 from aew.engine import usage_ops as O
 from aew.harness import usage as U
 from aew.harness import usage_live as L
+from aew.harness.opencode import meter as OM
 from aew.harness.opencode.adapter import ZEN_RESPONSES, OpenCodeAdapter, _effective
 from aew.harness.opencode.capabilities import TESTED_VERSIONS
 from aew.harness.opencode.client import OpenCodeError, OpenCodeUnavailable
+from aew.harness.opencode.meter import OpenCodeMeter, PollReader
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "opencode"
 P1 = json.loads((FIXTURES / "live-usage-2.0.18.json").read_text(encoding="utf-8"))
@@ -73,7 +75,7 @@ class Lab:
 
     def meter(self, root_session: str | None = None, *, pinned: dict[str, Any] | None = GPT, s_pot: int = 1,
               state: str = "state.json", version: str = TESTED_VERSIONS[0]) -> L.Meter:
-        return L.OpenCodeMeter(self.client, root_session=root_session or "ses_root", version=version, s_pot=s_pot,
+        return OpenCodeMeter(self.client, root_session=root_session or "ses_root", version=version, s_pot=s_pot,
                                state_path=self.root / state, pinned_model=pinned)
 
     def call(self, sid: str, tokens: dict[str, Any], *, model: dict[str, Any] | None = None, cost: float = 0.0,
@@ -310,15 +312,15 @@ def test_a_fork_and_a_revert_never_double_count_or_lower_the_figure(lab: Lab):
 
 
 def test_a_session_list_past_the_page_cap_is_truncated(lab: Lab, monkeypatch):
-    monkeypatch.setattr(L, "SESSION_PAGE", 2)
-    monkeypatch.setattr(L, "SESSION_PAGES", 2)
+    monkeypatch.setattr(OM, "SESSION_PAGE", 2)
+    monkeypatch.setattr(OM, "SESSION_PAGES", 2)
     for _ in range(4):  # exactly two full pages: the end cannot be confirmed within the cap
         sid = lab.app.add_session(model=GPT)
     lab.call(sid, tok(10, 1))
     sample = valid(lab.meter().poll())
     assert sample["truncated"] and sample["sessions"] == 4
     assert O.derive(as_record(sample), PRICES)[0] == {"unpriced": O.UNPRICED_INCOMPLETE}
-    monkeypatch.setattr(L, "SESSION_PAGES", 3)
+    monkeypatch.setattr(OM, "SESSION_PAGES", 3)
     fresh = lab.meter(state="fresh.json").poll()
     assert not fresh["truncated"] and fresh["sessions"] == 4
 
@@ -369,7 +371,7 @@ def test_the_state_stays_bounded_after_ten_thousand_calls(lab: Lab):
 @pytest.mark.parametrize("id_len, per_model", [(1, 10**6), (8, 10**9), (16, U.MAX_TOKENS // 8),
                                                (U.MAX_MODEL - 1, U.MAX_TOKENS // 8)])
 def test_a_live_sample_stays_within_4_kib(tmp_path: Path, id_len: int, per_model: int):
-    meter = L.Meter(None, source={"kind": "run", "id": "R" * L.MAX_ID}, version="v" * L.MAX_VERSION,
+    meter = L.Meter(PollReader(), source={"kind": "run", "id": "R" * L.MAX_ID}, version="v" * L.MAX_VERSION,
                     semantics_table={}, s_pot=U.MAX_COUNT, k_assumed=U.MAX_COUNT, state_path=tmp_path / "s.json",
                     main_session="ses_main")
     meter.server_version = "v" * L.MAX_VERSION
@@ -417,8 +419,8 @@ def _operation(path: str) -> dict[str, Any]:
 
 
 def test_every_query_parameter_the_meter_sends_is_in_the_pinned_operation(lab: Lab, monkeypatch):
-    monkeypatch.setattr(L, "SESSION_PAGE", 2)
-    monkeypatch.setattr(L, "MESSAGE_PAGE", 2)
+    monkeypatch.setattr(OM, "SESSION_PAGE", 2)
+    monkeypatch.setattr(OM, "MESSAGE_PAGE", 2)
     root = lab.app.add_session(model=GPT)
     for _ in range(4):
         lab.app.add_session(model=GPT, parent=root)
@@ -500,7 +502,7 @@ def test_a_restarted_meter_carries_its_high_water_forward(lab: Lab):
 
 def test_a_run_meter_writes_its_prompt_state_and_seq_in_order(tmp_path: Path):
     live = tmp_path / "usage.live.json"
-    meter = L.Meter(None, source={"kind": "run", "id": "R-0007"}, version="2.0.18",
+    meter = L.Meter(PollReader(), source={"kind": "run", "id": "R-0007"}, version="2.0.18",
                     semantics_table=OpenCodeAdapter.token_semantics, s_pot=1, state_path=tmp_path / "s.json",
                     live_path=live)
     meter.set_prompt_state("unsent")  # before the server exists (L2 writes this first)
@@ -511,8 +513,8 @@ def test_a_run_meter_writes_its_prompt_state_and_seq_in_order(tmp_path: Path):
     assert json.loads(live.read_text(encoding="utf-8"))["seq"] == 2
     with pytest.raises(ValueError):
         meter.set_prompt_state("sent")
-    unsent = L.Meter(None, source={"kind": "run", "id": "R-0008"}, version="2.0.18", semantics_table={}, s_pot=1,
-                     state_path=tmp_path / "s2.json")
+    unsent = L.Meter(PollReader(), source={"kind": "run", "id": "R-0008"}, version="2.0.18", semantics_table={},
+                     s_pot=1, state_path=tmp_path / "s2.json")
     assert valid(unsent.final())["state"] == "final"  # never launched: nothing could be spent
 
 
@@ -537,16 +539,16 @@ class HeldPoll:
         self.result: dict[str, Any] | None = None
         self.read_done, self.go = threading.Event(), threading.Event()
         self.thread = threading.Thread(target=self._run, name="held-poll", daemon=True)
-        real = meter._read_server
+        real = meter.reader.read
 
-        def read_then_hold(state: dict[str, Any]) -> dict[str, Any]:
-            out = real(state)
+        def read_then_hold(meter: L.Meter, state: dict[str, Any]) -> set[str]:
+            out = real(meter, state)
             if threading.current_thread() is self.thread:
                 self.read_done.set()
                 self.go.wait(10)
             return out
 
-        meter._read_server = read_then_hold  # type: ignore[method-assign]
+        meter.reader.read = read_then_hold  # type: ignore[method-assign]
 
     def _run(self) -> None:
         self.result = self.meter.poll()
@@ -626,7 +628,7 @@ def test_a_poll_held_across_a_failed_final_read_never_lowers_the_figure(lab: Lab
             held.release()  # the poll reaches its commit while final()'s read is failing
             raise OpenCodeUnavailable(f"GET {path}: gone")
 
-    meter.client = GoneAfterThePoll()
+    meter.reader.client = GoneAfterThePoll()
     gone = valid(meter.final())
     assert held.result is first  # the poll committed nothing: it returned the last sample
     assert [s["state"] for s in published] == ["server_gone"] and published[-1] is gone
@@ -685,7 +687,7 @@ def test_a_failed_first_poll_takes_no_sample(lab: Lab):
     lab.client.down = False
     first = valid(meter.poll())
     assert first["seq"] == 0 and first["steps"] == 1
-    assert L.Meter(None, source={"kind": "run", "id": "R-1"}, version="2.0.18", semantics_table={}, s_pot=1,
+    assert L.Meter(PollReader(), source={"kind": "run", "id": "R-1"}, version="2.0.18", semantics_table={}, s_pot=1,
                    state_path=lab.root / "run.json").poll() is None
 
 
@@ -717,7 +719,7 @@ def test_a_well_formed_state_is_trusted(lab: Lab):
 
 def test_a_failed_final_write_can_be_retried_and_a_failed_prompt_write_changes_nothing(tmp_path: Path, monkeypatch):
     live = tmp_path / "usage.live.json"
-    meter = L.Meter(None, source={"kind": "run", "id": "R-0009"}, version="2.0.18", semantics_table={}, s_pot=1,
+    meter = L.Meter(PollReader(), source={"kind": "run", "id": "R-0009"}, version="2.0.18", semantics_table={}, s_pot=1,
                     state_path=tmp_path / "s.json", live_path=live)
     meter.set_prompt_state("unsent")
     real = L.atomic_write
@@ -740,7 +742,7 @@ def test_a_failed_final_write_can_be_retried_and_a_failed_prompt_write_changes_n
 def test_the_schema_ties_prompt_state_to_run_sources(lab: Lab, tmp_path: Path):
     sid = lab.app.add_session(model=GPT)
     session_sample = valid(lab.meter(sid).poll())
-    run = L.Meter(None, source={"kind": "run", "id": "R-1"}, version="2.0.18", semantics_table={}, s_pot=1,
+    run = L.Meter(PollReader(), source={"kind": "run", "id": "R-1"}, version="2.0.18", semantics_table={}, s_pot=1,
                   state_path=tmp_path / "r.json")
     run_sample = valid(run.final())
     bad = [{**session_sample, "prompt_state": "posted"},
@@ -755,7 +757,7 @@ def test_a_malformed_reply_is_read_as_nothing_never_a_crash(tmp_path: Path):
         def get(self, path: str, params: Any = None, **_kw: Any) -> Any:
             return 7 if path == "/api/info" else {"data": 5, "cursor": "x"} if path == "/api/session" else ["x"]
 
-    sample = valid(L.OpenCodeMeter(Garbage(), root_session="ses_root", version="2.0.18", s_pot=1,
+    sample = valid(OpenCodeMeter(Garbage(), root_session="ses_root", version="2.0.18", s_pot=1,
                                    state_path=tmp_path / "s.json").poll())
     assert sample["sessions"] == 0 and sample["in_flight"] == 0 and sample["token_semantics"] == "unknown"
 
@@ -826,7 +828,7 @@ def test_live_usage_fixture_is_self_consistent_and_cites_the_pinned_commit():
 @pytest.mark.parametrize("case", P1["cases"], ids=[c["name"] for c in P1["cases"]])
 def test_each_p1_case_holds_against_the_meter(case: dict[str, Any], tmp_path: Path):
     client = FixtureClient()
-    meter = L.OpenCodeMeter(client, root_session=case["main"], version=P1["version"], s_pot=1,
+    meter = OpenCodeMeter(client, root_session=case["main"], version=P1["version"], s_pot=1,
                             state_path=tmp_path / "s.json", pinned_model=case["pinned"])
     for n, poll in enumerate(case["polls"]):
         client.poll = poll

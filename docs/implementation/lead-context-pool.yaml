@@ -14,7 +14,9 @@ authority:
   a44_amendment: 30-stages/STG-20-blocked-on-you/AMENDMENT-2026-11-11-context-pool.md
 baseline:
   push_wake: true
-  switches: [coordination.messaging]
+  # maps.reads: a new project's map reads (`aew init` writes structural; O1, 2026-11-25), so the Lead's typed `map` row
+  # is measured (F15.8 PR A2). Both modes below are measured with it on.
+  switches: [coordination.messaging, maps.reads]
   system_bytes: 5834
   guide_bytes: 8116
   join_bytes: 2
@@ -34,14 +36,18 @@ baseline:
           served: aew
           command: yq-go
 allocations:
+  E157:
+    bytes: 128
+    kind: measured
+    source: "The operator approved a 235 B reserve transfer on 2026-11-26 ('1..yup budget is good.'), measured against main 612767d3. E329 then removed report_write's revision argument. Against main 2db9b762, report_write and the explain fold into work_show add 72 MCP B and 56 guide B with messaging on, for 26755 B and 16 tools. With messaging off they add 56 guide B and save 12 MCP B, for 26455 B and 15 tools. The system and join byte counts are unchanged. The 107 B of the transfer left unused returns to operator_reserve."
   E158:
-    bytes: 1200
-    kind: estimate
-    source: "E231 budget rule section 5 and the E158 consult decision. About 1,000 B for the tool and an estimated 200 B for its guidance. The separate Q-BUDGET proof supplies the net measurement."
+    bytes: 1199
+    kind: measured
+    source: "E231 budget rule section 5 and the E158 consult decision, which estimated 1200 B (about 1,000 B for the tool and 200 B for its guidance). Consult PR 1, the typed `consult` and `consult_show` tools and the core's line for each, measured with the pool gate's own render against feature/post-uat 5e7a9106. Messaging on: MCP 11917 -> 12988 B (+1071, the two compact rows) and guide 10603 -> 10731 B (+128), so 29031 -> 30230 B (+1199). Messaging off: MCP 12083 -> 13208 B (+1125, the standard rows) and guide 10383 -> 10511 B (+128), so 28807 -> 30060 B (+1253). The system and join byte counts are unchanged."
   E160:
     bytes: 300
     kind: estimate
-    source: "Register E160. A short paragraph for plan assessment guidance. Slice 2b, measured: resolve's assess_plan choice and its description, MCP +14 B with messaging on (the compact description) and +38 B off, and the guide's one line naming the route, +107 B; so +121 B on and +145 B off. The estimate stands until slice 4's staffing text lands, which spends the rest."
+    source: "Register E160. A short paragraph for plan assessment guidance. Slice 2b, measured: resolve's assess_plan choice and its description, MCP +14 B with messaging on (the compact description) and +38 B off, and the guide's one line naming the route, +107 B; so +121 B on and +145 B off. Slice 4's staffing text is in the staffing section, read on demand; the core's pointer to that section now names planning a Story or Epic, +7 B on and off, so slice 2b and 4 together measure +128 B on and +152 B off. The estimate stands while E160's planner-review credit is open."
   E162:
     bytes: 500
     kind: estimate
@@ -58,14 +64,22 @@ allocations:
     bytes: 200
     kind: measured
     source: "The Lead guide's maps line, with maps on for a new project. Messaging on: system 9279, guide 16590 to 16790, join 2, MCP 11900, so 37771 to 37971 B; the same 200 B with messaging off. The operator chose the lean entry (about 200 B, not a hard limit) on 2026-11-15."
-  # The room between the derived ceiling (baseline 24797 + the allocations above 5637 = 30434 B) and the operator's
+  F15.8_map_tool:
+    bytes: 769
+    kind: measured
+    source: "F15.8's PR A2, the Lead's typed `map` tool, which O2 approved with an allocation under the pool cap (the operator, 2026-11-25; F15.8's notes), from operator_reserve. The operator approved taking the measured 769 B from operator_reserve on 2026-11-27 ('yes the map.tool can use some reserved room'). Measured with the pool gate's own render against main c9d99d16, maps.reads on as a new project holds it. Messaging on: MCP 11084 -> 11784 B (+700, the compact row, 17 tools) and guide 9404 -> 9473 B (+69, the core's line for `map`), so 26684 -> 27453 B. Messaging off: MCP 11174 -> 11950 B (+776, the standard row, 16 tools) and guide 9184 -> 9253 B (+69), so 26384 -> 27229 B. The system and join byte counts are unchanged. With maps.reads off the row and its line are absent and the pool is byte for byte what it was."
+  classes_and_gates_in_core:
+    bytes: 1130
+    kind: measured
+    source: "The guide's core carries each risk class in one line and what each class requires in this project (the per-class gate lines and the checks not configured yet, moved from the gates section, which no longer exists; the Class 0 evidence paragraph moved to the classes section). The first real-model UAT run logged `aew guide classes` and `aew guide gates` read together in both working Lead sessions, each time just before a Ticket was created. The operator approved the move on 2026-12-06 ('so yes if you also agree adding those 2 into teh core makes sense then do so'), taken from operator_reserve. Measured with the pool gate's own render against main 6970e1de: messaging on, guide 9473 -> 10603 B (+1130), so 27901 -> 29031 B; messaging off, guide 9253 -> 10383 B (+1130), so 27677 -> 28807 B. With maps.reads off the growth is the same 1130 B (on 9404 -> 10534, off 9184 -> 10314). The system, join and MCP byte counts are unchanged."
+  # The room between the derived ceiling (baseline 24797 + the allocations above 7663 = 32460 B) and the operator's
   # 40000 B cap: unallocated, kept by the operator's decision of 2026-11-26.
   # Under that fixed cap, a later measured saving grows this reserve, under the same quoted words and date, rather
   # than lowering the cap; any change to the cap itself is the operator's.
   operator_reserve:
-    bytes: 9566
+    bytes: 7540
     kind: reserve
-    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B."
+    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B. The operator approved moving up to 235 B to E157 on 2026-11-26; its measured 128 B leaves 9566 - 128 = 9438 B. F15.8's PR A2 takes its measured 769 B, which the operator approved on 2026-11-27, leaving 9438 - 769 = 8669 B. The guide core's classes and gates take their measured 1130 B, which the operator approved on 2026-12-06, leaving 8669 - 1130 = 7539 B. E158's consult measured 1199 B against its 1200 B estimate; the 1 B left returns here, 7540 B."
     operator: "For now put the cap at 40k or 42k or something the amount doesnt matter as much as ensuring its a guard against bloat"
     date: '2026-11-26'
 # Current cap: the operator's 40000 B (2026-11-26). The cap stays an anti-bloat guard. E231's guide core and pointers
@@ -90,6 +104,15 @@ approval:
   ceiling_bytes: 40000
   operator: "For now put the cap at 40k or 42k or something the amount doesnt matter as much as ensuring its a guard against bloat"
   date: '2026-11-26'
+# The offered-tool ceiling (TLS-21): the most tools the contained Lead's normal surface may offer, messaging on or off.
+# It is separate from the byte cap and, like it, a guard against bloat. It was 16 until the operator's decision of
+# 2026-11-27, which allowed 18 or 20; the Lead chose 20, because the queued typed tools (F15.8 A2's map read, E158's
+# consult, E12's `evidence show`, the history-search tool) would make 20. The operator and the designer will revisit
+# the figure. A change takes the same shape: the count, the operator's exact words and the date.
+tool_ceiling:
+  count: 20
+  operator: "Id say for now to keep things rolling raise the tool cap to 18 or 20 and the designer and I can reckon woth it after. Just like the byte cap the tool cap was for bloat. So if this is an action commonly used by the lead a tool makes sense."
+  date: '2026-11-27'
 # The approved drop after PR 3 still applies.
 approval_history:
   - ceiling_bytes: 42405
@@ -125,11 +148,24 @@ approval_history:
 # join 2, MCP 12067). No allocation covers the 270 B and none is changed: the baseline, the derived ceiling, the
 # 40000 B cap and operator_reserve's 8554 B all stand, and the growth sits in the room that reserve keeps under the
 # cap. That room is the operator's, so the pull request says so for the operator to accept or to ask for a cut.
+# E157's 56 B per mode are in its measured allocation, so it updates `after` and the net saving without putting
+# those same bytes in the baseline.
+# E331: the core's rule on classifying no longer says to wait for the session's end (the operator classifies with no
+# Lead credential, the seat left to the Lead): 71 B fewer, messaging on and off, in before and after alike, so E231's
+# saving stands. The baseline, the allocations and the 40000 B cap are unchanged; the 71 B is more room under the cap.
+# F15.8's PR A2: the core's line for the typed `map` tool, shown while maps.reads is on (now in the fixture), adds 69 B,
+# messaging on and off, in before and after alike, so E231's saving stands; its bytes are in the F15.8_map_tool
+# allocation.
+# The core's block on the classes and what each requires here adds 1130 B, messaging on and off, to `after`; its bytes are
+# in the classes_and_gates_in_core allocation. `before` (the whole guide the core replaced) stays, so the saving falls by
+# the same 1130 B. The staffing pointer's planner trigger adds 7 B, on and off, in E160's allocation.
+# E158's consult adds the core's lines for `consult` and `consult_show`, 128 B, messaging on and off, to `after`; its
+# bytes are in the E158 allocation, and `before` stays, so the saving falls by the same 128 B.
 guide_core:
-  measured: '2026-11-26'
-  messaging_on: {before: 17715, after: 9419}
-  messaging_off: {before: 17537, after: 9199}
-  saving_bytes: 8296
+  measured: '2026-12-06'
+  messaging_on: {before: 17713, after: 10738}
+  messaging_off: {before: 17535, after: 10518}
+  saving_bytes: 6975
 # When approved, a raise takes the systems board's wip_allowance shape.
 # wip_allowance:
 #   count: <approved byte ceiling>

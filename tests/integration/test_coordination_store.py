@@ -123,12 +123,19 @@ def pin(root: Path) -> None:
 
 
 def world(tmp_path: Path, *, messaging: str | None = "enabled", checks: bool = False,
-          model: str | None = None, new_project: bool = False) -> World:
+          model: str | None = None, new_project: bool = False, maps_reads: str | None = None) -> World:
+    """``maps_reads``: the policy's ``maps.reads`` in place of the template's, for a test whose subject needs every Lead
+    surface switch off (the Lead's typed `map` tool is ``maps.reads``'s: register F15.8, PR A2)."""
     root = make_git_repo(tmp_path / "repo", CP.FILES)
     with pytest.MonkeyPatch.context() as patch:
         if not new_project:
             patch.setattr(X, "TEMPLATE", legacy_execution_template())
         Engine.initialize(root, project_id="calc")
+    if maps_reads is not None:
+        policy = root / EXECUTION
+        data = util.load_yaml(policy.read_text(encoding="utf-8"))
+        data["maps"]["reads"] = maps_reads
+        policy.write_text(util.dump_yaml(data), encoding="utf-8", newline="\n")
     if checks:
         (root / ".aew/policy/checks.yaml").write_text(util.dump_yaml(QUICK_CHECKS), encoding="utf-8", newline="\n")
     pin(root)
@@ -862,13 +869,16 @@ def test_with_messaging_off_the_engine_records_nothing(tmp_path, setting):
 # messaging. The operational digest below is therefore a project's with no table.
 INIT_POLICY_SHA256 = {
     "policy/checks.yaml": "f06632f61b021fe69f372d08cb2385c96b3b6954454cea72fa31e37c57e7bbe2",
-    # mutating_concurrency: 2, the default since register F10 (ADR-0003's amendment of 2026-11-07)
-    "policy/gates.yaml": "1ebcc3ae1a30b879d7ec4b8d920db7a9f6e82c6f1b3feec245afddcb5e7111c7",
+    # mutating_concurrency: 2, the default since register F10 (ADR-0003's amendment of 2026-11-07); and a consult's
+    # own gate path, `consult_path` (A-58 CL-R03; the digest before it was
+    # 1ebcc3ae1a30b879d7ec4b8d920db7a9f6e82c6f1b3feec245afddcb5e7111c7)
+    "policy/gates.yaml": "b22061d6a1819e9202e118f24062a2a2e54c3a7f5eaa5e6cabc9b1f2bed532d4",
     "policy/guardrails.yaml": "7d48716add96baf7d0e509c0eca70701c2ea0332a839dd7435c1d773b1f8bcf0",
 }
-# The frozen fixture precedes E183's steering-comment changes. The shipped template includes E183 and MS5b.
+# The frozen fixture precedes E183's steering-comment changes. The shipped template includes E183, MS5b and history
+# search on for a new project (register E185).
 LEGACY_INIT_EXECUTION_SHA256 = "af6422ad80c6522b0681ed81d5ca3a8e237ca04ef833af5a741ff2a7a7fb2cc0"
-SHIPPED_INIT_EXECUTION_SHA256 = "8602fa3fa52b93772f85830ff39df08d2df142a277faf56843e151254c52546a"
+SHIPPED_INIT_EXECUTION_SHA256 = "84fb948dc4af721209a20a8771fc9eba58a01ba9b73429158e8f42b9875f55dd"
 
 # What the execution template configures, parsed: unchanged since before F9-A, but for what Run needs by default
 # (register E228's third PR): the standing crawl mode and the shipped notifier; and maps on (ADR-0015, amended
@@ -879,8 +889,9 @@ INIT_EXECUTION_PARSED = {"schema": "aew/execution/v1", "configured": False, "har
                          "notify": {"command": ["aew", "notify", "desktop"]}, "maps": {"pack_slices": "structural",
                                                                                      "reads": "structural"}}
 INIT_POLICY_DIGESTS = {
-    # gates.yaml's cap, and maps.pack_slices, legality-affecting, on for a new project (ADR-0015, amended 2026-11-11)
-    "legality_digest": "sha256:44effcd55a0b3ed573217ea37eb7151dad57e8f3f90043cf8efccfd389900c13",
+    # gates.yaml's cap, and maps.pack_slices, legality-affecting, on for a new project (ADR-0015, amended 2026-11-11);
+    # and gates.yaml's `consult_path` (A-58 CL-R03; the digest before it was sha256:44effcd5...)
+    "legality_digest": "sha256:694c60c5fb4a2849dc5131e1e9aa5b6e77aa6b407dc9a94c5e414c41e9834bc4",
     # moved by the template's standing crawl mode and notifier, both operational (register E228's third PR), and by
     # maps.reads, operational, on for a new project (register F15.8)
     "operational_digest": "sha256:9715d986f159282b61e6ef8b6732522bbec2a09242b6d436418e61aed80a63ee",
@@ -930,7 +941,8 @@ def test_shipped_init_template_and_policy_digests_match_the_goldens(tmp_path, mo
     from aew.knowledge.manifest import load_manifest
     from aew.util import sha256_file
 
-    assert util.load_yaml(X.TEMPLATE) == {**INIT_EXECUTION_PARSED, "coordination": {"messaging": "enabled"}}
+    assert util.load_yaml(X.TEMPLATE) == {**INIT_EXECUTION_PARSED, "coordination": {"messaging": "enabled"},
+                                          "recall": {"raw_history_search": "explicit"}}  # register E185
     monkeypatch.setattr(O, "bundled_table", lambda: None)
     root = make_git_repo(tmp_path / "new", CP.FILES)
     engine = Engine.initialize(root, project_id="golden", name="golden", branch="main")
@@ -941,7 +953,8 @@ def test_shipped_init_template_and_policy_digests_match_the_goldens(tmp_path, mo
     }
     assert engine.policy_digests() == {
         **INIT_POLICY_DIGESTS,
-        "operational_digest": "sha256:c511ecc64ac65c3769ef734d2f549b5dab5369c1990e56e7ffa32c8b2febd6cd",
+        # moved again by recall.raw_history_search, operational, on for a new project (register E185)
+        "operational_digest": "sha256:36a0030e9aca79e86b1c4b9f85e97baed88e9e550315ef312f7cfb83a46646df",
     }
 
 
@@ -1037,13 +1050,13 @@ def test_legality_modules_never_import_coordination():
     importers = {p.relative_to(src).as_posix() for p in (src / "aew").rglob("*.py")
                  if any(map(_is_coordination, _imports(p))) and "aew/coordination/" not in p.as_posix()}
     # MS2: store/archival use leaf paths/keys (D-16). MS3/MS4: typed and worker CLI schemas use leaf bounds/kinds only.
-    # E170: `aew record body` shows an agent's text on a terminal under the one escaping rule (render.escaped), and
-    # imports nothing else of coordination.
+    # Register F35: the containment layout uses the leaf path of a unit's threads (`threads_rel`), to withhold them from
+    # an independent role's sandbox.
     assert importers == {"aew/engine/api.py", "aew/engine/coordination_ops.py", "aew/engine/store.py",
                          "aew/engine/archive_ops.py", "aew/surface/contract.py", "aew/cli/message_commands.py",
-                         "aew/harness/told_messages.py", "aew/cli/history_commands.py"}
-    assert {m for m in _imports(src / "aew/cli/history_commands.py") if _is_coordination(m)} == {
-        "aew.coordination.render", "aew.coordination.render.escaped"}
+                         "aew/harness/told_messages.py", "aew/harness/containment/layout.py"}
+    # E170 and E157 both use the display escaping shared with coordination.
+    assert "aew.util.escape_display_controls" in _imports(src / "aew/cli/history_commands.py")
     assert {m for m in _imports(src / "aew/harness/told_messages.py") if _is_coordination(m)} == {
         "aew.coordination.layout", "aew.coordination.layout.MESSAGE_ID_RE"}
     assert not any(map(_is_coordination, _imports(src / "aew/harness/worker_messages.py")))

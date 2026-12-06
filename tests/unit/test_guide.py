@@ -11,14 +11,17 @@ Since E231 the guide is a core, which every Lead request carries, and sections r
 from __future__ import annotations
 
 import copy
+import dataclasses
 import re
 from pathlib import Path
 
 import pytest
 
+from aew.cli.main import build_parser
 from aew.engine import guide
 from aew.engine import transitions as T
 from aew.errors import NotFound
+from aew.harness.opencode import projection
 from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
 from aew.surface import contract, lead_text
 from aew.surface.context import NORMAL
@@ -35,7 +38,7 @@ def full(gates: dict = DEFAULT_GATES, checks: dict = CONFIGURED) -> str:
 def test_the_workflow_contracts_classes_are_explained_with_their_examples():
     doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
     classes = doc.sections["classes"].text()
-    for c, (name, meaning, example) in guide.CLASS_TEXT.items():
+    for c, (name, meaning, example, _) in guide.CLASS_TEXT.items():
         assert f"**Class {c}, {name}:** {meaning}. For example: {example}." in classes
     assert "not its size" in doc.core and "lowering it needs a recorded decision" in doc.core
     # Class 0 eligibility is the amendment's predicate, enforced at dispatch since M4-A (Q10 decided 2026-10-03).
@@ -59,7 +62,7 @@ def test_the_guide_says_how_many_mutating_tickets_run_at_once_as_the_cap_says_an
 def test_each_class_lists_exactly_the_gates_this_projects_policy_requires():
     gates = copy.deepcopy(DEFAULT_GATES)
     gates["risk_paths"]["2"] = gates["risk_paths"]["2"] + ["review_security"]
-    text = lead_text.document(gates, CONFIGURED).sections["gates"].text()
+    text = lead_text.document(gates, CONFIGURED).core.split("Before a mutating Ticket can reach COMMIT_READY")[1]
     assert "- **Class 0:** the implementer's local checks pass on the change as submitted (`unit`). Runs: an " \
            "implementer, a post-integration verifier." in text
     assert "- **Class 1:**" in text and "- **Classes 3 and 4:**" in text  # 2 now differs, so it stands alone
@@ -68,9 +71,10 @@ def test_each_class_lists_exactly_the_gates_this_projects_policy_requires():
 
 def test_class_0_is_explained_as_evidenced_and_the_implementation_is_accepted_by_transition():
     doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
-    gates = doc.sections["gates"].text()
-    assert "**Class 0 is still evidenced.**" in gates  # X4b
-    assert "the post-integration verification, the guardrails, and an accepted plan all still apply" in gates
+    classes = doc.sections["classes"].text()
+    assert "**Class 0 is still evidenced.**" in classes  # X4b
+    assert "the post-integration verification, the guardrails, and an accepted plan all still apply" in classes
+    assert "**Class 0 is still evidenced.**" not in doc.core and "gates" not in doc.sections
     assert "**Accept the implementation by transition**" in doc.core  # the most refused command in the dogfood
     assert "(`aew evidence ingest` is for non-mutating Tickets only.)" in doc.core
     assert "--class <0-4>" in doc.full() and "--class 1 " not in doc.full()  # X4a: no anchoring example
@@ -177,14 +181,32 @@ def test_every_pointer_in_the_core_resolves_to_a_section_that_exists_and_is_not_
 
 
 def test_a_section_with_nothing_to_say_is_neither_offered_nor_pointed_to(monkeypatch):
-    """A section can be empty for a project (no implementer card loads a shipped skill: no staffing line). It is then
-    not a section at all: no pointer names it and `aew guide` refuses it like any unknown name."""
-    monkeypatch.setattr(guide, "staffing_text", lambda: "")
+    """A section can be empty for a project. It is then not a section at all: no pointer names it and `aew guide`
+    refuses it like any unknown name. No shipped section is empty today, so an emptied one stands in."""
+    monkeypatch.setattr(guide, "_history", lambda: guide.Section("history", "Finished work", "Finished units",
+                                                                  "you need a finished unit", ()))
     doc = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS)
-    assert "staffing" not in doc.sections and "`aew guide staffing`" not in doc.core
+    assert "history" not in doc.sections and "`aew guide history`" not in doc.core
     with pytest.raises(NotFound) as refused:
-        doc.read("staffing")
+        doc.read("history")
     assert refused.value.details["sections"] == doc.names()
+
+
+def test_a_lead_with_a_story_to_plan_is_told_to_staff_a_planner(monkeypatch):
+    """The text a Lead run receives points it to the staffing section when it plans a Story or Epic, and that section
+    says when to staff a planner and how its proposal becomes the plan; with no implementer staffing line it stays."""
+    doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
+    system = projection.lead_config(doc.core)["agents"][projection.LEAD_AGENT]["system"]
+    assert "`aew guide staffing` when you plan a Story or Epic" in system
+    staffing = doc.read("staffing")
+    assert "Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic" in staffing
+    assert "the plan would rest on code you have not read" in staffing and "write the plan yourself" in staffing
+    [adopt] = re.findall(r"`(aew plan adopt [^`]+)`", staffing)
+    assert build_parser().parse_args(adopt.replace("<unit>", "S-0001").replace("<id>", "EV-1")
+                                     .replace("<T>", "T-0001").split()[1:] + ["--assurance", "none"])
+    monkeypatch.setattr(guide, "staffing_text", lambda: "")
+    assert lead_text.document(DEFAULT_GATES, CONFIGURED).read("staffing").strip().endswith(
+        "Otherwise write the plan yourself.")
 
 
 def test_an_unknown_section_is_refused_with_every_name_that_exists():
@@ -219,9 +241,6 @@ REVIEWED = {
     "do not avoid it to collect more evidence than the class requires":
         "judgement on choosing Class 0 (X4b), read with the class detail; the core's rules carry what the engine "
         "enforces about classes",
-    "a held seat refuses `aew opencode --acquire` until `aew lead release` gives it up":
-        "the operator's procedure after the session, which the section naming `aew lead acquire` must carry (review of "
-        "#329, F2); the core carries the rule that classifying is the operator's",
 }
 
 
@@ -291,3 +310,75 @@ def test_the_core_is_a_fraction_of_the_whole_guide():
     measured bytes and the cap are the pool record's (tests/unit/test_lead_context_pool.py)."""
     doc = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS, switches=frozenset({contract.MESSAGING}))
     assert len(doc.core.encode("utf-8")) * 3 < len(doc.full().encode("utf-8")) * 2
+
+
+@pytest.mark.parametrize("switches", SWITCHES.values(), ids=SWITCHES.keys())
+def test_the_core_holds_every_classs_line_and_this_projects_requirements_for_each(switches):
+    """A Lead reads the classes and what each requires for every Ticket it drafts, so the core carries both: each
+    class in one line, and the per-class gates rendered from this project's policy, not AEW's defaults (planted: a
+    policy where Class 2 also needs a security review shows that review on Class 2's line in the core). No section
+    repeats the per-class lines: the core is their one owner."""
+    gates = copy.deepcopy(DEFAULT_GATES)
+    gates["risk_paths"]["2"] = gates["risk_paths"]["2"] + ["review_security"]
+    doc = lead_text.document(gates, CONFIGURED, switches=switches)
+    block = doc.core.split("## Classes and what each requires here\n", 1)[1].split("\n## ", 1)[0]
+    assert "- **Class 0:** eligible mechanical work or a behaviour fix, its acceptance a deterministic check." in block
+    assert "- **Class 1:** routine work, its ownership and design understood." in block
+    assert "- **Class 2:** deep codebase understanding, cross-component effects, or any diff on a public ABI or a " \
+           "security boundary." in block
+    assert "- **Class 3:** architectural: ownership, security, compatibility or design needs resolving." in block
+    assert "- **Class 4:** frontier: the design or root cause is unresolved, or attempts keep failing." in block
+    for label, required in guide._grouped(gates["risk_paths"]):
+        [entry] = [ln for ln in block.splitlines() if ln.startswith(f"- **{label}:** ") and "Runs:" in ln]
+        for gate in required:
+            assert guide._gate(gate, "`unit`") in entry, (label, gate)
+    [class2] = [ln for ln in block.splitlines() if ln.startswith("- **Class 2:** ") and "Runs:" in ln]
+    assert "an independent `security` review passes" in class2
+    default = lead_text.document(DEFAULT_GATES, CONFIGURED, switches=switches).core
+    assert "an independent `security` review passes" not in default  # control: only the planted policy shows it
+    for section in doc.sections.values():
+        assert "Runs: an implementer" not in section.text(), section.name
+
+
+@pytest.mark.parametrize("switches", SWITCHES.values(), ids=SWITCHES.keys())
+def test_the_core_names_the_checks_not_configured_and_says_nothing_when_all_are(switches):
+    """The Lead reads the core for every draft, and every class's requirements name `unit`: so the core says when a
+    check cannot run yet, not a section read only after a gate blocks."""
+    line = "Checks not configured yet (their gates stay blocked): unit."
+    core = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS, switches=switches).core
+    block = core.split("## Classes and what each requires here\n", 1)[1].split("\n## ", 1)[0]
+    assert line in block
+    assert "Checks not configured yet" not in lead_text.document(DEFAULT_GATES, CONFIGURED, switches=switches).core
+
+
+def test_the_classes_pointer_fires_when_a_ticket_may_be_class_0_is_refused_or_is_raised():
+    """`aew work reclassify` is written only in the classes section, so its trigger names raising a class."""
+    doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
+    assert "when a Ticket may be Class 0, a Class 0 Ticket is refused, or you raise a Ticket's class." in doc.core
+    assert "`aew work reclassify <T> --class <0-4> --reason <reason>`" in doc.sections["classes"].text()
+
+
+def test_the_non_mutating_section_names_the_ref_review_card_with_its_use_when_from_the_card(monkeypatch):
+    """The Lead's line on a review of a named ref is derived from the card that executes one by default: its id and
+    first `use_when`. Planted: a changed `use_when` changes the line, and a card without one leaves no line."""
+    from aew import roles
+    from aew.knowledge import evidence as E
+
+    card = roles.builtin_cards()[E.REF_REVIEW_CARD]
+    line = f"A ref review's executor is `{card.id}`, the default when {card.meta['use_when'][0]}."
+    assert guide.ref_review_text() == line
+    assert line in lead_text.document(DEFAULT_GATES, CONFIGURED).sections["non-mutating"].text()
+    assert line not in lead_text.document(DEFAULT_GATES, CONFIGURED).core  # read on demand, never on every request
+    real = roles.builtin_cards
+
+    def planted(use_when: list[str]):
+        cards = dict(real())  # a copy: the built-in cards are cached for the process
+        cards[card.id] = dataclasses.replace(card, meta={**card.meta, "use_when": use_when})
+        return lambda: cards
+
+    monkeypatch.setattr(roles, "builtin_cards", planted(["a planted use"]))
+    assert guide.ref_review_text().endswith("the default when a planted use.")
+    monkeypatch.setattr(roles, "builtin_cards", planted([]))
+    assert guide.ref_review_text() == ""
+    assert "A ref review's executor" not in lead_text.document(DEFAULT_GATES, CONFIGURED).sections[
+        "non-mutating"].text()

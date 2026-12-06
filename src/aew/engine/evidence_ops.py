@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from aew import roles
 from aew.engine import approval, transitions
 from aew.engine import coverage as CV
 from aew.engine import disposition_ops as DO
@@ -30,6 +31,7 @@ from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.guards import NotQueryable, refusal, require
 from aew.engine.guards import checked as guard_checked
 from aew.engine.request_ids import ControlRequest
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.seams import (
     CLASSIFY_VERIFICATION,
     GATE,
@@ -273,10 +275,22 @@ class Gates:
                                     self.roles.plan_gates(unit)),
             declared)
         evidence, problems = E.scan(self.k.aew_root, work_id)
+        current_evidence = evidence
+        intake = RequirementIntake(self.k)
+        bound = intake.ticket_has_intake(state, work_id)
+        if bound:
+            scoped_gates = self.verification_gates({"obligations": obligations})
+            obligations["non_waivable"] = sorted(set(obligations["non_waivable"]) | set(scoped_gates))
+        if bound or unit.get("requirement_trace") is not None:
+            requirements = intake.scoped_inputs(state, work_id)
+            digest = (requirements or {}).get("digest")
+            current_evidence = [record for record in evidence if record.get("verification", {}).get("scope") != "ticket"
+                                or ((digest is not None or not bound)
+                                    and record.get("verification_requirements_sha256") == digest)]
         plan = unit.get("plan") or {}
         plan_ok = bool(plan) and sha256_file(self.k.aew_root / plan["path"]) == plan["sha256"]
         fingerprint = snapshot["relevant_inputs_fingerprint"] if snapshot else None
-        results = G.evaluate(state, work_id, evidence, obligations=obligations, gates_policy=gates_policy,
+        results = G.evaluate(state, work_id, current_evidence, obligations=obligations, gates_policy=gates_policy,
                              fingerprint=fingerprint, plan_ok=plan_ok,
                              check_definitions=C.current_definitions(self.k.policy("checks"),
                                                                      self.k.policy("guardrails")),
@@ -733,6 +747,14 @@ class Gates:
         problems: dict[str, Any] = {}
         if ev.get("plan_revision") != accepted:
             problems["plan"] = {"report": ev.get("plan_revision"), "accepted": accepted}
+        if ev.get("verification", {}).get("scope") == "ticket":
+            intake = RequirementIntake(self.k)
+            report_digest = ev.get("verification_requirements_sha256")
+            if report_digest is not None or intake.ticket_has_intake(state, ev["work_unit"]):
+                current = intake.scoped_inputs(state, ev["work_unit"])
+                digest = (current or {}).get("digest")
+                if digest is None or report_digest != digest:
+                    problems["requirements"] = {"report": report_digest, "current": digest}
         if scope == "integration":
             integ = unit.get("integration") or {}
             if inv.get("scope") != "integration" or inv.get("workspace") != integ.get("workspace") \
@@ -914,6 +936,10 @@ class EvidenceCommands:
                                              role=facts.get("role"), gc=gc)
             self.invocations.require_free_assurance_card(state, work_id, chosen.archetype, chosen.id, scope=scope)
             facts.update(card=chosen, archetype=chosen.archetype)
+            if scope == "ticket" and chosen.archetype == "verifier":
+                intake = RequirementIntake(self.k)
+                if intake.ticket_has_intake(state, work_id):
+                    facts["verification_requirements"] = intake.verifier_inputs(state, work_id)
         return checked(check)
 
     @staticmethod
@@ -951,6 +977,8 @@ class EvidenceCommands:
             inv_id, inv_token = self.invocations.new_invocation(ctx, archetype, work_id, scope=scope,
                                                                 workspace=workspace,
                                                      workspace_id=ws_id, snapshot=snapshot, card=chosen)
+            if "verification_requirements" in facts:
+                state["invocations"][inv_id]["verification_requirements"] = facts["verification_requirements"]
             if archetype == "implementer":
                 unit["implementer_invocation"] = inv_id
                 state["invocations"][inv_id]["inputs"] = inputs
@@ -988,11 +1016,14 @@ class EvidenceCommands:
             shown["pack"] = slices.for_lead(shown["pack"])
         return shown
 
-    def _check_run_direct(self, cfg: dict[str, Any], workspace: Path, inv: dict[str, Any]) -> dict[str, Any]:
+    def _check_run_direct(self, cfg: dict[str, Any], workspace: Path, inv: dict[str, Any], *,
+                          contained_only: bool = False) -> dict[str, Any]:
         """The operator's own ``aew check run`` (DV-4): the check runs in the invocation role's sandbox, self-tested,
         with an allow-listed environment. Under ``required`` a sandbox that cannot be established refuses, naming
         ``allow_weaker``, on every platform (E100); where the policy allows a weaker run (and, with the mode unset, off
-        Linux) it runs labelled so, and is entered in the register of weaker contexts while it runs (G3 addendum 7)."""
+        Linux) it runs labelled so, and is entered in the register of weaker contexts while it runs (G3 addendum 7).
+        ``contained_only``: a check of a ref review's code, which runs only in a sandbox
+        (``refuse_uncontained_ref``)."""
         import secrets
         import shutil
         import time
@@ -1016,6 +1047,9 @@ class EvidenceCommands:
             raise ContainmentUnavailable(
                 f"`aew check run` runs the check in a sandbox, and its sandbox could not be established: "
                 f"{exc.message}. Nothing ran; {containment.ALLOW_WEAKER_REMEDY}", **exc.details) from None
+        if layout is None and contained_only:
+            shutil.rmtree(run_dir, ignore_errors=True)  # nothing ran in it
+            self.refuse_uncontained_ref(inv)
         if layout is not None and layout.net_dir:  # a check never uses a run's routes out (F28 §3.8)
             shutil.rmtree(layout.net_dir, ignore_errors=True)
         (run_dir / "label.json").write_text(json.dumps(label, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -1047,6 +1081,18 @@ class EvidenceCommands:
                 shutil.rmtree(run_dir, ignore_errors=True)
         return {**run, "containment": label}
 
+    @staticmethod
+    def refuse_uncontained_ref(inv: dict[str, Any]) -> None:
+        """A check of a ref review runs the ref's code, which may be third-party code the operator fetched (a fork's
+        branch), so it runs only inside a sandbox (register E168; the operator's ruling of 2026-11-27 on its question
+        Q1: a weaker context is not allowed by default to run tests or code); refused otherwise. Reading the code needs
+        no check."""
+        raise PermissionDenied(
+            f"{inv['work_unit']} reviews a named ref, and a check would run that ref's code outside a sandbox: on "
+            "a ref review a check runs only contained. Review by reading the observation instead, or run in a "
+            "contained run (a Linux host with the sandbox available)", reason="ref_check_uncontained",
+            work_unit=inv["work_unit"])
+
     def check_run(self, *, invocation_token: str, check_id: str, env: dict[str, str] | None = None,
                   layout: Any = None, trees: Any = None, ending: Any = None,
                   label: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1077,6 +1123,7 @@ class EvidenceCommands:
             scope_paths = (meta.get("scope") or {}).get("paths", [])
             acceptance_inputs = (meta.get("acceptance") or {}).get("inputs")
             plan = unit.get("plan") or {}
+            reviews_ref = bool(unit.get("review_ref"))
         if not workspace.exists():
             raise NotFound(f"workspace {workspace} is missing")
         if inv["role"] in SHARED_WORKSPACE_READERS and inv.get("scope") in {"ticket", "integration"}:
@@ -1099,21 +1146,28 @@ class EvidenceCommands:
         else:
             verdict = None
             if label is None:  # the operator's own `aew check run`: contained here, or refused (DV-4)
-                run = self._check_run_direct(cfg, workspace, inv)
+                run = self._check_run_direct(cfg, workspace, inv, contained_only=reviews_ref)
             else:
+                from aew.harness.containment import CONTAINED
+
+                if reviews_ref and (layout is None or label.get("filesystem") != CONTAINED):
+                    self.refuse_uncontained_ref(inv)
                 run = C.run(cfg, workspace, policy=self.k.execution_policy()[0], env=env, layout=layout, trees=trees)
             if ending is not None and ending.is_set():
                 raise StaleAuthority(f"the run ended while check {check_id} ran; nothing was recorded")
         after = self.invocations.snapshot_of(workspace, ws_id)
         mutated = before["relevant_inputs_fingerprint"] != after["relevant_inputs_fingerprint"]
         result = "inconclusive" if mutated else ("pass" if run["exit_code"] == 0 else "fail")
+        # The excerpt, before anything is written: a cut that is not declared, or too small for it, refuses with
+        # nothing recorded.
+        excerpt = C.failure_output(run["log"], C.failure_output_cut()) if run["exit_code"] != 0 else None
         with self.k.store.session() as s:
             # Re-verify: a credential revoked while the check ran must not write evidence.
             inv_id, inv, actor = require_invocation(s.state, invocation_token, "check.run",
                                                     archived=self.archive.archived_credential)
             seq = E.next_seq(self.k.aew_root, work_id)
             eid = f"{inv_id}-check-{check_id}-{seq}"
-            log_rel = f"evidence/{work_id}/logs/{eid}.log"
+            log_rel = E.log_rel(work_id, eid)
             create_exclusive(self.k.aew_root / log_rel, run["log"])
             meta = {
                 "schema": "aew/evidence/v1", "id": eid, "kind": "check_result", "work_unit": work_id,
@@ -1169,7 +1223,40 @@ class EvidenceCommands:
                 "mutated_inputs": mutated, "evaluated_snapshot": before, "log": str(self.k.aew_root / log_rel),
                 "log_access": "Full log for the shell, not the harness read tool.",
                 **diagnostic,
-                **({"failure_output": C.failure_output(run["log"])} if run["exit_code"] != 0 else {})}
+                **({"failure_output": excerpt} if excerpt is not None else {})}
+
+    def _require_distinct_invocation(self, state: dict[str, Any], inv_id: str, inv: dict[str, Any]) -> None:
+        """Refuse a submission by a run that is itself one of the runs its archetype and pinned card name in
+        ``independence.requires_distinct_invocation_from`` (:func:`aew.roles.distinct_from`): an invocation of a named
+        archetype on the same unit, its recorded implementer, or the planner invocation the unit's accepted plan was
+        adopted from. Each dispatch makes a new invocation, so this holds by construction today; the check keeps the
+        declared independence true if an invocation is ever reused."""
+        named = roles.distinct_from(inv["role"], (inv.get("card") or {}).get("content"))
+        if not named:
+            return
+        unit = state["work"].get(inv["work_unit"]) or {}
+        authors = {other: role for other in unit.get("invocations") or []
+                   if (role := (state["invocations"].get(other) or {}).get("role")) in named}
+        if "implementer" in named and unit.get("implementer_invocation"):
+            authors.setdefault(unit["implementer_invocation"], "implementer")
+        author = self._accepted_plan_author(unit) if "planner" in named else {}  # only a planner's run writes a plan
+        if author.get("role") in named and author.get("invocation"):
+            authors.setdefault(author["invocation"], author["role"])
+        if inv_id in authors:
+            raise ValidationFailed(
+                f"{inv_id} is the {authors[inv_id]} of {inv['work_unit']}'s work, and a {inv['role']} run must be a "
+                f"different invocation from its {', '.join(named)}, so it submits nothing here. Cancel it and "
+                f"dispatch a new {inv['role']} for {inv['work_unit']}:\n\n```sh\naew invoke cancel {inv_id} "
+                "--fields - <<'EOF'\nreason: 'not independent of the work it judges'\nEOF\n```",
+                reason="not_distinct_invocation", invocation=inv_id, role=authors[inv_id], named=list(named))
+
+    def _accepted_plan_author(self, unit: dict[str, Any]) -> dict[str, Any]:
+        """The ``author`` of ``unit``'s accepted plan revision, as its plan record states it, or empty."""
+        accepted = (unit.get("plan") or {}).get("accepted")
+        entry = next((e for e in unit.get("plans") or [] if e.get("revision") == accepted), None)
+        if entry is None:
+            return {}
+        return read_record(self.k.aew_root / entry["path"], "plan").meta.get("author") or {}
 
     def submit(self, *, invocation_token: str, kind: str, text: str,
                admitted: dict[str, str] | None = None,
@@ -1179,7 +1266,9 @@ class EvidenceCommands:
             state = s.state
             inv_id, inv, actor = require_invocation(state, invocation_token, f"submit.{kind}",
                                                     archived=self.archive.archived_credential)
-            E.check_submission(inv["role"], kind, submitted, scope=inv.get("scope"))
+            E.check_submission(inv["role"], kind, submitted, scope=inv.get("scope"),
+                               expected=E.pinned_kind(state, inv))
+            self._require_distinct_invocation(state, inv_id, inv)
             # Any report — implementation, review or verification — is written only while the invocation's
             # own workspace/candidate is still live (review M2, re-review M2).
             workspace, ws_id, _ = self.invocations.invocation_workspace(state, inv)
@@ -1220,9 +1309,7 @@ class EvidenceCommands:
                 review.setdefault("specialty", inv.get("specialty"))
                 if (review.get("specialty") or None) != (inv.get("specialty") or None):
                     raise ValidationFailed("review specialty must match the dispatched specialty")
-                for f in review.get("findings", []):
-                    if f.get("severity") in {"blocker", "major"}:
-                        f["required"] = True
+                E.mark_required(review.get("findings", []))
                 if review.get("disposition") == "pass" and any(f.get("required") for f in review.get("findings", [])):
                     raise ValidationFailed("disposition pass is inconsistent with required findings")
                 # Checked here, while the reviewer can still correct it, not only at the Lead's ingest (M3 step 8).
@@ -1250,7 +1337,30 @@ class EvidenceCommands:
                         "and its arguments, in these details, on stdin",
                         reason="plan_revision_changed", arguments=arguments,
                         dispatched_for=inv.get("plan_revision"), accepted=E.plan_binding(unit.get("plan")))
-                meta.update(E.plan_assessment_binding(work_id, unit.get("plan"), submitted))
+                binding = E.plan_assessment_binding(work_id, unit.get("plan"), submitted)
+                pinned = inv.get("assessment_requirements")
+                intake = RequirementIntake(self.k)
+                current = intake.scoped_inputs(state, work_id)
+                if ((pinned or {}).get("digest") != (current or {}).get("digest")
+                        or (current is None and intake.ticket_has_intake(state, work_id))):
+                    raise GateUnsatisfied(f"{work_id}'s requirements changed after {inv_id} was dispatched; "
+                                          "dispatch an assessor for the current trace",
+                                          reason="assessment_requirements_changed", work_id=work_id)
+                if pinned is not None:
+                    ids = sorted(row["id"] for row in pinned["requirements"])
+                    addressed = sorted(row["requirement"] for row in binding["assessment"]["requirement_trace"])
+                    if addressed != ids:
+                        raise ValidationFailed("report exactly one assessment entry for each pinned requirement ID",
+                                               reason="assessment_requirements_incomplete", requirements=ids)
+                    meta["assessment_requirements_sha256"] = pinned["digest"]
+                risk = binding["assessment"].get("risk_class") or {}
+                if self.k.policy("gates").get("require_plan_assessment") and "requires_g3" not in risk:
+                    raise ValidationFailed(
+                        "record the minimum justified risk class, the reason, and whether G3 is required "
+                        "for security or trust boundaries in assessment.risk_class",
+                        reason="assessment_class_missing",
+                    )
+                meta.update(binding)
                 meta["evaluated_snapshot"] = inv["snapshot"]  # the dispatch snapshot: the source it observed
             elif kind in E.EXECUTE_KINDS:
                 meta.update(self.nm.execute_record_binding(state, inv_id, inv, kind, submitted))
@@ -1299,6 +1409,7 @@ class EvidenceCommands:
         if not claims:
             raise ValidationFailed("verification needs at least one claim")
         work_id = inv["work_unit"]
+        requirement_binding = self._verification_requirements(state, inv, claims)
         scanned, coverage_problems = E.scan(self.k.aew_root, work_id)
         records = {e["id"]: e for e in scanned}
         expected_fp = ((inv.get("observation") or {}).get("fingerprint")
@@ -1343,7 +1454,34 @@ class EvidenceCommands:
             changed_files=self._coverage_files(workspace, base, dispatched),
             capabilities=CV.run_capabilities(self.k.aew_root, runs), result=overall,
             complete=not coverage_problems, limits=["check_evidence_incomplete"] if coverage_problems else [])
-        return {"verification": v, "evaluated_snapshot": inv["snapshot"], "result": overall, "coverage": coverage}
+        return {"verification": v, "evaluated_snapshot": inv["snapshot"], "result": overall, "coverage": coverage,
+                **requirement_binding}
+
+    def _verification_requirements(
+        self, state: dict[str, Any], inv: dict[str, Any], claims: list[dict[str, Any]],
+    ) -> dict[str, str]:
+        pinned = inv.get("verification_requirements")
+        identifiers = [identifier for claim in claims for identifier in claim.get("requirements", [])]
+        work_id = inv["work_unit"]
+        intake = RequirementIntake(self.k)
+        if pinned is None:
+            if ((inv.get("scope") or "ticket") == "ticket" and state["work"][work_id]["mutating"]
+                    and intake.ticket_has_intake(state, work_id)):
+                raise GateUnsatisfied(f"{work_id} now requires a verifier dispatched against its requirements trace",
+                                      reason="verification_requirements_changed", work_id=work_id)
+            if identifiers:
+                raise ValidationFailed("requirement IDs need a verifier dispatched against the Ticket's trace")
+            return {}
+        current = intake.scoped_inputs(state, work_id)
+        if pinned["digest"] != (current or {}).get("digest"):
+            raise GateUnsatisfied(f"{work_id}'s requirements changed after verifier dispatch",
+                                  reason="verification_requirements_changed", work_id=work_id)
+        expected = sorted(item["id"] for item in pinned["requirements"])
+        outside_goals = any(claim.get("requirements") for claim in claims if claim["type"] != "goal_backwards")
+        if sorted(identifiers) != expected or outside_goals:
+            raise ValidationFailed("each pinned requirement ID needs exactly one goal-backwards claim",
+                                   reason="verification_requirements_incomplete", requirements=expected)
+        return {"verification_requirements_sha256": pinned["digest"]}
 
     def review_ingest(self, *, token: str, work_id: str, evidence_id: str) -> dict[str, Any]:
         return self._handler(INGEST, work_id)(token=token, work_id=work_id,
@@ -1738,6 +1876,9 @@ class EvidenceCommands:
                 approval.compare("waive", f"{work_id}/{gate}", binding, approval.gate_digest(gc, gate), work_id=work_id)
                 ref = [f"{work_id}/{gate}@record:{binding}"]
                 if gate in gc["obligations"]["non_waivable"]:
+                    if (gate in self.gates.verification_gates(gc)
+                            and RequirementIntake(self.k).ticket_has_intake(ctx.state, work_id)):
+                        raise GateUnsatisfied(f"{gate} needs scoped requirement verification for {work_id}")
                     raise GateUnsatisfied(f"{gate} is inherited as non-waivable")
                 if gate not in policy.get("waivable_gates", []):
                     raise GateUnsatisfied(f"project policy does not allow waiving {gate}")

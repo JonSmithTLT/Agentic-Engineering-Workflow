@@ -100,9 +100,9 @@ def configure(op: Operator, *, steering: bool = False, cause: str | None = None)
         # The real harness calls its provider through the run's relay (Linux), which needs the provider's address, as
         # the lab gives its own provider one (HarnessLab.create): one that resolves nowhere, since nothing calls it.
         # Without it a launch, and so doctor's read of the model list, stops at the relay before the list.
-        # (After containment.writable, which sets the containment block this adds to.)
-        fixtures["containment.network.upstreams"] = lambda doc: doc["containment"].update(
-            network={"upstreams": {"vuatprov": "https://vuatprov.invalid/v1"}})
+        # (After the world's containment.network.upstreams, whose map this adds to.)
+        fixtures["containment.network.upstreams.vuatprov"] = lambda doc: doc["containment"]["network"][
+            "upstreams"].update(vuatprov="https://vuatprov.invalid/v1")
     fixtures["checks.unit.caches"] = lambda doc: doc["checks"]["unit"].update(
         caches=["__pycache__/", "*.pyc", ".pytest_cache/"])
     res = op.first_configuration(["--check-command", check_line(command), *model], fixtures, known)
@@ -749,9 +749,9 @@ V3_CASES: dict[str, dict[str, Any]] = {
                                  "accepted": r"(?m)^model-refs\s+PASS\s+the harness is given [^\n]*"
                                              r"(?<![\w/-])vuatprov/vuat-model\b"},  # never a doubled one
 }
-# The case readiness cannot name yet, and the row that holds it: the stale seat is G3-C's (vertical-uat.md §3; the
-# designer's position of 2026-11-02). It stays red, and says so.
-V3_HELD = {"stale-lead-session": "G3-C"}
+# The row each case's diagnosis is owed to, which a red case names: the stale seat is doctor's seat row, register
+# E384 (vertical-uat.md §3; V-01 burn-down C14), where G3-C, which merged, held it before.
+V3_HELD = {"stale-lead-session": "E384"}
 V3_MODELS = [{"id": "vuat-model", "modelID": "vuat-model", "providerID": "vuatprov", "name": "VUAT", "enabled": True,
               "variants": []}]
 

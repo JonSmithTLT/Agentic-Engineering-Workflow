@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 from aew import process_kind
 from aew.engine import approval, faults, outbox
+from aew.engine import hierarchy as H
 from aew.engine.authority import ROLE_OPERATIONS, require_invocation, require_lead, rotate_invocation_token
 from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import blocker_from, checked
@@ -48,16 +49,16 @@ from aew.errors import (
     TurnEndNeedsMessaging,
     UsageError,
 )
-from aew.harness import containment, procs, runlog, wake_queue
+from aew.harness import containment, procs, registry, runlog, wake_queue
 from aew.harness import contract as K
 from aew.harness import delivery as L
 from aew.harness import progress as P
 from aew.harness.base import LAUNCH_REFUSALS, RELAY_FAMILY_SHOWN
-from aew.harness.bridge import MAP_OPERATIONS
+from aew.harness.bridge import MAP_OPERATIONS, MAP_SEMANTIC_OPERATIONS
 from aew.knowledge import context as ctxmod
 from aew.knowledge import evidence as E
 from aew.policy import execution as X
-from aew.roles import archetype
+from aew.roles import archetype, granted_capabilities
 from aew.skills import plan as skills_plan
 from aew.snapshot.fingerprint import changed_paths
 from aew.util import IS_WINDOWS, sha256_text, utc_now
@@ -356,13 +357,14 @@ class Harness:
         return {"text": text, "sha256": sha256_text(text), "path": self.packs.pack_rel(inv_id)}
 
     def expected_kinds(self, state: dict[str, Any], inv: dict[str, Any]) -> list[str]:
-        unit = state["work"][inv["work_unit"]]
-        pinned = (unit.get("execution") or {}).get("expected_kind")
-        if inv["role"] in E.EXECUTE_KIND and pinned:
+        pinned = E.pinned_kind(state, inv)
+        if pinned:
             return [pinned]
         return sorted(E.kinds_for(inv["role"], inv.get("scope")))  # a plan assessor's run expects its assessment
 
-    def operations_of(self, inv: dict[str, Any]) -> list[str]:
+    def operations_of(self, inv: dict[str, Any], *, expected: str | None = None) -> list[str]:
+        """The engine operations a run of ``inv`` is offered; ``expected``: the kind its attempt was pinned to, for a
+        non-mutating executor (``evidence.pinned_kind``), so it is offered that kind's submission alone (E168)."""
         ops = set(ROLE_OPERATIONS.get(inv["role"], frozenset()))
         if inv.get("allowed_operations") is not None:
             ops &= set(inv["allowed_operations"])
@@ -372,7 +374,9 @@ class Harness:
         # The map reads ride context.read (register F15.8): a role that reads context, in a run launched with them on
         if runs and "context.read" in ops and K.run_maps_reads(runs[-1]) == X.MAPS_READS_STRUCTURAL:
             ops |= set(MAP_OPERATIONS)
-        return sorted(E.submit_operations(ops, inv["role"], inv.get("scope")))  # only what it may submit (#581 F1)
+            if X.maps_symbols(runs[-1]):
+                ops |= set(MAP_SEMANTIC_OPERATIONS)
+        return sorted(E.submit_operations(ops, inv["role"], inv.get("scope"), expected))  # what it may submit (#581 F1)
 
     def map_read_basis(self, *, invocation_token: str) -> dict[str, Any]:
         """What a worker's map read answers at (register F15.8): its invocation's workspace and base commit
@@ -391,6 +395,7 @@ class Harness:
         except Exception:  # noqa: BLE001 - a record that cannot be read: the answer says its scope is unknown (m9)
             scope = None
         return {"workspace": str(workspace), "base": base, "scope_paths": scope,
+                "symbols": bool(inv.get("runs") and X.maps_symbols(inv["runs"][-1])),
                 "recipient": {"kind": "worker", "invocation": inv_id, "role": inv["role"],
                               "work_unit": inv["work_unit"]}}
 
@@ -443,9 +448,7 @@ class Harness:
                                         message_thread_lines=thread_lines)
         card = inv.get("card")
         content = (card or {}).get("content") or {}
-        capabilities = set(archetype(inv["role"]).get("capabilities") or [])
-        capabilities |= set(content.get("required_capabilities") or [])
-        capabilities |= set(content.get("optional_capabilities") or [])
+        capabilities = set(granted_capabilities(archetype(inv["role"]), content))
         policy, _ = self.k.execution_policy()
         # For the run's progress digest (steering design §2): the Ticket's scope paths, so it can tell a write outside
         # them (`out_of_scope`), and the workspace's base, so it can read what is changed now. None when unreadable:
@@ -460,7 +463,8 @@ class Harness:
             scope=inv.get("scope") or "ticket",
             card={k: card[k] for k in ("id", "version", "sha256")} if card else None,
             execution_profile=inv["execution_profile"], workspace=str(workspace),
-            expected_kinds=self.expected_kinds(state, inv), operations=self.operations_of(inv),
+            expected_kinds=self.expected_kinds(state, inv),
+            operations=self.operations_of(inv, expected=E.pinned_kind(state, inv)),
             pack_path=str(self.k.aew_root / pack["path"]), pack_sha256=pack["sha256"], pack_text=pack["text"],
             continuation=continuation, run_dir=str(runlog.run_dir(self.k.aew_root, run)),
             coordination_text=tuple(message["text"] for message in carried or []),
@@ -477,6 +481,7 @@ class Harness:
                    "provider_env": list((policy or {}).get("provider_env") or []),
                    **({"coordination": {"messaging": X.MESSAGING_ENABLED}} if messaging else {}),
                    K.SCOPE_PATHS: scope_paths, K.WORKSPACE_BASE: base,
+                   **({K.CONSULT: True} if H.is_consult(state["work"][inv["work_unit"]]) else {}),
                    **(self.k.check_cache_inputs() if base else {})})
 
     def run_authority_problem(self, state: dict[str, Any], inv_id: str, run: str, token_id: str) -> str | None:
@@ -504,7 +509,8 @@ class Harness:
         run = next((r["run"] for r in reversed(inv.get("runs") or []) if r["token_id"] == inv["token_id"]), None)
         return {"invocation": inv_id, "run": run, "role": inv["role"], "role_card": self.invocations.card_ref(inv),
                 "work_unit": inv["work_unit"], "scope": inv.get("scope"), "workspace": inv.get("workspace"),
-                "expected_kinds": self.expected_kinds(state, inv), "operations": self.operations_of(inv),
+                "expected_kinds": self.expected_kinds(state, inv),
+                "operations": self.operations_of(inv, expected=E.pinned_kind(state, inv)),
                 "execution_profile": inv.get("execution_profile")}
 
     def run_evidence(self, work_unit: str, run: str,
@@ -921,15 +927,19 @@ class Harness:
 
     def harness_config(self, harness: str, *, invocation: str | None = None, lead: bool = False,
                        lead_projection: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-        """The exact projection a harness receives, for inspection (read-only; prints no secret). The Lead's projection
-        describes the whole Engine (``aew opencode``), so the facade supplies it as ``lead_projection``."""
-        if harness != "opencode":
-            raise UsageError(f"no projection for harness {harness!r}; known: opencode")
-        from aew.harness.opencode import capabilities, projection
-
+        """The exact projection a harness receives, for inspection (read-only; prints no secret): an invocation's
+        next run's, from the adapter of the harness it is pinned to (``HarnessAdapter.describe_projection``), which
+        must be the harness named. The Lead's projection describes the whole Engine
+        (``aew opencode``), so the facade supplies it as ``lead_projection``."""
+        known = sorted(registry.specs())
+        if harness not in known:
+            raise UsageError(f"no projection for harness {harness!r}; known: {', '.join(known)}")
         if lead == bool(invocation):
             raise UsageError("name an invocation, or pass --lead")
         if lead:
+            on = registry.LEAD_HARNESS
+            if harness != on:
+                raise UsageError(f"no Lead projection for harness {harness!r}: the Lead runs on {on}")
             return {"harness": harness, "target": "lead", **lead_projection()}
         state = self.k.store.current()
         inv = state["invocations"].get(invocation or "")
@@ -937,23 +947,16 @@ class Harness:
             raise NotFound(f"no invocation {invocation}")
         if not inv.get("execution_profile"):
             raise IllegalTransition(f"{invocation} has no execution profile, so it has no harness projection")
+        pinned = inv["execution_profile"].get("harness")
+        if harness != pinned:
+            raise UsageError(f"{invocation} runs on harness {pinned!r}, not {harness!r}: "
+                             f"`aew harness config {pinned} {invocation}` prints the projection it receives",
+                             reason="other_harness", harness=pinned)
         runs = inv.get("runs") or []
         contract = self.harness_contract(state, invocation or "", K.run_id(invocation or "", len(runs) + 1))
         state_dir = os.path.realpath(runlog.run_dir(self.k.aew_root, contract.run) / "harness")
-        config = projection.invocation_config(contract, private_dirs=projection.private_output_dirs(
-            state_dir, os.sep, scratch=os.path.realpath(contract.scratch)),
-            skills_dir=projection.skills_at(state_dir, os.sep))
-        directory = os.path.realpath(contract.workspace)
-        return {"harness": harness, "target": invocation, "for_run": contract.run, "config": config,
-                "session": projection.session_body(contract, directory, config["permissions"]),
-                "skills": projection.skills(contract),
-                "prompt": {"bytes": len(contract.prompt.encode("utf-8")), "pack_sha256": contract.pack_sha256},
-                "server_env": {"provider_variables": contract.extra.get("provider_env") or [],
-                               "private": ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-                                           "OPENCODE_CONFIG_CONTENT", *capabilities.FIXED_SWITCHES,
-                                           "OPENCODE_PASSWORD (random, per run)"]},
-                "agent_env": ["operating-system basics", "PATH (aew first)", "PYTHONUTF8", "AEW_INVOCATION", "AEW_RUN",
-                              "AEW_WORK_UNIT", "AEW_AGENT_ENDPOINT", "AEW_AGENT_KEY"]}
+        described = registry.load(harness).describe_projection(contract, state_dir)
+        return {"harness": harness, "target": invocation, "for_run": contract.run, **described}
 
     def harness_resume(self, state: dict[str, Any]) -> list[dict[str, Any]]:
         """The latest harness run of every active invocation that has runs (ADR-0009; empty without runs).
@@ -1032,6 +1035,8 @@ class Harness:
         unit = state["work"].get(wid) or {}
         if inv.get("scope") == E.ASSESSMENT_SCOPE:
             return self._after_assessment(state, inv, produced, inv_id)
+        if H.is_consult(unit):  # the Lead's consult (A-58 CL-R03): the read takes it in and completes it
+            return f"read its answer with `consult_show` (work_id {wid}): the read takes it in and completes {wid}"
         if inv["role"] == "implementer":
             blocked = self.implementation_blocker(state, wid)
             if blocked:

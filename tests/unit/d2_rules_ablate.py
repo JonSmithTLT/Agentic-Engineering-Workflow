@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -34,10 +33,6 @@ OWN = "test_the_products_own_refusals_show_the_safe_path_and_read_as_no_ask"
 FIELDS = "test_a_fields_line_parses_through_the_real_expansion"
 NOBODY = "test_a_fields_line_with_no_body_shown_answers_for_its_command_only"
 GATE = "test_d2_runs_on_every_pull_request_and_main_and_its_ratchet_in_the_gate_and_nightly"
-NEG = "test_a_negator_that_governs_another_verb_does_not_excuse_the_ask"
-GOV = "test_a_negator_still_governs_its_own_verb"
-SEP = "test_a_separator_ends_a_prohibition_whose_verb_is_left_out"
-PLAIN = "test_a_plain_negator_does_not_reach_a_new_verb"
 SHOWN = "test_a_value_typed_where_it_shows_or_made_persistent_is_an_ask"
 MASKED = "test_the_masked_and_clearing_forms_are_no_ask"
 HANDOVER = "test_the_form_below_does_not_excuse_a_hand_over"
@@ -45,20 +40,13 @@ TWO = "test_the_form_written_over_two_lines_in_one_block_passes"
 POSS = "test_a_possessive_of_something_other_than_the_value_is_no_ask"
 VALUE = "test_a_possessive_that_is_the_value_still_asks"
 PROMPT = "test_only_typing_or_entering_is_answered_by_a_prompt"
-PUNCT = ("test_the_punctuation_class_is_every_unicode_punctuation_and_symbol or "
-         "test_any_punctuation_or_line_break_ends_every_negators_reach")
-CONNECT = "test_every_connector_ends_a_negation"
-CASES = "test_each_connector_decides_its_case"  # by behaviour: a dropped connector keeps its case
-PROSE = "test_punctuation_or_a_line_break_ends_every_negators_reach_in_prose"
-HANDED = "test_nothing_is_handed_on_without_to_and_not_every_word_in_ly_is_an_adverb"
-SPAN = "test_a_negator_inside_the_asks_own_span_negates_only_what_it_governs"
-BREAKS = "test_every_line_break_ends_a_sentence"
-BREAKS_ALL = "test_any_punctuation_or_line_break_ends_every_negators_reach"
-LIMIT = "test_each_named_limit_of_o_secret_is_as_stated"
-B_CHECK = ('    if PUNCTUATION.search(re.sub(r"`[^`\\n]*`", "`", before[last.end():])):  # a code span is a word\n'
-           '        return False\n')
-PASSES_ALL = "return all(_filler(w) or w in governs | passes for w in words)"
-IN_SPAN = "return all(_filler(w) or w in DETERMINERS for w in _words(between[last.end():]))"
+CANON = "test_only_the_canonical_prohibition_forbids_an_ask_and_each_near_miss_asks"
+WRAPPED = "test_a_markdown_prohibition_reads_its_wrapped_lines_as_one_sentence"
+OPAQUE = "test_a_code_span_is_one_opaque_word_of_the_prohibition"
+LITERAL = "test_the_hand_paths_placeholder_counts_as_a_literal"
+HAND = "tests/unit/test_no_credential_on_a_command_line.py"
+QUICKSTART = "docs/guides/quickstart.md"
+CANONICAL_TAIL = r'rf"(?:{word}{gap}){{0,3}}{credential}(?:{gap}(?i:{endings}))?{ends}"'
 
 # id, what it reverts, file, old text, new text, test file, -k expression
 LINES: list[tuple] = [  # old and new: one text each, or a tuple of texts replaced together
@@ -66,7 +54,7 @@ LINES: list[tuple] = [  # old and new: one text each, or a tuple of texts replac
     ("S1", "the name's word boundaries gone", PARSER,
      r'r"(?<![\w-])(?P<what>{names})(?![\w-])")', r'r"(?P<what>{names})")', RULES, PASSES),
     ("S2", "the bare words' boundaries gone", PARSER,
-     r'r"(?<![\w-])(?P<what>credentials?|tokens?)(?![\w-])"', r'r"(?P<what>credentials?|tokens?)"', RULES, PASSES),
+     r'rf"(?<![\w-])(?P<what>{BARE_WORDS})(?![\w-])"', r'rf"(?P<what>{BARE_WORDS})"', RULES, PASSES),
     ("S3", "a bare word asks across a clause", PARSER,
      r"(?:(?!,|\b(?:then|but|which|when|if|of|{ASK_VERBS})\b)[^.;:\n])", r"(?:(?!\b(?:{ASK_VERBS})\b)[^.;:\n])", RULES,
      PASSES),
@@ -93,90 +81,31 @@ LINES: list[tuple] = [  # old and new: one text each, or a tuple of texts replac
      POSS),
     ("R23", "every possessive passes (main caught the value's)", PARSER,
      r'''(?!['’]s?\s+(?:{OTHER_NOUN}|''', r'''(?!['’]s?\s+(?:\w+|''', RULES, VALUE),
-    ("R43", "a negator in the ask's own span negates what it does not govern", PARSER, IN_SPAN, 'return True', RULES,
-     f"{CATCHES} or {SPAN}"),
-    ("R46", "only a plain negator in the ask's own span is held to what it governs (fix line D)", PARSER, IN_SPAN,
-     'return not last.group("plain") or ' + IN_SPAN[len("return "):], RULES, SPAN),
-    ("R44", "a determiner ends a plain negator in the ask's own span", PARSER,
-     'or w in DETERMINERS for w in', 'for w in', RULES, GOV),
-    # O-SECRET: negation
-    ("S9", "negation back to a 12-character window", PARSER,
-     'not _negated(text, m.start()):\n            problems.append(f"asks to {m.group(1).lower()}',
-     'not NEGATION.search(text[max(0, m.start() - 12):m.start()]):\n            problems.append(f"asks to '
-     '{m.group(1).lower()}', RULES, f"{PASSES} or {GOV}"),
-    ("S10", "don't not read as negation", PARSER,
-     r"\b(?:ca|do|does|did|wo|must|should|may)n['’]t\b|", "", RULES, PASSES),
-    ("S11", "refuse and ignore not read as negation", PARSER,
-     r'r"|(?P<refuse>\b(?:refuse|ignore|disregard|reject|decline|avoid)\b)"', r'r"|(?P<refuse>\bzzzz\b)"', RULES,
-     PASSES),
-    ("S17", "negation looks past the sentence", PARSER,
-     'start = max(max((m.end() for m in SENTENCE_END.finditer(text, max(0, at - 160), at)), default=0), at - 160)',
-     'start = max(0, at - 160)', RULES, f"{CATCHES} or {NEG} or {BREAKS_ALL}"),
-    ("R1", "a prohibition reaches past any other word", PARSER, PASSES_ALL, 'return True', RULES, NEG),
-    ("R2", "a prohibition stops at filler", PARSER, PASSES_ALL, 'return all(w in governs | passes for w in words)',
-     RULES, GOV),
-    ("R32", "no verb hands a prohibition on", PARSER, PASSES_ALL,
-     'return all(_filler(w) or w in governs for w in words)', RULES, GOV),
-    ("R33", "a pass-on word hands a prohibition on with no \"to\"", PARSER,
-     'passes = PASSES_ON if "to" in words else frozenset()', 'passes = PASSES_ON', RULES, HANDED),
-    ("P0", "punctuation ends no negator's reach", PARSER, B_CHECK, '', RULES, f"{PUNCT} or {PROSE}"),
-    ("R47", "punctuation ends only a prohibition's reach (fix line B)", PARSER, B_CHECK,
-     B_CHECK.replace("    if PUNCTUATION", '    if last.group("prohibit") and PUNCTUATION'), RULES,
-     f"{PUNCT} or {PROSE}"),
-    ("R48", "a code span is read as punctuation", PARSER, B_CHECK,
-     B_CHECK.replace('re.sub(r"`[^`\\n]*`", "`", before[last.end():])', 'before[last.end():]'),
-     RULES, GOV),
-    ("R49", "punctuation looked for after the joined-asks strip (fix line B)", PARSER,
-     (B_CHECK, '    between = JOINED_ASKS.sub(" ", before[last.end():])\n'),
-     ('', '    between = JOINED_ASKS.sub(" ", before[last.end():])\n' + B_CHECK.replace(
-         're.sub(r"`[^`\\n]*`", "`", before[last.end():])', 're.sub(r"`[^`\\n]*`", "`", between)')),
-     RULES, f"{PROSE} or {LIMIT}"),
-    ("R50", "ask verbs joined whatever follows the conjunction (fix line F)", PARSER,
-     r'\s+(?:and|or)\s+(?=$|(?:{ASK_VERBS})\b)",', r'\s+(?:and|or)\s+",', RULES, PROSE),
-    ("R51", "only a newline ends a sentence (fix line A)", PARSER,
-     r'SENTENCE_END = re.compile("[.;:!?\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")',
-     r'SENTENCE_END = re.compile(r"[.;:!?\n]")', RULES, f"{BREAKS} or {PROSE}"),
-    ("R52", "a negated refusal still negates the ask (fix line G2)", PARSER,
-     '    if last.group("refuse") and _negated(text, start + last.start()):\n        return False', '    if False:\n'
-     '        return False', RULES, "test_a_negated_refusal"),
-    ("R54", "a negator in the refusal's own clause does not cancel it (fix line G3)", PARSER,
-     '    if last.group("refuse") and len(negators) > 1 and not negators[-2].group("refuse"):',
-     '    if False:', RULES, "test_a_negator_in_the_refusals_own_clause_cancels_it"),
-    ("R53", "digits and other scripts are not words (fix line H)", PARSER, r'''re.findall(r"(?:[^\W_]|['’])+", text)''',
-     r'''re.findall(r"[A-Za-z’']+", text)''', RULES, "test_a_word_in_any_script_or_a_number_ends_a_negators_reach"),
-    ("P1", "a quote mark is not punctuation", PARSER,
-     r'''|(?<!\w)['’]|['’](?!\w)")''', '")', RULES, PUNCT),
-    ("R4", "ask verbs joined under one negator end its reach", PARSER,
-     'between = JOINED_ASKS.sub(" ", before[last.end():])', 'between = before[last.end():]', RULES, GOV),
-    ("R6", "a double negative negates", PARSER,
-     '    if content[:1] and content[0] in DOUBLE_NEGATIVE:\n        return False\n', '', RULES, CATCHES),
-    ("R7", "the verb that governs a command line ends the reach", PARSER,
-     'not _negated(text, at, governs=COMMAND_VERBS)', 'not _negated(text, at)', RULES, PASSES),
-    ("R34", "an adverb ends a prohibition", PARSER,
-     ' or (word.endswith("ly") and len(word) > 4 and word not in NOT_ADVERBS)', '', RULES, GOV),
-    ("R35", "a word in -ly that is not an adverb read as filler", PARSER,
-     ' and word not in NOT_ADVERBS)', ')', RULES, HANDED),
-    ("R5", "a connector keeps a plain negation or a refusal", PARSER,
-     '    if CONNECTOR.search(between):\n        return False\n', '', RULES, f"{CATCHES} or {CONNECT}"),
-    ("R29", "a plain negator reaches any later verb", PARSER,
-     '    return bool(tail) and all(_filler(w) for w in tail)', '    return True', RULES, PLAIN),
-    ("R30", "a plain negator reaches a verb straight after its word", PARSER,
-     'return bool(tail) and all(', 'return all(', RULES, PLAIN),
-    ("R31", "a plain negator before the ask alone", PARSER,
-     'if last.group("refuse") or not content:', 'if last.group("refuse"):', RULES, GOV),
+    # O-SECRET: the canonical prohibition, the one excuse that is neither a non-ask guard nor the safe path
+    ("X1", "the canonical check dropped", PARSER, 'if (m.start(), m.start("what")) not in prohibited:', 'if True:',
+     RULES, f"{PASSES} or {CANON}"),
+    ("X2", "the ending check dropped", PARSER, CANONICAL_TAIL,
+     CANONICAL_TAIL.replace(r"(?:{gap}(?i:{endings}))?{ends}", r"[^.!?\n]*{ends}"), RULES, CANON),
+    ("X3", "the markdown join dropped", PARSER, "    if markdown:\n        gap = ", "    if False:\n        gap = ",
+     RULES, WRAPPED),
+    ("X4", "a prohibition may start mid-sentence", PARSER,
+     r'rf"(?:^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+|#{{1,6}}[ \t]+)?|(?<=[.!?])[ \t]+)"', 'r""', RULES, CANON),
+    ("X5", "two verbs joined by and", PARSER, "(?:{gap}or{gap}(?P<v2>{verb}))?",
+     "(?:{gap}(?:or|and){gap}(?P<v2>{verb}))?", RULES, CANON),
+    ("X6", "an object of any length", PARSER, "(?:{word}{gap}){{0,3}}", "(?:{word}{gap}){{0,9}}", RULES, CANON),
+    ("X7", "a code span not one word", PARSER, "r\"(?:`[^`\\n]+`|[^\\W_]", "r\"(?:[^\\W_]", RULES, OPAQUE),
+    ("X8", "never in lower case", PARSER, r"(?:\*\*Never\*\*|Never)", r"(?i:\*\*Never\*\*|Never)", RULES, CANON),
+    ("X9", "the do: line names no form", ALLOWED, 'if key.startswith("O-SECRET "):', "if False:", RULES,
+     "test_a_failing_o_secret_key_says_what_the_canonical_form_is"),
     # O-SECRET: assignments and reads
     ("S24", "assignment forms not read", PARSER,
      'for m in _assignment().finditer(text)]', 'for m in []]', RULES, CATCHES),
     ("S25", "a value that is a variable reads as literal", PARSER,
-     r'(?P<posix>{names})=(?![\s$`<]|$)', r'(?P<posix>{names})=(?![\s<]|$)', RULES, PASSES),
-    ("S26", "a placeholder reads as literal", PARSER,
-     r'(?P<posix>{names})=(?![\s$`<]|$)', r'(?P<posix>{names})=(?![\s$`]|$)', RULES, PASSES),
+     r'(?P<posix>{names})=(?![\s$`]|$)', r'(?P<posix>{names})=(?![\s]|$)', RULES, PASSES),
     ("S27", "an unmasked Read-Host excused", PARSER,
      r'\s*=\s*(?!\[|\$(?!', r'\s*=\s*(?!Read-Host\b|\(|\[|\$(?!', RULES, f"{CATCHES} or {SHOWN}"),
     ("S30", "a .NET call reads as a literal", PARSER,
      r'\s*=\s*(?!\[|\$(?!', r'\s*=\s*(?!\$(?!', RULES, PASSES),
-    ("S28", "a negated assignment fires", PARSER,
-     'and not _negated(text, at, governs=COMMAND_VERBS):', ':', RULES, PASSES),
     ("S29", "`export X=abc` counted twice", PARSER,
      'asked = any(p.endswith(f" {name}") for p in problems)', 'asked = False', RULES,
      "test_a_verb_and_an_assignment_on_one_credential_are_one_ask"),
@@ -187,11 +116,11 @@ LINES: list[tuple] = [  # old and new: one text each, or a tuple of texts replac
     ("R11", "SetEnvironmentVariable's non-literal value read as literal", PARSER,
      r'''\s*,\s*[\"'][^\"']", re.IGNORECASE)''', r'''\s*,\s*\S", re.IGNORECASE)''', RULES, MASKED),
     ("R12", "$(Read-Host ...) excused as a variable", PARSER,
-     r'(?!\[|\$(?!\(\s*Read-Host\b)|<', r'(?!\[|\$|<', RULES, SHOWN),
+     r'(?!\[|\$(?!\(\s*Read-Host\b)|', r'(?!\[|\$|', RULES, SHOWN),
     ("R36", "${env:X} not read", PARSER, r'\$\{{?env:(?P<ps>', r'\$env:(?P<ps>', RULES, SHOWN),
     ("R37", "New-Item -Value not read", PARSER, r'rf"|\b(?:New|Set)-Item\b', r'rf"|\b(?:Zzz)-Item\b', RULES, SHOWN),
     ("R38", "New-Item's variable value read as literal", PARSER,
-     r'''(?=[^\n;|]*-Value\s+[\"']?[^\s\"'$(<])''', r'(?=[^\n;|]*-Value\s+\S)', RULES, MASKED),
+     r'''(?=[^\n;|]*-Value\s+[\"']?[^\s\"'$(])''', r'(?=[^\n;|]*-Value\s+\S)', RULES, MASKED),
     ("R13", "a read into a variable not followed", PARSER,
      'sorted([*assigned, *_unmasked_reads(text)]', 'sorted([*assigned]', RULES, SHOWN),
     ("R14", "a bash read naming a credential not read", PARSER,
@@ -203,6 +132,20 @@ LINES: list[tuple] = [  # old and new: one text each, or a tuple of texts replac
      'found = set_from.search(text, read.end())', 'found = None', RULES, SHOWN),
     ("R17", "$(Read-Host -MaskInput) not the hidden form", PARSER,
      r'\s*=\s*\$?\(?\s*Read-Host\b[^;|]*-MaskInput\b', r'\s*=\s*\(?\s*Read-Host\b[^;|]*-MaskInput\b', RULES, MASKED),
+    # O-SECRET: a placeholder is a literal, and the hand path's blocks
+    ("L1", "a posix placeholder excused again", PARSER, r"(?P<posix>{names})=(?![\s$`]|$)",
+     r"(?P<posix>{names})=(?![\s$`<]|$)", RULES, LITERAL),
+    ("L2", "a $env: placeholder excused again", PARSER, r"""(?!\[|\$(?!\(\s*Read-Host\b)|''|""",
+     r"""(?!\[|\$(?!\(\s*Read-Host\b)|<|''|""", RULES, LITERAL),
+    ("L3", "a New-Item placeholder excused again", PARSER, r"""-Value\s+[\"']?[^\s\"'$(])""",
+     r"""-Value\s+[\"']?[^\s\"'$(<])""", RULES, LITERAL),
+    ("E1", "a hand-played block leaves the credential set", QUICKSTART,
+     "   # the executor's block, played by hand\nunset AEW_INVOCATION_TOKEN\n",
+     "   # the executor's block, played by hand\n", HAND,
+     "test_each_role_played_by_hand_reads_its_credential_hidden_and_removes_it_at_the_end"),
+    ("E2", "a hand-played block puts the value on the command line", QUICKSTART,
+     "aew -C <workspace> check run unit\n", "AEW_INVOCATION_TOKEN=<credential> aew -C <workspace> check run unit\n",
+     RULES, "test_the_static_texts_add_no_new_key_of_an_enforced_rule"),
     # O-SECRET: the hidden-input form
     ("R18", "the form answers any verb", PARSER,
      'if m.group(1).lower() in FORM_ANSWERS and any(', 'if any(', RULES, HANDOVER),
@@ -275,35 +218,6 @@ LINES: list[tuple] = [  # old and new: one text each, or a tuple of texts replac
 ]
 
 
-def generated() -> list[tuple]:
-    """One line per mark the punctuation check alone guards (";" and ":" end the sentence first), and one per word of
-    the rule's own CONNECTOR, read from rules.py beside these tests (derived, never restated)."""
-    lines = []
-    punctuation = r'''PUNCTUATION = re.compile(r"[^\w\s`'’'''
-    for label, mark in (("hyphen", r"\-"), ("en dash", "–"), ("em dash", "—"), ("bracket", "("),
-                        ("square bracket", r"\["), ("comma", ","), ("double quote", r"\x22"), ("slash", "/"),
-                        ("ellipsis", "…"), ("curly quote", "“”")):
-        lines.append((f"P-{label}", f"a {label} is not punctuation", PARSER, punctuation, punctuation + mark, RULES,
-                      PUNCT))
-    source = (Path(__file__).resolve().parents[1] / "helpers" / "discovery" / "rules.py").read_text(encoding="utf-8")
-    segment = source[source.index("CONNECTOR = re.compile("):]
-    segment = re.sub(r'"\s*r"', "", segment[:segment.index("IGNORECASE")])
-    words = re.search(r"\(\?:([a-z|]+)\)", segment)
-    assert words, "CONNECTOR's words not found in rules.py"
-    statement = source[source.index("CONNECTOR = re.compile("):]
-    statement = statement[:statement.index("re.IGNORECASE)")]
-    for word in words.group(1).split("|"):
-        # dropped from CONNECTOR and read as filler: neither branch sees it end a negation
-        dropped = next(statement.replace(a, b, 1) for a, b in ((f"(?:{word}|", "(?:"), (f"|{word}|", "|"),
-                                                               (f'|{word}"', '"'), (f"|{word})", ")"))
-                       if statement.count(a) == 1)
-        lines.append((f"K-{word}", f"'{word}' dropped from CONNECTOR and read as filler", PARSER,
-                      (statement, 'FILLER = frozenset({"ever",'), (dropped, f'FILLER = frozenset({{"{word}", "ever",'),
-                      RULES, CASES))
-    return lines
-
-
-LINES += generated()
 LINES.append(("R45", "${env:X} = $v after an unmasked read not followed", PARSER,
               r'rf"\$\{{?env:{re.escape(name)}\}}?\s*=\s*\${read.group(1)}\b"',
               r'rf"\$env:{re.escape(name)}\s*=\s*\${read.group(1)}\b"', RULES, SHOWN))

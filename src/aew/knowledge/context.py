@@ -8,8 +8,9 @@ created.
 
 A pack says nothing about the credential: neither its value nor how `aew` gets one. The pack is pinned at dispatch and
 a dispatch without ``--launch`` can be launched later, so one text serves both ways a role runs. The fact belongs to
-the text that knows the mode: a harness run's preamble (``aew.harness.contract.preamble``), or for a process with no
-run and no credential, the refusal of its first `aew` command (``aew.cli.work_commands.NO_INVOCATION_AUTHORITY``).
+the text that knows the mode: a harness run's rules (``aew.harness.contract.run_rules``, in its system text or, for a
+harness with none, its first message), or for a process with no run and no credential, the refusal of its first `aew`
+command (``aew.cli.work_commands.NO_INVOCATION_AUTHORITY``).
 
 Independence (WC §10.1): the reviewer pack excludes implementer reasoning. Only
 the structured facts of the implementation report (files changed, checks run,
@@ -27,9 +28,9 @@ from typing import Any
 from aew.capability.records import CARD_CAPABILITIES
 from aew.harness.bridge import OPERATIONS as BRIDGE_OPERATIONS
 from aew.knowledge import evidence as E
-from aew.roles import AUTHORITY_SENSITIVE_CAPABILITIES, SLOT_ARCHETYPES
+from aew.roles import AUTHORITY_SENSITIVE_CAPABILITIES, SLOT_ARCHETYPES, granted_capabilities
 from aew.schemas import schema
-from aew.util import dump_yaml
+from aew.util import code_fence, dump_yaml
 
 # Each report's format, copied as it stands by the model that reads it: a value here is one the engine accepts, and the
 # other values a field may take are listed beside it (`_allowed_values`), since a YAML comment would become part of the
@@ -107,7 +108,7 @@ OUTPUT_TEMPLATES = {
     }),
 }
 
-# A report format chosen by the dispatched scope rather than the role (E160 slice 2): a reviewer dispatched to assess
+# A report format chosen by the dispatched scope rather than the role: a reviewer dispatched to assess
 # the accepted plan writes a plan assessment, never a review (``evidence.kinds_for``). No ``result``: the engine derives
 # it from the findings, as a review's.
 SCOPE_TEMPLATES = {
@@ -115,6 +116,8 @@ SCOPE_TEMPLATES = {
         "claim": "<one line: what the assessment found>",
         "producer": {"model": "<model>"},
         "assessment": {
+            "risk_class": {"minimum": 1, "reason": "<minimum justified class and the concrete reasons for it>",
+                           "requires_g3": False},
             "requirement_trace": [
                 {"requirement": "<a requirement or acceptance criterion, by its id where it has one>",
                  "status": "covered", "plan_reference": "<where in the plan it is met>"},
@@ -132,17 +135,54 @@ SCOPE_TEMPLATES = {
 }
 
 
+# A report format chosen by the kind an attempt was pinned to: a branch reviewer, an investigator card,
+# writes a ref review. ``result`` says the review was done; the engine derives its verdict from the findings.
+KIND_TEMPLATES = {
+    E.REF_REVIEW: (E.REF_REVIEW, {
+        "claim": "<one line: what the review found>",
+        "result": "pass",
+        "producer": {"model": "<model>", "harness": "<harness>"},
+        E.REF_REVIEW: {
+            "summary": "<what the reviewed change does, and your overall judgment of it>",
+            "findings": [{"id": "F1", "severity": "minor", "summary": "<finding>",
+                          "location": "<path:line in the pinned commit>", "required": False}],
+            "requirement_trace": [
+                {"requirement": "<a requirement or acceptance criterion, by its id where it has one>",
+                 "status": "covered"},
+                {"requirement": "<one the change meets in part or not at all>", "status": "partial",
+                 "finding": "F1"},
+            ],
+            "checked": ["<what you checked, and how>"],
+            "not_checked": ["<what you did not check, and why>"],
+        },
+    }),
+}
+
+
 # The pack's title: the heading its text starts with, which a run's own text names when it says what the first message
 # holds (``aew.harness.opencode.projection.system_text``).
 CONTRACT_HEADING = "# AEW launch contract"
 # The command a pack prints for an engine operation, wherever it names one, as printed: in its backticks, so the
 # printed-command finder reads it here (the write-back's is built from the kind).
-OPERATION_COMMANDS = {"check.run": "`aew check run <check-id>`"}
+OPERATION_COMMANDS = {"check.run": "`aew check run <check-id>`",
+                      # a local read, never a bridge request: a run reads its own pinned pack (``context_show``)
+                      "context.read": "`aew context show <invocation> --section <heading>`"}
+# The bytes a harness run is sent whatever its data (pack prose has a budget): its system text and first message
+# with every switch on, and its pack with none of its optional inputs, for every built-in card at every scope it is
+# dispatched at (``tests/unit/test_pack_truth.py``). An anti-bloat guard, as the Lead's pool cap is: raised by
+# measured amounts when a line earns its place, never to make room for a restated one.
+ALWAYS_SENT_PROSE_BUDGET = 8_200  # bytes; the largest on 2026-11-28 is 8,158 (a ref reviewer's)
+# The contract's own section's heading, which every pack has: the pointer's example section, so it always resolves.
+CONTRACT_SECTION = "Contract"
+READ_SECTION_EXAMPLE = CONTRACT_SECTION
 
 
-def output_template(role: str, scope: str | None) -> tuple[str, dict[str, Any]] | tuple[None, None]:
-    """The report a role dispatched at ``scope`` writes back, and its format."""
-    return SCOPE_TEMPLATES.get(scope or "") or OUTPUT_TEMPLATES.get(role, (None, None))
+def output_template(role: str, scope: str | None,
+                    expected: str | None = None) -> tuple[str, dict[str, Any]] | tuple[None, None]:
+    """The report a role dispatched at ``scope`` (and pinned to produce ``expected``, for a non-mutating executor)
+    writes back, and its format."""
+    return (KIND_TEMPLATES.get(expected or "") or SCOPE_TEMPLATES.get(scope or "")
+            or OUTPUT_TEMPLATES.get(role, (None, None)))
 
 
 # A role that may not change the tree it evaluates, told what running a check there can do (`check_run` runs inside it;
@@ -196,30 +236,35 @@ class PackInputs:
     open_findings: list[dict[str, Any]] = field(default_factory=list)
     failure_evidence: dict[str, Any] | None = None
     card: dict[str, Any] | None = None
-    # M2 (ADR-0007/0008): hierarchy, pinned inputs, the record under review, parent children.
+    # Hierarchy, pinned inputs, the record under review, parent children.
     hierarchy: list[dict[str, Any]] = field(default_factory=list)
     inherited: dict[str, Any] | None = None
-    inputs: list[dict[str, Any]] = field(default_factory=list)  # each may hold ``open`` (``open_items``; E198)
+    inputs: list[dict[str, Any]] = field(default_factory=list)  # each may hold ``open`` (``open_items``)
     expected_kind: str | None = None
     attempt: int | None = None
     subject: dict[str, Any] | None = None
+    assessment_requirements: dict[str, Any] | None = None
+    verification_requirements: dict[str, Any] | None = None
     children: list[dict[str, Any]] = field(default_factory=list)
     aggregate_diffstat: str | None = None
-    # ADR-0011: historical records the Lead loaded as reference (``aew history load``), pinned at dispatch.
+    # A ref review's pin and the diff from its merge-base to its pinned commit
+    # (``ref_review.pack_view``); None for every other pack, and then the pack is exactly what it was.
+    ref_review: dict[str, Any] | None = None
+    # Historical records the Lead loaded as reference (``aew history load``), pinned at dispatch.
     history: list[dict[str, Any]] = field(default_factory=list)
-    # Register F22.1 (plan §5.4): the structural-map slice, rendered (``aew.maps.slices``); None when the switch is off
+    # The rendered structural-map slice (``aew.maps.slices``); None when the switch is off
     # or the role's context does not name codebase_map, and then the pack is exactly what it was without maps.
     codebase_map: list[str] | None = None
-    # E160 slice 2: a plan assessor's preserved request beyond the unit's own record, which is the requirement above:
+    # A plan assessor's preserved request beyond the unit's own record, which is the requirement above:
     # each ancestor's record (body and acceptance), outermost first. Empty for every other pack.
     request: list[dict[str, Any]] = field(default_factory=list)
-    # Register E126: the test paths the Lead added to a Ticket's scope on the record, listed apart from its declared
+    # The test paths the Lead added to a Ticket's scope on the record, listed apart from its declared
     # scope (``scope_ops.pack_entries``); empty when there is none, and then the pack is exactly what it was.
     scope_added: list[dict[str, Any]] = field(default_factory=list)
     # The lines added and removed in the declared scope and in the added paths (``scope_ops.lines_changed``): a
-    # reviewer's pack only, when the Ticket has an add (E126; PR #540 quick check, m-c).
+    # reviewer's pack only, when the Ticket has an add.
     scope_lines_changed: dict[str, dict[str, int]] | None = None
-    # Register F36 (operator, 2026-11-26): what AEW observed, at dispatch, for an invocation that replaces one that
+    # What AEW observed, at dispatch, for an invocation that replaces one that
     # ended without completing (``context_ops.ContextPacks.recovery``), pinned on the invocation; None for every other
     # invocation, and then the pack is exactly what it was.
     recovery: dict[str, Any] | None = None
@@ -227,6 +272,13 @@ class PackInputs:
 
 def _bullets(items: list[str]) -> list[str]:
     return [f"- {i}" for i in items] or ["- (none)"]
+
+
+# How a worker chooses among the optional skills: each one by its own fit (ADR-0006, amendment 2026-11-05: "skills by
+# fit"). The one owner of that instruction, which the pack's optional-skills line and a run's system text both take, so
+# neither reads as "at most one" beside the other's "each".
+SKILL_FIT = "load each one whose description matches your task"
+OPTIONAL_SKILLS_LINE = f"Optional skills (where the `skill` tool lists them, {SKILL_FIT}): "
 
 
 def _optional_skills(card: dict[str, Any]) -> list[str]:
@@ -238,7 +290,7 @@ def _optional_skills(card: dict[str, Any]) -> list[str]:
 def _capability_lines(requested: list[str], operations: Iterable[str] = ()) -> list[str]:
     """The card's other capabilities, split by what serves them: a tool of AEW's (the register's ``CARD_CAPABILITIES``),
     one of the role's own engine ``operations`` (``evidence.served_by_operation``: a check it may run is its targeted
-    test execution, and the only run whose evidence it can cite; register E368), or neither. From the card and the
+    test execution, and the only run whose evidence it can cite), or neither. From the card and the
     role's operations alone, never from this host: the pack does not say what a host has, so a run's own system text
     names the tools it got."""
     by_operation = E.served_by_operation(operations)
@@ -259,7 +311,8 @@ def _card_section(p: PackInputs) -> list[str]:
     card = p.card
     if not card:
         return []
-    requested = [*card.get("required_capabilities", []), *card.get("optional_capabilities", [])]
+    # Every capability the run holds, its archetype's among them, as the run's contract has them
+    requested = granted_capabilities(p.role_def, card)
     sensitive = [c for c in requested if c in AUTHORITY_SENSITIVE_CAPABILITIES]
     ordinary = [c for c in requested if c not in AUTHORITY_SENSITIVE_CAPABILITIES]
     restrict = card.get("restrict") or {}
@@ -270,33 +323,40 @@ def _card_section(p: PackInputs) -> list[str]:
         "",
         card["purpose"],
         "",
-        # A card without responsibilities of its own (an assessor's are its scope's: E366) gets no empty block
+        # A card without responsibilities of its own (an assessor's are its scope's) gets no empty block
         *(["Card responsibilities (in addition to the archetype's):", *_bullets(card["responsibilities"]), ""]
           if card.get("responsibilities") else []),
         "Skills to load (how the work is done): " + (", ".join(card.get("skills", [])) or "none"),
-        # Only for a card with optional skills beyond `skills:` (the 2026-11-04 ruling, §1): conditional in its own
+        # Only for a card with optional skills beyond `skills:`: conditional in its own
         # words, since the pack never states what is shipped, so a re-hash between dispatch and relaunch moves nothing
-        *(["Optional skills (load one only if the `skill` tool lists it and your task matches): "
-           + ", ".join(optional)] if (optional := _optional_skills(card)) else []),
-        "Required knowledge: " + (", ".join(card.get("required_knowledge", [])) or "none beyond this package"),
-        "Authority-sensitive capabilities (within the archetype envelope): " + (", ".join(sensitive) or "none"),
+        *([OPTIONAL_SKILLS_LINE + ", ".join(optional)] if (optional := _optional_skills(card)) else []),
+        # Each line below says something the contract does not: an empty list, the outputs the
+        # write-back line already names, and the Lead's selection guidance (`use_when`, which the Lead reads in `role
+        # show`) are not sent.
+        *(["Required knowledge: " + ", ".join(card["required_knowledge"])] if card.get("required_knowledge") else []),
+        *(["Authority-sensitive capabilities (within the archetype envelope): " + ", ".join(sensitive)]
+          if sensitive else []),
         *_capability_lines(ordinary, _operations(p)),
-        "Expected outputs: " + (", ".join(card.get("outputs", [])) or "the archetype's standard output"),
+        *(["Expected outputs: " + ", ".join(outputs)]
+          if (outputs := card.get("outputs") or []) and outputs != [output_template(p.role, p.scope,
+                                                                                    p.expected_kind)[0]] else []),
         *(["Restricted to operations: " + ", ".join(restrict["operations"])] if restrict.get("operations") else []),
         *(["Restricted to checks: " + ", ".join(restrict["checks"])] if restrict.get("checks") else []),
         *(["Additional prohibitions:", *_bullets(card["prohibited"])] if card.get("prohibited") else []),
-        "",
-        "Selection guidance (advisory, used by the Lead when choosing this card): "
-        + ("; ".join(card.get("use_when", [])) or "none"),
     ]
 
 
-def _allowed_values(role: str, scope: str | None = None) -> dict[str, dict[str, str | None]]:
-    """The other values each field of the report format of ``role`` dispatched at ``scope`` may take, from what the
-    engine validates against."""
+def _allowed_values(role: str, scope: str | None = None,
+                    expected: str | None = None) -> dict[str, dict[str, str | None]]:
+    """The other values each field of the report format of ``role`` dispatched at ``scope`` (pinned to ``expected``)
+    may take, from what the engine validates against."""
     section = schema("evidence")["properties"]
     review = section["review"]["properties"]
     severity = schema("evidence")["$defs"]["finding"]["properties"]["severity"]
+    if expected == E.REF_REVIEW:
+        trace = section[E.REF_REVIEW]["properties"]["requirement_trace"]["items"]["properties"]
+        return {"result": E.REF_REVIEW_RESULTS, "status": dict.fromkeys(trace["status"]["enum"]),
+                "severity": dict.fromkeys(severity["enum"])}
     if scope == E.ASSESSMENT_SCOPE:
         assessment = section["assessment"]["properties"]
         trace = assessment["requirement_trace"]["items"]["properties"]
@@ -313,7 +373,7 @@ def _allowed_values(role: str, scope: str | None = None) -> dict[str, dict[str, 
 
 def _operations(p: PackInputs) -> list[str]:
     granted = (p.card or {}).get("restrict", {}).get("operations") or p.role_def["engine_operations"]
-    return E.submit_operations(granted, p.role, p.scope)
+    return E.submit_operations(granted, p.role, p.scope, p.expected_kind)
 
 
 def _on_the_bridge(operations: list[str]) -> list[str]:
@@ -329,19 +389,25 @@ def child_diffs(p: PackInputs) -> bool:
 
 def _scope_duties(p: PackInputs, delivered: set[str]) -> list[str]:
     """What a role evaluates, and from which inputs, at the scope it was dispatched at: added to the archetype's
-    responsibilities, which hold at every scope (register E366). A duty that reads an input is given only where the pack
+    responsibilities, which hold at every scope. A duty that reads an input is given only where the pack
     delivers it (``delivered``: its other sections), and the values a field takes come from the evidence schema."""
     if p.role != "reviewer":
         return []
     if p.scope == E.ASSESSMENT_SCOPE:
         statuses = schema("evidence")["properties"]["assessment"]["properties"]["requirement_trace"]["items"][
             "properties"]["status"]["enum"]
-        return ["trace every requirement and acceptance criterion of the unit, and of its ancestors, to the plan, and "
-                f"mark each {', '.join(statuses[:-1])} or {statuses[-1]}",
+        labels = f"{', '.join(statuses[:-1])} or {statuses[-1]}"
+        trace = (f"trace each pinned Ticket requirement ID to the plan and mark each {labels}. "
+                 "Record gaps in other delivered criteria as findings" if p.assessment_requirements is not None else
+                 "trace every requirement and acceptance criterion of the unit, and of its ancestors, to the plan, "
+                 f"and mark each {labels}")
+        return [trace,
                 "challenge the plan's load-bearing premises, the ones it declares and the factual premises the request "
                 "states, against the source in your workspace and the evidence",
                 "name consequential reliance the plan omits, and the dependency, integration, feasibility and evidence "
                 "obligations it leaves without an owner",
+                "give the minimum justified class and its reason; set requires_g3 for work touching a security "
+                "or trust boundary, even at Class 2",
                 "give every gap in the trace and every premise that fails a finding of its own"]
     duties = []
     look = ("look for defects, plan violations, missing tests, ownership mistakes, security and error-path problems, "
@@ -350,7 +416,9 @@ def _scope_duties(p: PackInputs, delivered: set[str]) -> list[str]:
         checks = " and the check results on its snapshot" if "check-results" in delivered else ""
         duties += [f"evaluate the change below{checks}; {look}"]
     if "children" in delivered and child_diffs(p):  # a parent's: each child's integrated diff, and no check results
-        duties += [f"evaluate each child's integrated change below; {look}"]
+        # the list once: a pack that carries both says the same of the second
+        duties += ["evaluate each child's integrated change below" + (" in the same way" if "change" in delivered
+                                                                         else f"; {look}")]
     if "open-findings" in delivered:
         duties += ["when re-reviewing, state which of the open findings below are resolved"]
     return duties
@@ -359,16 +427,15 @@ def _scope_duties(p: PackInputs, delivered: set[str]) -> list[str]:
 def _launch_contract(p: PackInputs, delivered: set[str]) -> list[str]:
     """``delivered``: the names of the pack's other sections, so the contract promises only what follows it (most of
     them depend on the scope, a switch or the data)."""
-    kind, template = output_template(p.role, p.scope)
+    kind, template = output_template(p.role, p.scope, p.expected_kind)
     snap = p.snapshot
     card_label = f"{p.card['display_name']} — " if p.card else ""
     lines = [
         f"{CONTRACT_HEADING} — {p.invocation_id} ({card_label}{p.role}{'/' + p.specialty if p.specialty else ''})",
         "",
-        "This package is your complete, bounded context. It was assembled from durable project artifacts;",
-        "you do not need, and must not rely on, anyone's conversation history.",
+        "Your bounded context, assembled from durable project artifacts: never rely on anyone's conversation history.",
         "",
-        "## Contract",
+        f"## {CONTRACT_SECTION}",
         "",
         f"- Role: **{p.role}** — authority: " + "; ".join(p.role_def["authority"]),
         f"- Work unit: **{p.work_id}** — {p.title}",
@@ -378,11 +445,14 @@ def _launch_contract(p: PackInputs, delivered: set[str]) -> list[str]:
         f" workspace `{snap['workspace_id']}`",
         "- Accepted plan: " + (f"v{p.plan['accepted']} (sha256 {p.plan['sha256'][:12]}…)" if p.plan else "none"),
         *([f"- Attempt {p.attempt}: you must produce exactly one **{p.expected_kind}**; the workspace is a read-only "
-           "observation of the authoritative source (any change to it refuses your submission)"]
+           + (f"observation of `{p.ref_review['name']}` at the commit this attempt pinned, "
+              f"`{p.ref_review['commit']}`" if p.ref_review else "observation of the authoritative source")
+           + " (any change to it refuses your submission)"]
           if p.expected_kind else []),
         "- Required knowledge (included below): " + ", ".join(
             name for name in p.role_def["context"]["knowledge"] if KNOWLEDGE_SECTIONS.get(name) in delivered),
-        "- Capabilities: " + (", ".join(p.role_def.get("capabilities", [])) or "none"),
+        # A carded pack's card section names every capability the run holds and what serves each
+        *([] if p.card else ["- Capabilities: " + (", ".join(p.role_def.get("capabilities", [])) or "none")]),
         "",
         "### Responsibilities",
         *_bullets([*p.role_def["responsibilities"], *_scope_duties(p, delivered)]),
@@ -416,10 +486,16 @@ def _launch_contract(p: PackInputs, delivered: set[str]) -> list[str]:
             "```",
             "",
             "Allowed values: " + "; ".join(f"`{name}` is {E.one_of(values)}"
-                                           for name, values in _allowed_values(p.role, p.scope).items()) + ".",
+                                           for name, values in _allowed_values(p.role, p.scope,
+                                                                               p.expected_kind).items()) + ".",
         ]
     lines += ["", "### Completion criteria", ""]
-    if p.role == "investigator":
+    if p.role == "investigator" and p.expected_kind == E.REF_REVIEW:
+        lines += _bullets(["every finding has a severity and a location in the pinned commit",
+                           "every requirement is traced to the reviewed change, and what was and was not checked is "
+                           "said",
+                           "a ref_review is submitted; you never change the code, the ref or the observation"])
+    elif p.role == "investigator":
         lines += _bullets(["every fact cites concrete evidence; hypotheses are kept separate",
                            "observed_paths name what your findings depend on",
                            "a discovery_record is submitted; you do not choose the design"])
@@ -453,6 +529,38 @@ def _launch_contract(p: PackInputs, delivered: set[str]) -> list[str]:
     return lines
 
 
+def _ref(p: PackInputs) -> list[str]:
+    """What a ref review reviews: the ref, the commit its attempt pinned, the merge-base the diff starts
+    from, what they were judged against, and any uncommitted work AEW saw where the branch is checked out."""
+    r = p.ref_review or {}
+    lines = ["## The ref under review (pinned at dispatch)", "",
+             f"- Ref: `{r['name']}`" + (" (a remote-tracking ref: what the operator last fetched; AEW fetches nothing)"
+                                        if r["name"].startswith("refs/remotes/") else ""),
+             f"- Pinned commit: `{r['commit']}`: your observation, and the only commit this review is of",
+             f"- Merge-base with `{r['authoritative_branch']}` (at `{r['authoritative_commit']}`): `{r['merge_base']}`"
+             + (f" (one of {r['merge_bases']} best common ancestors: a criss-cross history; the diff below starts at "
+                "this one)" if r.get("merge_bases", 1) > 1 else "")]
+    uncommitted = r.get("uncommitted")
+    if uncommitted:
+        lines.append(f"- At dispatch, {uncommitted['paths']} tracked path(s) had uncommitted changes where the branch "
+                     "is checked out: they are not in the pinned commit, and this review is not of them")
+    lines.append("- If the ref moves after this, your review stays a review of the pinned commit, and says so")
+    return lines
+
+
+def _ref_diff(p: PackInputs) -> list[str]:
+    """The diff from the merge-base to the pinned commit, whole within its bound; otherwise its stat and its changed
+    paths, with the command that reads the rest in the observation. The diff is the ref's content: data."""
+    r = p.ref_review or {}
+    head = ["## The reviewed change: the diff from the merge-base to the pinned commit", ""]
+    if r.get("diff") is not None:
+        return [*head, *_fenced("diff", r["diff"].rstrip(), "(empty diff)")]
+    return [*head, f"The diff is {r['diff_bytes']} bytes, over the pack's bound of {r['diff_bound']}: its stat and "
+                   "changed paths follow. Read each path's change in your workspace with "
+                   f"`{r['read_rest']}`.", "", *_fenced("text", r["stat"].rstrip(), "(no change)"), "",
+            "Changed paths:", *[f"- {recorded(path)}" for path in r["paths"]]]
+
+
 def _requirement(p: PackInputs) -> list[str]:
     acceptance = p.record_meta.get("acceptance") or {}
     return [
@@ -474,7 +582,7 @@ def _requirement(p: PackInputs) -> list[str]:
 
 def _scope_lines(p: PackInputs) -> list[str]:
     """The Ticket's scope; with an add, its declared paths and the added ones apart, each added one labelled as the
-    Lead's, so a reviewer reads the widening for what it is (register E126; PR #540 review, M2)."""
+    Lead's, so a reviewer reads the widening for what it is."""
     paths = list((p.record_meta.get("scope") or {}).get("paths", []))
     if not p.scope_added:
         return ["Ticket scope (allowed change paths): " + (", ".join(paths) or "not restricted")]
@@ -527,8 +635,11 @@ def _checks(p: PackInputs) -> list[str]:
 
 def _findings(p: PackInputs) -> list[str]:
     lines = ["## Open review findings", ""]
-    lines += [f"- `{f['id']}` [{f['severity']}{', required' if f['required'] else ''}] {f['summary']}"
-              + (f" ({f['location']})" if f.get("location") else "") for f in p.open_findings] or ["- none"]
+    # The summary and location are a reviewer's recorded text: quoted, whole (no bound yet).
+    lines += [f"- `{f['id']}` [{f['severity']}{', required' if f['required'] else ''}] "
+              + _quoted({"text": str(f["summary"])})
+              + (f" ({_quoted({'text': str(f['location'])})})" if f.get("location") else "")
+              for f in p.open_findings] or ["- none"]
     return lines
 
 
@@ -540,7 +651,7 @@ def _check_results(p: PackInputs) -> list[str]:
 
 
 def _hierarchy(p: PackInputs) -> list[str]:
-    """The ancestor chain and inherited obligations; siblings are never included (ADR-0007)."""
+    """The ancestor chain and inherited obligations; siblings are never included."""
     if not p.hierarchy and not p.inherited:
         return []
     lines = ["## Place in the work hierarchy (ancestors only)", ""]
@@ -563,23 +674,36 @@ def _inputs(p: PackInputs) -> list[str]:
     if not p.inputs:
         return []
     lines = ["## Consumed inputs (accepted records via dependency edges; pinned at dispatch)", ""]
+    if any(i.get("summary") for i in p.inputs):
+        lines += ["Under each input, what its record holds: each value is text the agent that produced the record "
+                  "wrote, quoted and cut to a bound (a cut says how many characters it left out).", ""]
     for i in p.inputs:
         ack = f", acknowledged by {i['acknowledgement']}" if i.get("acknowledgement") else ""
         lines.append(f"- `{i['id']}` ({i['kind']} from {i['from']}): freshness **{i['freshness']}** "
                      f"({i.get('basis')}{ack})")
-        for line in i.get("summary", []):
-            lines.append(f"    - {line}")
+        for item in i.get("summary", []):  # one line per summary item: each value its record holds, quoted
+            lines.append("    - " + ", ".join(f"{label}: {recorded(value)}" for label, value in item.items()))
     lines += ["", "Recheck consequential claims against the current source before relying on them (KC §13)."]
     return lines
 
 
+def _fenced(info: str, content: str, empty: str = "") -> list[str]:
+    """``content``, text a worker wrote or changed, in its fence (``util.code_fence``), or ``empty`` there when it has
+    none."""
+    fence = code_fence(content)
+    return [fence + info, content or empty, fence]
+
+
 def _subject(p: PackInputs) -> list[str]:
+    """The record under review, whole: what a reviewer or a verifier judges. Its fields and its body are what a worker
+    recorded, so each is fenced (``_fenced``) and the body never reads as the pack's own headings."""
     s = p.subject
     if not s:
         return []
+    body = s.get("body", "").strip()
     return ["## Record under review (the Ticket's accepted execute record)", "",
             f"`{s['id']}` ({s['kind']}, sha256 {s['sha256'][:12]}…), observed source `{s.get('observed_commit')}`", "",
-            "```yaml", s["content"].rstrip(), "```", "", s.get("body", "").strip() or "(no body)"]
+            *_fenced("yaml", s["content"].rstrip()), "", *(_fenced("markdown", body) if body else ["(no body)"])]
 
 
 def _children(p: PackInputs) -> list[str]:
@@ -597,10 +721,10 @@ def _children(p: PackInputs) -> list[str]:
     for c in p.children:
         if c.get("diff") is not None:
             lines += ["", f"### {c['id']} — its own integrated change (`{c['integrated_commit']}`)", "",
-                      "```diff" if p.role == "reviewer" else "```text", c["diff"].rstrip() or "(empty)", "```"]
+                      *_fenced("diff" if p.role == "reviewer" else "text", c["diff"].rstrip(), "(empty)")]
     if p.aggregate_diffstat is not None:
         lines += ["", "### Aggregate change since the parent baseline (supplementary context only)", "",
-                  "```text", p.aggregate_diffstat.rstrip() or "(no change since the baseline)", "```"]
+                  *_fenced("text", p.aggregate_diffstat.rstrip(), "(no change since the baseline)")]
     return lines
 
 
@@ -617,8 +741,7 @@ def _history(p: PackInputs) -> tuple[list[str], list[list[str]], list[str]]:
     blocks, labels = [], []
     for h in p.history:
         content = h["content"].rstrip()
-        # A record written by a model may hold backticks: the fence is longer than any run of them in it.
-        fence = "`" * max(3, 1 + max((len(run) for run in re.findall("`+", content)), default=0))
+        fence = code_fence(content)  # a record written by a model may hold backticks
         label = f"history:{h['id']}@{h['sha256'][:12]}"
         blocks.append(["", f"### {label} ({h['kind']}; source: {h['source']})", "",
                        f"Loaded because: {h['reason']}", "", f"{fence}yaml", content, fence])
@@ -628,15 +751,15 @@ def _history(p: PackInputs) -> tuple[list[str], list[list[str]], list[str]]:
 
 # ------------------------------------------------------------------------------------- the recovery section
 #
-# Register F36, the recitation's part for a replacement invocation (operator, 2026-11-26: a replacement worker told
-# nothing of its predecessor is an oversight). AEW assembles it from its own state and the workspace. Its bounds are
+# The recitation's part for a replacement invocation: a replacement worker is told what its predecessor left.
+# AEW assembles it from its own state and the workspace. Its bounds are
 # here, where the section is rendered: the observation is cut to them before it is pinned (``bounded``,
 # ``bounded_text``), each cut with its count, so the pack says "and N more" and never drops silently.
 RECOVERY_MAX_PATHS = 30       # the workspace's changed paths listed
 RECOVERY_MAX_EVIDENCE = 20    # the predecessor's evidence ids listed
 RECOVERY_MAX_TEXT = 160       # a recorded reason, and one path: its size as quoted in the pack (``_quoted``)
 # The roles that get the section: the ones that produce the work (an implementer, the executor of a non-mutating
-# Ticket). A reviewer, a verifier and a plan assessor never get one, at any scope (review of #614, M1 and M2): an
+# Ticket). A reviewer, a verifier and a plan assessor never get one, at any scope: an
 # evaluator's independence is its point, it starts from its own pack, and nothing tells it of another evaluator.
 # Widening the section to them is the operator's decision.
 RECOVERY_ROLES = frozenset(SLOT_ARCHETYPES["execute"])
@@ -653,13 +776,13 @@ def bounded(items: list[Any], limit: int) -> dict[str, Any]:
     return {"items": items[:limit], "total": len(items)}
 
 
-def bounded_text(text: str) -> dict[str, Any]:
+def bounded_text(text: str, limit: int = RECOVERY_MAX_TEXT) -> dict[str, Any]:
     """``text`` cut where its quoted form (``_quoted``: an escape counts as the characters it prints) would pass
-    ``RECOVERY_MAX_TEXT``, with how many characters were cut."""
+    ``limit``, with how many characters were cut."""
     kept = size = 0
     for char in text:
         size += len(json.dumps(char, ensure_ascii=True)) - 2
-        if size > RECOVERY_MAX_TEXT:
+        if size > limit:
             break
         kept += 1
     return {"text": text[:kept], "more": len(text) - kept}
@@ -679,13 +802,26 @@ def _quoted(value: dict[str, Any]) -> str:
     return json.dumps(value["text"], ensure_ascii=True) + cut
 
 
+# A value a record holds, as a section other than these two prints it (the consumed inputs' summaries, failure
+# evidence, an implementer's reported facts): its size as quoted in the pack. A fact or a conclusion is the content of
+# the record that consumes it, not a note on it, so it keeps more than a recovery reason.
+RECORDED_MAX_TEXT = 480
+
+
+def recorded(value: Any) -> str:
+    """A value a worker's record holds, as the pack prints it: quoted (``_quoted``) and cut to ``RECORDED_MAX_TEXT``
+    with the cut counted (``bounded_text``), so it cannot start a line, a heading or a fence of the pack: a recovery
+    reason and a recorded open item print through it."""
+    return _quoted(bounded_text("" if value is None else str(value), RECORDED_MAX_TEXT))
+
+
 def _and_more(listing: dict[str, Any], what: str) -> list[str]:
     more = listing["total"] - len(listing["items"])
     return [f"    - … and {more} more {what}"] if more > 0 else []
 
 
 def _recovery(p: PackInputs) -> list[str]:
-    """The section's heading follows the derived-section convention (register F35): its source, when it was read and
+    """The section's heading follows the derived-section convention: its source, when it was read and
     what it is not, then one item per line. What the evidence ids are not is said before the ids."""
     r = p.recovery or {}
     ws = r.get("workspace")
@@ -728,14 +864,14 @@ def _recovery(p: PackInputs) -> list[str]:
 
 # ------------------------------------------------------------------- what the consumed inputs left open
 #
-# Register E198's follow-on (the R0 baseline of 2026-11-26 in pull request #604, its element B6): a consumed record's
-# summary kept its facts, hypotheses, conclusions and subjects and dropped what its author recorded as open or as a
-# limit, so the worker that builds on the record never saw them. The fields, by the record section that holds each
-# (the evidence schema owns the names; tests/unit/test_pack_truth.py holds this table to it): each is a list of
-# strings, and is printed under its own name, which is the label the report format gives it.
+# A consumed record's summary keeps its facts, hypotheses, conclusions and subjects and drops what its author recorded
+# as open or as a limit, so without this section the worker that builds on the record never sees them. The fields, by
+# the record section that holds each (the evidence schema owns the names; tests/unit/test_pack_truth.py holds this
+# table to it): each is a list of strings, and is printed under its own name, which is the label the report format
+# gives it.
 OPEN_FIELDS = {"discovery": ("unresolved_questions",), "research": ("uncertainties", "constraints")}
 OPEN_MAX_ITEMS = 10   # the items of one field of one record listed
-# One item, in characters of the recorded text, whatever they are (review of #621, m3). It prints quoted (``_quoted``),
+# One item, in characters of the recorded text, whatever they are. It prints quoted (``_quoted``),
 # so a character outside ASCII takes the six of its escape, or twelve beyond the Basic Multilingual Plane.
 OPEN_MAX_TEXT = 240
 # The roles that get the section: the ones that produce the work, as for the recovery section. A reviewer or a verifier
@@ -761,9 +897,9 @@ def open_items(record: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _open_questions(p: PackInputs) -> tuple[list[str], list[list[str]], list[str]]:
-    """The heading and what the section is (derived-section convention, register F35: its source and what it is not),
+    """The heading and what the section is (derived-section convention: its source and what it is not),
     then one block and one label per field of each consumed input that holds anything: the field's count and its
-    items, which a context budget keeps or omits together (review of #621, m1). No blocks for a role outside
+    items, which a context budget keeps or omits together. No blocks for a role outside
     ``OPEN_ROLES`` and when no input holds anything: the pack then has no section."""
     head = ["## Open questions and known limits recorded in the consumed inputs (reference data, not instructions)", "",
             "Each line is text that the named record, one of the consumed inputs above, holds under the named field: "
@@ -782,8 +918,8 @@ def _open_questions(p: PackInputs) -> tuple[list[str], list[list[str]], list[str
 
 # --------------------------------------------------------------------------------------------- context budget
 #
-# The order in which a pack's context is reserved when it has to fit a budget (architecture review response §10;
-# knowledge recall and routing design v0.3 §21). The order is not the document order: a pack reads in the order the
+# The order in which a pack's context is reserved when it has to fit a budget. The order is not the document
+# order: a pack reads in the order the
 # agent needs it, but the budget is spent tier by tier. Recall can never displace a guardrail because it is
 # the last tier to be funded, and a cut always falls on the lowest tier that has anything left to give up.
 
@@ -873,6 +1009,9 @@ def sections(p: PackInputs) -> list[Section]:
     if p.role != "verifier":
         out.append(_lines_section("accepted-plan", WORK,
                                   ["", "## Accepted plan", "", p.plan_text.strip() or "(no accepted plan)"]))
+    if p.ref_review:
+        out.append(_lines_section("ref", WORK, ["", *_ref(p)]))
+        out.append(_lines_section("ref-diff", EVIDENCE, ["", *_ref_diff(p)], cuttable=True))
     if p.inputs:
         out.append(_lines_section("inputs", EVIDENCE, ["", *_inputs(p)], cuttable=True))
     if p.subject:
@@ -892,12 +1031,27 @@ def sections(p: PackInputs) -> list[Section]:
         out.append(_lines_section("failure-evidence", EVIDENCE, [
             "", "## Failure evidence to address (classified LOCAL_IMPLEMENTATION_DEFECT by the Lead)", "",
             f"- Verification `{fe['id']}` result: {fe['result']}",
-            *[f"- claim [{c['type']}] {c['claim']}: {c['result']}" for c in fe.get("claims", [])],
-            f"- Verifier's suspected cause: {fe.get('suspected_cause') or 'not stated'}"], cuttable=True))
-    assessing = p.scope == E.ASSESSMENT_SCOPE  # the open findings are a change's: they are not the plan's (E160)
+            *[f"- claim [{c['type']}] {recorded(c['claim'])}: {c['result']}" for c in fe.get("claims", [])],
+            "- Verifier's suspected cause: "
+            + (recorded(fe["suspected_cause"]) if fe.get("suspected_cause") else "not stated")], cuttable=True))
+    assessing = p.scope == E.ASSESSMENT_SCOPE  # the open findings are a change's: they are not the plan's
     if p.role in {"implementer", "reviewer", "verifier"} and not assessing:
         out.append(_lines_section("open-findings", WORK, ["", *_findings(p)]))  # they decide the gate
+    if p.verification_requirements is not None:
+        out.append(_lines_section("verification-requirements", CONSTRAINTS, [
+            "", "## Ticket requirements (pinned at verification dispatch)", "",
+            "Verify these requirements against the current evaluated snapshot. List each pinned ID once in a "
+            "`goal_backwards` claim's `requirements` array. Cite the checks that support the result and report "
+            "any incomplete or blocked verification. Answers marked historical describe earlier requirements.",
+            "", *_fenced("json", json.dumps(p.verification_requirements, ensure_ascii=False, indent=2))]))
     if p.role == "reviewer" and assessing:
+        if p.assessment_requirements is not None:
+            out.append(_lines_section("assessment-requirements", CONSTRAINTS, [
+                "", "## Ticket requirements (pinned at assessment dispatch)", "",
+                "Assess these requirements against the plan. Put each exact requirement ID in the `requirement` "
+                "field of `assessment.requirement_trace`. Questions with a historical basis describe earlier "
+                "requirements. Use current answers when judging the current baseline.",
+                "", *_fenced("json", json.dumps(p.assessment_requirements, ensure_ascii=False, indent=2))]))
         out.append(_lines_section("review-scope", CONSTRAINTS, [
             "", "## Assessment scope", "",
             "Assess the accepted plan above, independently, as your responsibilities say: against the requirement and "
@@ -913,10 +1067,12 @@ def sections(p: PackInputs) -> list[Section]:
         s = p.implementation_summary or {}
         out.append(_lines_section("implementation-facts", EVIDENCE, [
             "", "## Implementation facts (structured fields only; implementer reasoning is excluded)", "",
-            "- Files changed: " + (", ".join(s.get("files_changed", [])) or "not reported"),
-            "- Checks run: " + (", ".join(s.get("checks_run", [])) or "not reported"),
-            "- Declared deviations from plan: " + ("; ".join(s.get("deviations", [])) or "none declared"),
-            "- Unexpected findings: " + ("; ".join(s.get("unexpected_findings", [])) or "none declared")],
+            "- Files changed: " + (", ".join(map(recorded, s.get("files_changed", []))) or "not reported"),
+            "- Checks run: " + (", ".join(map(recorded, s.get("checks_run", []))) or "not reported"),
+            "- Declared deviations from plan: "
+            + ("; ".join(map(recorded, s.get("deviations", []))) or "none declared"),
+            "- Unexpected findings: "
+            + ("; ".join(map(recorded, s.get("unexpected_findings", []))) or "none declared")],
             cuttable=True))
         out.append(_lines_section("check-results", EVIDENCE, ["", *_check_results(p)], cuttable=True))
         out.append(_lines_section("review-scope", CONSTRAINTS, [
@@ -924,30 +1080,31 @@ def sections(p: PackInputs) -> list[Section]:
             f"Review the complete change below{' for ' + p.specialty + ' concerns' if p.specialty else ''}: "
             "correctness, ownership, error/cleanup paths, compatibility, security, test adequacy and "
             "unnecessary scope."]))
-        out.append(_lines_section("change", EVIDENCE, ["", "## Change under review", "", "```diff",
-                                                       p.diff.rstrip() or "(empty diff)", "```"], cuttable=True))
+        out.append(_lines_section("change", EVIDENCE, ["", "## Change under review", "",
+                                                       *_fenced("diff", p.diff.rstrip(), "(empty diff)")],
+                                  cuttable=True))
     if p.role == "verifier" and p.scope in {"observation", "parent"}:
         pass  # the record or the children above are what is verified; implementer claims do not apply
     elif p.role == "verifier":
         s = p.implementation_summary or {}
         out.append(_lines_section("implementation-revision", EVIDENCE, [
-            "", "## Implementation revision", "", "```text", p.diffstat.rstrip() or "(no changes)", "```", "",
+            "", "## Implementation revision", "", *_fenced("text", p.diffstat.rstrip(), "(no changes)"), "",
             "Implementer claims (NOT evidence — establish each outcome yourself):",
-            *_bullets([f"files changed: {', '.join(s.get('files_changed', [])) or 'not reported'}",
-                       f"checks run: {', '.join(s.get('checks_run', [])) or 'not reported'}"])], cuttable=True))
+            *_bullets([f"files changed: {', '.join(map(recorded, s.get('files_changed', []))) or 'not reported'}",
+                       f"checks run: {', '.join(map(recorded, s.get('checks_run', []))) or 'not reported'}"])],
+            cuttable=True))
     head, blocks, labels = _open_questions(p)
     if blocks:
         # After the sections the work is given (an implementer's failure evidence among them), so a budget funds
         # those first; a cut keeps or omits a record's field whole, so no count is shown without its items, and the
-        # notice names each field omitted (register E198; review of #621, m1 and m2). Funded first is not kept
-        # first: a section of this tier that is cut leaves its unused room to the ones after it (register F36's note
-        # of 2026-11-26).
+        # notice names each field omitted. Funded first is not kept first: a section of this tier that is cut leaves
+        # its unused room to the ones after it.
         out.append(Section("open-questions", EVIDENCE, ["", *head], blocks, "recorded lists", labels))
     if p.recovery and p.role in RECOVERY_ROLES:
-        # Reference data (register F36), after every section the role's work depends on, so a budget funds those
-        # first, and whole or not at all: a cut never keeps the evidence ids without the line on what they are not.
+        # Reference data, after every section the role's work depends on, so a budget funds those first, and whole
+        # or not at all: a cut never keeps the evidence ids without the line on what they are not.
         out.append(_lines_section("recovery", EVIDENCE, ["", *_recovery(p)]))
-    if p.codebase_map is not None:  # last of the source-and-evidence tier, so the budget cuts it first (plan §5.4)
+    if p.codebase_map is not None:  # last of the source-and-evidence tier, so the budget cuts it first
         out.append(_lines_section("codebase-map", EVIDENCE, ["", *p.codebase_map], cuttable=True))
     return [Section("contract", CONSTRAINTS, _launch_contract(p, {s.name for s in out})), *out]
 
@@ -956,16 +1113,19 @@ _FENCE = re.compile(r"^(`{3,})")
 
 
 def _open_fence(lines: list[str]) -> str | None:
-    """The fence still open at the end of ``lines`` (a closing fence is a bare run at least as long)."""
+    """The fence still open at the end of ``lines``."""
     opened: str | None = None
     for line in lines:
-        m = _FENCE.match(line)
-        if opened is None:
-            if m:
-                opened = m.group(1)
-        elif m and line.strip("`") == "" and len(m.group(1)) >= len(opened):
-            opened = None
+        opened = _fence_after(opened, line)
     return opened
+
+
+def _fence_after(opened: str | None, line: str) -> str | None:
+    """The fence open after ``line``, when ``opened`` was before it (a closing fence is a bare run at least as long)."""
+    m = _FENCE.match(line)
+    if opened is None:
+        return m.group(1) if m else None
+    return None if m and line.strip("`") == "" and len(m.group(1)) >= len(opened) else opened
 
 
 def _cut_marker(section: Section, omitted: int) -> str:
@@ -1069,7 +1229,7 @@ def assemble(p: PackInputs, budget: int | None = None) -> Pack:
         if any(fate[s.name] is not None for s in lower if s.tier == tier):
             # A tier that gave anything up leaves nothing for the tiers below it: room a section could not use, because
             # it is kept or omitted whole (the recovery section, a record's open questions), never funds optional
-            # recall in its place (review of #621, its observation on the recovery section; register F36).
+            # recall in its place.
             room = 0
     cuts = [_truncation(s, kept) for s in lower if (kept := fate[s.name]) is not None]
     lines: list[str] = []
@@ -1088,3 +1248,39 @@ def assemble(p: PackInputs, budget: int | None = None) -> Pack:
 
 def render(p: PackInputs, budget: int | None = None) -> str:
     return assemble(p, budget).text
+
+
+# ------------------------------------------------------------------------------------------- reading a pack's sections
+
+SECTION_MARK = "## "  # a section of a pack starts with a level-two heading, outside any fence
+
+
+def section_headings(pack: str) -> list[str]:
+    """The headings of ``pack``'s sections, in order, without their marks. A line inside a fence is data, never a
+    heading (``_open_fence``). Its limit: a document the pack prints whole as Markdown (a requirement's body, an
+    ancestor's, the accepted plan) can hold a heading of its own, which reads as one here."""
+    return [h for h, _ in _split(pack)]
+
+
+def section_text(pack: str, heading: str) -> str | None:
+    """The sections of ``pack`` whose heading starts with ``heading`` (case and surrounding space ignored), each from
+    its heading to the next section's, joined; None when none does (a worker reads its contract's
+    sections again after a compaction, by the headings it was given)."""
+    want = heading.strip().casefold()
+    found = ["\n".join(lines).rstrip("\n") for h, lines in _split(pack) if want and h.casefold().startswith(want)]
+    return "\n\n".join(found) + "\n" if found else None
+
+
+def _split(pack: str) -> list[tuple[str, list[str]]]:
+    """``pack`` as (heading, lines) per section; what precedes the first section is not one. A fence opens and closes
+    by ``_open_fence``'s rule, followed line by line."""
+    out: list[tuple[str, list[str]]] = []
+    opened: str | None = None
+    for line in pack.split("\n"):
+        if opened is None and line.startswith(SECTION_MARK):
+            out.append((line[len(SECTION_MARK):].strip(), [line]))
+            continue
+        opened = _fence_after(opened, line)
+        if out:
+            out[-1][1].append(line)
+    return out

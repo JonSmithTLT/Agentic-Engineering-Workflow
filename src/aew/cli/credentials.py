@@ -25,7 +25,7 @@ from aew.knowledge.records import format_id
 KEYS = ("token", "offer", "invocation_token", "session_url")
 ISSUING = (frozenset({"lead", "acquire"}), frozenset({"lead", "takeover"}), frozenset({"lead", "handoff", "offer"}),
            frozenset({"lead", "handoff", "accept"}),
-           # The dashboard's one-time session URL is a credential's delivery (ADR-0005, 2026-10-05; F20.3).
+           # The dashboard's one-time session URL is a credential's delivery.
            frozenset({"dashboard", "serve"}), frozenset({"dashboard", "open"}))
 WRITTEN = "(written to your terminal)"
 
@@ -88,13 +88,13 @@ def deliver(result: Any, args: argparse.Namespace) -> Any:
 def _invocation_id(value: Any) -> bool:
     """Whether ``value`` is an invocation id as the engine mints them (``records.format_id("INV", n)``), so that only
     an id, never another value of the result, reaches the message; from the minter, not coordination's layout, which
-    the CLI does not import (F9 invariant 1)."""
+    the CLI does not import."""
     prefix, _, number = value.partition("-") if isinstance(value, str) else ("", "", "")
     return prefix == "INV" and number.isascii() and number.isdigit() and format_id("INV", int(number)) == value
 
 
 def _recovery(key: str, result: dict[str, Any], args: argparse.Namespace) -> str:
-    """How to recover from losing the credential ``key`` names: by its kind, never its value (#311 review, F1)."""
+    """How to recover from losing the credential ``key`` names: by its kind, never its value."""
     if key == "token":
         return ("The Lead credential is lost: recover with the operator-authorized takeover at an interactive "
                 "terminal:\n\n" + K.fields_command("aew lead takeover", "reason",
@@ -115,7 +115,7 @@ def _recovery(key: str, result: dict[str, Any], args: argparse.Namespace) -> str
 
 def write_to_terminal(label: str, value: str) -> None:
     """Write one credential to the controlling terminal, as ``deliver`` does for a command's result. The long-running
-    ``aew dashboard serve`` uses it for each session URL it issues (F20.3). Raises when this process has no terminal."""
+    ``aew dashboard serve`` uses it for each session URL it issues. Raises when this process has no terminal."""
     out = _open_terminal()
     if out is None:
         raise UsageError(f"a {label} was issued but this process has no terminal to write it to")

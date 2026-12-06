@@ -794,7 +794,7 @@ class Validation:
             reason = "WORKSPACE_MUTATED" if staged["mutated"] else r.get("reason")
             seq = E.next_seq(self.k.aew_root, work_id)
             eid = f"{run['id']}-check-{r['check_id']}-{seq}"
-            log_rel = f"evidence/{work_id}/logs/{eid}.log"
+            log_rel = E.log_rel(work_id, eid)
             create_exclusive(self.k.aew_root / log_rel, r["log"])
             meta = {
                 "schema": "aew/evidence/v1", "id": eid, "kind": "check_result", "work_unit": work_id,

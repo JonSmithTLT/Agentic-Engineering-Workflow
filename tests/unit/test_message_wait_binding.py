@@ -10,6 +10,7 @@ import pytest
 
 from aew.harness import wait_binding
 from aew.harness.opencode import adapter as OC
+from aew.harness.opencode import waits
 from aew.harness.opencode.client import EventStream
 
 
@@ -162,7 +163,7 @@ def test_adapter_and_preamble_derive_qualification_from_the_same_version_owner(t
     a, _ = adapter(tmp_path)
     a.health["version"] = "synthetic-qualified-version"
     assert a.reports_steps is bool(versions)
-    assert wait_binding.qualified("linux", a.health["version"]) is bool(versions)
+    assert waits.qualified("linux", a.health["version"]) is bool(versions)
     assert wait_binding.preamble_wait_supported({"harness": "opencode"}) is bool(versions)
     assert not wait_binding.preamble_wait_supported({"harness": "other"})
     monkeypatch.setattr(OC.sys, "platform", "win32")
@@ -202,3 +203,22 @@ def test_wait_maximum_is_no_larger_than_the_qualified_linux_margin():
 
 def test_foreground_call_grace_is_positive_and_at_most_the_adopted_two_seconds():
     assert 0 < wait_binding.CALL_GRACE_S <= 2.0
+
+
+def test_the_preamble_offers_a_wait_only_where_the_runs_adapter_says_so(tmp_path, monkeypatch):
+    fake = Path(__file__).resolve().parents[1] / "helpers" / "fake_harness.py"
+    offering = tmp_path / "offering.py"
+    offering.write_text(
+        "from aew.harness.base import HarnessAdapter\n"
+        "class Offering(HarnessAdapter):\n"
+        "    @classmethod\n"
+        "    def offers_message_wait(cls, platform):\n"
+        "        return platform == 'linux'\n")
+    monkeypatch.setenv("AEW_HARNESS_ADAPTERS", f"fake={fake}:FakeAdapter;offering={offering}:Offering")
+    monkeypatch.setattr(OC.sys, "platform", "linux")
+    assert wait_binding.preamble_wait_supported({"harness": "offering"})
+    assert not wait_binding.preamble_wait_supported({"harness": "fake"})  # the default: no wait
+    assert not wait_binding.preamble_wait_supported({"harness": ""})
+    assert not wait_binding.preamble_wait_supported({})
+    monkeypatch.setattr(OC.sys, "platform", "win32")
+    assert not wait_binding.preamble_wait_supported({"harness": "offering"})

@@ -15,7 +15,7 @@ from aew.engine import first_configuration
 from aew.engine.api import Engine
 from aew.errors import UsageError
 from aew.harness import models
-from aew.harness.opencode.projection import LEAD_DENIED_PROVIDERS
+from aew.harness.opencode import lead
 from aew.maps.service import first_map
 from aew.policy.checks import PYTEST_CACHES
 from aew.util import utc_now
@@ -40,11 +40,11 @@ RECEIPT_READER = (
 def _model(ref: str | None, flag: str, *, provider: str | None = None) -> str:
     if not ref or not ref.strip():
         raise UsageError(f"{flag} is required for each kit run")
+    if flag == "--lead-model":  # the check `aew opencode -- --model` makes, which the launch passes it to
+        return lead.lead_model(ref, flag)
     identity = models.from_profile(provider, ref, field=flag)
     if reason := models.free_model_id(identity.harness_ref):
         raise UsageError(f"{flag}: {reason}")
-    if flag == "--lead-model" and identity.provider in LEAD_DENIED_PROVIDERS:
-        raise UsageError(f"{flag}: the Lead denies provider {identity.provider}. Choose another provider.")
     return identity.harness_ref
 
 
@@ -102,6 +102,8 @@ def prepare(dest: Path, model: str | None, lead_model: str | None, provider: str
 
 
 def launch_argv(dest: Path, provider_env: tuple[str, ...], lead_model: str) -> list[str]:
+    """`aew opencode` for the kit's Lead. Its `--model` is AEW's, after `--`: it names the Lead agent's model in its
+    configuration, since the pinned TUI takes no model option (:func:`aew.harness.opencode.lead.tui_args`)."""
     model = _model(lead_model, "--lead-model")
     provider_args = [arg for name in provider_env for arg in ("--provider-env", name)]
     return [sys.executable, "-m", "aew", "-C", str(dest.resolve() / "repo"), "opencode", "--acquire",

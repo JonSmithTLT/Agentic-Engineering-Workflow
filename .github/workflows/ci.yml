@@ -343,6 +343,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: python tools/register.py cited --base "$BASE" --event "$GITHUB_EVENT_PATH"
+      # Each file's tracker ids are at its allowance (the fast lane's tests/unit/test_tracker_ids.py holds the same),
+      # and on a pull request no allowance entry rose against the base: the allowance only shrinks.
+      - name: Tracker ids in src's docstrings and comments, against an allowance that only shrinks (tools/ci/tracker_ids.py)
+        if: success() || failure()
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python tools/ci/tracker_ids.py check ${BASE:+--base "$BASE"}
       - name: Ruff (pycodestyle, pyflakes, bugbear, Bandit security rules, pyupgrade, import order)
         if: success() || failure()
         run: ruff check --output-format github .

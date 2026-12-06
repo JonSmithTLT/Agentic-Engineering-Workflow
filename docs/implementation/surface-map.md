@@ -153,7 +153,9 @@ the checks by being labelled diagnostic? No, by construction):
     - `aew init`, with messaging and recall search switched on and adopted, so their commands exist;
     - a Lead;
     - one Ticket with a body and an accepted plan, assigned without a launch, so its invocation `INV-0001`, its
-      workspace and its pack exist.
+      workspace and its pack exist;
+    - a second Ticket that depends on it, so the dependency change is a decision with a body (`D-0003`, for
+      `record body`; the plan's acceptance, `D-0002`, is one without).
 
     It is settled before any probe runs, so housekeeping the setup left pending is never blamed on a surface. The
     settling may remove only the spent redo records under `.aew/state/txn/`; anything else fails.
@@ -347,7 +349,7 @@ each check.
 | `registered` | enforce | a live command or tool has no entry |
 | `live` | enforce | an entry names a command or tool that no longer exists, or is registered twice |
 | `fields` | enforce | an entry lacks exactly one home, users, a `journeys` list, a valid `mutates` with its basis, or `refusals`; or uses a value outside the vocabulary; an undecided command has no `planned`, or a decided one keeps it; a plan's disposition, homes, primitive, landing row or reason is missing or invalid (below); a key of the vocabulary's `lands` is neither an open register row nor `later` (the lands guard); a proposal homes no planned row |
-| `users` | enforce | the users contradict the live classification: an operator-only command (`lead_broker.OPERATOR_ONLY`) with any user but `operator`; a Lead-reachable command without `lead`; `worker` on anything but the worker bridge's commands (`bridge.OPERATIONS`), or missing from one |
+| `users` | enforce | the users contradict the live classification: an operator-only command (`lead_broker.OPERATOR_ONLY`) with any user but `operator`; a Lead-reachable command without `lead`; `worker` on anything but the worker bridge's commands (`bridge.OPERATIONS`) and a worker's local reads (the command `context.OPERATION_COMMANDS` prints for an operation off the bridge: `context show`), or missing from one |
 | `home` | enforce | a `diagnostic` entry whose `mutates` is not `"no"`, or with journeys; an `internal` entry whose `launcher` does not resolve to code that starts the command; a new diagnostic entry without its `diagnostic_justification` |
 | `mutates` | enforce | the declaration contradicts the code: a tool's differs from `contract.Tool.mutates`; a command with an expected-revision argument is neither `"yes"` nor `with` that flag; a command taking a credential (Lead or invocation) is neither `"yes"` nor `with` (unless `mutates_exempt` gives the reason); an operator-only command is neither `"yes"` nor `with` (unless `mutates_exempt` gives the reason); a command that runs a primitive is `"no"` |
 | `door` | enforce | a Lead-reachable command names no door; a door outside the vocabulary; a typed door not proved (above); a `via` or `partly_via` tool not built on the normal profile, or not running the entry's `primitive`; a primitive that is not the command's; a command `resolve` homes without `via_choices`, or naming a (choice, subject kind) pair that is not in `RESOLVE_CHOICE_PRIMITIVE` or does not run its primitive; `via_choices` on any other command |

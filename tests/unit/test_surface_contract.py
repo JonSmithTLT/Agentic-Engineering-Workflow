@@ -107,7 +107,8 @@ def test_checkpoint_text_is_bounded():
 
 def test_the_catalog_is_the_v1_catalog():
     assert list(contract.TOOLS) == [
-        "status", "resume", "work_show", "explain", "harness_status", "harness_wait", "checkpoint", "steering",
+        "status", "resume", "work_show", "harness_status", "harness_wait", "checkpoint", "report_write",
+        "consult", "consult_show", "steering",
         "resolve", "cli",
         "ticket_draft", "ticket_start", "ticket_request_review", "ticket_request_verification", "ticket_prepare",
         "integration_publish"]
@@ -151,8 +152,10 @@ def test_judgment_bearing_rows_name_their_judgments_and_others_name_none(catalog
 def test_only_workflow_advancing_rows_are_progression_rows(catalog):
     from aew.engine.primitives import spec_for
 
-    assert contract.NON_PROGRESSION_STAGES == {"checkpoint": "records a note", "steering": "changes the steering mode",
-                                               "message_send": "records a message"}
+    assert contract.NON_PROGRESSION_STAGES == {"checkpoint": "records a note", "report_write": "records a Lead report",
+                                               "steering": "changes the steering mode",
+                                               "message_send": "records a message",
+                                               "consult_show": "reads a consult's answer"}
     for t in catalog.values():
         if t.name in contract.NON_PROGRESSION_STAGES:
             assert t.base_class == MECHANICAL and not t.dispatches
@@ -190,16 +193,18 @@ def test_the_catalogs_engine_vocabulary_mirrors_the_engine():
 def test_explain_takes_a_stage_with_that_stages_own_arguments():
     """M4-E E4: a stage's arguments are checked against its own schema; `work_id` may be given
     once, beside the stage."""
-    assert check_call("explain", {"stage": "ticket_start", "work_id": "T-0001"}, NORMAL).name == "explain"
-    assert check_call("explain", {"stage": "ticket_start", "work_id": "T-0001",
+    assert check_call("work_show", {"explain": True, "stage": "ticket_start", "work_id": "T-0001"},
+                      NORMAL).name == "work_show"
+    assert check_call("work_show", {"explain": True, "stage": "ticket_start", "work_id": "T-0001",
                                   "arguments": {"work_id": "T-0001"}}, NORMAL)  # the same unit twice is fine
-    assert check_call("explain", {"stage": "ticket_draft", "arguments": {"title": "t", "risk_class": 1}}, NORMAL)
-    assert check_call("explain", {"stage": "integration_publish",
+    assert check_call("work_show", {"explain": True, "stage": "ticket_draft",
+                                   "arguments": {"title": "t", "risk_class": 1}}, NORMAL)
+    assert check_call("work_show", {"explain": True, "stage": "integration_publish",
                                   "arguments": {"work_id": "T-0001", "prepared_candidate": "c"}}, NORMAL)
 
 
 def test_explain_offers_only_entrypoints_a_decision_can_be_asked_of():
-    offered = contract.TOOLS["explain"].input_schema["properties"]["entrypoint"]["enum"]
+    offered = contract.TOOLS["work_show"].input_schema["properties"]["entrypoint"]["enum"]
     assert set(offered) == {n for n, e in ENTRYPOINTS.items() if e.covered_by is None}
     assert "dispatch.launch" not in offered and "lead_broker.relay" not in offered
 
@@ -313,22 +318,27 @@ def test_a_decision_never_carries_a_default():
                  "rationale": "r"}, NORMAL, "INVALID_ARGUMENTS"),
     ("status", {"bogus": 1}, NORMAL, "INVALID_ARGUMENTS"),
     ("status", ["not", "an", "object"], NORMAL, "INVALID_ARGUMENTS"),
-    ("explain", {}, NORMAL, "INVALID_ARGUMENTS"),  # names neither a unit, an invocation nor a stage
-    ("explain", {"role": "reviewer"}, NORMAL, "INVALID_ARGUMENTS"),
-    ("explain", {"stage": "status"}, NORMAL, "INVALID_ARGUMENTS"),  # not a stage (M4-E E4)
-    ("explain", {"stage": "ticket_start", "arguments": {"work_id": "T-1", "bogus": 1}}, NORMAL, "INVALID_ARGUMENTS"),
-    ("explain", {"stage": "ticket_draft", "arguments": {"title": "t"}}, NORMAL, "INVALID_ARGUMENTS"),  # no class
-    ("explain", {"work_id": "T-0001", "arguments": {}}, NORMAL, "INVALID_ARGUMENTS"),  # arguments need a stage
+    ("work_show", {"explain": True}, NORMAL, "INVALID_ARGUMENTS"),  # names neither a unit, an invocation nor a stage
+    ("work_show", {"explain": True, "role": "reviewer"}, NORMAL, "INVALID_ARGUMENTS"),
+    ("work_show", {"explain": True, "stage": "status"}, NORMAL, "INVALID_ARGUMENTS"),  # not a stage (M4-E E4)
+    ("work_show", {"explain": True, "stage": "ticket_start", "arguments": {"work_id": "T-1", "bogus": 1}},
+     NORMAL, "INVALID_ARGUMENTS"),
+    ("work_show", {"explain": True, "stage": "ticket_draft", "arguments": {"title": "t"}},
+     NORMAL, "INVALID_ARGUMENTS"),  # no class
+    ("work_show", {"explain": True, "work_id": "T-0001", "arguments": {}}, NORMAL, "INVALID_ARGUMENTS"),
     # a stage takes no dispatch argument, and one unit (PR #170 review, finding 5)
-    ("explain", {"stage": "ticket_start", "work_id": "T-0001", "entrypoint": "work.dispatch"}, NORMAL,
+    ("work_show", {"explain": True, "stage": "ticket_start", "work_id": "T-0001", "entrypoint": "work.dispatch"},
+     NORMAL, "INVALID_ARGUMENTS"),
+    ("work_show", {"explain": True, "stage": "ticket_start", "work_id": "T-0001", "invocation": "INV-0009"},
+     NORMAL, "INVALID_ARGUMENTS"),
+    ("work_show", {"explain": True, "stage": "ticket_request_review", "work_id": "T-0001", "role": "reviewer"}, NORMAL,
      "INVALID_ARGUMENTS"),
-    ("explain", {"stage": "ticket_start", "work_id": "T-0001", "invocation": "INV-0009"}, NORMAL, "INVALID_ARGUMENTS"),
-    ("explain", {"stage": "ticket_request_review", "work_id": "T-0001", "role": "reviewer"}, NORMAL,
-     "INVALID_ARGUMENTS"),
-    ("explain", {"stage": "ticket_start", "work_id": "T-0001", "card": "c"}, NORMAL, "INVALID_ARGUMENTS"),
-    ("explain", {"stage": "ticket_start", "work_id": "T-0001", "scope": "ticket"}, NORMAL, "INVALID_ARGUMENTS"),
-    ("explain", {"stage": "ticket_start", "work_id": "T-0001", "arguments": {"work_id": "T-0002"}}, NORMAL,
-     "INVALID_ARGUMENTS"),
+    ("work_show", {"explain": True, "stage": "ticket_start", "work_id": "T-0001", "card": "c"},
+     NORMAL, "INVALID_ARGUMENTS"),
+    ("work_show", {"explain": True, "stage": "ticket_start", "work_id": "T-0001", "scope": "ticket"},
+     NORMAL, "INVALID_ARGUMENTS"),
+    ("work_show", {"explain": True, "stage": "ticket_start", "work_id": "T-0001", "arguments": {"work_id": "T-0002"}},
+     NORMAL, "INVALID_ARGUMENTS"),
     ("harness_wait", {"runs": ["R-1", "R-1"]}, NORMAL, "INVALID_ARGUMENTS"),
     ("harness_wait", {"runs": ["R-1"], "timeout_s": 601}, NORMAL, "INVALID_ARGUMENTS"),
 ])
@@ -418,14 +428,17 @@ def test_every_staged_primitive_is_declared(catalog):
     PrimitiveSpec, with a guard that decides it (a queryable guard or a dispatch entrypoint) and the side effects it
     declares; and every built stage has a planner whose plan the stage executor can run (a step runner for each)."""
     from aew.engine.dispatch import ENTRYPOINTS
-    from aew.engine.primitives import SPECS, spec_for
+    from aew.engine.primitives import COVERED_BY_PREVIOUS, SPECS, spec_for
     from aew.surface import stage
 
     effects = {"control_state", "credential", "workspace", "harness_process", "authoritative_ref"}
     for t in catalog.values():
-        if t.name == "resolve" or not (t.built and t.name in stage.STAGES or (
-                t.built and t.kind == contract.STAGE and len(t.expands_to) > 1)):
-            continue  # `resolve` runs one of its primitives by choice: never a planned sequence
+        pairs = zip(t.expands_to, t.expands_to[1:], strict=False)
+        one_commit = all(prev in COVERED_BY_PREVIOUS.get(p, ()) for prev, p in pairs)
+        if t.name == "resolve" or (one_commit and t.name not in stage.STAGES) or not (
+                t.built and t.name in stage.STAGES or (t.built and t.kind == contract.STAGE and len(t.expands_to) > 1)):
+            continue  # `resolve` runs one of its primitives by choice, and a primitive whose launch its own commit
+            # covers (`consult`) is one transaction: never a planned sequence
         assert t.name in stage.STAGES, f"{t.name} is built but has no planner"
         for p in t.expands_to:
             spec = spec_for(p)
@@ -439,7 +452,8 @@ def test_every_staged_primitive_is_declared(catalog):
 # The engine methods the `resolve` runner calls first, by the primitive it runs (aew.surface.stage.resolve_stage).
 _FIRST_CALL = {"work_dispose": "work.dispose", "stage_intent": "stage.resolve",
                "work_gate_replace": "work.gate_replace", "work_scope_add": "work.scope_add",
-               "plan_assess": "plan.assess"}
+               "plan_assess": "plan.assess", "requirements_propose": "requirements.propose",
+               "requirements_trace": "requirements.trace", "requirements_ask": "requirements.ask"}
 # The subject a choice takes where the runner reads its form before any engine call (E160: `<W>#plan`).
 _SUBJECT = {c: f"X-0001{E.PLAN_ITEM}" for c in contract.PLAN_CHOICES}
 
@@ -458,6 +472,9 @@ def _runner_primitive(choice: str) -> str:
             return record
 
     args = {"subject": _SUBJECT.get(choice, "X-0001"), "choice": choice, "rationale": "r"}
+    if choice in contract.REQUIREMENTS_CHOICES:
+        _, fields = contract.REQUIREMENTS_CHOICES[choice]
+        args.update(subject="X-0001#requirements", intake=dict.fromkeys(fields), approval_digest="a" * 64)
     with pytest.raises(_Called) as called:
         run.RUNNERS["resolve"](run.Call(Engine(), SurfaceContext(lead_session=None, generation=None), args, "t"))
     return _FIRST_CALL[str(called.value)]
@@ -501,7 +518,8 @@ def test_resolve_choice_primitive_pairs():
     assert {p: sorted({c for (c, _), q in mapping.items() if q == p}) for p in set(mapping.values())} == {
         "stage.resolve": ["abandon", "continue"], "work.dispose": ["accept_risk", "follow_up", "not_applicable"],
         "work.gate_replace": ["replace_gate"], "work.scope_add": ["add_scope", "add_scope_signed"],
-        "plan.assess": ["assess_plan"]}
+        "plan.assess": ["assess_plan"], "requirements.propose": ["propose_requirements"],
+        "requirements.trace": ["trace_requirements"], "requirements.ask": ["ask_requirement"]}
     # Differential: a pair that disagrees with the runner, or a choice the mapping loses, is named.
     swapped = {**mapping, ("accept_risk", "finding"): "stage.resolve"}
     assert any("(accept_risk, finding) maps to 'stage.resolve', but the resolve runner runs 'work.dispose'" in p

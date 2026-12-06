@@ -232,7 +232,6 @@ def test_models_probe_uses_the_providers_credential_header(provider, plan, heade
     from contextlib import nullcontext
 
     from aew.harness import doctor_relay
-    from aew.harness.opencode import capabilities
 
     sent = []
 
@@ -256,7 +255,6 @@ def test_models_probe_uses_the_providers_credential_header(provider, plan, heade
     row = doctor_relay.request(network, provider, route="test", source="test", until=doctor_relay.time.monotonic() + 5)
     [request] = sent
     method, path, headers = request
-    assert method == "GET" and path == "/base/models" + (f"?client_version={capabilities.TESTED_VERSIONS[0]}" if plan
-                                                        else "")
+    assert method == "GET" and path == "/base/models"  # a plan login's too, as the pinned OpenCode lists them
     assert headers[header] == value and (headers.get("anthropic-version") == "2023-06-01") == (provider == "anthropic")
     assert row["status"] == "PASS" and "synthetic-sentinel" not in str(row)

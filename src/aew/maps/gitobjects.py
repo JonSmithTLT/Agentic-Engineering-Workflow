@@ -1,4 +1,4 @@
-"""``TrackedTree``: the structural generator's only way to read a repository (design v0.5 §2.2, §2.4; plan §2).
+"""``TrackedTree``: the structural generator's only way to read a repository.
 
 For commit ``H`` it resolves the commit and its tree, lists the tree once (``ls-tree -r -z --full-tree -l``: mode,
 type, object id, size and path) and serves blobs through one ``cat-file --batch`` process, all reading Git objects
@@ -7,9 +7,9 @@ the working tree: ``--commit H`` means exactly ``H``.
 
 Every blob the generator considers is logged through the same tracker: a blob it reads as ``{path, git_oid, size,
 read: true, sha256}``, a blob it skipped for its size or because the total cap was reached as ``{path, git_oid, size,
-read: false, reason}``. That log is the record's ``inputs.metadata``; it is never written by hand (PMP-27).
+read: false, reason}``. That log is the record's ``inputs.metadata``; it is never written by hand.
 
-A record is never produced from incomplete source (PMP-67, T5-INV-08): a needed object that is missing refuses
+A record is never produced from incomplete source: a needed object that is missing refuses
 generation (``MAP_CURRENTNESS_UNPROVEN``, ``missing_object``), and a partial clone on a git too old to be told not to
 fetch lazily is refused outright (``partial_clone``).
 """
@@ -32,7 +32,7 @@ MISSING_SHOWN = 20
 
 
 def _aew_state(path: str) -> bool:
-    """A path under the project's own AEW state, which the map leaves out (ADR-0015, amended for register E184): a
+    """A path under the project's own AEW state, which the map leaves out: a
     commit of ``.aew/`` alone then changes no map, so init's map is not STALE at the first commit of the state."""
     return path == AEW_DIR or path.startswith(AEW_DIR + "/")
 
@@ -55,9 +55,9 @@ class TrackedTree:
         return self._by_path[path]
 
     def require(self, paths: list[str]) -> None:
-        """Refuse, naming every one of them, when any of the blobs the generator needs is missing (PR #126 review, F3:
-        one refusal per missing input made the operator fetch them one round at a time). ``ls-tree -l`` reads each
-        blob's header for its size, so a listed size proves the object is here; a missing one has none (``BAD``)."""
+        """Refuse, naming every one of them, when any of the blobs the generator needs is missing. ``ls-tree -l``
+        reads each blob's header for its size, so a listed size proves the object is here; a missing one has none
+        (``BAD``)."""
         missing = sorted(p for p in paths if self._by_path[p].size is None)
         if missing:
             raise MapCurrentnessUnproven(
@@ -66,7 +66,7 @@ class TrackedTree:
                 "a full clone", reason="missing_object", paths=missing[:MISSING_SHOWN], missing=len(missing))
 
     def read(self, path: str) -> bytes:
-        """A regular blob's bytes, logged as an input. The only read API (PMP-27)."""
+        """A regular blob's bytes, logged as an input. The only read API."""
         e = self._by_path[path]
         if not e.regular:
             raise ValueError(f"{path}: only a regular blob is read (mode {e.mode}, type {e.type})")
@@ -170,14 +170,14 @@ def missing_blobs(repo: Path, entries: list[Entry]) -> list[str]:
 def refuse_lazy_fetch(repo: Path, *, timeout: float | None = None, deadline: float | None = None) -> None:
     """A partial clone on git older than 2.44 could fetch a missing object lazily whatever AEW asks: refused.
     ``timeout`` bounds each git process (``object_git``'s default without it); ``deadline`` bounds both together, each
-    process getting only the time left (E184 review MIN-1: one ``timeout`` for each let the step take twice it)."""
+    process getting only the time left (one ``timeout`` for each let the step take twice it)."""
 
     def bound() -> dict[str, float]:
         if deadline is not None:
             return {"timeout": _left(deadline)}
         return {} if timeout is None else {"timeout": timeout}
 
-    if git.is_partial_clone(repo, **bound()) and git.version(repo, **bound()) < git.NO_LAZY_FETCH_FROM:
+    if git.lazy_fetch_possible(repo, timeout=lambda: bound().get("timeout")):
         raise MapCurrentnessUnproven(
             "this repository is a partial clone and this git (older than 2.44) cannot be stopped from fetching "
             "missing objects lazily: generate the map in a full clone, or upgrade git", reason="partial_clone")
@@ -216,5 +216,5 @@ def open_tree(repo: Path, rev: str, *, deadline: float | None = None) -> Iterato
 
         try:
             yield TrackedTree(commit=commit, tree=tree, object_format=object_format, entries=entries, fetch=fetch)
-        finally:  # the close waits only for the time left, then kills the reader (E184 review MIN-1)
+        finally:  # the close waits only for the time left, then kills the reader
             batch.close_timeout = min(batch.close_timeout, max(0.0, deadline - time.monotonic()))

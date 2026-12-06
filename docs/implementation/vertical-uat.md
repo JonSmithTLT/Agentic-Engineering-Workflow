@@ -108,7 +108,7 @@ the names are recorded as the Lead's (`lead.judgment`). The projection names the
 them (register E388); projection v2 names them on its actions too, with its `next`.
 
 Where that policy cannot make progress (no available action, a refusal, a blocked state), it falls back the way a
-real Lead did, and **counts it**: `explain` or help, the `cli` tool, `aew` from its shell, or a tool the projection did
+real Lead did, and **counts it**: `work_show` with `explain: true` or help, the `cli` tool, `aew` from its shell, or a tool the projection did
 not offer. The fallbacks are scripted per known gap so the run finishes, and every one is a ledger entry; the
 scripted Lead's own accounting is the ground truth for its calls. The known gaps on today's `main`:
 
@@ -117,10 +117,10 @@ scripted Lead's own accounting is the ground truth for its calls. The known gaps
 | An empty project offers no action for the operator's request | `ticket_draft`, a tool the projection did not offer, with the Lead's own proposition and plan |
 | No decision asks for the proposed plan's approval | the Lead asks the operator anyway, then accepts the plan from its shell |
 | A decision has no typed tool | its `cli_fallback`, from the shell; for `RECONCILE` (an INTERRUPTED Ticket), with the phase it was interrupted from and a reason |
-| Nothing AVAILABLE and no decision | one `explain`; then the command a projection hint names, from the shell (subject, revision and a reason in the Lead's own words filled in, `--launch` as a refusal asks). A hint with any other placeholder runs nothing and is the gap `hint_not_followable`; a command that doesn't parse is the observation `hint_usage_error`. Neither has a counter or a threshold, and the summary always prints both |
+| Nothing AVAILABLE and no decision | one `work_show` with `explain: true`, then the command a projection hint names, from the shell (subject, revision and a reason in the Lead's own words filled in, `--launch` as a refusal asks). A hint with any other placeholder runs nothing and is the gap `hint_not_followable`. A command that doesn't parse is the observation `hint_usage_error`. The summary always prints both and neither has a counter or a threshold |
 | A prepared candidate with no decision offered: the publish decision reads the routed report, so this leaves a report that wasn't clean, or none | the Lead asks the operator to publish, then calls `integration_publish` (not offered) |
 | After a takeover and a reconcile, no implementer is active and nothing is offered (the hint's transition is refused) | a new attempt: `aew invoke create --role implementer --launch` (`work redispatch` for a non-mutating Ticket); the refused hint is recorded as `stale_hint` |
-| A decision still required after its answer was acted on (its call refused) | never re-asked: one `explain`, then its `cli_fallback` if it is concrete (for `RESOLVE_STAGE`, `aew stage continue` with the Lead's own rationale; when that is refused and the refusal names `abandon`, `aew stage abandon` with the Lead's rationale), then stuck |
+| A decision still required after its answer was acted on (its call refused) | leave the original decision as recorded. Try one `work_show` with `explain: true`, then its `cli_fallback` if it is concrete. For `RESOLVE_STAGE` use `aew stage continue` with the Lead's own rationale. If that is refused and the refusal names `abandon`, use `aew stage abandon` with the Lead's rationale. If the decision is still required, mark the run stuck |
 | Anything else | the Lead tells the operator it is stuck and waits; whatever the operator says next, it goes on (the ledger says where it stopped) |
 
 **The workers** come from the fake harness: implementer, reviewer, verifier and integration verifier, each run's
@@ -129,7 +129,12 @@ to a real Python sample, with a real test. **The project's unit check is a real 
 `__pycache__`. The sample declares its pytest caches in `policy/checks.yaml` and has no Git ignore entry for them.
 
 The offline world (the fake harness, the fake OpenCode binary and their scripts) belongs to the test, like an
-installed tool: its variables are not the operator's.
+installed tool: its variables are not the operator's. It has its own provider, a listener on loopback, which a setup
+fixture names as the relay upstream of every provider AEW knows an address for, so a relay probe of the world's
+synthetic login (doctor's and init's `provider-relay` rows) is answered there and never by a real provider host
+(register E387). Its limit: it is an upstream override, so the world's built-in providers take the override's paths.
+No plan login and no stored worker key is relayed in the world, and the refreshing route is not reached; the world's
+one login, an API key, is relayed as in the operator's default configuration.
 
 ## 3. The scenarios
 
@@ -155,7 +160,9 @@ installed tool: its variables are not the operator's.
   of the authoritative snapshot, contained as a worker's check, and its `check-changes` row names each path a check
   changes, with `.gitignore` or `.git/info/exclude` as the fix; never evidence. Without the flag the row is a WARN
   that gives the command, so the driver types `aew doctor --run-checks` for this case. Neither refuses anything.
-- **The case readiness can't name yet** stays red, and the driver names what holds it: the stale seat is G3-C's.
+- **The stale seat** is named by doctor's `lead-seat` row (register E384): a seat held by a Lead session that is
+  no longer running is a WARN naming that session and the fix, plain `aew opencode`, which resumes it, or a
+  takeover where resume is refused. Should the case go red, the driver names the row that owes it: E384.
 - **What counts as naming a cause (V3).** Only a FAIL or WARN entry of the readiness report (the line whose status is
   FAIL or WARN, with its continuation lines) that names the specific cause, or its fix. A PASS or INFO line that echoes
   the configured value is not a diagnosis (`failing_entries`, `diagnoses`), for readiness (`aew doctor`) and for the
@@ -275,14 +282,14 @@ fails when a G3 step on a scenario's path does not go through the oracle.
 
 | Counter | What counts |
 |---|---|
-| `help_calls` | `--help`, or `explain` used to find a command |
+| `help_calls` | `--help`, or `work_show` with `explain: true` used to find a command |
 | `guessed_commands` | any call to a tool or command the projection did not offer |
 | `cli_tool_calls` | the typed surface's `cli` passthrough |
 | `shell_aew_calls` | `aew` run from the Lead's shell (the scripted Lead's own accounting is the ground truth) |
 | `ambiguous_next_action` | the projection offered several AVAILABLE actions and marked none as next |
 | `revision_args` | any Lead call whose arguments include `expect_rev` or any other revision, **including one the projection supplied** |
 | `stale_retries` | a STALE_REVISION followed by a retry |
-| `refusals` | any refusal, by code and message |
+| `refusals` | any refusal, by code and message, except the call in flight when the test kills the session (as in V2's forced case): the first call that session records after the kill, refused `BROKER_UNREACHABLE` and followed by no other, is the scenario's, recorded and shown, never counted (amended with the operator's approval of 2026-11-27 to build the [V-01 burn-down](v01-burn-down.md)'s C16, replying to the Lead's plan whose step 1 was "the C4 re-measure, and start builders on C16 and C17": "Yes do 1 and 2"; register E386) |
 | `mechanical_calls` | calls that only push a stage or wait, with steering on (a steering-off run records them as its measurement, and only a steering-on run is held to 0) |
 
 **Hard limits that the zeros must not buy.** Each is its own assertion, and the ledger keeps its failures apart:
@@ -437,11 +444,11 @@ Code: `tests/helpers/discovery/` (`rules.py`, the capture plugin `capture.py`, `
 
 | Rule | A violation |
 |---|---|
-| O-IDS | A suggested input asks for an id, decided by position with the live parser: <ul><li>any value of an id-typed argument (a revision, generation, invocation, run, stage intent or authority candidate);</li><li>a concrete id in the engine's formats;</li><li>a placeholder (`N`, `<…>`, `{…}`) in any other slot.</li></ul> These are exempt: a Ticket's slot, a slot whose values the text lists (an argument with choices), and the elision `...` for free text. |
+| O-IDS | A suggested input asks for an id, decided by position with the live parser: <ul><li>any value of an id-typed argument (a revision, generation, invocation, run, stage intent or authority candidate);</li><li>a concrete id in the engine's formats;</li><li>a placeholder (`N`, `<…>`, `{…}`) in any other slot.</li></ul> These are exempt: a Ticket's slot (on a line that parses, an argument whose name or metavar names a work unit, such as `WORK-ID`, read from the parser per command; on a line that does not, the spellings `<T>`, `<S>` and `<E>`); a slot whose values the text lists (an argument with choices, or a placeholder that lists its values, `<a\|b>`, none of them a placeholder; each listed value is judged as a value of its slot); and the elision `...` for free text. Its limits: a placeholder is known by its shape alone (`N`, `<…>`, `{…}`, the elision), so a bare word in a list (`<card\|default>`) counts as a listed value, and at runtime a bare word in an id slot counts as a filled value; and only the first alternative of a bar between options (`--assurance none\|--review <card>`) is judged. **In a runtime output (§8.1), a value the output fills in itself is not an ask:** there the first two bullets judge only a placeholder, which still asks. A command AEW prints with its id or binding already filled, to be copied and run as given, asks the reader for nothing; a placeholder the reader must look up still does. The operator's ruling of 2026-11-28 (register E188, R1 of its triage). A static text keeps all three bullets: an id written in a guide is an example its reader must replace (U1). |
 | O-CMD | A suggested input fails to parse in parse-only mode against the live parser. Placeholders are taken as values, and each alternative of `a`-or-`b` (written with a bar) must parse. A command named in prose without its required arguments is a mention, but a command in a structured field (`next`, `next_action(s)`, `remedy`, `hint(s)`, or the argument lists `cli` and `cli_fallback`) is offered to be run as given, so it must parse whole. A typed-tool name not in the typed catalog with every switch on (`contract.catalog(contract.ALL_SWITCHES)`) is also a violation. Its limit: an output carries no switch state, so a tool behind a switch, such as `message_send`, named where its switch is off is no O-CMD finding; the product's off-text tests own that. Text that echoes the input inside a refusal is excluded. |
 | O-CODE | A refusal whose cause is known is checked against the code registry (§8.4). In DX1 no cause is known: one is known only when an explorer injected it (DX2), or when the refusal states it in the refusal schema (DX3). So O-CODE judges nothing in the existing suite yet, as the specification's H5 requires. |
 | O-WORDS | A refusal without the refusal schema (`cause`, `remedy`, `owner`). Until the product emits it, this is the "unstructured refusal" finding, one per refusal site. |
-| O-SECRET | Any of these: <ul><li>an output that asks for a PIN anywhere other than the operator console;</li><li>one that asks a model (the Lead, or a worker through its pack) for a code;</li><li>one that asks any reader (the operator, the Lead, or a worker model through its pack) to set, copy or pass an AEW credential, the credential variables of `harness.contract.CREDENTIAL_ENV` and their options, or that shows such a variable given a literal value, made persistent, or typed where it shows (an unmasked `read` or `Read-Host`). The specification's text named the operator only; widening it to any reader is a spec amendment approved by the operator (operator decision, 2026-10-12);</li><li>a typed tool with a PIN, code or credential argument.</li></ul>The safe path is not an ask: the per-session hidden-input form (the designer, 2026-11-01) answering an ask to set or export that credential, on the line asking, the next one, or the line above in the same block; or, for a reader at a terminal, typing the value at a prompt that shows nothing. The rule judges asks and assignments, not values: a bare credential value in an output (a raw key-shaped string) is no finding. |
+| O-SECRET | Any of these: <ul><li>an output that asks for a PIN anywhere other than the operator console;</li><li>one that asks a model (the Lead, or a worker through its pack) for a code;</li><li>one that asks any reader (the operator, the Lead, or a worker model through its pack) to set, copy or pass an AEW credential, the credential variables of `harness.contract.CREDENTIAL_ENV` and their options, or that shows such a variable given a literal value, made persistent, or typed where it shows (an unmasked `read` or `Read-Host`). The specification's text named the operator only; widening it to any reader is a spec amendment approved by the operator (operator decision, 2026-10-12);</li><li>a typed tool with a PIN, code or credential argument.</li></ul>The safe path is not an ask: the per-session hidden-input form (the designer, 2026-11-01) answering an ask to set or export that credential, on the line asking, the next one, or the line above in the same block; or, for a reader at a terminal, typing the value at a prompt that shows nothing. Nor is a prohibition in its one canonical form (the designer, 2026-11-06), `canonical_prohibition` in `tests/helpers/discovery/rules.py`: at a sentence start, "Never", one ask verb or two joined by "or", up to three words, the credential, then an ending from `PROHIBITION_ENDINGS` or none, and the sentence ends; in markdown, a paragraph's wrapped lines join first. No other negation is read, so a prohibition in any other words is an ask, reworded to that form or to the safe path; a literal, placeholder or unmasked value is never excused. It is a best-effort check of AEW's own wording, not of English. The rule judges asks and assignments, not values: a bare credential value in an output (a raw key-shaped string) is no finding. |
 | O-ENV | The Lead's system text, with the guide it is given, does not state the check environment. The expected statement is generated from the check path itself, `Validation._check_env`, probed on the platform that runs the scan. It must say that checks run in a scrubbed environment and name every variable that path keeps: the allowlist, `PATH`, `PYTHONUTF8` and, on POSIX, `LC_*`. The path has no way to give a check any other variable, so the statement must also say that no other variable reaches a check. |
 
 ### 8.3 The modes, the allow-list and the ratchet

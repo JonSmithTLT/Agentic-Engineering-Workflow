@@ -15,6 +15,16 @@
       "x-aew-class": "operational",
       "const": "aew/gates/v1"
     },
+    "require_plan_assessment": {
+      "x-aew-class": "legality_affecting",
+      "description": "Require independent, risk-classified plans before dependent Class 1–4 dispatch. Absent means the staged gate is off.",
+      "type": "boolean"
+    },
+    "requirements_intake": {
+      "x-aew-class": "operational",
+      "type": "boolean",
+      "description": "Offer the staged Lead requirements intake for this project."
+    },
     "mutating_concurrency": {
       "x-aew-class": "legality_affecting",
       "type": "integer",
@@ -150,6 +160,15 @@
         }
       },
       "description": "gate paths for non-mutating Tickets (ADR-0008)"
+    },
+    "consult_path": {
+      "x-aew-class": "legality_affecting",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "the gate path of a consult, the Lead's typed `consult` (A-58 CL-R03), at every class; default [execute_record]"
     },
     "parent_paths": {
       "x-aew-class": "legality_affecting",

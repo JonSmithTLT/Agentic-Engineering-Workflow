@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from aew import process_kind, roles
+from aew.engine import ref_review as R
 from aew.engine import scope_ops as SC
 from aew.engine.archive_ops import evidence_reference, held_evidence, reference_summary
 from aew.engine.base import TxnContext
-from aew.errors import IntegrityError, NotFound
+from aew.errors import IntegrityError, NotFound, PermissionDenied, UsageError
 from aew.knowledge import context as ctxmod
 from aew.knowledge import evidence as E
 from aew.knowledge.records import read_record
@@ -75,24 +76,25 @@ class ContextPacks:
         return chain, inherited
 
     def _input_summaries(self, inputs: list[dict[str, Any]], role: str) -> list[dict[str, Any]]:
-        """Each consumed input with what its record holds: the summary lines, and for a role that produces the work
-        (``ctxmod.OPEN_ROLES``), under ``open``, what its author recorded as unresolved, uncertain or a constraint
-        (``ctxmod.open_items``; register E198). ``open`` is absent when the record holds none, and for an evaluator,
+        """Each consumed input with what its record holds: the summary lines, each a mapping of a label to the recorded
+        value it prints, which the pack quotes and bounds (``ctxmod.recorded``; register E198), and for a role that
+        produces the work (``ctxmod.OPEN_ROLES``), under ``open``, what its author recorded as unresolved, uncertain or
+        a constraint (``ctxmod.open_items``). ``open`` is absent when the record holds none, and for an evaluator,
         whose pack inputs are what they were."""
         out = []
         for i in inputs:
             ev = next((e for e in E.scan(self.k.aew_root, i["from"])[0] if e["id"] == i["id"]), None)
-            summary: list[str] = []
+            summary: list[dict[str, Any]] = []
             left_open = ctxmod.open_items(ev) if ev and role in ctxmod.OPEN_ROLES else []
             if ev:
                 d, r, pr = ev.get("discovery") or {}, ev.get("research") or {}, ev.get("proposal") or {}
-                summary += [f"fact: {f['statement']}" for f in d.get("facts", [])]
-                summary += [f"hypothesis: {h['statement']}" for h in d.get("hypotheses", [])]
-                summary += [f"conclusion: {c}" for c in r.get("conclusions", [])]
-                summary += [f"subject: {s.get('name')} {s.get('version') or ''} ({s.get('source')})"
-                            for s in r.get("subjects", [])]
+                summary += [{"fact": f["statement"]} for f in d.get("facts", [])]
+                summary += [{"hypothesis": h["statement"]} for h in d.get("hypotheses", [])]
+                summary += [{"conclusion": c} for c in r.get("conclusions", [])]
+                summary += [{"subject": s.get("name"), **({"version": s["version"]} if s.get("version") else {}),
+                             "source": s.get("source")} for s in r.get("subjects", [])]
                 if pr:
-                    summary += [f"objective: {pr.get('objective')}", f"approach: {pr.get('approach')}"]
+                    summary += [{"objective": pr.get("objective")}, {"approach": pr.get("approach")}]
             out.append({**i, "summary": summary, **({"open": left_open} if left_open else {})})
         return out
 
@@ -110,16 +112,24 @@ class ContextPacks:
         if inv["role"] in {"investigator", "researcher", "planner"}:
             extras["expected_kind"] = execution.get("expected_kind")
             extras["attempt"] = inv.get("attempt")
+            # Register E168: the pin of this invocation's own attempt (current or history), never a later one's.
+            attempt = next((x for x in [execution, *unit.get("execution_history", [])]
+                            if x.get("attempt") == inv.get("attempt")), {})
+            if attempt.get("ref_pin"):
+                extras["ref_review"] = R.pack_view(self.k.repo_root, attempt["ref_pin"])
         if inv.get("subject"):
             s = inv["subject"]
             ev = next((e for e in E.scan(self.k.aew_root, wid)[0] if e["id"] == s["id"]), None)
             if ev:
-                content = {k: ev[k] for k in ("claim", "result", "discovery", "research", "proposal") if k in ev}
+                content = {k: ev[k] for k in ("claim", "result", "discovery", "research", "proposal", E.REF_REVIEW,
+                                              "reviewed_ref", "verdict") if k in ev}
                 _, body = parse_frontmatter((self.k.aew_root / ev["_path"]).read_text(encoding="utf-8"))
                 from aew.util import dump_yaml
                 extras["subject"] = {"id": s["id"], "sha256": s["sha256"], "kind": ev["kind"],
                                      "content": dump_yaml(content),
                                      "body": body, "observed_commit": ev["evaluated_snapshot"]["base_revision"]}
+                if ev.get("reviewed_ref"):  # a ref review's reviewer reads the change it reviewed (E168)
+                    extras["ref_review"] = R.pack_view(self.k.repo_root, ev["reviewed_ref"])
         if inv.get("scope") == E.ASSESSMENT_SCOPE:  # the preserved request beyond the unit's own record (E160)
             extras["request"] = [{k: a[k] for k in ("id", "kind", "title", "body", "acceptance")} for a in chain]
         if inv.get("scope") == "parent":
@@ -376,6 +386,7 @@ class ContextPacks:
             history=history, codebase_map=map_lines, scope_added=SC.pack_entries(self.k.aew_root, unit),
             scope_lines_changed=lines_changed,
             recovery=inv.get("recovery"),
+            verification_requirements=inv.get("verification_requirements"),
             **{k: v for k, v in self._m2_pack_extras(state, inv, unit).items() if k in {"hierarchy", "inherited",
                                                                                         "inputs"}},
         )
@@ -383,6 +394,8 @@ class ContextPacks:
             *self._base_sources(pb, role, unit, "current_ticket"),
             {"name": "snapshot", "path": None, "sha256": None, "base": base, "tree": fp},
             *[{"name": f"evidence:{e['id']}", "path": e["_path"], "sha256": e["_sha256"]} for e in on_snapshot],
+            *([{"name": "verification_requirements", "path": None,
+                "sha256": inv["verification_requirements"]["digest"]}] if inv.get("verification_requirements") else []),
             *self._history_sources(history),
             *([dict(map_source)] if map_source is not None else []),
             *SC.pack_sources(unit),  # register E126: each correction the pack lists
@@ -413,7 +426,8 @@ class ContextPacks:
             authority=self.k.manifest["authority"]["accepted"],
             open_findings=[f for f in unit.get("findings", []) if f["status"] == "open"],
             card=(card or {}).get("content"), history=history,
-            codebase_map=map_lines, recovery=inv.get("recovery"), **extras)
+            codebase_map=map_lines, recovery=inv.get("recovery"),
+            assessment_requirements=inv.get("assessment_requirements"), **extras)
         sources = [
             *self._base_sources(pb, role, unit, "current_work"),
             {"name": "observation", "path": None, "sha256": None,
@@ -425,6 +439,8 @@ class ContextPacks:
               for i in extras["inputs"]],
             *([{"name": f"subject:{inv['subject']['id']}", "path": None, "sha256": inv["subject"]["sha256"]}]
               if inv.get("subject") else []),
+            *([{"name": "assessment_requirements", "path": None,
+                "sha256": inv["assessment_requirements"]["digest"]}] if inv.get("assessment_requirements") else []),
             *[{"name": f"child:{c['id']}", "path": c.get("completion_record"), "sha256": c.get("completion_sha256")}
               for c in extras.get("children", [])],
             *self._history_sources(history),
@@ -433,8 +449,10 @@ class ContextPacks:
         ]
         return inputs, sources
 
+    PACKS_REL = "local/packs"  # under the AEW root: each invocation's pack in a directory of its own
+
     def pack_rel(self, inv_id: str) -> str:
-        return f"local/packs/{inv_id}/pack.md"
+        return f"{self.PACKS_REL}/{inv_id}/pack.md"
 
     def build_pack(self, ctx: TxnContext, inv_id: str) -> None:
         inv = ctx.state["invocations"][inv_id]
@@ -477,13 +495,51 @@ class ContextPacks:
         return {"ok": True, "invocation": inv_id, "path": str(self.k.aew_root / rel), "sha256": sha256_text(text),
                 "matches_recorded": recorded == sha256_text(text)}
 
-    def context_show(self, inv_id: str) -> str:
-        """The pack's text. A missing pack is regenerated, and kept, by a store writer; a non-writer (a worker's
-        sandbox, where `.aew/local` is a read-only mask) renders it without writing (STG-05 CB-09, CBF-1)."""
+    def context_show(self, inv_id: str, section: str | None = None) -> str:
+        """The pack's text, or with ``section`` the sections whose heading starts with it (``context.section_text``;
+        register E368: a worker reads its contract again after a compaction). A missing pack is regenerated, and kept,
+        by a store writer; the contained Lead, a non-writer whose `.aew/local` is a read-only mask, renders it without
+        writing (STG-05 CB-09, CBF-1).
+
+        A worker's run reads only a pack that is stored, and a contained run's sandbox shows it one: its own, which the
+        layout binds read-only alone over the masked `.aew/local` (``layout.for_run``). So in a run, the run's own
+        pack is the one it reads, by what the launch bound and never by a variable the run could change; any other id
+        is refused, as it is in any non-writer that sees a stored pack but not that one, before anything of it is
+        read. Its limit: that holds in a contained run (Linux); a run with no OS filesystem containment (Windows, or
+        uncontained under `allow_weaker`) sees every stored pack, and reads any (ADR-0009, amendment 2026-11-28)."""
+        if not inv_id or Path(inv_id).name != inv_id or inv_id in {".", ".."}:
+            raise NotFound(f"no invocation {inv_id}")
         path = self.k.aew_root / self.pack_rel(inv_id)
-        if path.exists():
-            return path.read_text(encoding="utf-8")
-        if process_kind.kind() == process_kind.NON_WRITER:
-            return self._rendered(inv_id)[0]
-        self.context_pack(inv_id)
-        return path.read_text(encoding="utf-8")
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+        elif process_kind.kind() == process_kind.NON_WRITER:
+            stored = self._stored_packs()
+            if process_kind.declared() == process_kind.WORKER_RUN or stored:
+                own = ", ".join(f"`aew context show {i}`" for i in stored)
+                raise PermissionDenied(
+                    f"`aew context show` in a run reads only that run's own launch contract, which its launch pinned, "
+                    f"and {inv_id} is not it: nothing of it was read. "
+                    + (f"Read yours with {own}" if own else "This run has no stored contract to read")
+                    + "; another invocation's contract is the Lead's or the operator's to read.",
+                    reason="not_own_invocation", invocation=inv_id, own=stored)
+            text = self._rendered(inv_id)[0]
+        else:
+            self.context_pack(inv_id)
+            text = path.read_text(encoding="utf-8")
+        if section is None:
+            return text
+        found = ctxmod.section_text(text, section)
+        if found is None:
+            raise UsageError(f"no section of {inv_id}'s launch contract has a heading that starts with {section!r}; "
+                             "its sections: " + "; ".join(ctxmod.section_headings(text)),
+                             reason="no_such_section", section=section,
+                             sections=ctxmod.section_headings(text))
+        return found
+
+    def _stored_packs(self) -> list[str]:
+        """The invocations whose pack this process can see stored (``pack_rel``), by name."""
+        root = self.k.aew_root / self.PACKS_REL
+        try:
+            return sorted(d.name for d in root.iterdir() if (d / "pack.md").is_file())
+        except OSError:
+            return []

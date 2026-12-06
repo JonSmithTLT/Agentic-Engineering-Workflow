@@ -19,12 +19,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from aew import SPEC_SET
-from aew.engine import approval, gate_ops, operator_decisions, transitions, usage_ops
+from aew.engine import approval, gate_ops, operator_decisions, pinned_copies, transitions, usage_ops
 from aew.engine import steering as steering_mod
 from aew.engine.archive_ops import Archive
 from aew.engine.assurance_ops import Assurance
 from aew.engine.base import POLICY_PINS, Kernel, TxnContext, check_policy_bytes, policy_digests_of, policy_files
 from aew.engine.configuration import CLI_ENVIRONMENT, Configuration
+from aew.engine.consult_ops import Consults
 from aew.engine.context_ops import ContextPacks
 from aew.engine.coordination_ops import Coordination
 from aew.engine.custody_ops import Custody, spawn_worker
@@ -37,12 +38,15 @@ from aew.engine.harness_ops import Harness
 from aew.engine.hierarchy_ops import Hierarchy
 from aew.engine.history_ops import HistoryCommands
 from aew.engine.integration_ops import Integration
-from aew.engine.lead_ops import Lead
+from aew.engine.lead_ops import Lead, seat_doctor
 from aew.engine.migrate_ops import Migration
 from aew.engine.nonmutating_ops import Inputs, NonMutating
+from aew.engine.plan_assurance import PlanAssurance
 from aew.engine.ports import ArchivePort, CoordinationPort, RolesPort, SteeringPort
 from aew.engine.queue_ops import Queue, entry_of
 from aew.engine.readiness import readiness_checks
+from aew.engine.reports import Reports
+from aew.engine.requirement_ops import RequirementIntake
 from aew.engine.resume_ops import Resume, WorkerNeeded
 from aew.engine.role_ops import Roles
 from aew.engine.scope_ops import ScopeCorrections
@@ -118,6 +122,8 @@ class ProjectAdmin:
         text = render_manifest(manifest)
         ctx.session.write(MANIFEST, text, immutable=False)
         ctx.state["manifest_sha256"] = sha256_text(text)
+        # The new pin's bytes, for the diff the operator's next adoption shows (register E331).
+        ctx.after_commit.append(lambda: pinned_copies.keep(self.k.aew_root, text.encode("utf-8")))
 
     def authority_candidate(self, candidate_id: str) -> dict[str, Any]:
         return self._candidate_subject(self._candidate(self._fresh_manifest(), candidate_id))
@@ -138,16 +144,34 @@ class ProjectAdmin:
         digest = approval.digest(candidate)
         return {"path": path, "kind": "file, missing", "digest": digest, "ref": f"{path}@record:{digest}"}
 
-    def authority_accept(self, *, token: str, candidate_id: str, klass: str,
+    def _check_decider(self, token: str | None, decided_by: str, authorization: dict[str, str] | None) -> None:
+        """An authority decision runs as the Lead's transaction, with its credential, or with none as the operator's own
+        at their terminal (register E331), which only an operator decision can be."""
+        if decided_by not in {"lead", "operator"}:
+            raise UsageError("an authority decision must name lead or operator as the decider")
+        require_operator_attribution(decided_by == "operator", authorization, "an authority decision")
+        if token is None and decided_by != "operator":
+            raise UsageError("a decision recorded as the Lead's needs the Lead credential; the operator's own decision "
+                             "(`--decided-by operator`, the default) needs none", reason="lead_credential_required")
+
+    @staticmethod
+    def _decider(ctx: TxnContext, token: str | None, decided_by: str,
+                 authorization: dict[str, str] | None) -> dict[str, Any]:
+        """Who decided, as the record says: the operator's own decision names no Lead actor (register E331)."""
+        if token is None:
+            return {"kind": "operator", **(authorization or {})}
+        return dict(ctx.actor, kind="operator" if decided_by == "operator" else "lead", recorded_by_lead=True,
+                    **(authorization or {}))
+
+    def authority_accept(self, *, token: str | None = None, candidate_id: str, klass: str,
                          decided_by: str, reason: str | None = None,
                          authorization: dict[str, str] | None = None,
                          binding: str | None = None) -> dict[str, Any]:
         if klass not in AUTHORITY_CLASSES:
             raise UsageError(f"class must be one of {AUTHORITY_CLASSES}")
-        if decided_by not in {"lead", "operator"}:
-            raise UsageError("an authority decision must name lead or operator as the decider")
-        require_operator_attribution(decided_by == "operator", authorization, "an authority decision")
-        with self.k.lead_txn(token, "authority.accept", reason=reason) as ctx:
+        self._check_decider(token, decided_by, authorization)
+        with (self.k.lead_txn(token, "authority.accept", reason=reason) if token is not None
+              else self.k.operator_txn(authorization, "authority.accept", reason=reason)) as ctx:
             manifest = self._fresh_manifest()
             candidate = self._candidate(manifest, candidate_id)
             if candidate["status"] != "proposed":
@@ -160,8 +184,7 @@ class ProjectAdmin:
             approval.compare("authority.accept", path, binding,
                              subject["digest"] if subject["kind"] != "file, missing" else None)
             ref = subject["ref"]
-            by = dict(ctx.actor, kind="operator" if decided_by == "operator" else "lead",
-                      recorded_by_lead=True, **(authorization or {}))
+            by = self._decider(ctx, token, decided_by, authorization)
             decision = self.k.new_decision(
                 ctx, "authority_acceptance",
                 f"Accepted {candidate['path']} as {klass} authority",
@@ -174,13 +197,12 @@ class ProjectAdmin:
             ctx.summary = f"authority accepted: {candidate['path']} ({klass})"
         return {"ok": True, "decision": decision, "revision": ctx.session.committed_revision}
 
-    def authority_reject(self, *, token: str, candidate_id: str, decided_by: str,
+    def authority_reject(self, *, token: str | None = None, candidate_id: str, decided_by: str,
                          reason: str | None = None, authorization: dict[str, str] | None = None,
                          binding: str | None = None) -> dict[str, Any]:
-        if decided_by not in {"lead", "operator"}:
-            raise UsageError("an authority decision must name lead or operator as the decider")
-        require_operator_attribution(decided_by == "operator", authorization, "an authority decision")
-        with self.k.lead_txn(token, "authority.reject", reason=reason) as ctx:
+        self._check_decider(token, decided_by, authorization)
+        with (self.k.lead_txn(token, "authority.reject", reason=reason) if token is not None
+              else self.k.operator_txn(authorization, "authority.reject", reason=reason)) as ctx:
             manifest = self._fresh_manifest()
             candidate = self._candidate(manifest, candidate_id)
             if candidate["status"] != "proposed":
@@ -190,8 +212,7 @@ class ProjectAdmin:
             subject = self._candidate_subject(candidate)
             approval.compare("authority.reject", path, binding, subject["digest"])
             ref = subject["ref"]
-            by = dict(ctx.actor, kind="operator" if decided_by == "operator" else "lead",
-                      recorded_by_lead=True, **(authorization or {}))
+            by = self._decider(ctx, token, decided_by, authorization)
             decision = self.k.new_decision(ctx, "authority_rejection",
                                          f"Rejected {path} as project authority", reason=reason,
                                          decided_by=by, evidence_refs=[ref])
@@ -202,8 +223,20 @@ class ProjectAdmin:
 
     def manifest_approval(self) -> dict[str, str | None]:
         """The paths and byte SHAs the operator is about to approve."""
-        _, current, changed, first_pin = self._manifest_subject(self.k.store.current())
-        return current if first_pin else {rel: current.get(rel) for rel in changed}
+        return {rel: f["now"] for rel, f in self.manifest_offer()["files"].items()}
+
+    def manifest_offer(self) -> dict[str, Any]:
+        """What an adoption would pin now, from one read of the committed state: each file it would pin, with its pin in
+        force (``pinned``: None for a policy file never pinned, or one pinned absent) and its digest now (``now``:
+        None for an absent file); every pin in force (``pins``); and whether this is the first pin of the policy
+        files. The operator's terminal
+        adoption shows each file's diff between the two and binds ``now`` (register E331)."""
+        state = self.k.store.current()
+        _, current, changed, first_pin = self._manifest_subject(state)
+        pins = {**(state.get(POLICY_PINS) or {}), MANIFEST: state["manifest_sha256"]}
+        rels = sorted(current) if first_pin else changed
+        return {"first_pin": first_pin, "pins": pins,
+                "files": {rel: {"pinned": pins.get(rel), "now": current.get(rel)} for rel in rels}}
 
     def _manifest_subject(
         self, state: dict[str, Any], binding: dict[str, str | None] | None = None,
@@ -224,17 +257,21 @@ class ProjectAdmin:
         changed = ([MANIFEST] if current[MANIFEST] != state["manifest_sha256"] else []) + drift
         return manifest, current, changed, previous is None
 
-    def manifest_adopt(self, *, token: str, reason: str, authorization: dict[str, str] | None = None,
+    def manifest_adopt(self, *, token: str | None = None, reason: str, authorization: dict[str, str] | None = None,
                        only: list[str] | None = None,
                        binding: dict[str, str | None] | None = None) -> dict[str, Any]:
         """Accept a reviewed manual edit of project.yaml or of the policy files it names by re-pinning them (recorded
         decision). A project whose policy files were never pinned has them pinned here. The operator's decision, always
         confirmed at their own terminal: whoever can edit the policy must not also approve the edit, and a Lead holding
         the raw credential is refused like a Lead session (PR #118 review, finding 1). ``only`` is the switch offer's:
-        the exact files it wrote, checked in this transaction, so nothing else that drifted is pinned unseen."""
+        the exact files it wrote, checked in this transaction, so nothing else that drifted is pinned unseen. With no
+        ``token`` it is the operator's own transaction (register E331): no Lead credential, no Lead actor on the
+        record, and the seat left to its holder; with one, the Lead transaction the switch offer still runs."""
         require_operator_attribution(True, authorization, "adopting an edit of project.yaml or the policy files")
         # Current Lead authority is checked before any state-dependent answer.
-        with self.k.lead_txn(token, "manifest.adopt", reason=reason, _adopting_manifest=True) as ctx:
+        txn = (self.k.lead_txn(token, "manifest.adopt", reason=reason, _adopting_manifest=True) if token is not None
+               else self.k.operator_txn(authorization, "manifest.adopt", reason=reason, _adopting_manifest=True))
+        with txn as ctx:
             binding = approval.require_binding("manifest.adopt", "project policy", "approval subject", binding)
             manifest, current, changed, first_pin = self._manifest_subject(ctx.state, binding)
             manifest_sha = current[MANIFEST]
@@ -260,12 +297,13 @@ class ProjectAdmin:
             title = f"Adopted {what} at the switch offer" if only is not None \
                 else f"Adopted a reviewed manual edit of {what}"
             decision = self.k.new_decision(ctx, "manifest_adoption", title,
-                                         reason=reason, decided_by=dict(ctx.actor, kind="operator",
-                                                                        recorded_by_lead=True, **(authorization or {})),
+                                         reason=reason, decided_by=self._decider(ctx, token, "operator", authorization),
                                          evidence_refs=[f"{rel}@{sha if sha is not None else 'missing'}"
                                                         for rel, sha in sorted((binding or {}).items())])
             ctx.state["manifest_sha256"] = manifest_sha
             ctx.state[POLICY_PINS] = pins
+            # The adopted bytes, for the diff the next adoption shows (register E331): kept only if still those bytes.
+            ctx.after_commit.append(lambda: pinned_copies.keep_files(self.k.aew_root, current))
             policy = self.k._execution_policy(manifest, pins)[0]
             # An adopted steering default takes effect here only if it is not a raise (M4-E plan v3 §2.1, N1).
             self.steering.on_adopt(ctx, policy)
@@ -509,12 +547,16 @@ class ProjectAdmin:
                     f"unconfigured checks {unconfigured}: gates requiring them stay blocked")
             else:
                 add("checks-configured", "PASS", "all declared checks configured")
+        except Exception as exc:  # report, never crash
+            checks_policy = None
+            add("checks-configured", "FAIL", f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
+        try:
             cap = mutating_cap(self.k.policy("gates"))
             add("mutating-concurrency", "PASS",
                 f"{cap}: up to {cap} mutating Ticket(s) hold a live workspace at once, each in its own worktree; "
                 "integration stays serialized (gates.yaml mutating_concurrency)")
-        except Exception:  # noqa: S110 (the policy checks above already reported an unreadable policy)
-            pass
+        except Exception as exc:  # report, never crash
+            add("mutating-concurrency", "FAIL", f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
         if checks_policy is not None:  # the project's CI declaration, in a guard of its own: its error is reported
             try:
                 declaration = declaration_pin["declaration"] if declaration_pin else {}
@@ -528,6 +570,9 @@ class ProjectAdmin:
         lead = state["lead"]
         add("lead", "PASS" if lead["status"] == "active" else "WARN",
             f"{lead['status']} (generation {lead['generation']})")
+        seat_row = seat_doctor(lead)  # register E384: a seat held by a session that is gone names it and the fix
+        if seat_row is not None:
+            add("lead-seat", *seat_row)
         try:
             configured = self.steering.policy_default() is not None
         except Exception:  # noqa: BLE001 (an unreadable policy is reported above)
@@ -564,6 +609,7 @@ class Engine:
         # Coordination messages (F9-A): recording commits nothing; sealing joins the finalizers and the direct paths.
         self._coordination = coordination = Coordination(k, archive=archive)
         self._units = units = WorkUnits(k, hooks=hooks, guards=guards, archive=archive)
+        self._requirement_intake = RequirementIntake(k, archive=archive)
         self._history = history = HistoryCommands(k, units=units, archive=archive, coordination=coordination)
         self._roles = roles = Roles(k, units=units)
         self._invocations = invocations = Invocations(k, roles=roles, coordination=coordination)
@@ -583,6 +629,7 @@ class Engine:
                                                    inputs=inputs, packs=packs, dispatch=dispatch)
         self._nm = nm = NonMutating(k, units=units, roles=roles, invocations=invocations, inputs=inputs, packs=packs,
                                     gates=gates, work=work, archive=archive, dispatch=dispatch)
+        self._consults = Consults(k, units=units, roles=roles, work=work, nm=nm)  # the Lead's consult (A-58 CL-R03)
         self._hierarchy = hierarchy = Hierarchy(k, units=units, roles=roles, invocations=invocations, inputs=inputs,
                                                 gates=gates, nm=nm, archive=archive, history=history,
                                                 dispatch=dispatch)
@@ -609,6 +656,7 @@ class Engine:
         self._lead = lead = Lead(k, archive=archive, queue=queue, coordination=coordination)
         self._views = views = StatusViews(k)
         self._usage = UsageReads(k, archive=archive)  # the ledger's read surfaces (F25 R9)
+        self._reports = Reports(k)
         self._resume = resume = Resume(k, units=units, roles=roles, inputs=inputs, gates=gates, hierarchy=hierarchy,
                                        lead=lead, views=views, harness=harness, history=history, kinds=kinds,
                                        coordination=coordination)
@@ -621,7 +669,7 @@ class Engine:
         self._dispositions = dispositions = Dispositions(k, gates=gates, archive=archive, views=views)
         self._stages = stages = StageIntents(
             k, archive=archive, obligations=lambda state, wid: gates.gate_context(state, wid)["obligations"],
-            automation_guard=check_stage_admission)
+            automation_guard=check_stage_admission, run_evidence=invocations.run_evidence_binding)
         # The seams, in their documented order (tests/unit/test_engine_composition.py pins them).
         hooks.before.append(integration.before_state_change)
         hooks.after.extend([invocations.on_state_change, integration.on_state_change])
@@ -632,7 +680,9 @@ class Engine:
             kinds.register_all(owner.kind_registrations())
         kinds.require_complete()
         # M4-A: every dispatch entrypoint's guards, by the collaborator that owns each check.
-        for owner in (assignment, nm, evidence, hierarchy, harness, assurance, gate_repair, integration, queue):
+        self._plan_assurance = plan_assurance = PlanAssurance(k)
+        for owner in (assignment, nm, evidence, hierarchy, harness, assurance, gate_repair, integration, queue,
+                      self._requirement_intake, plan_assurance):
             dispatch.register_all(owner.dispatch_guards())
         dispatch.require_complete()
         # M4-E E4: the migrated transition and ingest guards, each the query its own execute path calls first.
@@ -768,6 +818,7 @@ class Engine:
         Coordination.register_at_init(state, policy)
         files.update(steering_mod.seed_at_init(state, policy, policy_digests_of(manifest, raws, aew_root)))
         ControlStore(aew_root).create(state, files)
+        pinned_copies.keep_files(aew_root, {MANIFEST: state["manifest_sha256"], **state[POLICY_PINS]})  # register E331
         return cls(repo_root, aew_root)
 
     # ------------------------------------------------------------------ delegation (one owner per operation)
@@ -794,7 +845,7 @@ class Engine:
     def workspaces_root(self) -> Path:
         return self._k.workspaces_root()
 
-    def authority_accept(self, *, token: str, candidate_id: str, klass: str, decided_by: str,
+    def authority_accept(self, *, token: str | None = None, candidate_id: str, klass: str, decided_by: str,
                          reason: str | None = None, authorization: dict[str, str] | None = None,
                          binding: str | None = None) -> dict[str, Any]:
         return self._project.authority_accept(token=token, candidate_id=candidate_id,
@@ -807,7 +858,7 @@ class Engine:
     def authority_list(self) -> dict[str, Any]:
         return self._project.authority_list()
 
-    def authority_reject(self, *, token: str, candidate_id: str, decided_by: str,
+    def authority_reject(self, *, token: str | None = None, candidate_id: str, decided_by: str,
                          reason: str | None = None, authorization: dict[str, str] | None = None,
                          binding: str | None = None) -> dict[str, Any]:
         return self._project.authority_reject(token=token, candidate_id=candidate_id,
@@ -827,6 +878,13 @@ class Engine:
                    Any]:
         return self._resume.checkpoint(token=token, note=note, next_action=next_action)
 
+    def report_write(self, *, token: str, title: str, body: str,
+                     session_id: str | None = None) -> dict[str, Any]:
+        return self._reports.write(token=token, title=title, body=body, session_id=session_id)
+
+    def report_show(self, report_id: str) -> dict[str, str]:
+        return self._reports.show(report_id)
+
     def classify_parent_verification(self, *, token: str, work_id: str, classification: str,
                                      reason: str, binding: str | None = None) -> dict[str, Any]:
         return self._hierarchy.classify_parent_verification(token=token, work_id=work_id,
@@ -836,8 +894,8 @@ class Engine:
     def context_pack(self, inv_id: str) -> dict[str, Any]:
         return self._packs.context_pack(inv_id)
 
-    def context_show(self, inv_id: str) -> str:
-        return self._packs.context_show(inv_id)
+    def context_show(self, inv_id: str, section: str | None = None) -> str:
+        return self._packs.context_show(inv_id, section)
 
     def dispatch_binding_problem(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         return self._units.dispatch_binding_problem(state, work_id)
@@ -851,6 +909,14 @@ class Engine:
 
     def evidence_gate_context(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
         return self._gates.evidence_gate_context(state, work_id)
+
+    def consult_start(self, *, token: str, card: str, question: str, paths: list[str] | None = None,
+                      profile: str | None = None, launch: bool = False) -> dict[str, Any]:
+        return self._consults.consult_start(token=token, card=card, question=question, paths=paths, profile=profile,
+                                            launch=launch)
+
+    def consult_show(self, *, token: str, work_id: str) -> dict[str, Any]:
+        return self._consults.consult_show(token=token, work_id=work_id)
 
     def evidence_ingest(self, *, token: str, work_id: str, evidence_id: str) -> dict[str, Any]:
         return self._nm.evidence_ingest(token=token, work_id=work_id, evidence_id=evidence_id)
@@ -935,7 +1001,9 @@ class Engine:
         state = self._k.store.current()
         unit = self._units.unit(state, work_id)
         if unit["kind"] != "ticket":
-            raise UsageError("plan lint applies to Tickets (their scope and acceptance)")
+            if revision is not None:
+                raise UsageError("a parent's plan lint reads its children; it takes no --revision")
+            return self._parent_lint(state, work_id)
         plans = {p["revision"]: p for p in unit.get("plans") or []}
         chosen = plans.get(revision) if revision is not None else plans.get((unit.get("plan") or {}).get("accepted"))
         if revision is not None and chosen is None:
@@ -951,6 +1019,63 @@ class Engine:
         return {"ok": True, "work_id": work_id, "revision": chosen["revision"] if chosen else None,
                 "clean": not findings, "errors": [f for f in findings if f["severity"] == "error"],
                 "warnings": [f for f in findings if f["severity"] == "warning"]}
+
+    def _parent_lint(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
+        """A Story's or Epic's decomposition lint, warnings only: requirement coverage from the children's traces, and,
+        among the children of each one parent at or below it, open mutating Tickets whose accepted plans can name a
+        common path while no dependency orders them. Tickets under different parents are not compared. An open
+        mutating child with no accepted plan, or whose plan names no affected paths, is reported as unknown when it
+        has an open mutating sibling."""
+        from aew.engine import assurance as A
+        from aew.engine import hierarchy as H
+        from aew.knowledge.records import read_record
+
+        findings = self._requirement_intake.decomposition_findings(state, work_id)
+        fold = self._assurance.case_insensitive()
+        for parent in [work_id, *H.descendants(state, work_id)]:
+            affected: dict[str, list[str]] = {}
+            unknown: list[str] = []
+            for child in H.children(state, parent):
+                unit = state["work"][child]
+                if unit["kind"] != "ticket" or not unit.get("mutating") or unit["state"] in H.TERMINAL:
+                    continue
+                accepted = (unit.get("plan") or {}).get("accepted")
+                chosen = next((p for p in unit.get("plans") or [] if p["revision"] == accepted), None)
+                paths = list(read_record(self._k.aew_root / chosen["path"], "plan").meta.get("affected_paths") or []) \
+                    if chosen else []
+                if paths:
+                    affected[child] = paths
+                else:
+                    unknown.append(child)
+            if unknown and len(affected) + len(unknown) >= 2:
+                findings.append({"code": "LINT_SIBLING_OVERLAP_UNKNOWN", "severity": "warning",
+                                 "message": f"open Ticket(s) {unknown} under {parent} have no accepted plan naming "
+                                            "affected paths, so their overlap with siblings is unknown",
+                                 "work_ids": unknown})
+            findings += A.sibling_overlaps(affected, lambda later, earlier: self._waits_on(state, later, earlier),
+                                           fold=fold)
+        return {"ok": True, "work_id": work_id, "revision": (state["work"][work_id].get("plan") or {}).get("accepted"),
+                "clean": not findings, "errors": [], "warnings": findings}
+
+    @staticmethod
+    def _waits_on(state: dict[str, Any], later: str, earlier: str) -> bool:
+        """Whether ``later`` waits on ``earlier`` through dependency edges, its own or inherited, followed
+        transitively. An edge to a Story or Epic waits on everything below it, since it finishes only after them."""
+        from aew.engine import hierarchy as H
+
+        seen: set[str] = set()
+        queue = [later]
+        while queue:
+            for edge in H.effective_edges(state, queue.pop()):
+                if edge["id"] not in state["work"]:
+                    continue
+                for target in [edge["id"], *H.descendants(state, edge["id"])]:
+                    if target == earlier:
+                        return True
+                    if target not in seen:
+                        seen.add(target)
+                        queue.append(target)
+        return False
 
     def approval_subject(self, work_id: str, op: str, *, gate: str | None = None,
                          evidence: str | None = None, source: str | None = None) -> dict[str, Any] | None:
@@ -1179,7 +1304,10 @@ class Engine:
     def manifest_approval(self) -> dict[str, str | None]:
         return self._project.manifest_approval()
 
-    def manifest_adopt(self, *, token: str, reason: str, authorization: dict[str, str] | None = None,
+    def manifest_offer(self) -> dict[str, Any]:
+        return self._project.manifest_offer()
+
+    def manifest_adopt(self, *, token: str | None = None, reason: str, authorization: dict[str, str] | None = None,
                        only: list[str] | None = None,
                        binding: dict[str, str | None] | None = None) -> dict[str, Any]:
         return self._project.manifest_adopt(token=token, reason=reason,
@@ -1296,8 +1424,57 @@ class Engine:
         return self._nm.plan_assess(token=token, work_id=work_id, card=card,
                                     execution_profile=execution_profile, launch=launch, reason=reason)
 
+    def plan_assessment_approval(self, work_id: str, assessment_id: str) -> dict[str, Any]:
+        return self._plan_assurance.approval_subject(work_id, assessment_id)
+
+    def plan_assessment_decide(
+        self, *, work_id: str, assessment_id: str, reason: str, authorization: dict[str, str] | None,
+        risk_class: int | None = None, dismiss: str | None = None, binding: str | None = None,
+    ) -> dict[str, Any]:
+        return self._plan_assurance.decide(work_id=work_id, assessment_id=assessment_id, reason=reason,
+                                           authorization=authorization, risk_class=risk_class, dismiss=dismiss,
+                                           binding=binding)
+
     def plan_binding_problem(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         return self._units.plan_binding_problem(state, work_id)
+
+    def requirements_show(self, work_id: str) -> dict[str, Any]:
+        return self._requirement_intake.read(work_id)
+
+    def requirements_intake_enabled(self) -> bool:
+        return self._requirement_intake.offered()
+
+    def requirements_propose(
+        self, *, token: str, objective: str, items: Sequence[dict[str, str]], brief: str,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.propose(token=token, objective=objective, items=items, brief=brief)
+
+    def requirements_trace(
+        self, *, token: str, work_id: str, digest: str | None, identifiers: Sequence[str],
+        plan_revision: dict[str, Any], reason: str,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.trace(token=token, work_id=work_id, digest=digest, identifiers=identifiers,
+                                              plan_revision=plan_revision, reason=reason)
+
+    def requirements_ask(
+        self, *, token: str, objective: str, digest: str | None, identifiers: Sequence[str], question: str,
+        recommendation: str, alternatives: Sequence[str], reason: str,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.ask(token=token, objective=objective, digest=digest, identifiers=identifiers,
+                                            question=question, recommendation=recommendation,
+                                            alternatives=alternatives, reason=reason)
+
+    def requirements_answer(
+        self, *, objective: str, digest: str | None, question_id: str, answer: str,
+        authorization: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.answer(objective=objective, digest=digest, question_id=question_id,
+                                               answer=answer, authorization=authorization)
+
+    def requirements_approve(
+        self, *, objective: str, digest: str | None, authorization: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        return self._requirement_intake.approve(objective=objective, digest=digest, authorization=authorization)
 
     def plan_propose(self, *, token: str, work_id: str, body: str, reason: str | None = None,
                      affected_paths: list[str] | None = None, review: list[str] | None = None,
@@ -1526,8 +1703,8 @@ class Engine:
     def history_show(self, record_id: str) -> dict[str, Any]:
         return self._history.history_show(record_id)
 
-    def record_body(self, record_id: str) -> dict[str, Any]:
-        return self._history.record_body(record_id)
+    def record_body(self, record_id: str, *, plan: int | None = None) -> dict[str, Any]:
+        return self._history.record_body(record_id, plan=plan)
 
     def history_log(self, *, since: int, kinds: list[str] | None = None, follow: bool = False, timeout: float = 30.0,
                     limit: int = 500) -> dict[str, Any]:
@@ -1620,8 +1797,9 @@ class Engine:
 
     def history_search_committed(self, state: dict[str, Any], terms: list[str], *, kinds: list[str] | None = None,
                                  since: str | None = None, until: str | None = None, limit: int = 10,
-                                 deadline: float, budget_s: float, budget_docs: int, candidates: int,
-                                 enabled: bool, fts5: bool,
+                                 enabled: bool, fts5: bool, deadline: float | None = None,
+                                 budget_s: float | None = None, budget_docs: int | None = None,
+                                 candidates: int | None = None,
                                  fence_token: Callable[[list[str]], str] | None = None,
                                  clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
         """The same search for a lock-free reader of committed ``state`` (the dashboard, register F20.8 S2): it never
@@ -1713,7 +1891,8 @@ class Engine:
                     promoted_from: str | None = None, acceptance_checks: list[str] | None = None,
                     acceptance_inputs: list[str] | None = None,
                     class0_assertions: list[str] | None = None, priority: str | None = None,
-                    priority_reason: str | None = None, request_id: str | None = None) -> dict[str, Any]:
+                    priority_reason: str | None = None, review_ref: str | None = None,
+                    request_id: str | None = None) -> dict[str, Any]:
         return self._work.work_create(token=token, kind=kind, title=title, risk_class=risk_class,
                                       mutating=mutating, parent=parent, depends_on=depends_on, scope_paths=scope_paths,
                                       goal_backwards=goal_backwards, contract=contract, mandatory_gates=mandatory_gates,
@@ -1721,7 +1900,8 @@ class Engine:
                                       external_refs=external_refs, body=body, card=card, promoted_from=promoted_from,
                                       acceptance_checks=acceptance_checks, acceptance_inputs=acceptance_inputs,
                                       class0_assertions=class0_assertions, priority=priority,
-                                      priority_reason=priority_reason, request_id=request_id)
+                                      priority_reason=priority_reason, review_ref=review_ref,
+                                      request_id=request_id)
 
     def work_depend(self, *, token: str, work_id: str, add: list[str] | None = None,
                     remove: list[str] | None = None, reason: str) -> dict[str, Any]:

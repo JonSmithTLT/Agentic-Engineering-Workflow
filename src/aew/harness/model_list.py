@@ -29,6 +29,7 @@ from typing import Any
 
 from aew.errors import AEWError
 from aew.harness import registry, runlog
+from aew.harness.base import lists_models
 from aew.policy import execution as X
 from aew.util import atomic_write, utc_now
 
@@ -73,7 +74,7 @@ def doctor_rows(engine: Any, *, refresh: bool = False, catalog: bool = True) -> 
             adapter_cls = registry.load(pin["harness"])
         except AEWError:  # the model-refs row names a profile that maps to no model
             continue
-        if not hasattr(adapter_cls, "read_model_list"):  # a harness without the capability (harness_capabilities)
+        if not lists_models(adapter_cls):  # a harness without the capability (harness_capabilities)
             continue
         source = (str(pin["harness"]), str(pin["provider"]), pin.get("credential", "api_key"))
         provider = str(pin["provider"])

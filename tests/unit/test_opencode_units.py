@@ -15,10 +15,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import fake_opencode
 import pytest
 
-from aew.errors import HarnessIncompatible, UsageError
+from aew.errors import AEWError, HarnessIncompatible, UsageError
 from aew.harness import agentenv
+from aew.harness.containment import shim
 from aew.harness.contract import LaunchContract
 from aew.harness.opencode import adapter, capabilities, lead, projection
 
@@ -102,13 +104,13 @@ def test_lead_projection_messaging_golden():
     ("linux", "opencode", True), ("win32", "opencode", False), ("linux", "codex", False)])
 def test_worker_preamble_offers_wait_only_on_the_qualified_harness_platform(monkeypatch, platform, harness, supported):
     from aew.harness import wait_binding
-    from aew.harness.contract import preamble
+    from aew.harness.contract import run_rules
 
     monkeypatch.setattr(wait_binding.sys, "platform", platform)
     c = contract()
     c.extra["coordination"] = {"messaging": "enabled"}
     c.execution_profile["harness"] = harness
-    text = preamble(c)
+    text = "\n".join(run_rules(c))
     assert ("`aew message wait`" in text) == supported
     if not supported:
         assert "Reply and end your turn." in text and "--timeout" not in text and "WAIT_UNSUPPORTED" not in text
@@ -211,7 +213,8 @@ def test_invocation_rules_never_ask_and_deny_what_no_role_may_do(role, edit, web
     caps = ["documentation_lookup"] if role == "researcher" else ["exact_code_search"]
     rules = config_of(contract(role, capabilities_=caps))["permissions"]
     assert {r["effect"] for r in rules} <= {"allow", "deny"}  # an unanswered ask blocks a V2 session forever
-    for action in ("subagent", "question", "external_directory", "todowrite", "some_future_tool", "skill"):
+    for action in ("subagent", "question", "external_directory", "execute", "browser", "todowrite", "some_future_tool",
+                   "skill"):
         assert effect(rules, action) == "deny", action
     assert (effect(rules, "edit"), effect(rules, "webfetch"), effect(rules, "websearch")) == (edit, web, web)
     assert effect(rules, "shell") == effect(rules, "read") == "allow"
@@ -543,6 +546,57 @@ def test_the_lead_tui_never_attaches_to_another_server(tmp_path):
 
     with pytest.raises(UsageError):
         lead.command(E(), ["--server", "http://127.0.0.1:4096"])
+
+
+# The pinned release's top-level argv, run on the real binary with its network unshared and no model run
+TUI_RECORD = json.loads((FIXTURES / f"tui-argv-{capabilities.TESTED_VERSIONS[0]}.json").read_text(encoding="utf-8"))
+LEAD_MODEL = "openai/lead-model"
+
+
+def test_the_recorded_tui_options_are_the_pinned_binarys():
+    assert TUI_RECORD["version"] == capabilities.TESTED_VERSIONS[0]
+    assert TUI_RECORD["binary_sha256"] == capabilities.LEAD_PROBE_LINUX_X64_SHA256[TUI_RECORD["version"]]
+    recorded = fake_opencode.recorded_tui_options()
+    assert "--model" not in recorded and "-m" not in recorded and recorded["--server"] and not recorded["--auto"]
+    # the fake refuses exactly what the real binary refused, in its words, and takes what it took
+    for attach in TUI_RECORD["attach"]:
+        refused = attach["error"].startswith("Unrecognized flag")
+        assert fake_opencode.tui_refusal(attach["argv"]) == (attach["error"] if refused else None), attach
+
+
+def test_aew_passes_the_tui_only_options_the_pinned_release_takes():
+    recorded = fake_opencode.recorded_tui_options()
+    assert {name: recorded.get(name) for name in lead.TUI_OPTIONS} == lead.TUI_OPTIONS
+    assert not set(lead.MODEL_OPTIONS) & set(recorded)
+
+
+@pytest.mark.parametrize("form", [["--model", LEAD_MODEL], [f"--model={LEAD_MODEL}"], ["-m", LEAD_MODEL],
+                                  ["--auto", "--model", LEAD_MODEL, "--session", "s1"]])
+def test_the_lead_model_reaches_its_configuration_never_the_tui_argv(tmp_path, monkeypatch, form):
+    class E:
+        repo_root = tmp_path
+
+    binary = tmp_path / "opencode"
+    binary.write_text("", encoding="utf-8")
+    monkeypatch.setenv(adapter.BIN_ENV, str(binary))
+    argv = lead.command(E(), ["--", *form])
+    assert argv[:3] == [str(binary), "--server", shim.SERVER_URL] and argv[-1] == str(tmp_path)
+    assert LEAD_MODEL not in " ".join(argv) and fake_opencode.tui_refusal(argv[1:]) is None, argv
+    assert lead.tui_args(["--", *form])[1] == LEAD_MODEL
+    config = json.loads(lead.tui_env(base_env(), provider_env=[], model=LEAD_MODEL)["OPENCODE_CONFIG_CONTENT"])
+    # the agent's own model is the one 2.2.6 resolves for the Lead (`debug agents`); a top-level one alone is not
+    assert TUI_RECORD["agent_model"]["debug_agents_model"] == {"id": "model-y", "providerID": "synthetic"}
+    assert TUI_RECORD["top_level_model"]["debug_agents_model"] is None
+    assert config["agents"][projection.LEAD_AGENT]["model"] == config["model"] == LEAD_MODEL
+    assert "model" not in projection.lead_config() and "model" not in projection.lead_config()["agents"][
+        projection.LEAD_AGENT]  # none given: OpenCode's own choice, as before
+
+
+@pytest.mark.parametrize("args", [["--bogus"], ["elsewhere"], ["--model"], ["--session"], ["-m", "opencode/x-free"],
+                                  ["--model", "no-slash"], ["--standalone"], ["--server=http://127.0.0.1:1"]])
+def test_a_tui_argument_the_pinned_release_would_refuse_is_refused_first(args):
+    with pytest.raises(AEWError):  # a usage refusal, or the model id's own (models.ModelIdRefused)
+        lead.tui_args(["--", *args])
 
 
 # ---------------------------------------------------------------------------------------------- effective model

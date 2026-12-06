@@ -21,7 +21,7 @@ SOURCE = ENGINE.parent
 UNCHECKED = {"anomaly.record", "steering.raise", "custody.register", "integrate.route",
              "harness.stop", "harness.send", "harness.interrupt"}
 FORWARDERS = {("api.py", "lead_txn"), ("validation_ops.py", "txn")}
-TRANSACTION_COMMITS = {("base.py", "lead_txn"), ("base.py", "custody_txn")}
+TRANSACTION_COMMITS = {("base.py", "lead_txn"), ("base.py", "custody_txn"), ("base.py", "operator_txn")}
 
 
 def _strings(node, bindings, seen=frozenset()):
@@ -68,7 +68,7 @@ class EntryScan(ast.NodeVisitor):
     def visit_Call(self, node):
         if isinstance(node.func, ast.Attribute):
             name = node.func.attr
-            if name in {"lead_txn", "txn", "custody_txn"}:
+            if name in {"lead_txn", "txn", "custody_txn", "operator_txn"}:
                 location = self.file, self.function
                 position = 1
                 expr = node.args[position] if len(node.args) > position else next(
@@ -141,7 +141,7 @@ def _static_entries():
 def test_control_op_specs_match_static_entry_sites():
     entries = _static_entries()
     assert entries == P.CONTROL_OP_SPECS.keys()
-    assert len(entries) == 68
+    assert len(entries) == 77
 
 
 def test_the_request_index_accepts_exactly_the_create_ops_that_declare_request_ids():
@@ -182,8 +182,27 @@ def test_planted_control_entries_are_found_in_new_modules(tmp_path, module, body
 def test_control_op_specs_keep_the_scoped_primitive_declarations():
     # E329 changes idempotency scopes to the binding each primitive uses. Keep all fields pinned in the snapshot.
     declared = {name: P.spec_for(name) for name in P.SPECS}
-    digest = hashlib.sha256(json.dumps(declared, sort_keys=True).encode()).hexdigest()
+    # E157 adds one primitive, appended like the checkpoint. The pre-existing primitives must still match the snapshot.
+    intake = {"requirements.propose": "objective_draft", "requirements.trace": "requirements_digest_and_plan",
+              "requirements.ask": "requirements_digest_and_question_ids"}
+    consult = {"consult.start": P.PrimitiveSpec(
+                   "consult.start", P.JUDGMENT_BEARING, ("consult_question",), P.POLICY, (),
+                   "control_state+workspace+credential", "active_attempt", "work.dispatch"),
+               "consult.show": P.PrimitiveSpec(
+                   "consult.show", P.MECHANICAL, (), ("gates",), (), "control_state+credential+harness_process",
+                   "current_attempt_record", None)}
+    previous = {name: spec for name, spec in declared.items() if name not in {"report.write", *intake, *consult}}
+    digest = hashlib.sha256(json.dumps(previous, sort_keys=True).encode()).hexdigest()
     assert digest == "0801cc392ce0606707867dede8debc09f61e4ab20e338523a03985288726cdb7"
+    assert declared["report.write"] == P.PrimitiveSpec(
+        "report.write", P.MECHANICAL, (), (), (), "control_state", "append", None,
+    )
+    for name, spec in consult.items():  # the Lead's consult (A-58 CL-R03): two primitives, added together
+        assert declared[name] == spec
+    for name, binding in intake.items():
+        assert declared[name] == P.PrimitiveSpec(
+            name, P.JUDGMENT_BEARING, ("requirements_intake",), (), (), "control_state", binding, None,
+        )
     assert declared == P.SPECS
     for name in (P.CONTROL_OP_SPECS.keys() - declared.keys()) | {"unknown.write"}:
         assert P.spec_for(name) == P.PrimitiveSpec(
@@ -195,6 +214,7 @@ def test_control_op_specs_keep_the_scoped_primitive_declarations():
 # stops at the transaction boundary, before any handler can mutate state.
 TRANSACTION_HANDLERS = {
     ("api", "ProjectAdmin"): "authority_accept authority_reject manifest_adopt",
+    ("consult_ops", "Consults"): "consult_start consult_show",
     ("disposition_ops", "Dispositions"): "dispose",
     ("evidence_ops", "EvidenceCommands"): (
         "_invoke_request _invoke_ticket invoke_cancel _ingest_ticket_review _ingest_ticket_verification "
@@ -218,6 +238,9 @@ TRANSACTION_HANDLERS = {
         "work_acknowledge_input work_dispatch work_redispatch evidence_ingest work_accept "
         "invoke_evidence_unit ingest_evidence_unit_report plan_adopt plan_assess plan_reconfirm"
     ),
+    ("reports", "Reports"): "write",
+    ("requirement_ops", "RequirementIntake"): "propose trace ask answer approve",
+    ("plan_assurance", "PlanAssurance"): "decide",
     ("resume_ops", "Resume"): "checkpoint",
     ("role_ops", "Roles"): "work_staff",
     ("stage_intents", "StageIntents"): "open stop close abandon continue_",
@@ -228,10 +251,18 @@ TRANSACTION_HANDLERS = {
 }
 
 HANDLER_CASES = {
-    "authority_accept": [{"klass": "contracts", "decided_by": "lead"}],
-    "authority_reject": [{"decided_by": "lead"}],
-    "manifest_adopt": [{"authorization": {"authorized_by": "operator-tty"}}],
+    "decide": [{"risk_class": 1}],
+    # Each with the Lead's credential, and as the operator's own transaction with none (register E331).
+    "authority_accept": [{"klass": "contracts", "decided_by": "lead", "token": "synthetic"},
+                         {"klass": "contracts", "decided_by": "operator", "token": None,
+                          "authorization": {"authorized_by": "operator-tty"}}],
+    "authority_reject": [{"decided_by": "lead", "token": "synthetic"},
+                         {"decided_by": "operator", "token": None, "authorization": {"authorized_by": "operator-tty"}}],
+    "manifest_adopt": [{"authorization": {"authorized_by": "operator-tty"}, "token": "synthetic"},
+                       {"authorization": {"authorized_by": "operator-tty"}, "token": None}],
     "dispose": [{"choice": "accept_risk", "follow_up": None}],
+    "consult_start": [{"card": "investigator", "question": "Where is the lock taken?"}],
+    "consult_show": [{"work_id": "C-1"}],
     "waive": [{"gate": "gate"}],
     "work_depend": [{"add": ["T-0002"]}],
     "work_create": [{"kind": "epic", "risk_class": 1}],
@@ -264,7 +295,7 @@ def _call_handler(handler, supplied):
 
 
 def test_control_op_specs_match_runtime_transaction_entries(monkeypatch, tmp_path):
-    from aew.engine import api, history_ops, migrate_ops, validation_ops
+    from aew.engine import api, consult_ops, history_ops, migrate_ops, validation_ops
     from aew.engine.base import V2
 
     seen = set()
@@ -276,12 +307,14 @@ def test_control_op_specs_match_runtime_transaction_entries(monkeypatch, tmp_pat
     state = {
         "schema": V2, "revision": 1,
         "cold": {"root": {"count": 0, "head_h": "root"}},
-        "work": {"synthetic": {"queue_entry": "Q-1"}},
+        "work": {"synthetic": {"queue_entry": "Q-1"},
+                 "C-1": {"mode": "consult", "state": "RUNNING", "execution": {"record": {"id": "EV-1"}}}},
         "queue": {"entries": {"Q-1": {"work": "synthetic"}}, "lease": {"entry": "Q-1", "reconcile": True}},
     }
     session = SimpleNamespace(state=state, revision=1)
     store = SimpleNamespace(current=lambda: state, session=lambda: nullcontext(session))
-    k = SimpleNamespace(lead_txn=record, store=store, aew_root=tmp_path, archived_credential=None)
+    k = SimpleNamespace(lead_txn=record, operator_txn=record, store=store, aew_root=tmp_path,
+                        archived_credential=None)
     monkeypatch.setattr(history_ops, "require_lead", lambda *a, **kw: None)
     monkeypatch.setattr(migrate_ops, "require_lead", lambda *a, **kw: None)
     for (module, owner), methods in TRANSACTION_HANDLERS.items():
@@ -293,6 +326,10 @@ def test_control_op_specs_match_runtime_transaction_entries(monkeypatch, tmp_pat
                 entries=0, records=0, problems=[], damaged=[]))
         if cls is migrate_ops.Migration:
             obj.archive = SimpleNamespace(legacy_units=lambda state: ["old"])
+        if cls is consult_ops.Consults:  # the card and the record it shows are read before the transaction
+            catalog = SimpleNamespace(get=lambda _: SimpleNamespace(id="investigator", archetype="investigator"))
+            obj.roles = SimpleNamespace(role_catalog=lambda catalog=catalog: catalog)
+            obj._shown = lambda work_id, evidence_id: {"id": evidence_id}
         for method in methods.split():
             for case in HANDLER_CASES.get(method, [{}]):
                 values = {"who": validation_ops.Principal(validation_ops.LEAD, "synthetic"), **case}
@@ -422,3 +459,18 @@ def test_journal_labels_follow_the_spec_of_the_entered_operation():
     assert actual_covers == covers
     for entries in covers.values():
         assert entries <= P.CONTROL_OP_SPECS.keys()
+
+
+def test_the_operators_family_is_exactly_the_ops_its_transaction_is_opened_with():
+    """Review of #641, point 4: `authority.OPERATOR_OPS` owns the operator's closed family (register E331), and the
+    engine opens `operator_txn` with those ops and no other, each a declared control op."""
+    from aew.engine.authority import OPERATOR_OPS
+
+    opened = set()
+    for path in SOURCE.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "operator_txn":
+                op = node.args[1] if len(node.args) > 1 else None
+                assert isinstance(op, ast.Constant), f"{path.name}:{node.lineno}: an operator_txn op is a literal"
+                opened.add(op.value)
+    assert opened == OPERATOR_OPS and OPERATOR_OPS <= P.CONTROL_OP_SPECS.keys()

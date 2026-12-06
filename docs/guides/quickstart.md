@@ -87,8 +87,8 @@ A certificate-only provider skips key setup.
 - **Project maps are on for a new project.** Each worker's pack carries a bounded slice of that map, as navigation and
   never authority, and a dispatch whose map is out of date for its work makes a new one first. To turn them off, set
   `maps.pack_slices` to `"off"` (with the quotes) in `.aew/policy/execution.yaml`, then adopt it as in
-  [Edit pinned settings](#edit-pinned-settings-or-classify-authority-candidates): that needs the Lead credential, with
-  the Lead session ended first. A project initialized before maps were on keeps them off: `aew opencode` asks once at
+  [Edit pinned settings](#edit-pinned-settings-or-classify-authority-candidates), at your own terminal with no Lead
+  credential, while the Lead session runs or not. A project initialized before maps were on keeps them off: `aew opencode` asks once at
   its start, where Enter alone keeps them off, and `aew doctor` shows the answer. To be asked again instead, delete
   that switch's row from `.aew/local/switch-offers.json`: the next `aew opencode` start asks, with no seat needed.
 - **On an initialized project** `aew init` is refused, flags or not. One interrupted before it initialized the project
@@ -98,22 +98,20 @@ A certificate-only provider skips key setup.
 
 ### Edit pinned settings or classify authority candidates
 
-After the Lead session exits and releases the seat, acquire it at your terminal and keep the credential it shows.
-For a pinned edit, review the changes
-under `.aew/` and give a reason. Adopt asks for the credential and a one-time code. Authority candidates can wait
-while the Lead works. Replace the example candidate ID with one from `aew authority list`. Run the middle command
-or commands you need, then release the seat.
+Review the changes under `.aew/` and adopt them at your own terminal, outside any AEW session, with a reason. Adopt
+needs no Lead credential and leaves the Lead seat with its holder, so you can adopt while the Lead works: a stage it
+has open stops as STALE_POLICY at its next step when a setting it is bound to changed. The prompt shows each file's
+diff against its pinned version and the digests the commit is bound to; type `yes` to adopt. While a weaker agent
+context is live on this host, or was in the last few minutes, it asks for a one-time code instead and names that
+context; it asks for the code too while the register of weaker contexts cannot say (for example, before `aew doctor`
+has created it on this host), and names why. Authority candidates can wait while the Lead works, and you classify
+them the same way, except that a classification always asks for the one-time code: replace the example candidate ID
+with one from `aew authority list`.
 
 ```bash
-aew lead acquire --session-label lead-1
 aew manifest adopt --reason "updated the pinned settings"
 aew authority accept C-001 --class decisions
-aew lead release
 ```
-
-The terminal holds the seat until `aew lead release`. Once the seat is vacant, start the Lead again with
-plain `aew opencode` if your shell has no exported Lead credential, or use `--acquire` to take the seat
-explicitly. If the old session kept the seat, see [Losing the session](#losing-the-session).
 
 ### Declare project CI coverage
 
@@ -240,13 +238,24 @@ The mapping is parsed as YAML, so put each value in single quotes (write `''` fo
 
 The quoted `'EOF'` keeps the shell out. In PowerShell, pipe a single-quoted here-string (`@'` … `'@ | aew ...`) instead.
 
-Launch the implementer with its pack (`aew context show INV-0001`) and its credential.
-
-The implementer works in the workspace path printed by `aew work assign`:
+Without a harness you play the implementer yourself, from its pack (`aew context show INV-0001`), in the workspace
+path printed by `aew work assign`. Its credential stays out of any agent's reach: you type it at a hidden prompt, for
+that shell session only, and the role's block ends by removing it, because while it is set AEW reads the shell as a
+worker's run and refuses your next Lead commands there:
 
 ```bash
-AEW_INVOCATION_TOKEN=<credential> aew -C <workspace> check run unit
-AEW_INVOCATION_TOKEN=<credential> aew -C <workspace> submit --kind implementation_report --file report.md
+read -rsp 'AEW_INVOCATION_TOKEN: ' AEW_INVOCATION_TOKEN; echo; export AEW_INVOCATION_TOKEN
+aew -C <workspace> check run unit
+aew -C <workspace> submit --kind implementation_report --file report.md
+unset AEW_INVOCATION_TOKEN
+```
+
+In PowerShell, the role's block reads it with one of these forms and ends by removing it:
+
+```powershell
+$env:AEW_INVOCATION_TOKEN = Read-Host "AEW_INVOCATION_TOKEN" -MaskInput    # PowerShell 7
+$s = Read-Host "AEW_INVOCATION_TOKEN" -AsSecureString; $env:AEW_INVOCATION_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Remove-Variable s    # Windows PowerShell 5.1
+Remove-Item Env:AEW_INVOCATION_TOKEN
 ```
 
 Then the Lead moves the Ticket through review, verification and integration:
@@ -288,7 +297,9 @@ A parent's state is derived (PLANNING, IN_PROGRESS, ACCEPTANCE_PENDING), and `wo
 ```bash
 aew work dispatch T-0001         # pins executor card + expected output kind (attempt 1)
 aew work transition T-0001 --to RUNNING
-AEW_INVOCATION_TOKEN=<credential> aew -C <observation> submit --kind discovery_record --file record.md
+read -rsp 'AEW_INVOCATION_TOKEN: ' AEW_INVOCATION_TOKEN; echo; export AEW_INVOCATION_TOKEN
+aew -C <observation> submit --kind discovery_record --file record.md   # the executor's block, played by hand
+unset AEW_INVOCATION_TOKEN
 aew evidence ingest T-0001 --evidence <id>
 aew work accept T-0001           # -> DONE, evidence-only completion record
 aew work redispatch T-0001 --reason "..."   # instead: supersede the attempt, start the next
@@ -374,8 +385,8 @@ endpoint tells you what stops it. A project starts in crawl. Run needs four thin
   (provisional, bounding only runs started under Run). Without it, the raise is refused and names the profiles.
 - **the operator endpoint, up the whole time.** Each Run activation pings it, and so does doctor.
 
-Changing `notify.command` or a profile is an edit of `.aew/policy/execution.yaml`, a pinned file: end the Lead session
-first, then follow "Edit pinned settings or classify authority candidates" above, start the Lead again and raise again.
+Changing `notify.command` or a profile is an edit of `.aew/policy/execution.yaml`, a pinned file: follow "Edit pinned
+settings or classify authority candidates" above, with the Lead session running or not, then raise again.
 
 Then, in three terminals:
 

@@ -64,7 +64,7 @@ from aew.errors import (
 )
 from aew.knowledge.records import format_id
 from aew.schemas import validate
-from aew.util import safe_dump_yaml, sha256_bytes, utc_now
+from aew.util import atomic_write, safe_dump_yaml, sha256_bytes, utc_now
 
 if TYPE_CHECKING:
     from aew.engine.base import Kernel
@@ -211,7 +211,8 @@ def signal_source(aew_root: Path, source: str, invocation: str) -> None:
         name = sha256_bytes(f"{source}:{invocation}".encode())[:32]
         path = spool / f"{name}.json"
         if not path.exists():
-            path.write_text(json.dumps({"source": source, "invocation": invocation}), encoding="utf-8")
+            # Whole or absent: the next Lead commit drops a file it cannot parse and removes every file it read.
+            atomic_write(path, json.dumps({"source": source, "invocation": invocation}))
     except (OSError, ValueError, TypeError):
         pass
 

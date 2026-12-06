@@ -14,11 +14,12 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from aew import SPEC_SET
-from aew.engine import approval, gate_ops
+from aew.engine import approval, gate_ops, reports
 from aew.engine import coverage as CV
 from aew.engine import gates as G
 from aew.engine import hierarchy as H
 from aew.engine import priority as PRIORITY
+from aew.engine import ref_review as R
 from aew.engine import scope_ops as SC
 from aew.engine import transitions as T
 from aew.engine import validation_ops as VO
@@ -61,7 +62,7 @@ RESUME_ORDER = [
 HANDOFF_ACCEPT = "the successor accepts it with the offer secret the outgoing Lead gave it (`lead handoff accept`)"
 # The ways onto a vacant seat: one text, for `aew status` and `aew resume` both (review of #329, F3).
 VACANT_SEAT = (f"`aew opencode --acquire` takes it for a Lead session, with no credential shown, or `aew lead acquire "
-               f"` shows one for the edit-and-adopt route. {HELD_SEAT}")
+               f"` shows one for Lead commands at your own terminal. {HELD_SEAT}")
 
 
 def _scope_added(unit: dict[str, Any]) -> dict[str, Any]:
@@ -139,16 +140,11 @@ class Resume:
                            "`aew migrate` at their own terminal (a Lead session is refused it)")
         if any(c["status"] == "proposed" for c in self.k.manifest["authority"]["candidates"]):
             actions.append("classify authority candidates (the operator, at their own terminal; a Lead session is "
-                           "refused it, and it blocks nothing). A session started with `aew opencode --acquire` "
-                           "doesn't ask: that path shows no credential, and a takeover would turn the live Lead "
-                           "read-only, so the operator classifies after it exits, at their own terminal. First they "
-                           f"take the seat: `aew lead acquire` when the exit reported it released, or "
-                           f"`aew lead takeover --reason <reason>` when it reported it held. When it "
-                           "reported superseded, the Lead that took the seat classifies. Then `aew authority list`, "
-                           "and for each "
-                           "`aew authority accept <candidate> "
-                           f"--class <contracts|decisions|schemas|source|orientation>` or "
-                           f"`aew authority reject <candidate> --reason <reason>`. {HELD_SEAT}")
+                           "refused it, and it blocks nothing). It needs no Lead credential and leaves the Lead seat "
+                           "with its holder, so the operator classifies whenever they like, a Lead running or not: "
+                           "`aew authority list`, and for each `aew authority accept <candidate> "
+                           "--class <contracts|decisions|schemas|source|orientation>` or "
+                           "`aew authority reject <candidate> --reason <reason>`")
         try:
             unconfigured = [k for k, v in self.k.policy("checks")["checks"].items() if not v.get("configured")]
             if unconfigured:
@@ -191,7 +187,15 @@ class Resume:
         return self._ticket_actions(state, wid, u) + self._common_actions(state, wid, u)
 
     def _nm_ticket_next_actions(self, state: dict[str, Any], wid: str, u: dict[str, Any]) -> list[str]:
-        return self._nm_ticket_actions(state, wid, u) + self._common_actions(state, wid, u)
+        return self._nm_ticket_actions(state, wid, u) + self._ref_moved(wid, u) + self._common_actions(state, wid, u)
+
+    def _ref_moved(self, wid: str, u: dict[str, Any]) -> list[str]:
+        """A ref review whose ref has moved since its attempt was pinned, with the step that reviews the new commit
+        (``ref_review.attempt_view``). Unfinished Tickets only: a finished review is shown by `work show`."""
+        if u["state"] in H.TERMINAL or not u.get("review_ref"):
+            return []
+        line = R.moved_line(R.attempt_view(self.k.repo_root, wid, u))
+        return [line] if line else []
 
     def _common_actions(self, state: dict[str, Any], wid: str, u: dict[str, Any]) -> list[str]:
         """Plan bindings and stale inputs, for every Ticket (ADR-0007/0008)."""
@@ -626,6 +630,12 @@ class Resume:
             entry: dict[str, Any] = {"id": wid, "kind": u["kind"], "title": u["title"], "state": u["state"],
                                      "risk_class": u["risk_class"], "parent": u.get("parent"),
                                      "depends_on": u.get("depends_on", []), "blocked_by": u.get("blocked_by", [])}
+            if intake := u.get("requirements_intake"):
+                entry["requirements"] = {"version": intake["draft"]["version"], "digest": intake["draft"]["digest"],
+                                         "questions": [{"id": q["id"], "baseline": q["baseline"],
+                                                        "requirements": q["requirements"],
+                                                        "answer_decision": (q["answer"] or {}).get("decision")}
+                                                       for q in intake.get("questions", [])]}
             if u["kind"] == "ticket":
                 gc = None
                 if u["state"] not in {"DONE", "CANCELLED"}:
@@ -698,13 +708,13 @@ class Resume:
                 guidance = (f"This session's Lead broker does not hold Lead authority ({session.get('detail')}). "
                             f"{guidance}")
         catalog = self.roles.role_catalog()
-        reports = [row | {"work_unit": wid} for wid in state["work"]
-                   for row in self.coordination.report_view(state, wid, active_only=True)]
+        report_finality = [row | {"work_unit": wid} for wid in state["work"]
+                           for row in self.coordination.report_view(state, wid, active_only=True)]
         try:
             lost = self.coordination.message_lost(state, resume=True)
         except IntegrityError as exc:
             lost = {"messages": [], "problem": exc.message}
-        waits = [f"{row['work_unit']} report {row['id']}: {row['next']}" for row in reports if row.get("next")]
+        waits = [f"{row['work_unit']} report {row['id']}: {row['next']}" for row in report_finality if row.get("next")]
         return {
             "order": RESUME_ORDER,
             "spec_set": SPEC_SET,
@@ -716,6 +726,7 @@ class Resume:
             "work": work,
             **({"finished": finished} if (finished := finished_summary(state)) else {}),
             "latest_handoff": handoff,
+            **({"reports": summaries} if (summaries := reports.summaries(state)) else {}),
             "open_review_findings": findings,
             "verification_failures": failures,
             "accepted_authority": self.k.manifest["authority"]["accepted"],
@@ -730,7 +741,7 @@ class Resume:
             "tree": self.hierarchy.work_tree()["lines"],
             "lead_note": state.get("next_action"),
             "next_actions": waits + self.next_actions(state),
-            **({"report_finality": reports} if reports else {}),
+            **({"report_finality": report_finality} if report_finality else {}),
             **({"lost_lead_messages": lost} if len(lost) > 1 or lost["messages"] else {}),
             "contradictions": self.views.contradictions(state) + [f"evidence: {p}" for u in state["work"]
                                                             for p in E.scan(self.k.aew_root, u)[1]],
@@ -761,12 +772,20 @@ class Resume:
                 lines.append(f"    roles: {staffed}")
             if w.get("unmet_gates"):
                 lines.append(f"    unmet gates: {w['unmet_gates']}")
+            if intake := w.get("requirements"):
+                opened = [q["id"] for q in intake["questions"] if q["answer_decision"] is None]
+                answered = [f"{q['id']} ({q['answer_decision']})" for q in intake["questions"] if q["answer_decision"]]
+                lines.append(f"    requirements v{intake['version']}: {', '.join(opened) or 'no open questions'}; "
+                             f"answers: {', '.join(answered) or 'none'}; read `aew requirements show {w['id']}`")
         if r["open_review_findings"]:
             lines += ["", "## Open review findings", *(f"- {f['id']} [{f['severity']}] {f['summary']}"
                                                        for f in r["open_review_findings"])]
         if r["verification_failures"]:
             lines += ["", "## Verification failures / blockers", *(f"- {f['work_unit']}: {f['state']}"
                                                                    for f in r["verification_failures"])]
+        if listed := r.get("reports"):
+            lines += ["", f"## Recent Lead reports — {listed['label']}",
+                      *(f"- {entry['id']}: {entry['title']}" for entry in listed["items"])]
         if r.get("harness_runs"):
             lines += ["", "## Harness runs (local telemetry; a run decides nothing)",
                       *(f"- {h['run']} ({h['invocation']}, {h['role']}, {h['work_unit']}): {h['status']}"
@@ -861,7 +880,9 @@ class Resume:
                         ("work", "promote", work_id, "--to", "<kind>", "--title", "<title>", "--reason", "<reason>"),
                         approval.promotion_value(unit)),
                 }
+            ref = R.attempt_view(self.k.repo_root, work_id, unit)
             return {"revision": state["revision"], "work_unit": dict(unit, id=work_id),
+                    **({"ref_review": ref} if ref else {}),
                     **({"plan_accept_argv": plan_accept_argv} if plan_accept_argv else {}),
                     **({"hierarchy_argv": hierarchy_argv} if hierarchy_argv else {}),
                     **({"approval_subjects": subjects} if subjects else {}),

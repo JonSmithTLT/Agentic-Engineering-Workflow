@@ -1,20 +1,20 @@
-"""The capability register's provider records (STG-15, A-38: CAPR-02, CAPR-04, CAPR-13).
+"""The capability register's provider records.
 
 One record shape for every provider, AEW's shipped ones and the operator's (``capability-records`` schema). The
 shipped records are this module's text: read-only, changed only by a reviewed AEW release. The operator's records
 override a shipped record of the same name (:mod:`.store` holds them, :mod:`.ops` writes them).
 
-The first shipped record is ripgrep, the base bundle's first member (CAPR-R03; the stage's FIRST-BUNDLE.md). Its
-version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH (measured in their CLI's own
-code, 2026-10-25), so the harness gets the ripgrep it was built against. Its payloads are the release's own archives
+The first shipped record is ripgrep, the base bundle's first member. Its
+version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH, so the harness gets the ripgrep
+it was built against. Its payloads are the release's own archives
 (https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0): each archive matched the ``.sha256`` file the release
 publishes beside it, and the executable's digest was taken from the archive before anything ran. x86_64 Linux takes
 the static musl build, which runs on the Rocky 8 family (glibc 2.28); aarch64 Linux takes the release's GNU build, the
 one OpenCode takes. It is needed: OpenCode's glob and grep tools run it, so its search fails without it.
 
-The rest of the first bundle (FIRST-BUNDLE.md): fd, jq, yq (mikefarah's, in Go), ast-grep and Universal Ctags. Each is
+The rest of the first bundle: fd, jq, yq (mikefarah's, in Go), ast-grep and Universal Ctags. Each is
 optional, since the harness runs none of them, and is offered under its own name, last on a contained context's PATH
-(``path: own_name``), so a project's own tools keep theirs (CAPR-04). yq and Universal Ctags have other
+(``path: own_name``), so a project's own tools keep theirs. yq and Universal Ctags have other
 implementations under the plain name (a Python ``yq``; Rocky 8's Exuberant ``ctags``), so AEW's are ``yq-go`` and
 ``uctags``; ast-grep's is ``ast-grep``, never ``sg``, which is shadow-utils' on Rocky 8. Each payload is a release's
 own download, which matched the digest its host publishes for it, and each executable's digest was taken from the
@@ -271,7 +271,7 @@ def platform_key(system: str | None = None, machine: str | None = None) -> str:
 
 def digest(record: dict[str, Any]) -> str:
     """A record's identity: a changed record, or a new pin, is a new digest, and its capabilities read STALE until
-    they are checked again (CAPR-03)."""
+    they are checked again."""
     return sha256_text(json.dumps(record, sort_keys=True, separators=(",", ":")))
 
 
@@ -292,7 +292,7 @@ def validate(doc: Any, *, source: str) -> dict[str, dict[str, Any]]:
 
 
 def _sources_with_a_user(doc: Any) -> list[tuple[str, str]]:
-    """Each (provider, platform key) whose payload's source has a user or password in it (quick check of #330, m-b).
+    """Each (provider, platform key) whose payload's source has a user or password in it.
     The schema's pattern refuses one too; this says so in AEW's words, never the source's own."""
     providers = doc.get("providers") if isinstance(doc, dict) else None
     out = []
@@ -307,7 +307,7 @@ def _sources_with_a_user(doc: Any) -> list[tuple[str, str]]:
 
 def capability_ids(record: Any) -> list[str]:
     """The well-formed capability IDs a record names, by the schema's own pattern, even where the record as a whole is
-    refused: its capabilities then read REFUSED with its cause, and never drop out of the listing (review F11)."""
+    refused: its capabilities then read REFUSED with its cause, and never drop out of the listing."""
     item = schemas.schema("capability-records")["$defs"]["provider"]["properties"]["capabilities"]["items"]
     named = record.get("capabilities") if isinstance(record, dict) else None
     return [c for c in named if isinstance(c, str) and len(c) <= item["maxLength"]
@@ -317,7 +317,7 @@ def capability_ids(record: Any) -> list[str]:
 def record_problems(record: dict[str, Any]) -> list[str]:
     """What the schema cannot say about a record that matches it, each as a refusal with what to do instead. Host
     placement, network widening and provider dependencies are not built: CAP-1 is sandbox-placed and offline
-    (CAPR-R03), and the first two are protected changes (CAPR-13)."""
+    (CAPR-R03), and the first two are protected changes."""
     out = []
     if record["placement"] == "host":
         out.append("host placement is a protected change (CAPR-13) that AEW does not offer yet; place it in the "
@@ -361,7 +361,7 @@ def _payload_problems(payload: dict[str, Any]) -> list[str]:
 
 def needed(record: dict[str, Any]) -> bool:
     """Whether the harness relies on the provider (the record's ``needed``, default false): the operator's prompt lists
-    a needed tool in full, and Enter takes it (the designer's ruling, STG-15, 2026-11-05). Stated on the record, never
+    a needed tool in full, and Enter takes it. Stated on the record, never
     inferred, and an operator's record of the same name overrides it (CAPR-04's two layers)."""
     return bool(record.get("needed"))
 
@@ -369,9 +369,7 @@ def needed(record: dict[str, Any]) -> bool:
 # The role cards' capability names (the `role` schema's `required_capabilities` and `optional_capabilities`, ADR-0006)
 # that the register's capabilities serve, each with the capability IDs that serve it. A card name not here has no
 # tool of AEW's: the agent does that work with its shell and the project's own commands, unless one of its role's
-# engine operations serves it (``aew.knowledge.evidence.OPERATION_CAPABILITIES``: a check). The register owns this table
-# (the Lead's ruling on card-capability resolution, 2026-11-07); one vocabulary for cards and register is a possible
-# later cleanup, not owed.
+# engine operations serves it (``aew.knowledge.evidence.OPERATION_CAPABILITIES``: a check).
 CARD_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "exact_code_search": ("EXACT_CODE_SEARCH",),
     "repository_exploration": ("FILE_FIND", "TEXT_SEARCH"),
@@ -400,7 +398,7 @@ def shipped() -> dict[str, dict[str, Any]]:
 
 def differences(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     """The fields that differ between two records, as one line each: what an upgrade reports where the operator's
-    override and the new shipped record differ (CAPR-04)."""
+    override and the new shipped record differ."""
     out = []
     for key in sorted(set(old) | set(new)):
         if old.get(key) == new.get(key):

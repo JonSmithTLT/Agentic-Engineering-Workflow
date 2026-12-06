@@ -1736,6 +1736,63 @@ entries:
       serial 1/1 (windows-latest) on PR 597 at 72461d35, which changes no dashboard code. The node is the 61st of
       the lane's collection order, worked out from the progress line; the bundle (autopsy session-2044-b089d1f6) was
       not read when this was recorded.
+- id: wake-serving-close-sharing
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: file sharing
+  cause: >-
+    The Lead broker's close removed its wake serving mark (wake_queue.clear_serving) with a bare unlink, the only
+    change to that file without a Windows sharing retry: a reader holding it open (Python's open never grants
+    FILE_SHARE_DELETE) refused the removal with WinError 32, and the refusal escaped close before the bridge, the
+    steering loop and the liveness record were closed. The holder is not named: the wake thread was stopped and
+    joined with a 10 s bound before the removal, the test's own threads are not known to read the mark then, and an
+    ordinary failure's autopsy keeps no file-holder list.
+  owner: CI timing fixes
+  test: tests/integration/test_lead_wake_status.py::test_the_brokers_wake_thread_survives_a_failing_pass_and_clears_its_mark_on_close
+  closure:
+    pr: 637
+    cause: >-
+      The mark's removal waits out a sharing refusal as a replace does (util.unlink_with_retry), and a refusal that
+      outlasts the wait is reported without stopping the close.
+    test: tests/integration/test_lead_wake_status.py::test_a_broker_close_clears_its_mark_while_a_reader_holds_it
+    proof: fault injection
+  evidence:
+  - run: 45941273545
+    job: 140316044983
+    at: '2026-11-27T04:58:56Z'
+- id: shared-clock-session-deadline
+  scope: test
+  lane: integration
+  platforms:
+  - windows
+  status: closed
+  class: wall clock
+  cause: >-
+    The test moved time.time and time.monotonic a year ahead on the shared time module, for every thread. The
+    worker's session-deadline thread wakes at least once a minute and read the moved time.monotonic, so it took the
+    deadline as passed and ended the worker (exit 70) 1.4 s into the test, about 24 minutes before the real deadline; the
+    controller reported a crash.
+  owner: CI timing fixes
+  row: E75
+  test: tests/integration/test_maps_v01_profile.py::test_no_map_freshness_turns_current_on_a_timer
+  evidence:
+  - run: 45997128944
+    job: 140518111471
+    at: '2026-11-27T13:43:22Z'
+    note: >-
+      integration 14/14 (windows-latest), main's push run at 136635cf. The bundle's worker-gw2-deadline.txt
+      (autopsy session-4088-0cc85d80) and the test's autopsy reason ("the session deadline passed") name the
+      worker's own deadline exit; its stacks put the test at line 221, inside the patch.
+  closure:
+    pr: 655
+    cause: >-
+      sleep_patch.patch_clock moves a clock for the patching thread only, as patch_sleep does for sleep, and the
+      test moves its clock with it.
+    test: tests/unit/test_sleep_patches.py::test_a_clock_a_test_moves_a_year_ahead_is_never_the_clock_another_thread_reads
+    proof: fault injection
 census:
 - test: tests/integration/test_operator_autostart.py::test_the_whole_route_tells_the_operator_a_session_ended_and_then_the_endpoint_stops[close]
   platform: windows

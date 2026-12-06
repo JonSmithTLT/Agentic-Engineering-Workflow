@@ -17,6 +17,7 @@ from aew.errors import ContainmentUnavailable, ValidationFailed
 from aew.harness.containment import layout as L
 from aew.harness.containment import netns, relay
 from aew.harness.containment.egress import Allowlist
+from aew.http_close import REFUSAL_DRAIN_S
 
 pytestmark = GUARDED
 KEY = "synthetic-provider-key-cs3b"
@@ -140,17 +141,18 @@ def test_the_label_names_the_mode_the_relay_the_allowlist_and_the_stated_limit_a
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the relays listen on socket files (AF_UNIX)")
 def test_the_leads_refreshing_login_has_its_own_upstream_and_its_sentinel_is_for_the_login_store_not_a_variable():
-    """STG-05 CS-4, addendum 1: a refreshing login's relay goes to its own upstream (the ChatGPT login's base) unless
-    the policy names one; its sentinel is for the Lead's own login store, never a provider variable; and its access
+    """STG-05 CS-4, addendum 1: a refreshing login's relay goes to its own upstream (where the pinned OpenCode sends
+    its ChatGPT login: OpenAI's API) unless the policy names one; its sentinel is for the Lead's own login store,
+    never a provider variable; and its access
     token, as stored now, is in the leak check. An API-key provider beside it keeps its variable and its upstream."""
     layout = replace(BASE, role="lead", network=L.PROXY_ONLY, net_dir=netns.private_dir())
     net = netns.RunNetwork.start_lead(layout, keys={"anthropic": KEY}, provider_env=[], policy=None, env={},
                                       refreshing={"openai": lambda: ("synthetic-access", {"chatgpt-account-id": "a"})})
     try:
         assert net.describe()["provider_relays"] == {"anthropic": "https://api.anthropic.com/v1",
-                                                     "openai": "https://chatgpt.com/backend-api/codex"}
+                                                     "openai": "https://api.openai.com/v1"}
         assert set(net.sentinels) == {"ANTHROPIC_API_KEY"} and set(net.login_sentinels) == {"openai"}
-        assert net.lead_bases()["openai"].endswith(":4112/backend-api/codex")
+        assert net.lead_bases()["openai"].endswith(":4112/v1")
         assert net.leaks("... synthetic-access ...") == ["openai login"]
         assert "OPENAI_API_KEY" not in net.harness_env({})
     finally:
@@ -161,7 +163,7 @@ def test_a_relay_with_no_upstream_refuses_the_launch_and_leaves_no_network_direc
     layout = replace(BASE, network=L.PROXY_ONLY, net_dir=str(tmp_path / "aew-net-x"))
     (tmp_path / "aew-net-x").mkdir()
     with pytest.raises(ContainmentUnavailable) as caught:
-        netns.RunNetwork.start(layout, provider="acme", provider_env=["ACME_KEY"], policy=None,
+        netns.RunNetwork.start(layout, harness="opencode", provider="acme", provider_env=["ACME_KEY"], policy=None,
                                env={"ACME_KEY": KEY}, relay_needed=True)
     assert caught.value.details["reason"] == "no_upstream" and not (tmp_path / "aew-net-x").exists()
 
@@ -195,7 +197,7 @@ def test_the_runs_egress_proxy_gets_the_allowlist_its_caller_built_and_the_netwo
     monkeypatch.setattr(netns, "egress_policy", built)
     policy = {"containment": {"network": {"egress_allow": ["elsewhere.example:443"]}}}
     net = netns.RunNetwork.start(layout, provider=None, provider_env=[], policy=policy, env={}, relay_needed=False,
-                                 allow=given)
+                                 allow=given, harness="opencode")
     try:
         assert started == ([given] if given is not None else [])
         assert all(got is given for got in started)  # the same object, not an equal one
@@ -206,9 +208,12 @@ def test_the_runs_egress_proxy_gets_the_allowlist_its_caller_built_and_the_netwo
 
 def test_the_shim_spec_forwards_the_server_in_and_the_relay_and_egress_out_on_fixed_ports():
     spec = netns.shim_spec("/n", relay_sock=netns.RELAY, egress_sock=netns.EGRESS)
+    # The relay's leg carries the relay's own answer for when it takes no connection; the egress proxy's carries none
     assert spec == {"in": [{"unix": os.path.join("/n", netns.SERVER), "port": netns.SERVER_PORT}],
-                    "out": [{"port": netns.PROVIDER_PORT, "unix": os.path.join("/n", netns.RELAY)},
+                    "out": [{"port": netns.PROVIDER_PORT, "unix": os.path.join("/n", netns.RELAY),
+                             "unreachable": relay.unreachable_answer(), "drain_s": REFUSAL_DRAIN_S},
                             {"port": netns.EGRESS_PORT, "unix": os.path.join("/n", netns.EGRESS)}]}
+    assert "X-AEW-Refusal: relay_unreachable" in spec["out"][0]["unreachable"]
     argv = netns.shim_argv(spec, ["opencode", "serve"])
     assert argv[:3] == [sys.executable, "-I", "-c"] and argv[-3:] == ["--", "opencode", "serve"]
     with open(netns.SHIM, encoding="utf-8") as f:  # the shim's own text, run with an explicit call to its main
@@ -225,7 +230,7 @@ def test_a_workers_network_remembers_its_provider_and_whether_its_key_was_relaye
                                                    (["OPENCODE_API_KEY"], {"OPENCODE_API_KEY": KEY}, False, False)):
         layout = replace(BASE, network=L.PROXY_ONLY, net_dir=netns.private_dir())
         net = netns.RunNetwork.start(layout, provider="opencode", provider_env=provider_env, policy=None, env=env,
-                                     relay_needed=relay_needed)
+                                     harness="opencode", relay_needed=relay_needed)
         try:
             assert (net.provider, net.key_relayed) == ("opencode", keyed), (env, relay_needed)
         finally:

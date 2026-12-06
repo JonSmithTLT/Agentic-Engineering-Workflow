@@ -1,5 +1,4 @@
-"""G3's standing on this host: whether an owner may accept G3 consent here now (A-37 `G3-12`; the STG-03 hand-off's
-addendum 7, ruling 2; the G3-C brief, PR C1).
+"""G3's standing on this host: whether an owner may accept G3 consent here now.
 
 One function computes it, and every reader prints what it says, so doctor, ``aew g3 request``, a held receipt's note
 and a weaker launch's line all use one reason and one fix. Its conditions, in order, the first failure deciding:
@@ -12,7 +11,7 @@ and a weaker launch's line all use one reason and one fix. Its conditions, in or
   3. **no weaker agent context was live on this host within the window,** in any project (``G3-06``'s window, owned
      by the register as ``WINDOW_S``), from the register of weaker contexts (:mod:`aew.harness.weaker_register`).
 
-Condition 4, "G3 answers", is the owner's consume call itself (G3-C's PR C2). The readers that are not an owner add a
+Condition 4, "G3 answers", is the owner's consume call itself. The readers that are not an owner add a
 probe that consumes nothing (:func:`aew.g3client.probe`). The standing is computed per call and never cached.
 """
 
@@ -24,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-# The confirmer's install path (G3-14), as `g3/install.sh`'s CONFIRM_LINK makes it: restated here, as the client
+# The confirmer's install path, as `g3/install.sh`'s CONFIRM_LINK makes it: restated here, as the client
 # restates REQUEST_SOCK, and held to the installer by a test
 CONFIRMER = "/usr/local/bin/aew-g3-confirm"
 INSTALL = "sudo sh g3/install.sh --operator <account> --wheelhouse <dir> --aew-wheel <aew-*.whl>"
@@ -100,17 +99,20 @@ def _at(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def no_weaker_context(now: float | None = None) -> tuple[str, str] | None:
+def no_weaker_context(now: float | None = None, *, sweep: bool = True) -> tuple[str, str] | None:
     """Condition 3: None when no weaker agent context was live on this host in the window; otherwise its reason and
     fix. The register's sweep records first what has ended since its owner last wrote (a writer, so where this
-    process cannot write the register, as inside a sandbox, the reading stands without it, which only holds longer)."""
+    process cannot write the register, as inside a sandbox, the reading stands without it, which only holds longer).
+    A reader that writes nothing (the dashboard, through the attention module) passes ``sweep=False``: its reading
+    likewise only holds longer."""
     from aew.errors import AEWError
     from aew.harness import weaker_register as W
 
-    try:
-        W.sweep(now)
-    except (AEWError, OSError):
-        pass
+    if sweep:
+        try:
+            W.sweep(now)
+        except (AEWError, OSError):
+            pass
     r = W.read(now=now)
     if r.clear:
         return None
@@ -138,9 +140,10 @@ def no_weaker_context(now: float | None = None) -> tuple[str, str] | None:
 
 
 def standing(policy: dict[str, Any] | None = None, *, project: bool = True, now: float | None = None,
-             platform: str | None = None) -> Standing:
+             platform: str | None = None, sweep: bool = True) -> Standing:
     """G3's standing for an owner's project (``project``: judge condition 2 from ``policy``), or, for a reader bound
-    to no project (``project=False``), for conditions 1 and 3. Computed per call, never cached."""
+    to no project (``project=False``), for conditions 1 and 3. Computed per call, never cached. ``sweep=False`` reads
+    the register of weaker contexts without sweeping it (:func:`no_weaker_context`)."""
     judged = (1, 2, 3) if project else (1, 3)
     failed = installed(platform=platform)
     if failed:
@@ -149,14 +152,14 @@ def standing(policy: dict[str, Any] | None = None, *, project: bool = True, now:
         failed = contained_policy(policy)
         if failed:
             return _fail(2, *failed, judged)
-    failed = no_weaker_context(now)
+    failed = no_weaker_context(now, sweep=sweep)
     if failed:
         return _fail(3, *failed, judged)
     return Standing(True, judged=judged)
 
 
 def weaker_launch_line(*, kind: str, project: str | None) -> str | None:
-    """What a weaker launch's line adds on a G3 host (addendum 7): when G3 counts again here, and, where the launch is
+    """What a weaker launch's line adds on a G3 host: when G3 counts again here, and, where the launch is
     weaker because its project's policy allows it, for that project while the policy says so. An eval lane is weaker
     whatever its project's policy says, so its line gives the host clause alone. None where G3 is not installed."""
     from aew.harness import weaker_register as W

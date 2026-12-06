@@ -18,9 +18,10 @@ from aew.util import load_yaml
 
 RECORD_PATH = "docs/implementation/lead-context-pool.yaml"
 RECORD = Path(__file__).resolve().parents[2] / RECORD_PATH
-MESSAGING_ON = frozenset({contract.MESSAGING})
-# TLS-21 as amended by LEAD-CONTEXT-BUDGET-2026-11-10 retains the offered-tool ceiling.
-TOOL_LIMIT = 16
+# The fixture's switches: messaging on and off, each with a new project's map reads (`maps.reads: structural`, which
+# `aew init` writes: the operator, 2026-11-25, O1), so the Lead's typed `map` row (register F15.8, PR A2) is measured.
+MESSAGING_ON = frozenset({contract.MESSAGING, contract.MAPS})
+MESSAGING_OFF = frozenset({contract.MAPS})
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ def operator_count(entry: object, name: str, count_key: str) -> int:
         f"{location} requires exactly {count_key}, operator, and date"
     )
     count = entry[count_key]
-    assert type(count) is int and count > 0, f"{location}.{count_key} must be a positive byte count"
+    assert type(count) is int and count > 0, f"{location}.{count_key} must be a positive count"
     assert isinstance(entry["operator"], str) and entry["operator"].strip(), f"{location} requires the operator's words"
     quoted_date = entry["date"]
     try:
@@ -77,8 +78,8 @@ def approved_ceiling(record: dict) -> int:
     baseline = read_baseline(record)
     allocations = record["allocations"]
     # These names are operator-approved. A new name needs an operator decision recorded with the allocation.
-    assert set(allocations) == {"E158", "E160", "E162", "messaging_guide_line", "E176", "maps_guide_entry",
-                                "operator_reserve"}
+    assert set(allocations) == {"E157", "E158", "E160", "E162", "messaging_guide_line", "E176", "maps_guide_entry",
+                                "F15.8_map_tool", "classes_and_gates_in_core", "operator_reserve"}
     for name, entry in allocations.items():
         assert type(entry["bytes"]) is int, name
         assert entry["kind"] in {"estimate", "measured", RESERVE} and entry["source"].strip(), name
@@ -153,19 +154,26 @@ def host_independent_placement(monkeypatch):
     monkeypatch.setattr(capability_store, "read", lambda directory=None: capability_store.empty())
 
 
-@pytest.mark.parametrize("switches", [MESSAGING_ON, frozenset()], ids=["messaging-on", "messaging-off"])
+@pytest.mark.parametrize("switches", [MESSAGING_ON, MESSAGING_OFF], ids=["messaging-on", "messaging-off"])
 def test_the_contained_normal_lead_fits_its_context_pool(record, switches, host_independent_placement):
     pool = render_pool(record["baseline"]["containment"], switches)
     check_pool(pool, record, switches=switches)
 
 
-@pytest.mark.parametrize("switches", [MESSAGING_ON, frozenset()], ids=["messaging-on", "messaging-off"])
+@pytest.mark.parametrize("switches", [MESSAGING_ON, MESSAGING_OFF], ids=["messaging-on", "messaging-off"])
+def test_requirements_intake_keeps_the_operator_reserve(record, switches, host_independent_placement):
+    pool = render_pool(record["baseline"]["containment"], switches | {contract.REQUIREMENTS})
+    reserve = record["allocations"]["operator_reserve"]["bytes"]
+    assert pool.total + reserve <= approved_ceiling(record)
+
+
+@pytest.mark.parametrize("switches", [MESSAGING_ON, MESSAGING_OFF], ids=["messaging-on", "messaging-off"])
 def test_the_guides_core_is_the_size_the_pool_records(record, switches, host_independent_placement):
     """E231: the guide's core is what the Lead's system text carries, and its bytes, messaging on and off, are the
     measured `after` figures the record gives, with the saving it lowered the baseline and cap by. A change to the
     core's bytes fails here until the record says what it measures."""
     pool = render_pool(record["baseline"]["containment"], switches)
-    measured = record["guide_core"]["messaging_on" if switches else "messaging_off"]
+    measured = record["guide_core"]["messaging_on" if contract.MESSAGING in switches else "messaging_off"]
     assert pool.guide_bytes == measured["after"], (
         f"the guide's core renders {pool.guide_bytes} B, the record says {measured['after']} B: update "
         f"{RECORD_PATH} guide_core and the baseline")
@@ -173,15 +181,23 @@ def test_the_guides_core_is_the_size_the_pool_records(record, switches, host_ind
     assert record["guide_core"]["saving_bytes"] == on["before"] - on["after"]
 
 
-def check_tool_count(count: int) -> None:
-    assert count <= TOOL_LIMIT, f"normal surface offers {count} tools (limit {TOOL_LIMIT})"
+def tool_ceiling(record: dict) -> int:
+    """TLS-21's offered-tool ceiling: the operator-approved count the record holds (the operator, 2026-11-27), with the
+    operator's words and date, so an author cannot raise it without quoting a decision."""
+    return operator_count(record.get("tool_ceiling"), "tool_ceiling", "count")
 
 
-@pytest.mark.parametrize("switches", [MESSAGING_ON, frozenset()], ids=["messaging-on", "messaging-off"])
-def test_the_normal_surface_stays_within_the_offered_tool_limit(switches):
+def check_tool_count(count: int, record: dict) -> None:
+    limit = tool_ceiling(record)
+    assert count <= limit, f"normal surface offers {count} tools (limit {limit}, {RECORD_PATH} tool_ceiling)"
+
+
+@pytest.mark.parametrize("switches", [MESSAGING_ON, MESSAGING_OFF], ids=["messaging-on", "messaging-off"])
+def test_the_normal_surface_stays_within_the_offered_tool_limit(record, switches):
     listing = mcp.tools_list(NORMAL, switches=switches)
-    assert ("message_send" in {tool["name"] for tool in listing["tools"]}) == bool(switches)
-    check_tool_count(len(listing["tools"]))
+    names = {tool["name"] for tool in listing["tools"]}
+    assert ("message_send" in names) == (contract.MESSAGING in switches) and "map" in names
+    check_tool_count(len(listing["tools"]), record)
 
 
 @pytest.mark.parametrize("part", ["system_bytes", "guide_bytes", "join_bytes", "mcp_bytes"])
@@ -211,7 +227,7 @@ def test_a_smaller_rendered_guide_requires_a_lower_baseline_and_cap(record, monk
     message = rf"{cap} B cap.*guide {smaller.guide_bytes} B.*{freed} B saving.*{RECORD_PATH}"
     with pytest.raises(AssertionError, match=message):
         check_pool(smaller, record, switches=MESSAGING_ON)
-    check_pool(render_pool(label, frozenset()), record, switches=frozenset())
+    check_pool(render_pool(label, MESSAGING_OFF), record, switches=MESSAGING_OFF)
     # Measured allocations already account for growth beyond the baseline; retain that accounting and remove
     # only this saving, rather than copying the grown rendered guide into the baseline and counting growth twice.
     record["baseline"]["guide_bytes"] -= freed
@@ -221,18 +237,44 @@ def test_a_smaller_rendered_guide_requires_a_lower_baseline_and_cap(record, monk
     check_pool(smaller, record, switches=MESSAGING_ON)
 
 
-def test_one_tool_over_the_count_limit_fails_independently_of_bytes():
-    check_tool_count(TOOL_LIMIT)
-    with pytest.raises(AssertionError, match=f"{TOOL_LIMIT + 1} tools"):
-        check_tool_count(TOOL_LIMIT + 1)
+def test_one_tool_over_the_count_limit_fails_independently_of_bytes(record):
+    limit = tool_ceiling(record)
+    check_tool_count(limit, record)
+    with pytest.raises(AssertionError, match=rf"{limit + 1} tools \(limit {limit}, {RECORD_PATH} tool_ceiling\)"):
+        check_tool_count(limit + 1, record)
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"operator": None}, "requires exactly count, operator, and date"),
+    ({"date": None}, "requires exactly count, operator, and date"),
+    ({"operator": " "}, "requires the operator's words"),
+    ({"date": load_yaml("date: 2026-11-27")["date"]}, "quoted ISO date"),
+    ({"count": 0}, "positive count"),
+])
+def test_the_tool_ceiling_is_the_operator_approved_count_in_the_pool_record(record, change, message):
+    """The operator, 2026-11-27, raised the ceiling from 16 (the Lead chose 20 of the 18 or 20 allowed). The limit is
+    the record's operator-approved count, never a literal here, and an entry without the operator's words or the
+    date, or no entry at all, fails before any tool is counted."""
+    entry = record["tool_ceiling"]
+    assert tool_ceiling(record) == entry["count"]
+    for key, value in change.items():
+        if value is None:
+            del entry[key]
+        else:
+            entry[key] = value
+    with pytest.raises(AssertionError, match=rf"{RECORD_PATH} tool_ceiling.*{message}"):
+        check_tool_count(1, record)
+    del record["tool_ceiling"]
+    with pytest.raises(AssertionError, match=rf"{RECORD_PATH} tool_ceiling requires exactly"):
+        check_tool_count(1, record)
 
 
 @pytest.mark.parametrize(("change", "message"), [
     ({"operator": " "}, "requires the operator's words"),
-    ({"count": True}, "positive byte count"),
+    ({"count": True}, "positive count"),
     ({"date": "11/11/2026"}, "quoted ISO date"),
     ({"date": load_yaml("date: 2026-11-11")["date"]}, "quoted ISO date"),
-    ({"count": 0}, "positive byte count"),
+    ({"count": 0}, "positive count"),
     ({"extra": "value"}, "requires exactly"),
 ])
 @pytest.mark.parametrize(("name", "count_key"), [("approval", "ceiling_bytes"), ("wip_allowance", "count")])

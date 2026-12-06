@@ -21,7 +21,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
 
 ## `decisions`
 
-- `decisions` (kept in git); read by `aew.dashboard.projections`: `Projector.knowledge`, `Projector.knowledge_list`; `aew.engine.coordination_ops`: `Coordination._ref_decision`; `aew.knowledge.records`: `read_record`
+- `decisions` (kept in git); read by `aew.dashboard.projections`: `Projector.knowledge`, `Projector.knowledge_list`; `aew.engine.coordination_ops`: `Coordination._ref_decision`; `aew.engine.history_ops`: `HistoryCommands._decision_body`, `HistoryCommands.record_body`; `aew.knowledge.records`: `read_record`
   - Written by
     - `aew.engine.base:Kernel.new_decision`
 
@@ -30,6 +30,9 @@ Both lists are lower bounds. The writes the writers family could not place, and 
 - `evidence` (kept in git); read by `aew.engine.coordination_ops`: `Coordination._ref_evidence`, `Coordination._ref_finding`; `aew.knowledge.evidence`: `_scan`, `locate`, `next_seq`
   - Written by
     - None
+- `evidence/doctor` (kept in git); read by none
+  - Written by
+    - `aew.harness.containment.layout:_withheld_evidence`
 - `evidence/project` (kept in git); read by `aew.knowledge.evidence`: `_scan`, `read`
   - Written by
     - None
@@ -38,10 +41,12 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.evidence_ops:EvidenceCommands.check_run`
     - `aew.engine.evidence_ops:EvidenceCommands.submit`
     - `aew.engine.validation_ops:Validation._bind_evidence`
+    - `aew.harness.containment.layout:_withheld_evidence`
 - `evidence/{}/logs` (kept in git); read by `aew.engine.evidence_ops`: `EvidenceCommands.check_run`; `aew.engine.validation_ops`: `Validation._bind_evidence`
   - Written by
     - `aew.engine.evidence_ops:EvidenceCommands.check_run`
     - `aew.engine.validation_ops:Validation._bind_evidence`
+    - `aew.harness.containment.layout:_withheld_evidence`
 
 ## `history`
 
@@ -66,7 +71,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
 
 ## `local`
 
-- `local` (git-ignored, masked by containment); read by `aew.dashboard.reader`: `MapsReader._registry_read`; `aew.engine.archive_ops`: `Archive._index_stat`; `aew.engine.disposition_ops`: `Dispositions.finalize`; `aew.engine.lock`: `FileLock._is_path`; `aew.engine.outbox`: `wake_mark`; `aew.engine.queue_ops`: `Queue._lock_holder`; `aew.engine.store`: `control_lock_visible`, `replace_pending`; `aew.harness.containment.layout`: `for_run`; `aew.harness.event_spool`: `Reader.writers`; `aew.harness.wake_queue`: `serving`; `aew.history.index`: `HistoryIndex._use_private_copy`; `aew.switch_offer`: `_declined`
+- `local` (git-ignored, masked by containment); read by `aew.dashboard.reader`: `MapsReader._registry_read`; `aew.engine.archive_ops`: `Archive._index_stat`; `aew.engine.context_ops`: `ContextPacks._stored_packs`; `aew.engine.disposition_ops`: `Dispositions.finalize`; `aew.engine.lock`: `FileLock._is_path`; `aew.engine.outbox`: `wake_mark`; `aew.engine.queue_ops`: `Queue._lock_holder`; `aew.engine.store`: `control_lock_visible`, `replace_pending`; `aew.harness.containment.layout`: `for_run`; `aew.harness.event_spool`: `Reader.writers`; `aew.harness.wake_queue`: `serving`; `aew.history.index`: `HistoryIndex._use_private_copy`; `aew.switch_offer`: `_declined`
   - Written by
     - `aew.dashboard.service:Service._write_endpoint`
     - `aew.engine.custody_ops:spawn_worker`
@@ -76,6 +81,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.lock:FileLock._open`
     - `aew.engine.operator_decisions:_write`
     - `aew.engine.outbox:bump_wake`
+    - `aew.engine.pinned_copies:keep`
     - `aew.engine.queue_ops:Queue._checkout_sync_lock`
     - `aew.engine.recall:Substrate._connect`
     - `aew.harness.broker_liveness:write`
@@ -442,13 +448,16 @@ Both lists are lower bounds. The writes the writers family could not place, and 
   - Written by
     - `aew.harness.operator_client:name_session`
     - `aew.harness.operator_client:unname_session`
-- `local/packs` (git-ignored, masked by containment); read by none
+- `local/packs` (git-ignored, masked by containment); read by `aew.engine.context_ops`: `ContextPacks._stored_packs`
   - Written by
     - None
-- `local/packs/{}` (git-ignored, masked by containment); read by `aew.engine.context_ops`: `ContextPacks.context_show`
+- `local/packs/{}` (git-ignored, masked by containment); read by `aew.engine.context_ops`: `ContextPacks._stored_packs`, `ContextPacks.context_show`
   - Written by
     - `aew.engine.context_ops:ContextPacks.build_pack`
     - `aew.engine.context_ops:ContextPacks.context_pack`
+- `local/pinned` (git-ignored, masked by containment); named by `aew.engine.pinned_copies`: `DIR`; read by `aew.engine.pinned_copies`: `_kept`, `keep`
+  - Written by
+    - `aew.engine.pinned_copies:keep`
 - `local/recall` (git-ignored, masked by containment); read by `aew.engine.recall`: `Substrate._open`
   - Written by
     - `aew.engine.recall:Substrate._connect`
@@ -504,7 +513,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
 
 ## `project.yaml`
 
-- `project.yaml` (kept in git); named by `aew.knowledge.manifest`: `MANIFEST`; read by `aew.dashboard.reader`: `_identity`; `aew.engine.api`: `ProjectAdmin._manifest_subject`; `aew.engine.base`: `Kernel._authority_files_identity`, `Kernel.locate`, `Kernel.manifest_pin_ok`; `aew.engine.coordination_ops`: `messaging_switch`; `aew.engine.recall`: `search_enabled`; `aew.engine.store`: `read_lock_free`; `aew.knowledge.manifest`: `load_manifest`; `aew.surface.projection`: `_stat`; `aew.switch_offer`: `_mapping`, `_table_edits`
+- `project.yaml` (kept in git); named by `aew.knowledge.manifest`: `MANIFEST`; read by `aew.dashboard.reader`: `_identity`; `aew.engine.api`: `ProjectAdmin._manifest_subject`; `aew.engine.base`: `Kernel._authority_files_identity`, `Kernel.locate`, `Kernel.manifest_pin_ok`; `aew.engine.coordination_ops`: `messaging_switch`; `aew.engine.pinned_copies`: `keep_files`; `aew.engine.recall`: `search_enabled`; `aew.engine.store`: `read_lock_free`; `aew.g3records`: `project_label`; `aew.knowledge.manifest`: `load_manifest`; `aew.surface.projection`: `_stat`; `aew.switch_offer`: `_mapping`, `_table_edits`
   - Written by
     - `aew.engine.api:ProjectAdmin._rewrite_manifest`
     - `aew.engine.store:ControlStore.create`
@@ -523,6 +532,12 @@ Both lists are lower bounds. The writes the writers family could not place, and 
 - `records/steering` (kept in git); named by `aew.engine.steering`: `RECORDS_DIR`; read by `aew.engine.steering`: `Steering._append`
   - Written by
     - `aew.engine.steering:Steering._append`
+
+## `reports`
+
+- `reports` (kept in git); named by `aew.engine.reports`: `DIRECTORY`; read by `aew.engine.reports`: `Reports.write`, `_read_published`; `aew.engine.store`: `replace_pending`
+  - Written by
+    - `aew.engine.reports:Reports.write`
 
 ## `roles`
 
@@ -568,13 +583,18 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.coordination_ops:Coordination._write`
     - `aew.engine.hierarchy_ops:Hierarchy.work_close`
     - `aew.engine.integration_ops:Integration._finish_publish`
-    - `aew.engine.nonmutating_ops:NonMutating.work_accept`
+    - `aew.engine.nonmutating_ops:NonMutating.complete_in`
+    - `aew.engine.requirement_ops:RequirementIntake.propose`
+    - `aew.engine.work_ops:WorkCommands.clear_debris`
     - `aew.engine.work_ops:WorkUnits.propose`
+    - `aew.harness.containment.layout:_withheld_evidence`
     - `aew.history.store:History.write_record`
     - `aew.history.store:prewrite`
 - `work/{}-{}` (kept in git); read by none
   - Written by
+    - `aew.engine.consult_ops:Consults.consult_start`
     - `aew.engine.hierarchy_ops:Hierarchy._create_promoted`
+    - `aew.engine.work_ops:WorkCommands.clear_debris`
     - `aew.engine.work_ops:WorkCommands.work_create`
 - `work/{}/annotations` (kept in git); read by none
   - Written by
@@ -584,6 +604,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.coordination_ops:Coordination._write`
     - `aew.engine.coordination_ops:_append_line`
     - `aew.engine.coordination_ops:_truncate`
+    - `aew.harness.containment.layout:_withheld_evidence`
     - `aew.history.store:prewrite`
 - `work/{}/dispositions` (kept in git); read by none
   - Written by
@@ -633,13 +654,15 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.engine.evidence_ops`: `EvidenceCommands.check_run` (Path.exists), `Gates._gates_at` (sha256_file), `Gates.plan_gate_status` (sha256_file)
 - `aew.engine.faults`: `pause` (os.path.exists)
 - `aew.engine.harness_ops`: `Harness._control_identity` (os.stat)
-- `aew.engine.history_ops`: `HistoryCommands._current_evidence_body` (Path.read_bytes), `HistoryCommands._unit_body` (Path.read_bytes)
+- `aew.engine.history_ops`: `HistoryCommands._current_evidence_body` (Path.read_bytes), `HistoryCommands._plan_body` (Path.read_bytes), `HistoryCommands._unit_body` (Path.read_bytes)
 - `aew.engine.integration_ops`: `Integration._build_candidate` (Path.is_dir), `Integration._post_integration_ok` (Path.is_dir), `Integration._prune_retired_candidates` (Path.exists), `Integration._require_integrable` (Path.is_dir)
 - `aew.engine.lock`: `FileLock._is_path` (os.stat)
 - `aew.engine.migrate_ops`: `Migration.discard_unreachable` (Path.is_file)
 - `aew.engine.nonmutating_ops`: `NonMutating.plan_adopt` (Path.read_text), `NonMutating.prune_observations` (Path.exists), `NonMutating.require_observation_intact` (Path.exists)
 - `aew.engine.outbox`: `read_optional` (Path.read_bytes)
+- `aew.engine.pinned_copies`: `keep_files` (Path.read_bytes)
 - `aew.engine.recall`: `_evidence` (Path.read_bytes), `search_enabled` (Path.read_bytes)
+- `aew.engine.requirement_ops`: `RequirementIntake.read_pinned` (Path.read_bytes)
 - `aew.engine.resume_ops`: `Resume._freshness` (Path.exists), `Resume._freshness` (Path.read_text), `Resume._plan_brief` (Path.read_text), `Resume.resume` (Path.exists), `Resume.resume` (Path.read_text)
 - `aew.engine.role_ops`: `Roles.role_validate` (Path.read_bytes)
 - `aew.engine.scope_ops`: `ScopeCorrections._check` (Path.is_file), `ScopeCorrections._record` (Path.read_text), `_file_text` (Path.read_text), `pack_entries` (Path.read_text)
@@ -652,11 +675,12 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.engine.usage_ops`: `bundled_table` (Path.read_bytes), `read_price_table` (Path.read_bytes)
 - `aew.engine.validation_ops`: `Validation._coverage_record` (Path.read_text), `Validation._coverage_record` (sha256_file)
 - `aew.engine.work_ops`: `WorkCommands.plan_accept` (sha256_file), `WorkCommands.work_show` (Path.exists), `WorkCommands.work_show` (Path.read_text), `WorkUnits.completion_sha` (sha256_file)
-- `aew.engine.workspace_ops`: `Invocations.current_snapshot` (Path.exists)
+- `aew.engine.workspace_ops`: `Invocations.current_snapshot` (Path.exists), `Invocations.run_evidence_binding` (Path.exists)
 - `aew.g3client`: `read_token` (Path.read_text)
+- `aew.g3records`: `Writer._write` (Path.is_dir), `prune` (Path.glob), `prune` (Path.is_dir), `prune` (Path.read_text), `prune` (Path.stat), `read_all` (Path.exists), `read_all` (Path.is_dir), `read_all` (Path.read_text), `read_all` (os.listdir)
 - `aew.harness.check_changes`: `remove_copy.writable` (os.path.isdir), `run_copy` (Path.is_dir), `run_copy` (Path.is_file), `run_copy` (shutil.copyfile)
 - `aew.harness.containment.client_cert`: `_not_after` (open), `inspect` (open), `public_snapshot` (open)
-- `aew.harness.containment.layout`: `_first_absent` (os.path.isdir), `_git_metadata` (Path.exists), `_git_metadata` (Path.is_file), `_git_metadata` (os.path.exists), `_left_out` (os.path.isdir), `_left_out` (os.path.islink), `_linked` (os.path.isdir), `_links_in` (Path.is_dir), `_links_in` (Path.is_symlink), `_links_in` (os.scandir), `_mask_plan` (Path.is_symlink), `_mask_plan` (os.path.isdir), `_mask_plan` (os.path.islink), `_mask_plan` (os.scandir), `_mask_plan.named` (os.path.isdir), `_mask_plan.named` (os.path.islink), `_narrower` (Path.is_dir), `_narrower` (os.scandir), `_prefixed_files` (os.path.isfile), `_prefixed_files` (os.scandir), `_refuse_store_binds` (os.path.islink), `_resolution` (os.path.islink), `_resolv_exception` (os.path.isfile), `_resolv_exception` (os.path.islink), `_tool_fields` (os.path.isdir), `display_files` (os.path.isfile), `for_run` (Path.exists), `for_run` (os.path.isdir), `for_run` (os.path.islink), `interpreter_binds` (os.path.isdir), `lead_trusted_code_exposed` (os.path.isdir), `private_git` (Path.exists), `private_git` (shutil.copy2), `trusted_code` (Path.is_dir), `trusted_code` (Path.is_symlink), `trusted_code` (os.path.exists), `trusted_code` (os.scandir)
+- `aew.harness.containment.layout`: `_env_link` (os.stat), `_first_absent` (os.path.isdir), `_git_metadata` (Path.exists), `_git_metadata` (Path.is_file), `_git_metadata` (os.path.exists), `_left_out` (os.path.isdir), `_left_out` (os.path.islink), `_linked` (os.path.isdir), `_links_in` (Path.is_dir), `_links_in` (Path.is_symlink), `_links_in` (os.scandir), `_mask_plan` (Path.is_symlink), `_mask_plan` (os.path.isdir), `_mask_plan` (os.path.islink), `_mask_plan` (os.scandir), `_mask_plan.named` (os.path.isdir), `_mask_plan.named` (os.path.islink), `_narrower` (Path.is_dir), `_narrower` (os.scandir), `_prefixed_files` (os.path.isfile), `_prefixed_files` (os.scandir), `_refuse_store_binds` (os.path.islink), `_resolution` (os.path.islink), `_resolv_exception` (os.path.isfile), `_resolv_exception` (os.path.islink), `_tool_fields` (os.path.isdir), `_unchecked` (os.lstat), `_walk` (Path.stat), `_walk` (os.scandir), `display_files` (os.path.isfile), `for_run` (Path.exists), `for_run` (os.path.isdir), `for_run` (os.path.isfile), `for_run` (os.path.islink), `interpreter_binds` (os.path.isdir), `lead_trusted_code_exposed` (os.path.isdir), `private_git` (Path.exists), `private_git` (shutil.copy2), `trusted_code` (Path.is_dir), `trusted_code` (Path.is_symlink), `trusted_code` (os.path.exists), `trusted_code` (os.scandir)
 - `aew.harness.containment.netns`: `_shim_source` (open)
 - `aew.harness.containment.probe`: `_row5` (Path.exists), `_row5` (Path.read_bytes), `_self_test` (Path.exists), `_self_test` (Path.is_dir), `_self_test` (Path.read_bytes), `_stores` (os.path.isdir)
 - `aew.harness.containment.sockets`: `_comm` (open), `_fds` (os.listdir), `_lines` (open), `_owner` (os.stat), `_socket_files` (Path.stat), `_socket_files` (os.scandir), `_stat` (os.lstat)
@@ -672,6 +696,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.harness.procs`: `_start_ticks` (Path.read_bytes), `process_chain.describe` (Path.read_bytes)
 - `aew.harness.runlog`: `_open_append` (os.lstat), `_open_regular` (os.lstat), `_open_regular` (os.open), `_read_text.known` (Path.exists), `_walk` (Path.stat), `_walk` (os.scandir), `credential_scan` (os.lstat), `heartbeat_time` (os.lstat)
 - `aew.harness.seat`: `read_leftovers` (read_replaced)
+- `aew.harness.supervisor`: `own_pack` (Path.is_file), `own_pack` (Path.read_text)
 - `aew.harness.weaker_register`: `_ensure_created` (Path.exists), `_entries` (Path.glob), `_entries` (Path.read_bytes), `read` (Path.exists)
 - `aew.history.store`: `History._check` (Path.read_bytes), `History.unreferenced` (Path.is_file)
 - `aew.kit`: `prepare` (Path.exists), `prepare` (Path.read_bytes)
@@ -681,7 +706,9 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.knowledge.render`: `views` (Path.exists), `views` (Path.read_text)
 - `aew.maps.query`: `_lexical` (Path.is_dir)
 - `aew.maps.rules`: `load` (Path.read_bytes)
+- `aew.maps.semantic`: `definitions` (Path.open)
 - `aew.maps.store`: `find_structural` (Path.stat)
+- `aew.operator_adopt`: `adopt` (Path.exists), `adopt` (Path.is_file), `adopt` (Path.read_bytes)
 - `aew.policy.execution`: `load` (Path.exists), `load` (Path.read_bytes)
 - `aew.roles`: `archetype` (Path.read_text), `builtin_cards` (Path.iterdir), `builtin_cards` (Path.read_text), `load_catalog` (Path.glob), `load_catalog` (Path.is_dir), `load_catalog` (Path.read_bytes)
 - `aew.schemas`: `_load` (Path.read_text)
@@ -694,8 +721,8 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.stg02.server`: `_main` (Path.read_text)
 - `aew.stg02.world`: `Fixture.load` (Path.read_text)
 - `aew.surface.projection`: `_stat` (Path.stat)
-- `aew.switch_offer`: `_mapping` (Path.read_bytes), `_restore` (Path.exists), `_restore` (Path.read_bytes), `_table_edits` (Path.exists), `_table_opening` (Path.exists), `_take` (Path.exists), `_take` (Path.read_bytes), `key_offer.edits` (Path.read_bytes)
-- `aew.workspace.git`: `_signature` (os.stat), `git` (Path.is_dir), `untrusted_filters` (Path.is_file), `untrusted_filters` (Path.read_text)
+- `aew.switch_offer`: `_mapping` (Path.read_bytes), `_table_edits` (Path.exists), `_table_opening` (Path.exists), `_take` (Path.exists), `_take` (Path.read_bytes), `key_offer.edits` (Path.read_bytes), `restore` (Path.exists), `restore` (Path.read_bytes)
+- `aew.workspace.git`: `_signature` (os.stat), `git` (Path.is_dir), `uncommitted_on` (Path.is_dir), `untrusted_filters` (Path.is_file), `untrusted_filters` (Path.read_text)
 - `aew.workspace.worktrees`: `inspect` (Path.exists), `remove` (Path.exists)
 
 ## What the reading does not see

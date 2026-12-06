@@ -134,6 +134,71 @@ def test_quickstart_shows_each_provider_key_form():
     assert all(form in guide.splitlines() for form in forms.values())
 
 
+INVOCATION = "AEW_INVOCATION_TOKEN"
+
+
+def hand_played_blocks(markdown: str, name: str) -> list[tuple[str, list[str]]]:
+    """``(shell, lines)`` of each fenced block that names ``name``: ``bash``, or ``PowerShell`` for a powershell fence,
+    each line without its trailing comment."""
+    blocks, lines, shell = [], [], None
+    for line in markdown.splitlines():
+        if FENCE.match(line):
+            if shell is None:
+                shell, lines = ("PowerShell" if "powershell" in line else "bash"), []
+            else:
+                if any(name in ln for ln in lines):
+                    blocks.append((shell, lines))
+                shell = None
+            continue
+        if shell is not None:
+            lines.append(re.sub(r"\s+#.*$", "", line).strip())
+    return blocks
+
+
+def hand_path_problems(blocks: list[tuple[str, list[str]]], name: str) -> list[str]:
+    """Why a block does not read ``name`` in a per-session hidden form, run its commands with no prefix, and remove
+    it at the end: the forms are ``lead_credential.forms``, the removal ``lead_credential.unset_forms``."""
+    forms = lead_credential.forms(name, name)
+    problems = []
+    for shell, lines in blocks:
+        reads = {form for kind, form in forms.items() if (kind == "bash") == (shell == "bash")}
+        unset, held, previous = lead_credential.unset_forms(name)[shell], False, ""
+        for line in lines:
+            if line in reads:
+                if held and previous not in reads:  # one read, or its alternatives on consecutive lines
+                    problems.append(f"{shell}: read again before it was removed: {line}")
+                held = True
+            elif line == unset:
+                if not held:
+                    problems.append(f"{shell}: removed before it was read")
+                held = False
+            elif name in line:
+                problems.append(f"{shell}: {name} used other than by the form and its removal: {line}")
+            previous = line
+        if held:
+            problems.append(f"{shell}: the block ends with {name} still set")
+    return problems
+
+
+def test_each_role_played_by_hand_reads_its_credential_hidden_and_removes_it_at_the_end():
+    """The hand path: each role's block in the quickstart reads the invocation credential in the per-session hidden
+    form, runs its commands with no prefix, and ends by removing it, so the Lead's next commands in that shell are not
+    read as the role's run."""
+    blocks = hand_played_blocks((ROOT / FORM_GUIDES[0]).read_text(encoding="utf-8"), INVOCATION)
+    assert sorted(shell for shell, _ in blocks) == ["PowerShell", "bash", "bash"]  # the implementer, the executor
+    assert hand_path_problems(blocks, INVOCATION) == []
+
+
+def test_the_hand_path_check_finds_a_prefix_a_missing_removal_and_an_unmasked_read():
+    form, unset = lead_credential.forms(INVOCATION, INVOCATION)["bash"], lead_credential.unset_forms(INVOCATION)["bash"]
+    right = f"```bash\n{form}\naew status\n{unset}\n```\n"
+    assert hand_path_problems(hand_played_blocks(right, INVOCATION), INVOCATION) == []
+    for wrong in (f"```bash\n{INVOCATION}=<credential> aew status\n```\n", f"```bash\n{form}\naew status\n```\n",
+                  f"```bash\n{form.replace('-rsp', '-rp')}\naew status\n{unset}\n```\n",
+                  f"```bash\n{unset}\n{form}\n```\n"):
+        assert hand_path_problems(hand_played_blocks(wrong, INVOCATION), INVOCATION), wrong
+
+
 def test_the_refusals_give_each_form_and_suggest_no_value_on_a_command_line():
     for refusal in (lead_credential.token_value_refusal(lead_session=False).message, lead_credential.how_to_set()):
         assert all(form in refusal for form in lead_credential.SECURE_FORMS.values())

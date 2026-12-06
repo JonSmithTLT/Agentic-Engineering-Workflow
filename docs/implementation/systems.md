@@ -6,21 +6,21 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **on_and_used:** 4 — SYS-17, SYS-20, SYS-37, SYS-38
 
-**awaiting_signoff (built, awaiting your sign-off):** 8 — SYS-08, SYS-09, SYS-13, SYS-19, SYS-32, SYS-39, SYS-47, SYS-48
+**awaiting_signoff (built, awaiting your sign-off):** 10 — SYS-08, SYS-09, SYS-13, SYS-19, SYS-32, SYS-39, SYS-40, SYS-47, SYS-48, SYS-53
 
-**partly_built:** 17 — SYS-01, SYS-02, SYS-03, SYS-04, SYS-05, SYS-06, SYS-07, SYS-11, SYS-15, SYS-16, SYS-18, SYS-21, SYS-25, SYS-43, SYS-45, SYS-51, SYS-53
+**partly_built:** 18 — SYS-01, SYS-02, SYS-03, SYS-04, SYS-05, SYS-06, SYS-07, SYS-11, SYS-14, SYS-15, SYS-16, SYS-18, SYS-21, SYS-25, SYS-41, SYS-43, SYS-45, SYS-51
 
-**built_off:** 3 — SYS-12, SYS-14, SYS-23
+**built_off:** 2 — SYS-12, SYS-23
 
 **built_not_wired:** 0 — none
 
 **staged:** 2 — SYS-22, SYS-27
 
-**designed_only:** 17 — SYS-24, SYS-26, SYS-28, SYS-29, SYS-30, SYS-31, SYS-33, SYS-34, SYS-35, SYS-36, SYS-40, SYS-41, SYS-42, SYS-46, SYS-49, SYS-50, SYS-52
+**designed_only:** 15 — SYS-24, SYS-26, SYS-28, SYS-29, SYS-30, SYS-31, SYS-33, SYS-34, SYS-35, SYS-36, SYS-42, SYS-46, SYS-49, SYS-50, SYS-52
 
-**Waiting on your sign-off:** 8 — SYS-08, SYS-09, SYS-13, SYS-19, SYS-32, SYS-39, SYS-47, SYS-48
+**Waiting on your sign-off:** 10 — SYS-08, SYS-09, SYS-13, SYS-19, SYS-32, SYS-39, SYS-40, SYS-47, SYS-48, SYS-53
 
-**Limit's count / wip_limit:** 10 / 12 — SYS-02, SYS-04, SYS-05, SYS-06, SYS-07, SYS-22, SYS-43, SYS-45, SYS-51, SYS-53
+**Limit's count / wip_limit:** 10 / 12 — SYS-02, SYS-04, SYS-05, SYS-06, SYS-07, SYS-22, SYS-41, SYS-43, SYS-45, SYS-51
 
 **Switch defaults not read from the code:** 4 — SYS-02, SYS-04, SYS-11, SYS-12 — SYS-02: containment.mode (execution policy); SYS-04: steering.mode; SYS-11: policy.pricing (project manifest); SYS-12: MODES["O-CMD"] and MODES["O-SECRET"] in tests/helpers/discovery/modes.py (mirrored in vertical-uat.md §8.3; a test holds the two equal). A test-tooling constant outside the checked policy tables, so its default stays hand-kept
 
@@ -28,7 +28,7 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 ## Finish and switch on soon
 
-**Members:** 20 — SYS-02, SYS-05, SYS-09, SYS-22, SYS-40, SYS-42, SYS-43, SYS-45, SYS-13, SYS-53, SYS-04, SYS-07, SYS-08, SYS-19, SYS-30, SYS-32, SYS-39, SYS-46, SYS-47, SYS-48
+**Members:** 20 — SYS-02, SYS-05, SYS-09, SYS-42, SYS-43, SYS-22, SYS-45, SYS-13, SYS-04, SYS-07, SYS-08, SYS-19, SYS-30, SYS-32, SYS-39, SYS-40, SYS-46, SYS-47, SYS-48, SYS-53
 
 ### SYS-02 — Agent containment (the Linux core; its follow-ons are SYS-49's)
 
@@ -68,30 +68,6 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **Wired:** cli:capability list, cli:capability check, cli:capability import, cli:capability add, cli:capability remove, cli:capability host-copies, cli:doctor
 
-### SYS-22 — Specialist skills delivered to runs and the Lead
-
-**Board state:** staged
-
-**Who:** Lead
-
-**Now:** 24
-
-**Own slices left:** 2 — E136: what its four batches left: the two security skills on `security_reviewer` (the designer's fit, designer-decisions-2026-11-04-skills-by-fit.md section 4, judged in the pull request that builds it) once the operator has updated their drafts; and `researcher`'s one foundational skill, once the source-research skill is written (E396) (E136); the Lead's skills (E161), built: the `lead` list and its skills, delegation-handoffs among them, the per-mode rules, a copy in a folder of each start's own, the Lead's text and the exposed skills in its record. Left: the operator's live checks, tests/live/test_lead_skills_live.py on Windows (the absolute `skills` path, a colliding id, the listing's and a loaded body's cost, and which skills were loaded) and a real Lead run; the Lead's record does not count loads, since its server ends with its TUI, so the live test counts them (E161) — **Next:** E136: what its four batches left: the two security skills on `security_reviewer` (the designer's fit, designer-decisions-2026-11-04-skills-by-fit.md section 4, judged in the pull request that builds it) once the operator has updated their drafts; and `researcher`'s one foundational skill, once the source-research skill is written (E396) — E136 — 1 or 2 batched PRs after the operator's answers (estimate)
-
-**Wired:** pack
-
-### SYS-40 — Lead reports (report_write)
-
-**Board state:** designed_only
-
-**Who:** Lead
-
-**Now:** 27
-
-**Own slices left:** 1 — report_write: the tool, the report record kind and its store, the resolver refusals and pack exclusion, the size and count bounds, the show command and the site view, the label, and the Lead's text (small-changes design §4; first in the alpha list, §7 item 5) (E157) — **Next:** report_write: the tool, the report record kind and its store, the resolver refusals and pack exclusion, the size and count bounds, the show command and the site view, the label, and the Lead's text (small-changes design §4; first in the alpha list, §7 item 5) — E157 — 1 PR (estimate; the designer's reading, small-changes design §6)
-
-**Wired:** none
-
 ### SYS-42 — Lead small change (operator-approved, light review at class 1)
 
 **Board state:** designed_only
@@ -112,9 +88,21 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **Now:** 31
 
-**Own slices left:** 2 — the gate on the class paths and its dispatch refusal, the planner-review credit, the findings' source kind with the waiver refusal, and the operator's dismissal (E160); the Lead's staffing text (one passage beside E127's staffing line) and engine enforcement of `requires_distinct_invocation_from` (E160) — **Next:** the gate on the class paths and its dispatch refusal, the planner-review credit, the findings' source kind with the waiver refusal, and the operator's dismissal — E160 — about 1 PR (estimate; same source)
+**Own slices left:** 1 — the gate on the class paths and its dispatch refusal, the planner-review credit, the findings' source kind with the waiver refusal, and the operator's dismissal (E160) — **Next:** the gate on the class paths and its dispatch refusal, the planner-review credit, the findings' source kind with the waiver refusal, and the operator's dismissal — E160 — about 1 PR (estimate; same source)
 
 **Wired:** none
+
+### SYS-22 — Specialist skills delivered to runs and the Lead
+
+**Board state:** staged
+
+**Who:** Lead
+
+**Now:** 32
+
+**Own slices left:** 1 — the Lead's skills (E161), built: the `lead` list and its skills, delegation-handoffs among them, the per-mode rules, a copy in a folder of each start's own, the Lead's text and the exposed skills in its record. Left: the operator's live checks, tests/live/test_lead_skills_live.py on Windows (the absolute `skills` path, a colliding id, the listing's and a loaded body's cost, and which skills were loaded) and a real Lead run; the Lead's record does not count loads, since its server ends with its TUI, so the live test counts them (E161) — **Next:** the Lead's skills (E161), built: the `lead` list and its skills, delegation-handoffs among them, the per-mode rules, a copy in a folder of each start's own, the Lead's text and the exposed skills in its record. Left: the operator's live checks, tests/live/test_lead_skills_live.py on Windows (the absolute `skills` path, a colliding id, the listing's and a loaded body's cost, and which skills were loaded) and a real Lead run; the Lead's record does not count loads, since its server ends with its TUI, so the live test counts them — E161 — no build PR; the operator's live session
+
+**Wired:** pack
 
 ### SYS-45 — Branch review and document work (ref_review, technical_writer)
 
@@ -124,7 +112,7 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **Now:** 35
 
-**Own slices left:** 2 — the site's half of the raw-body read (skills design (c)); the CLI half is built, `aew record body` with its surface-map entry (E170's note of 2026-11-26) (E170); a review of a named ref: ref pinning and merge-base at dispatch, the `ref_review` kind and its freshness, the archetype's new kind, the `branch_reviewer` card and its skill-fit check (skills design (d)) (E168) — **Next:** the site's half of the raw-body read (skills design (c)); the CLI half is built, `aew record body` with its surface-map entry (E170's note of 2026-11-26) — E170 — 1 small PR, the web developer's (estimate; the designer's reading, skills design (e))
+**Own slices left:** 2 — the site's half of the raw-body read (skills design (c)); the CLI half is built, `aew record body` with its surface-map entry, for a work unit's record, an evidence record, a plan revision and a decision record (E170's notes of 2026-11-26 and 2026-11-27) (E170); a review of a named ref, its Lead-facing read side: `work show`, `status` and `resume` say the ref has moved with the redispatch, the dashboard projection gains `review_ref` and the pin, the Lead guide names `branch_reviewer` (skills design (d)); the pin, the `ref_review` kind, its freshness and the card are built (E168 PR 1, its note of 2026-11-27) (E168) — **Next:** the site's half of the raw-body read (skills design (c)); the CLI half is built, `aew record body` with its surface-map entry, for a work unit's record, an evidence record, a plan revision and a decision record (E170's notes of 2026-11-26 and 2026-11-27) — E170 — 1 small PR, the web developer's (estimate; the designer's reading, skills design (e))
 
 **Wired:** none
 
@@ -141,18 +129,6 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 **Switch:** coordination.messaging — default: disabled (a new project: enabled) — checked against src/aew/policy/execution.py:STRING_SWITCHES
 
 **Wired:** tool:message_send, cli:message thread, cli:message list, cli:message unseen, cli:message lost, cli:harness send
-
-### SYS-53 — Per-operation revision check (replacing the project-wide expect_rev)
-
-**Board state:** partly_built
-
-**Who:** Lead
-
-**Now:** 42
-
-**Own slices left:** 1 — The switch-on: bindings required, the project-wide compare dropped, `expect_rev` removed outright, stage intents migrated, and the amendments (E329) — **Next:** The switch-on: bindings required, the project-wide compare dropped, `expect_rev` removed outright, stage intents migrated, and the amendments — E329 — 1 PR (the designer's ruling of 2026-11-10)
-
-**Wired:** none
 
 ### SYS-04 — Steering (Crawl/Walk/Run), operator endpoint and notifier
 
@@ -244,6 +220,18 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **Wired:** cli:integrate prepare, cli:integrate publish, cli:integrate validate, cli:integrate reconcile, cli:integrate defer, cli:integrate reorder, cli:integrate requeue, cli:integrate custody, cli:integrate breaker status, cli:integrate breaker reset, tool:integration_publish, tool:ticket_prepare
 
+### SYS-40 — Lead reports (report_write)
+
+**Board state:** awaiting_signoff
+
+**Who:** Lead
+
+**Now:** not on the Now list
+
+**Own slices left:** 0 — none — **Next:** none
+
+**Wired:** tool:report_write, cli:report show
+
 ### SYS-46 — The V-01 command wire after I-6 (I-7's O-01 0.9, and the I-1 to I-5 commands in O-01 0.7 and 0.8)
 
 **Board state:** designed_only
@@ -280,6 +268,18 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **Wired:** none
 
+### SYS-53 — Per-operation revision check (replacing the project-wide expect_rev)
+
+**Board state:** awaiting_signoff
+
+**Who:** operator (the real run, then the sign-off)
+
+**Now:** not on the Now list
+
+**Own slices left:** 0 — none — **Next:** none
+
+**Wired:** none
+
 ## Finish, with more to build
 
 **Members:** 8 — SYS-29, SYS-41, SYS-51, SYS-06, SYS-24, SYS-31, SYS-33, SYS-34
@@ -298,13 +298,13 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 ### SYS-41 — Lead consult (spawn a non-mutating agent for the Lead's own question)
 
-**Board state:** designed_only
+**Board state:** partly_built
 
 **Who:** Lead
 
 **Now:** 28
 
-**Own slices left:** 5 — consult mode, its gate path, the tool, `consult_show` with the ingest, and the wake (consult design, Placement, PR 1; A-58 CL-R03) (E158); the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement, PR 2) (E158); `aew policy model allow <provider/model>` and a profile add, operator-decided, with their surface-map entries (consult design, later pointer); first configuration proposing a profile per named provider (E164); an operator-requested review or verification on a consult or branch review: the obligation-adding request record, its non-waivable mark, its owed dispatch in `next`, the operator's removal (small-changes design §8) (row owed); `--model` held to profiles plus the allow-list, always bounded (E165) — **Next:** consult mode, its gate path, the tool, `consult_show` with the ingest, and the wake (consult design, Placement, PR 1; A-58 CL-R03) — E158 — 1 PR (estimate; the designer's reading, consult design Placement: 2 PRs in all)
+**Own slices left:** 4 — the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement, PR 2) (E158); `aew policy model allow <provider/model>` and a profile add, operator-decided, with their surface-map entries (consult design, later pointer); first configuration proposing a profile per named provider (E164); an operator-requested review or verification on a consult or branch review: the obligation-adding request record, its non-waivable mark, its owed dispatch in `next`, the operator's removal (small-changes design §8) (row owed); `--model` held to profiles plus the allow-list, always bounded (E165) — **Next:** the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement, PR 2) — E158 — 1 PR (estimate; same source)
 
 **Wired:** none
 
@@ -316,7 +316,7 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **Now:** 33
 
-**Own slices left:** 9 — FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): F15.3: the aew-run role server over the existing run bridge (whoami, check.run and typed submit as in-sandbox MCP tools; the supervisor keeps the credential). Held in HOLD-06 until the designer's match and the operator's placement (F15.3); F15.8's map reads, unfrozen by the operator after E293 (2026-11-25: "unfreeze 15.8 after E293"): the shared query module, `aew map search` and the worker bridge rows map.show and map.search are built (the mapping series' PR A); the Lead's typed map tool (PR A2) and outline, symbol, callers and callees over F22.4's facts (PR C) remain (F15.8); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): F15.8's other items: evidence.show, check.suggest, tools.presentation and the in-sandbox aew-run server (F15.8); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): aew-knowledge as its own capability namespace over the shared transport library: part of F15.3's text, so held with it in HOLD-06; what it serves waits on K-01's increment (F15.3); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): typed Lead rows for maps, history, settings, usage and g3, reachable today only untyped through the shell rule `aew *` (row owed); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): BOARD v2 §4 loose end and §6 stale text: drop the catalog's unused DESIGNED status and correct the contract.py docstring that says rows stay DESIGNED (row owed); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): The Lead's request-economy text remains owed after E139's worker-pack fixes (designer-decisions-2026-11-06-rate-limit-unit.md, ruling 3) (E162); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): Lead text fixes (E162); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): a typed `plan accept` on the Lead's MCP server, with its surface-map entry (E163) — **Next:** FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): F15.3: the aew-run role server over the existing run bridge (whoami, check.run and typed submit as in-sandbox MCP tools; the supervisor keeps the credential). Held in HOLD-06 until the designer's match and the operator's placement — F15.3 — 1-2 PRs (estimate, census)
+**Own slices left:** 9 — FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): F15.3: the aew-run role server over the existing run bridge (whoami, check.run and typed submit as in-sandbox MCP tools; the supervisor keeps the credential). Held in HOLD-06 until the designer's match and the operator's placement (F15.3); F15.8's map reads, unfrozen by the operator after E293 (2026-11-25: "unfreeze 15.8 after E293"): the shared query module, `aew map search` and the worker bridge rows map.show and map.search are built (the mapping series' PR A), and so is the Lead's typed map tool under maps.reads (PR A2); outline, symbol, callers and callees over F22.4's facts (PR C) remain (F15.8); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): F15.8's other items: evidence.show, check.suggest, tools.presentation and the in-sandbox aew-run server (F15.8); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): aew-knowledge as its own capability namespace over the shared transport library: part of F15.3's text, so held with it in HOLD-06; what it serves waits on K-01's increment (F15.3); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): typed Lead rows for maps, history, settings, usage and g3, reachable today only untyped through the shell rule `aew *` (row owed); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): BOARD v2 §4 loose end and §6 stale text: drop the catalog's unused DESIGNED status and correct the contract.py docstring that says rows stay DESIGNED (row owed); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): The Lead's request-economy text remains owed after E139's worker-pack fixes (designer-decisions-2026-11-06-rate-limit-unit.md, ruling 3) (E162); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): Lead text fixes (E162); FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): a typed `plan accept` on the Lead's MCP server, with its surface-map entry (E163) — **Next:** FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md): F15.3: the aew-run role server over the existing run bridge (whoami, check.run and typed submit as in-sandbox MCP tools; the supervisor keeps the credential). Held in HOLD-06 until the designer's match and the operator's placement — F15.3 — 1-2 PRs (estimate, census)
 
 **Switch:** maps.reads — default: off (a new project: structural) — checked against src/aew/policy/execution.py:STRING_SWITCHES
 
@@ -406,15 +406,15 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 ## Not counted
 
-**Members:** 19 — SYS-12, SYS-01, SYS-03, SYS-11, SYS-14, SYS-15, SYS-16, SYS-18, SYS-21, SYS-23, SYS-25, SYS-26, SYS-27, SYS-28, SYS-35, SYS-36, SYS-49, SYS-50, SYS-52
-
-**SYS-12 — Discovery layer, D2 (output and text rules):** freeze
+**Members:** 19 — SYS-01, SYS-03, SYS-11, SYS-12, SYS-14, SYS-15, SYS-16, SYS-18, SYS-21, SYS-23, SYS-25, SYS-26, SYS-27, SYS-28, SYS-35, SYS-36, SYS-49, SYS-50, SYS-52
 
 **SYS-01 — Evaluation instrument (F19, M4-H):** freeze
 
 **SYS-03 — Read-only operator dashboard (server side):** keep
 
 **SYS-11 — Run cost and usage ledger (with live usage meter):** freeze
+
+**SYS-12 — Discovery layer, D2 (output and text rules):** freeze
 
 **SYS-14 — Knowledge system (Arm B raw-history search; M6b capture, admission and recall):** freeze
 

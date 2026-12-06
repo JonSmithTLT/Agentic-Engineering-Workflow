@@ -48,12 +48,15 @@ A named switch must be enabled in adopted policy when the row is registered; ses
 |---|---|---|---|---|---|---|---|
 | `checkpoint` | stage | MECHANICAL | built | - | yes | no | `checkpoint` |
 | `cli` | primitive | JUDGMENT_BEARING | built | - | yes | no | - |
-| `explain` | query | MECHANICAL | built | - | no | no | - |
+| `consult` | stage | JUDGMENT_BEARING | built | - | yes | yes | `consult.start`, `dispatch.launch` |
+| `consult_show` | stage | MECHANICAL | built | - | yes | no | `consult.show` |
 | `harness_status` | query | MECHANICAL | built | - | no | no | - |
 | `harness_wait` | wait | MECHANICAL | built | - | no | no | - |
 | `integration_publish` | decision | JUDGMENT_BEARING | built | - | yes | yes | `verify.ingest.integration`, `integrate.publish`, `invoke.create.mutating`, `dispatch.launch` |
+| `map` | query | MECHANICAL | built | `maps.reads` | no | no | - |
 | `message_send` | stage | MECHANICAL | built | `coordination.messaging` | yes | no | `message.send` |
-| `resolve` | stage | JUDGMENT_BEARING | built | - | yes | yes | `stage.resolve`, `work.dispose`, `work.gate_replace`, `work.scope_add`, `plan.assess`, `dispatch.launch` |
+| `report_write` | stage | MECHANICAL | built | - | yes | no | `report.write` |
+| `resolve` | stage | JUDGMENT_BEARING | built | - | yes | yes | `stage.resolve`, `work.dispose`, `work.gate_replace`, `work.scope_add`, `plan.assess`, `requirements.propose`, `requirements.trace`, `requirements.ask`, `dispatch.launch` |
 | `resume` | query | MECHANICAL | built | - | no | no | - |
 | `status` | query | MECHANICAL | built | - | no | no | - |
 | `steering` | stage | MECHANICAL | built | - | yes | no | `steering` |
@@ -90,6 +93,7 @@ Flattened: a path is `a.b` for a property, `a[]` for items, `a.*` for the values
 | `plan` | `plan.schema.json` |
 | `pricing` | `pricing.schema.json` |
 | `project` | `project.schema.json` |
+| `report` | `report.schema.json` |
 | `role-archetype` | `role-archetype.schema.json` |
 | `role` | `role.schema.json` |
 | `run-usage` | `run-usage.schema.json` |
@@ -197,9 +201,11 @@ Each command is linked to its entry in the `commands` section of `docs/implement
 - `manifest adopt`
 - `map diff`
 - `map generate`
+- `map outline`
 - `map search`
 - `map select-architecture`
 - `map show`
+- `map symbol`
 - `message list`
 - `message lost`
 - `message read`
@@ -217,11 +223,16 @@ Each command is linked to its entry in the `commands` section of `docs/implement
 - `plan accept`
 - `plan adopt`
 - `plan assess`
+- `plan decide-assessment`
 - `plan lint`
 - `plan propose`
 - `plan reconfirm`
 - `read`
 - `record body`
+- `report show`
+- `requirements answer`
+- `requirements approve`
+- `requirements show`
 - `resume`
 - `review ingest`
 - `role list`

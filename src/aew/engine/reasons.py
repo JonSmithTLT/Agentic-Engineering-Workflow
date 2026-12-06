@@ -25,6 +25,12 @@ REASONS: dict[str, Reason] = {
     "CONCURRENCY_LIMIT": Reason("the concurrency cap is reached"),
     "INPUT_STALE": Reason("a consumed record no longer describes the source the dispatch would use"),
     "GATE_UNSATISFIED": Reason("a binding or gate the dispatch needs is not current"),
+    "REQUIREMENT_TRACE_STALE": Reason("the Ticket's accepted plan needs a current trace to its objective"),
+    "REQUIREMENT_QUESTION_OPEN": Reason("a requirement in the Ticket's trace still has an open operator question"),
+    "PLAN_ASSESSMENT_REQUIRED": Reason("the accepted plan needs current independent assessment"),
+    "PLAN_ASSESSMENT_UNREADABLE": Reason("plan assessment evidence could not be read reliably"),
+    "PLAN_ASSESSMENT_FINDINGS": Reason("material findings on the accepted plan remain open"),
+    "PLAN_CLASS_TOO_LOW": Reason("the independently assessed minimum risk class exceeds the current class"),
     "PERMISSION_DENIED": Reason("the dispatch is not permitted for this unit or invocation"),
     "RUN_LIVE": Reason("the invocation's latest run may still be running"),
     # The integration queue (M4-D): scheduling only. None of them grants anything; each only refuses.
@@ -81,6 +87,16 @@ REASONS: dict[str, Reason] = {
                                              failure_class="ACCEPTANCE_CONDITION_MUTATION", blocking=False),
     "LINT_NO_ACCEPTANCE_MECHANISM": Reason("a mutating Ticket states no goal and no acceptance check",
                                            failure_class="ACCEPTANCE_UNDERSPECIFICATION", blocking=False),
+    # A Story's or Epic's decomposition lint: warnings only.
+    "LINT_SIBLING_OVERLAP_UNORDERED": Reason(
+        "two open sibling Tickets' accepted plans can change a common path and no dependency orders them",
+        blocking=False),
+    "LINT_SIBLING_OVERLAP_UNKNOWN": Reason(
+        "an open sibling Ticket has no accepted plan naming affected paths, so its overlap is unknown", blocking=False),
+    "LINT_REQUIREMENT_UNCOVERED": Reason("no Ticket's current trace names an objective's requirement", blocking=False),
+    "LINT_CHILD_UNTRACED": Reason("an open Ticket below the parent traces no requirement", blocking=False),
+    "LINT_CHILD_TRACE_STALE": Reason("an open Ticket below the parent has a trace that is no longer current",
+                                     blocking=False),
 }
 
 

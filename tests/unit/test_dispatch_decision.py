@@ -41,10 +41,12 @@ NOT_DISPATCHING = {
     "work dispose",  # the `resolve` tool's disposition (M4-E E5b): one record, never a dispatch
     "lead takeover", "manifest adopt",
     "map diff", "map generate", "map search", "map select-architecture", "map show",  # derived map state (F22.1)
+    "map symbol", "map outline",
     "message list", "message lost", "message thread", "message unseen",  # conditional coordination reads (F9-A)
     "message reply", "message read", "message wait",  # credential-bound worker communication, never dispatch
-    "migrate", "opencode", "plan accept", "plan adopt", "plan lint",
-    "plan propose", "plan reconfirm", "record body", "resume", "review ingest", "role list", "role show",
+    "migrate", "opencode", "plan accept", "plan adopt", "plan decide-assessment", "plan lint",
+    "plan propose", "plan reconfirm", "record body", "report show", "resume", "review ingest", "role list", "role show",
+    "requirements answer", "requirements approve", "requirements show",
     "role validate", "status",
     "credentials",  # retained provider records and policy, no dispatch
     "settings show",  # the configuration read projection (F46.1): a lock-free read, no transaction

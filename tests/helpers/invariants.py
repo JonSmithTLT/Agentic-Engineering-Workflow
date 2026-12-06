@@ -1405,18 +1405,21 @@ def _failed_turn_violations(aew: Path, runs: list[str], entries: list[dict[str, 
     return problems
 
 
-def _oracle_step_after_delivery(events: list[dict[str, Any]], fact: dict[str, Any]) -> bool:
-    ends = [(n, row) for n, row in enumerate(events) if row.get("event") == "opencode.session.step.ended"]
+def _oracle_step_after_delivery(logged: list[dict[str, Any]], fact: dict[str, Any]) -> bool:
+    from aew.harness import run_events as RE
+
+    events = RE.neutral(logged, RE.builtin_map())  # any adapter's own names, as the neutral step and delivery events
+    ends = [(n, row) for n, row in enumerate(events) if row.get("event") == RE.STEP_ENDED]
     second = fact["at"][:19]
     if fact.get("via") == "wait":
         return any(
-            start.get("event") == "opencode.session.step.started" and str(start.get("at", ""))[:19] > second
-            and isinstance(handle := start.get("assistantMessageID"), str)
-            and any(n > i and row.get("assistantMessageID") == handle for n, row in ends)
+            start.get("event") == RE.STEP_STARTED and str(start.get("at", ""))[:19] > second
+            and isinstance(handle := start.get(RE.STEP), str)
+            and any(n > i and row.get(RE.STEP) == handle for n, row in ends)
             for i, start in enumerate(events)
         )
     for i, row in enumerate(events):
-        if row.get("event") == "opencode.session.inbox.delivered" and row.get("inboxID") == fact.get("transport_ref"):
+        if row.get("event") == RE.INPUT_DELIVERED and row.get(RE.REF) == fact.get("transport_ref"):
             return any(n > i for n, _ in ends)
     return any(str(row.get("at", ""))[:19] > second for _, row in ends)
 

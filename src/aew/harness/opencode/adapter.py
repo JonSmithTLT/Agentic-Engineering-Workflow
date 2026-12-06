@@ -87,8 +87,10 @@ from aew.harness.opencode.client import (
     Server,
     location,
 )
+from aew.harness.opencode.waits import Calls, qualified
+from aew.harness.run_events import INPUT_DELIVERED, REF, STEP, STEP_ENDED, STEP_STARTED
 from aew.harness.usage_live import Meter
-from aew.harness.wait_binding import Binding, Calls, qualified
+from aew.harness.wait_binding import Binding
 from aew.util import utc_now
 
 BIN_ENV = "AEW_OPENCODE_BIN"
@@ -338,6 +340,12 @@ class OpenCodeAdapter(HarnessAdapter):
     # Use the local HTTP socket-operation timeout as the heartbeat bound. The whole call can take longer.
     STEERING_BOUND_S = REQUEST_TIMEOUT_S
     coordination_live = True
+    # Its logged step and inbox events, as generic readers name them (``aew.harness.run_events``).
+    NEUTRAL_EVENTS: Mapping[str, tuple[str, Mapping[str, str]]] = {
+        "opencode.session.step.started": (STEP_STARTED, {"assistantMessageID": STEP}),
+        "opencode.session.step.ended": (STEP_ENDED, {"assistantMessageID": STEP}),
+        "opencode.session.inbox.delivered": (INPUT_DELIVERED, {"inboxID": REF}),
+    }
     # F28 §3.4-3.5: it calls its provider itself, through the relay in a network of its own, and in connected mode it
     # fetches its model catalog, which a pinned model newer than its embedded one needs (F28 §1, E).
     PROVIDER_RELAY = True
@@ -448,6 +456,12 @@ class OpenCodeAdapter(HarnessAdapter):
         if contract is None:
             return "`aew harness status` and its `launch_argv`"
         return f"`aew harness launch {contract.invocation} --prior-value {contract.run}`"
+
+    @classmethod
+    def offers_message_wait(cls, platform: str) -> bool:
+        """On a platform where some tested version's lifetimes are qualified (:func:`waits.qualified`); the started
+        binary's own version is checked again at use (``reports_steps``)."""
+        return any(qualified(platform, version) for version in capabilities.TESTED_VERSIONS)
 
     @classmethod
     def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:

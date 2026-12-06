@@ -1517,6 +1517,17 @@ the operator's own skills, which stay at ``ask``.
 - `def tools_text`: The line naming the tools AEW placed in this context, by the names the agent calls them, each with what it is for (``contract.AVAILABLE_TOOLS``, from ``capability.ops.available``): the role card's capabilities resolve to these (the Lead's ruling on card-capability resolution, 2026-11-07). None (nothing recorded): no line. A context AEW could not contain has none of its tools, and is told so. ``note`` ends the line: the Lead's says its shell asks the operator first (:data:`LEAD_TOOLS_NOTE`, from its rules, :data:`LEAD_RULES`).
 - `def wake_guide_lines`: The system text's lines on what to do when a wait or a wake returns: one per entry of the wake guide, their one owner ({id}; a test pins that no other line of the text gives that guidance).
 
+## `aew.harness.opencode.waits`
+
+```text
+OpenCode's foreground step and shell-call lifetimes, read from its event stream, for a worker's message wait
+(``aew.harness.wait_binding``). Qualified on Linux for each version in ``capabilities.TESTED_VERSIONS``; the adapter
+owns the lock its updates and checks run under.
+```
+
+- `class Calls`: *No docstring.*
+- `def qualified`: *No docstring.*
+
 ## `aew.harness.operator_autostart`
 
 ```text
@@ -1810,6 +1821,25 @@ Project status from the retained Lead and worker provider-relay journals.
 - `def summary`: One count per complete recorded request. For ties use run ID, then append order within the run.
 - `def valid_stamp`: *No docstring.*
 - `def visit`: Read each eligible run and its complete journal rows. Return true if any retained evidence was unreadable.
+
+## `aew.harness.run_events`
+
+```text
+Harness-neutral step and delivery events in a run's event log (``events.jsonl``).
+
+Generic readers (the engine's message delivery check) read three facts from a run's log, whatever its harness:
+
+- :data:`STEP_STARTED` and :data:`STEP_ENDED`: a model step began or completed, carrying its id as ``step``;
+- :data:`INPUT_DELIVERED`: an input the adapter posted reached the session, carrying the adapter's reference for the
+  post as ``ref``.
+
+An adapter either logs these names itself, or declares how its own logged events map onto them
+(``HarnessAdapter.NEUTRAL_EVENTS``): an event name to its neutral name and the fields renamed on the way. A reader
+passes every row through :func:`neutral`, so a run logged before an adapter declared its map reads the same.
+```
+
+- `def builtin_map`: Every built-in adapter's declared map, merged. Each adapter's event names carry its own prefix, so the maps never collide; a collision is refused rather than resolved by order.
+- `def neutral`: ``rows`` with every mapped event renamed to its neutral name and its fields renamed with it; rows already in the neutral vocabulary, and every other row, pass through unchanged.
 
 ## `aew.harness.runlog`
 
@@ -2111,13 +2141,13 @@ contract. A restarted meter carries it forward under a new ``epoch``. A decrease
 Foreground-call lifetime for a worker wait (F9-A amendment 1 {id}).
 
 The adapter owns the lock: update and snapshot/valid checks run under that same lock. No process ancestry, model
-text, digest or run-directory file can establish this binding. Stream loss invalidates every prior snapshot.
+text, digest or run-directory file can establish this binding. Stream loss invalidates every prior snapshot. Each
+adapter reads its harness's own lifetimes (OpenCode's: ``aew.harness.opencode.waits``) and says where it is qualified
+(``HarnessAdapter.offers_message_wait``).
 ```
 
 - `class Binding`: *No docstring.*
-- `class Calls`: *No docstring.*
 - `def preamble_wait_supported`: Only the measured host/harness is offered a wait; adapter runtime version is independently checked at use.
-- `def qualified`: *No docstring.*
 
 ## `aew.harness.wake_queue`
 

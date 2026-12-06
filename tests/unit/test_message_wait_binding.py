@@ -10,6 +10,7 @@ import pytest
 
 from aew.harness import wait_binding
 from aew.harness.opencode import adapter as OC
+from aew.harness.opencode import waits
 from aew.harness.opencode.client import EventStream
 
 
@@ -162,7 +163,7 @@ def test_adapter_and_preamble_derive_qualification_from_the_same_version_owner(t
     a, _ = adapter(tmp_path)
     a.health["version"] = "synthetic-qualified-version"
     assert a.reports_steps is bool(versions)
-    assert wait_binding.qualified("linux", a.health["version"]) is bool(versions)
+    assert waits.qualified("linux", a.health["version"]) is bool(versions)
     assert wait_binding.preamble_wait_supported({"harness": "opencode"}) is bool(versions)
     assert not wait_binding.preamble_wait_supported({"harness": "other"})
     monkeypatch.setattr(OC.sys, "platform", "win32")

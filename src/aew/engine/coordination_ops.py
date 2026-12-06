@@ -72,7 +72,7 @@ from aew.errors import (
     ValidationFailed,
 )
 from aew.harness import contract as K
-from aew.harness import runlog
+from aew.harness import run_events, runlog
 from aew.history.manifest import canonical_json
 from aew.history.store import prewrite
 from aew.knowledge import evidence as E
@@ -698,20 +698,20 @@ class Coordination:
                 logs[run] = [entry for entry in events if isinstance(entry, dict)]
             except (OSError, ValueError):
                 logs[run] = []
-        events = logs[run]
-        ended = "opencode.session.step.ended"
+        events = run_events.neutral(logs[run], run_events.builtin_map())
+        ended = run_events.STEP_ENDED
         second = fact["at"][:19]
         if via != "wait":
             for index, event in enumerate(events):
-                if event.get("event") == "opencode.session.inbox.delivered" and event.get("inboxID") == ref:
+                if event.get("event") == run_events.INPUT_DELIVERED and event.get(run_events.REF) == ref:
                     return any(row.get("event") == ended for row in events[index + 1:])
             return any(row.get("event") == ended and str(row.get("at", ""))[:19] > second for row in events)
         started: set[str] = set()
         for row in events:
-            step = row.get("assistantMessageID")
+            step = row.get(run_events.STEP)
             if not isinstance(step, str):
                 continue
-            if row.get("event") == "opencode.session.step.started" and str(row.get("at", ""))[:19] > second:
+            if row.get("event") == run_events.STEP_STARTED and str(row.get("at", ""))[:19] > second:
                 started.add(step)
             elif row.get("event") == ended and step in started:
                 return True

@@ -15,7 +15,7 @@ import ssl
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -490,7 +490,7 @@ def test_a_request_with_a_client_certificate_never_uses_the_default_context(pki,
     assert built == [] and relay._DEFAULT_TLS is None
 
 
-def test_the_default_context_serves_the_providers_own_name_and_refuses_a_name_its_certificate_lacks(pki, built):
+def test_the_default_context_serves_the_provider_and_refuses_a_wrong_name_or_an_untrusted_ca(pki, built):
     with provider(pki, client_required=False) as (port, _):
         answer, _ = ask(port, tls=None, client=None)
     assert answer.startswith(b"HTTP/1.1 200"), answer
@@ -500,6 +500,11 @@ def test_the_default_context_serves_the_providers_own_name_and_refuses_a_name_it
     assert b"Hostname mismatch" in answer, answer  # refused for the name: the CA is trusted
     assert (b"the system's trusted CAs (read when the run starts: after changing them, start the run again)"
             in answer), answer
+    untrusted = replace(pki, server=issue(HOST, pki.other_ca, server=True))  # its name, from a CA not trusted
+    with provider(untrusted, client_required=False) as (port, _):
+        answer, _ = ask(port, tls=None, client=None)
+    assert b" 502 " in answer.split(b"\r\n")[0] and b"X-AEW-Refusal: upstream_untrusted" in answer, answer
+    assert b"Hostname mismatch" not in answer and b"start the run again" in answer, answer
     context = relay._tls_context()
     assert [context] == built
     assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED

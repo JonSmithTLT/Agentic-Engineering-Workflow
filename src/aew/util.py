@@ -345,11 +345,17 @@ def fsync_dir(path: Path) -> None:
         os.close(fd)
 
 
-def write_temp(directory: Path, data: bytes, prefix: str) -> Path:
+# The suffix of the temporary file of an :func:`atomic_write` made without the control lock. The store's recovery,
+# which runs under the lock, removes every other ``.*.tmp`` in the directories it sweeps as left by a dead writer; it
+# never removes one with this suffix, whose writer may still be about to rename it.
+LOCK_FREE_TEMP_SUFFIX = ".lockfree.tmp"
+
+
+def write_temp(directory: Path, data: bytes, prefix: str, *, suffix: str = ".tmp") -> Path:
     """A new temporary file in ``directory`` holding ``data``, fsynced. ``mkstemp`` creates it ``0600`` whatever the
     umask, so every file AEW publishes through it is owner-only (the store's files too, ``store.STORE_FILE_MODE``)."""
     directory.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -395,10 +401,12 @@ def unlink_with_retry(path: Path) -> None:
             time.sleep(SHARING_PAUSE_S)
 
 
-def atomic_write(path: Path, data: bytes | str) -> None:
-    """Replace ``path`` so readers see either the old or the complete new content."""
+def atomic_write(path: Path, data: bytes | str, *, lock_free: bool = False) -> None:
+    """Replace ``path`` so readers see either the old or the complete new content. A caller that does not hold the
+    control lock and writes in the AEW root passes ``lock_free``: its temporary file then ends in
+    :data:`LOCK_FREE_TEMP_SUFFIX`, which the store's recovery sweep leaves alone."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
-    tmp = write_temp(path.parent, raw, prefix=f".{path.name}.")
+    tmp = write_temp(path.parent, raw, prefix=f".{path.name}.", suffix=LOCK_FREE_TEMP_SUFFIX if lock_free else ".tmp")
     try:
         replace_with_retry(tmp, path)
     except BaseException:

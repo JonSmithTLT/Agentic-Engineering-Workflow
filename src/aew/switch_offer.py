@@ -594,7 +594,7 @@ def _take(engine: Any, offer: SwitchOffer, opening: Opening, authorization: dict
     binding = {rel: sha256_bytes(raw) for rel, raw in edits.items()}
     try:
         for rel, new in edits.items():
-            atomic_write(root / rel, new)
+            atomic_write(root / rel, new, lock_free=True)
         engine.manifest_adopt(token=token, authorization=authorization,
                               reason=f"switch offer: {offer.switch} {opening.held} -> {opening.to}", only=sorted(edits),
                               binding=binding)
@@ -626,7 +626,7 @@ def restore(root: Path, edits: Mapping[str, bytes], kept: dict[str, bytes | None
             elif before is None:
                 path.unlink(missing_ok=True)
             else:
-                atomic_write(path, before)
+                atomic_write(path, before, lock_free=True)
         except OSError as exc:
             left.append(f"{rel} could not be put back ({exc})")
     return left

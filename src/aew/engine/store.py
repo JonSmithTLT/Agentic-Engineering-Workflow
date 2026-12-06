@@ -82,6 +82,7 @@ from aew.errors import (
 from aew.schemas import validate
 from aew.util import (
     IS_WINDOWS,
+    LOCK_FREE_TEMP_SUFFIX,
     YAML_TOO_DEEP,
     atomic_write,
     create_exclusive,
@@ -836,11 +837,14 @@ class ControlStore:
             faults.hit("txn.after_render")
 
     def _remove_temp_files(self) -> None:
+        """Remove the temporary files a writer that held the control lock left behind when it died. A temporary file
+        of a lock-free ``atomic_write`` (``LOCK_FREE_TEMP_SUFFIX``) is kept: its writer may be alive."""
         for directory in (self.root, self.root / "state", self.root / TXN_DIR, self.root / LOG_DIR):
             if not directory.is_dir():
                 continue
             for f in directory.iterdir():
-                if f.name.startswith(".") and f.name.endswith(".tmp") and f.is_file():
+                if (f.name.startswith(".") and f.name.endswith(".tmp") and not f.name.endswith(LOCK_FREE_TEMP_SUFFIX)
+                        and f.is_file()):
                     try:
                         f.unlink()
                     except OSError:

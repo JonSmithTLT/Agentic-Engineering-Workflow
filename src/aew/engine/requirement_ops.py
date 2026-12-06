@@ -102,7 +102,10 @@ class RequirementIntake:
         and never once CANCELLED. Per requirement, the strongest servicing Ticket gives its status: ``verified`` (a
         DONE Ticket with an accepted passing verification claim for it), ``delivered`` (a DONE Ticket without one),
         ``in_progress`` (an open Ticket), ``stale`` (only traces that are no longer current name it) or
-        ``unserviced``. The Lead's own labels and titles play no part. Reading this changes no gate or dispatch.
+        ``unserviced``; ``unserviced`` lists the last two, since neither is serviced. Currency is the whole trace's,
+        so changing one requirement's text leaves every requirement on that Ticket's trace ``stale`` there; a finished
+        Ticket cannot be traced again, so a new Ticket carries them back. The Lead's own labels and titles play no
+        part. Reading this changes no gate or dispatch.
         """
         if self.archive is None:
             raise TypeError("coverage reads finished Tickets, so RequirementIntake needs the archive")
@@ -117,7 +120,8 @@ class RequirementIntake:
         while parents:
             for work_id, unit in self.archive.archived_children(state, parents.pop()):
                 units.append((work_id, unit))
-                parents.append(work_id)
+                if unit["kind"] != "ticket":
+                    parents.append(work_id)
         for work_id, unit in sorted(units, key=lambda pair: pair[0]):
             if unit["kind"] != "ticket" or unit["state"] == "CANCELLED":
                 continue
@@ -149,7 +153,7 @@ class RequirementIntake:
             status = next((name for name in order if name in found), "unserviced")
             requirements_out.append({"id": item["id"], "status": status, "tickets": tickets})
         return {"baseline": draft["digest"], "version": draft["version"], "requirements": requirements_out,
-                "unserviced": [row["id"] for row in requirements_out if row["status"] == "unserviced"],
+                "unserviced": [row["id"] for row in requirements_out if row["status"] in {"stale", "unserviced"}],
                 "untraced_tickets": untraced, "stale_tickets": stale}
 
     def current_trace(

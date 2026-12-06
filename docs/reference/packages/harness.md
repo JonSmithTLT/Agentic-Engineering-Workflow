@@ -2165,11 +2165,13 @@ wake quotes (a command, a file name, the worker's last message) sits in the JSON
 Verified coordination bodies additionally have escaped readable data frames; per-run lines hold only AEW's values.
 ```
 
+- `def body_of`: A posted wake's JSON: its one line that opens with ``{``, under the header and the plain line (or, in a wake written before the plain line, right under the header).
 - `def broker_posts`: Whether this generation's broker is live and posts wakes: its mark, and its liveness record's verdict at the observation's start. A slow file/process check must not age the snapshot it just sampled.
 - `def clear_serving`: This generation's broker no longer posts. A later generation's mark is that broker's, and stays.
 - `def closed_by_aew`: The runs whose invocation AEW closed, not the Lead: a child of a queue lease's custodian (the post-integration verifier) is closed with its custodian, which the engine itself ends when its worker is gone (``queue_ops.sync``). The Lead learns of such an end only from a wake.
 - `def live_runs`: The run each active invocation is on, from the control state.
 - `def mark_serving`: This generation's broker posts wakes. Liveness is the broker's record: a crash leaves this file, and the record says the broker is gone.
+- `def plain_line`: One sentence of what the wake is about, for whoever reads the session: each ``why`` as the wake guide means it, with the runs it is about (``by_run``: each run's own reasons; without it, every run of the wake), the steering loop's stop as its subject, code and the reason code its message opens with, and the work items of its checkpoints. Only AEW's own values, read from the scrubbed shape: what a wake quotes stays in its JSON.
 - `def posted_messages`: Confirmed generation-local admissions only. Missing, old or malformed local state suppresses nothing.
 - `class Poster`: A harness's way into the session the operator talks to (the `push_wake` feature's capabilities).
 - `class PostRejected`: An explicit transport rejection that guarantees the input was not admitted (not a timeout/unknown read).
@@ -2178,7 +2180,7 @@ Verified coordination bodies additionally have escaped readable data frames; per
 - `def serving`: The generation whose broker posts wakes, or None if there is no valid mark.
 - `def some_broker_posts`: Whether the generation that marked itself is live and posts wakes, from files alone: a wait's own results read no state, since the broker's wait calls that code on every observation.
 - `def status`: What the operator's status line shows (steering design §1), or None when no wake was ever recorded: the outstanding wake, the last posted and the last delivered, the runs being watched, and whether the broker posts wakes now (for ``generation``, the current Lead's). With wakes ``off`` nothing runs this queue, so what it last held is stale: only that they are off.
-- `def wake_text`: The wake as the Lead's session receives it: the fixed header, the JSON, and one line per run of AEW's own values (steering design §2). What it quotes is scrubbed as a wait's result is, here, the one way out of this module.
+- `def wake_text`: The wake as the Lead's session receives it: the fixed header, one plain sentence of what it is about (:func:`plain_line`), the JSON, and one line per run of AEW's own values (steering design §2). What it quotes is scrubbed as a wait's result is, here, the one way out of this module.
 - `class WakeQueue`: One Lead broker's wake queue. :meth:`tick` is one pass, and the broker calls it from one thread.
 - `class Watched`: A run the queue watches: the live run of an active invocation.
 

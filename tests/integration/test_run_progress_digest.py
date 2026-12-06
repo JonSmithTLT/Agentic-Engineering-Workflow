@@ -4,7 +4,6 @@ them). The run's meter writes ``progress.json`` beside its usage sample, from th
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 
@@ -90,7 +89,7 @@ class _RecordingPoster:
         return wake_queue.DELIVERED
 
     def whys(self) -> list[list[str]]:
-        return [json.loads(text.splitlines()[1])["why"] for text in self.posts]
+        return [wake_queue.body_of(text)["why"] for text in self.posts]
 
 
 def _until(predicate) -> bool:

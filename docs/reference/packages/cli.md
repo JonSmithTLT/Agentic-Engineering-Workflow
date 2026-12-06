@@ -211,6 +211,20 @@ refuses ``raise``, ``serve``, ``ping`` and ``confirm`` in a Lead session (``lead
 - `def register`: *No docstring.*
 - `def register_lead_mode`: *No docstring.*
 
+## `aew.cli.purposes`
+
+```text
+What each ``aew`` command does, in one line: the ``help=`` its parser registers it with, and nothing else.
+
+A payload that hands a reader an argv to run (the action projection's ``cli_fallback``, ``harness_status``'s
+``launch_argv``) carries this line beside it, so the reader knows what the command does without a ``--help`` lookup.
+The parser is the one owner of the line: a command's purpose is never written a second time.
+```
+
+- `def path`: The command path ``argv`` runs (``aew`` first or not): its longest leading words that name a command; ``()`` when its first word names none.
+- `def purpose`: The one-line purpose of the command ``argv`` runs, or None where it names no command or its command has none.
+- `def table`: Every command path the parser has, with its ``help=`` ("" where it registers none). Built with every switch on, so a command present only in some projects (`history search`, `aew message`) is named too.
+
 ## `aew.cli.read_commands`
 
 ```text

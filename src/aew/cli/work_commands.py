@@ -177,11 +177,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         acceptance_inputs=a.acceptance_input, class0_assertions=a.class0_assert,
         priority=a.priority, priority_reason=a.priority_reason, review_ref=a.review_ref))
 
-    q = wsub.add_parser("show")
+    q = wsub.add_parser("show", help="one unit's record in full")
     q.add_argument("work_id")
     q.set_defaults(handler=lambda a: _engine(a).work_show(a.work_id))
 
-    q = wsub.add_parser("list")
+    q = wsub.add_parser("list", help="work units, optionally in one state")
     q.add_argument("--state")
     q.set_defaults(handler=lambda a: _engine(a).work_list(state_filter=a.state))
 
@@ -340,7 +340,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     rsub = p.add_subparsers(dest="role_cmd", required=True)
     q = rsub.add_parser("list", help="built-in and project role cards")
     q.set_defaults(handler=lambda a: _engine(a).role_list())
-    q = rsub.add_parser("show")
+    q = rsub.add_parser("show", help="one role card in full")
     q.add_argument("card")
     q.set_defaults(handler=lambda a: _engine(a).role_show(a.card))
     q = rsub.add_parser("validate", help="validate the project catalog, or one card file")
@@ -363,7 +363,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("plan", help="plan revisions (immutable once accepted)")
     psub = p.add_subparsers(dest="plan_cmd", required=True)
-    q = psub.add_parser("propose")
+    q = psub.add_parser("propose", help="propose a plan revision for a unit, with its assurance (Lead)")
     q.add_argument("work_id")
     q.add_argument("--file", required=True, action=fields.FileInput, help="plan body (Markdown; file or - for stdin)")
     q.add_argument("--reason")
@@ -378,7 +378,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--revision", type=int)
     _add_json(q)
     q.set_defaults(handler=lambda a: _engine(a).plan_lint(a.work_id, revision=a.revision))
-    q = psub.add_parser("accept")
+    q = psub.add_parser("accept", help="accept a proposed plan revision, bound to its shown digest (Lead)")
     q.add_argument("work_id")
     q.add_argument("--revision", type=int, required=True)
     _add_approval(q)
@@ -474,13 +474,13 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     _add_lead(q)
     q.set_defaults(handler=lambda a: _dispatch(a, "invoke_create", work_id=a.work_id, role=a.role, card=a.card,
                                                scope=a.scope))
-    q = isub.add_parser("cancel")
+    q = isub.add_parser("cancel", help="cancel an active invocation, ending its authority (Lead)")
     q.add_argument("invocation")
     q.add_argument("--reason", required=True)
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).invoke_cancel(
         token=_lead_token(a), invocation=a.invocation, reason=a.reason))
-    q = isub.add_parser("show")
+    q = isub.add_parser("show", help="one invocation's record and runs")
     q.add_argument("invocation")
     q.set_defaults(handler=lambda a: _engine(a).invoke_show(a.invocation))
 
@@ -496,7 +496,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
 
     p = sub.add_parser("check", help="run a project-defined check as a bounded role")
     csub = p.add_subparsers(dest="check_cmd", required=True)
-    q = csub.add_parser("run")
+    q = csub.add_parser("run", help="run a project check in an invocation's sandbox and record its result")
     q.add_argument("check_id", help="a check from policy/checks.yaml, or the built-in `guardrails`")
     q.add_argument("--invocation-token", help=CREDENTIAL_OPTION_HELP)
     q.set_defaults(handler=lambda a: _as_invocation(
@@ -587,7 +587,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
 
     q = sub.add_parser("gate", help="gate evaluation against the current evaluated snapshot")
     gsub = q.add_subparsers(dest="gate_cmd", required=True)
-    r = gsub.add_parser("show")
+    r = gsub.add_parser("show", help="a unit's gates, evaluated against its current snapshot")
     r.add_argument("work_id")
     r.set_defaults(handler=lambda a: _engine(a).gate_show(a.work_id))
     r = gsub.add_parser("waive", help="policy-bounded waiver (Lead; decision recorded)")
@@ -601,7 +601,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
 
     p = sub.add_parser("evidence", help="Lead: ingest a non-mutating Ticket's execute record")
     esub = p.add_subparsers(dest="evidence_cmd", required=True)
-    q = esub.add_parser("ingest")
+    q = esub.add_parser("ingest", help="accept a non-mutating Ticket's execute record (Lead)")
     q.add_argument("work_id")
     q.add_argument("--evidence", required=True)
     _add_lead(q)
@@ -610,7 +610,8 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
 
     p = sub.add_parser("review", help="Lead: ingest a review report")
     rsub = p.add_subparsers(dest="review_cmd", required=True)
-    q = rsub.add_parser("ingest")
+    q = rsub.add_parser("ingest", help="accept a review report, moving the Ticket to REVIEW_PASSED or REVIEW_FAILED "
+                                       "(Lead)")
     q.add_argument("work_id")
     q.add_argument("--evidence", required=True)
     _add_lead(q)
@@ -619,7 +620,8 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
 
     p = sub.add_parser("verify", help="Lead: ingest verification; classify failures")
     vsub = p.add_subparsers(dest="verify_cmd", required=True)
-    q = vsub.add_parser("ingest")
+    q = vsub.add_parser("ingest", help="accept a verification report, Ticket or integration, moving the Ticket by its "
+                                       "verdict (Lead)")
     q.add_argument("work_id")
     q.add_argument("--evidence", required=True)
     _add_lead(q)

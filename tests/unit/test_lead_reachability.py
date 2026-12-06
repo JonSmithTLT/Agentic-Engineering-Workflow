@@ -246,9 +246,10 @@ def test_the_lead_guide_never_tells_the_lead_to_run_an_operator_decision():
     from aew.surface import lead_text
 
     assert len(operator_decided_commands()) == len(lead_broker.OPERATOR_DECIDED)
-    text = lead_text.render(DEFAULT_GATES, DEFAULT_CHECKS)
-    assert "aew authority accept" in text
-    assert_never_the_leads(text)
+    assert_never_the_leads(lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS).full())
+    # The planted passage: the core no longer names `aew authority accept` (it says accepting a candidate is refused).
+    with pytest.raises(AssertionError):
+        assert_never_the_leads("- Classify the candidates: `aew authority accept <candidate> --class source`.")
 
 
 def test_a_lead_session_never_records_a_decision_as_the_operators():

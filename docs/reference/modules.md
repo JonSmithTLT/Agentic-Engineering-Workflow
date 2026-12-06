@@ -401,6 +401,10 @@ None.
 - `aew.harness.operator_window`
 - `aew.operator`
 
+### `aew.cli.purposes`
+
+- `aew.cli.main`
+
 ### `aew.cli.read_commands`
 
 - `aew.cli.main`
@@ -600,6 +604,7 @@ Imports from the groups:
 
 - `aew`
 - `aew.capability`
+- `aew.cli`
 - `aew.coordination`
 - `aew.harness`
 - `aew.history`
@@ -973,6 +978,7 @@ None.
 
 ### `aew.engine.guide`
 
+- `aew.engine.approval`
 - `aew.engine.operator_decisions`
 - `aew.engine.transitions`
 - `aew.engine.workspace_ops`
@@ -984,6 +990,7 @@ None.
 ### `aew.engine.harness_ops`
 
 - `aew.capability.ops`
+- `aew.cli.purposes`
 - `aew.engine.approval`
 - `aew.engine.authority`
 - `aew.engine.base`
@@ -2655,6 +2662,7 @@ None.
 Imports from the groups:
 
 - `aew`
+- `aew.cli`
 - `aew.coordination`
 - `aew.engine`
 - `aew.harness`
@@ -2735,6 +2743,7 @@ None.
 
 ### `aew.surface.projection`
 
+- `aew.cli.purposes`
 - `aew.engine.approval`
 - `aew.engine.guards`
 - `aew.engine.hierarchy`

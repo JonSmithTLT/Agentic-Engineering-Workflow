@@ -568,14 +568,26 @@ class Harness:
                             "foreign_sessions": _list(_field(record, "result").get("foreign_sessions")),
                             "run_dir": str(directory),
                             **({"next_action": self._unconfirmed_recovery(inv_id, r)}
-                               if current and observed == K.UNCONFIRMED else {})})
+                               if current and observed == K.UNCONFIRMED else {}),
+                            # unnamed, each relaunchable run carries its own relaunch; named, the answer does
+                            **(self._relaunch(inv_id, inv)
+                               if not invocation and current and K.relaunchable(observed) else {})})
         if invocation and not out and invocation not in state["invocations"]:
             raise NotFound(f"no invocation {invocation}")
         answer = {"runs": out}
         if invocation and state["invocations"][invocation]["status"] == "active":
-            prior = approval.run_value(state["invocations"][invocation])
-            answer["launch_argv"] = approval.bound_argv(("harness", "launch", invocation), prior)
+            answer.update(self._relaunch(invocation, state["invocations"][invocation]))
         return answer
+
+    @staticmethod
+    def _relaunch(invocation: str, inv: dict[str, Any]) -> dict[str, Any]:
+        """The command that relaunches ``invocation``'s run, bound to its latest run (``launch_argv``), and what that
+        command does (``launch_purpose``, its parser's own line)."""
+        from aew.cli import purposes  # local: the parser is built only when a relaunch is offered
+
+        argv = approval.bound_argv(("harness", "launch", invocation), approval.run_value(inv))
+        found = purposes.purpose(argv)
+        return {"launch_argv": argv, **({"launch_purpose": found} if found else {})}
 
     @staticmethod
     def _unconfirmed_recovery(invocation: str, run: dict[str, Any]) -> str:

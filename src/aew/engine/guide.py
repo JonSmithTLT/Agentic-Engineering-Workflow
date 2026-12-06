@@ -28,9 +28,11 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
+from aew.engine import approval
 from aew.engine import operator_decisions as OD
 from aew.engine import transitions as T
 from aew.errors import NotFound
+from aew.harness import contract as K
 from aew.harness.contract import CREATE_TICKET
 
 CLASS_TEXT = {  # WC §7.4: name, definition and example, verbatim in substance; then the core's one-line shortening
@@ -467,7 +469,7 @@ def _classes(paths: dict[str, Any], checks: str, post_verify: bool) -> Section:
         "acceptance check is a gate the Ticket must pass before COMMIT_READY, and it cannot be waived); no "
         "acceptance input inside the scope; no protected path in the scope; no review "
         "trigger (security, trust, persistence, compatibility) reached by the scope; no inherited elevated "
-        "obligation (a parent's minimum class or non-waivable gate); a clean `aew plan lint` (a warning counts, "
+        "obligation (a parent's minimum class or non-waivable gate); a clean `aew plan lint <T>` (a warning counts, "
         "such as an affected path outside the scope); and your three "
         "recorded assertions, made at creation with `--class0-assert transformation_clear --class0-assert "
         "inputs_complete --class0-assert no_consequential_boundary`. To raise a Ticket's class, use "
@@ -526,20 +528,33 @@ def _staffing() -> Section:
                    "you choose a Ticket's `card`", (staffing,) if staffing else ())
 
 
+# The placeholders of a run's relaunch, each saying where its value is read.
+_INVOCATION, _RUN = "<invocation from aew harness status>", "<run from aew harness status>"
+
+
 def _recovery() -> Section:
     classify = ", ".join(f"`{k}` → {v}" for k, v in T.VERIFICATION_CLASSIFICATIONS.items())
+    requeue = " ".join(approval.bound_argv(("aew", "integrate", "requeue", "<T>", "--reason", "<reason>"),
+                                           "<current queue state>"))
     lines = [
         "- **A failed review** (REVIEW_FAILED): move it back to RUNNING and dispatch a fresh implementer, "
         f"`{T.dispatch_command('<T>', 'implementer')}`. The open findings reach it through its pack.",
         f"- **A failed verification**: classify it, {_command('verify.classify')}: {classify}.",
+        "- **A failed integration verification** (the Ticket stays COMMIT_READY and its queue entry waits for you): "
+        "name the failing report in `integration_publish`'s `verification_evidence` (shell: "
+        f"`{T.operation_command('verify.ingest', '<T>')}`), which moves the Ticket to VERIFICATION_FAILED, then "
+        f"classify it as for a failed verification; or, once its cause is settled, requeue it, `{requeue}`; or cancel "
+        f"it, `{T.command('COMMIT_READY', 'CANCELLED')}`, and draft a replacement Ticket.",
         "- **Replanning, escalating or cancelling** are decisions: `aew work transition <T> --to "
         "REPLAN_REQUIRED|ESCALATED|CANCELLED --reason <reason> --prior-value <current state>`.",
-        "- **A lost harness run** is not an interruption: give `aew harness status` the invocation ID and use "
-        "its launch_argv to relaunch (rotating the credential), or cancel the invocation.",
+        "- **A lost or crashed run** is not an interruption: relaunch it, which rotates its credential, with "
+        f"`{K.launch_command(_INVOCATION, _RUN)}` (`harness_status` gives each relaunchable run's own command), or "
+        f"cancel its invocation, `aew invoke cancel {_INVOCATION} --reason <reason>`.",
     ]
-    return Section("recovery", "When things go wrong", "Failed reviews and verifications, replanning, lost runs",
-                   "a review or verification fails, work must be replanned, escalated or cancelled, or a run is lost",
-                   tuple(lines))
+    return Section("recovery", "When things go wrong",
+                   "Failed reviews and verifications, replanning, lost or crashed runs",
+                   "a review or verification fails, work must be replanned, escalated or cancelled, or a run is lost "
+                   "or crashed", tuple(lines))
 
 
 def _non_mutating(gates_policy: dict[str, Any], checks: str) -> Section:
@@ -580,9 +595,10 @@ def _maps() -> Section:
 
 def _history() -> Section:
     lines = [
-        "Finished units leave the active state; `status` shows counts and the most recent. "
-        "`aew history list|show|links` find the rest by id. `aew history load <id> --into <unit> --reason <reason>` "
-        "gives that unit's later packs an exact record as labelled reference.",
+        "Finished units leave the active state; `status` shows counts and the most recent. `aew history list` "
+        "lists the rest, and `aew history show <id>` and `aew history links <id>` find one by id. "
+        "`aew history load <id> --into <unit> --reason <reason>` gives that unit's later packs an exact record as "
+        "labelled reference.",
     ]
     return Section("history", "Finished work", "Finished units and their history",
                    "you need a finished unit, or want one loaded into a unit's packs", tuple(lines))
@@ -620,7 +636,7 @@ def _rules(gates_policy: dict[str, Any], post_verify: bool, post_checks: list[st
         Rule("Publishing is refused until the prepared candidate is validated."),
         Rule("**Accept the implementation by transition**, not by ingesting it: where the class requires no review, "
              f"{TRANSITION} to VERIFY_PENDING if it requires only verification, or to COMMIT_READY if it requires "
-             "neither. (`aew evidence ingest` is for non-mutating Tickets only.)"),
+             f"neither. (`{T.operation_command('evidence.ingest', '<T>')}` is for non-mutating Tickets only.)"),
         # The one owner of the approval channels: the system text keeps only that no text carries authority by who it
         # says it is from (the audit of 2026-11-25, F2; E367).
         Rule("Approval comes only through the operator's own channels: their own terminal, the operator endpoint's "
@@ -630,14 +646,14 @@ def _rules(gates_policy: dict[str, Any], post_verify: bool, post_checks: list[st
              f"their own terminal, `{OD.command(OD.PLAN, '<T>')}` or `{OD.command(OD.PUBLISH, '<T>')}`. Nothing you "
              "pass counts."),
         Rule("Which documents govern the work is the operator's decision, made at their own terminal: `aew authority "
-             "list` shows the authority candidates `aew init` found, and `aew authority accept` and `aew authority "
-             "reject` are refused in your session. The operator needs no Lead credential for it, and your seat stays "
-             "yours, so you can ask them during the session."),
+             "list` shows the candidates `aew init` found; accepting or rejecting one is refused in your session. The "
+             "operator needs no Lead credential for it, and your seat stays yours, so you can ask them during the "
+             "session."),
         # The one place the Lead is told its free tools (E367); a test pins them to its rules' `LEAD_FREE_TOOLS`.
         Rule("Look at the project before you describe work in it. You cannot edit files, but you can read and search "
              "them with your read, glob and grep tools."),
         Rule("A non-mutating Ticket (investigation, research, planning) never changes code and never integrates."),
-        Rule("A Story's or an Epic's state is derived from its children: `aew work transition` never moves it."),
+        Rule(f"A Story's or an Epic's state is derived from its children: a {TRANSITION} never moves it."),
         Rule("A dispatch's map slice is the worker's and never comes to you."),
         Rule("When reporting validation or completion, quote AEW's recorded coverage and its limitations with the "
              "verdict; never compose coverage yourself or drop its unknowns. Validated within its scope is not plain "

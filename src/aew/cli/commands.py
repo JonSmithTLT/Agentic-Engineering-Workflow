@@ -200,7 +200,7 @@ def _register_lead(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("lead", help="Lead authority: acquire, handoff, takeover, release")
     lsub = p.add_subparsers(dest="lead_cmd", required=True)
 
-    q = lsub.add_parser("show")
+    q = lsub.add_parser("show", help="the Lead seat's status, generation and any pending handoff")
     q.set_defaults(handler=lambda a: _engine(a).lead_show())
 
     q = lsub.add_parser("acquire", help="take the vacant Lead seat")
@@ -209,19 +209,19 @@ def _register_lead(sub: argparse._SubParsersAction) -> None:
 
     hp = lsub.add_parser("handoff", help="cooperative Lead handoff")
     hsub = hp.add_subparsers(dest="handoff_cmd", required=True)
-    q = hsub.add_parser("offer")
+    q = hsub.add_parser("offer", help="offer the Lead seat to an incoming Lead, with notes and carried invocations")
     _add_lead(q)
     q.add_argument("--note-file", action=fields.FileInput, help="handoff notes (file or - for stdin)")
     q.add_argument("--carry", action="append", default=[], metavar="INV", help="in-flight invocation to carry")
     q.set_defaults(handler=lambda a: _engine(a).lead_handoff_offer(
         token=_lead_token(a), note=_read_text_arg(a.note_file),
         carry_invocations=a.carry))
-    q = hsub.add_parser("accept")
+    q = hsub.add_parser("accept", help="take the Lead seat with the outgoing Lead's one-time offer")
     q.add_argument("--offer", required=True, help="the one-time offer secret from the outgoing Lead")
     q.add_argument("--session-label")
     q.set_defaults(handler=lambda a: _engine(a).lead_handoff_accept(
         offer=a.offer, session_label=a.session_label))
-    q = hsub.add_parser("cancel")
+    q = hsub.add_parser("cancel", help="withdraw a pending handoff offer (Lead)")
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).lead_handoff_cancel(token=_lead_token(a),
                                                                    ))
@@ -367,9 +367,9 @@ def _stage_resolve(args: argparse.Namespace) -> Any:
 def _register_authority(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("authority", help="classify candidate authority sources discovered by init")
     asub = p.add_subparsers(dest="authority_cmd", required=True)
-    q = asub.add_parser("list")
+    q = asub.add_parser("list", help="the authority candidates init found, with their classification")
     q.set_defaults(handler=lambda a: _engine(a).authority_list())
-    q = asub.add_parser("accept")
+    q = asub.add_parser("accept", help="classify an authority candidate as governing the work (operator)")
     q.add_argument("candidate")
     q.add_argument("--class", dest="klass", required=True,
                    choices=["contracts", "decisions", "schemas", "source", "orientation"])
@@ -380,7 +380,7 @@ def _register_authority(sub: argparse._SubParsersAction) -> None:
     _add_lead(q)
     q.add_argument("--approval-digest", help="the authority candidate digest shown in the last result")
     q.set_defaults(handler=_authority_decide)
-    q = asub.add_parser("reject")
+    q = asub.add_parser("reject", help="reject an authority candidate: it governs nothing (operator)")
     q.add_argument("candidate")
     q.add_argument("--reason")
     _add_lead(q)

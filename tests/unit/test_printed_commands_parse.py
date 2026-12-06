@@ -74,9 +74,6 @@ EXEMPT = {
 LEGACY_BARE_SPANS = {
     ("engine/disposition_ops.py", "aew work dispose"): 1,
     ("engine/evidence_ops.py", "aew work redispatch"): 1,
-    ("engine/guide.py", "aew authority accept"): 1,
-    ("engine/guide.py", "aew evidence ingest"): 1,
-    ("engine/guide.py", "aew work transition"): 1,
     ("engine/integration_ops.py", "aew integrate requeue"): 1,
     ("engine/lead_ops.py", "aew lead handoff accept"): 1,
     ("engine/migrate_ops.py", "aew harness stop|wait"): 1,

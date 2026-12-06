@@ -403,8 +403,8 @@ One builder per lane. A file under "shared" is merged by risks R1 to R6 and R13.
 **No wave-1 PR imports a module another wave-1 PR adds** (AGENTS.md §3). B1a, C1a and D1 import nothing from `aew.o01`;
 their handlers are B2, C2 and D2. F3 reads `aew.d01` through a reference reader tolerant of its absence.
 
-**Lanes G and L, and STG-37, open new systems.** Starting any of them while wave 1 is open needs the
-operator's `wip_allowance` with a cap (`systems.yaml:14`).
+**Lanes G and L, and STG-37, open new systems.** On `feature/post-uat` the board's `wip_limit` (`systems.yaml:14`)
+does not apply until that branch merges to `main`, where it applies again (the operator's answers of 2026-12-06, §9.1). Encoding it in `systems.yaml` and `tools/systems.py check` is the Lead's own small change on `feature/post-uat`, owed, not made here.
 
 ---
 
@@ -434,8 +434,8 @@ These are the approved eight. Then F3 (after F1) and A2 (additive until the lift
 
 1. **W0: the board and the wire target (S, docs only; lane W).**
    - **Scope:** list E181 under a system in `systems.yaml` (SYS-46, or its own read-wire system); correct STG-14's Work
-     ("O-01 0.8 (42 actions)") and SYS-29's and SYS-46's framing to O-01 0.11 (A-63), by register notes; add a
-     `wip_allowance` only if the chosen base needs one (risk R9).
+     ("O-01 0.8 (42 actions)") and SYS-29's and SYS-46's framing to O-01 0.11 (A-63), by register notes; no
+     `wip_allowance` is needed: the limit does not apply on `feature/post-uat` (risk R9).
    - **Done already:** the wave-1 list, E181's lift, the freeze exception (#683); C4 and E329 (#634).
    - **Its neighbour, the Lead's register PR for the 2026-12-01 and 2026-12-05 answers:** rows for STG-37, the
      follow-on rows A-65 names (O-02's move to 0.3.5, the IF-13 run-record format, G3 starter roles, SSC's owner note), the
@@ -577,6 +577,9 @@ as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are un
   One record still backs at most one root. E391's cases add four: a redraft carried; a cross-generation redraft
   refused; a second root on the same record refused; a rejected proposal's record staying consumed. E391 waits on the
   designer's adoption ask for the instruction record, then the capture verification.
+- **The systems board's limit:** "drop the limit for feature/post-uat. when that branch merges the uat will be done and
+  thus we will have signed off on almost half of current systems". The board's `wip_limit` does not apply on
+  `feature/post-uat` until it merges to `main`; it applies again at that merge. Encoding it in `systems.yaml` and `tools/systems.py check` is the Lead's own small change on `feature/post-uat`, owed, not made here.
 
 **Standing as-built notes:**
 - **C4.** SET_STEERING_MODE's owner label is `ADC` (`g3_adapter.py:39`), a recorded bridge. It ends at A3's batched
@@ -604,9 +607,9 @@ as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are un
   burn-down in the same change (`tests/unit/test_v01_burn_down.py`).
 - **R9.** The board's limit: at `352bd9d9`, 9 of 12 (`systems.md`); 10 of 12 on `feature/post-uat` (`6469bf3d`, adding
   SYS-41). Wave 1 opens three systems: 12 on `main`, within the limit ([future-work.md](future-work.md) §1); 13 on
-  `feature/post-uat`, the base the operator chose (§9.1), which needs the operator's dated `wip_allowance` with a cap
-  before the third opens (§9.3). Run
-  `python tools/systems.py check` on the actual base.
+  `feature/post-uat`, the base the operator chose. The limit does not apply on `feature/post-uat` until it merges to
+  `main`, and applies again at that merge (the operator's answers of 2026-12-06, §9.1). Encoding it in `systems.yaml` and `tools/systems.py check` is the Lead's own small change on `feature/post-uat`, owed, not made here. Run `python tools/systems.py
+  check` on the actual base once that change lands.
 - **R10.** `web/` is the web developer's. A4 lands only after they have moved off `web/src/stg02/`, and STG-02's four
   D-01 routes stay until E393 replaces them.
 - **R11.** G3 reinstalls are the operator's acts on each host: one batched reinstall (A3, g3-0.6.2, the KeyStore
@@ -623,10 +626,7 @@ as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are un
 
 ### 9.3 Open questions for the operator
 
-One question remains:
-
-1. **A `wip_allowance`** with a cap: the base is `feature/post-uat` (§9.1), and lanes G and L may open while wave 1
-   is open.
+None remains open: the operator's answers of 2026-12-06 settled every question this plan put to the operator (§9.1).
 
 The dashboard's write door is the designer's, after V-01 and I-6's settings door (§7 item 5). The operator's other
 open questions (E400, E367, I7-R06, policy-bounded Lead waivers) do not block the wire.

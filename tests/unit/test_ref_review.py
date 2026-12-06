@@ -516,9 +516,9 @@ def test_a_finished_ref_review_whose_ref_moved_names_a_new_ticket_and_resume_sta
     ("VERIFICATION_FAILED", "`aew verify classify {w} --as LOCAL_IMPLEMENTATION_DEFECT --reason <reason> "
                             "--approval-digest <shown digest>`, then `aew work redispatch {w} --reason <reason> "
                             "--launch` reviews the new commit"),
-    ("INTERRUPTED", "after inspection, `aew work reconcile {w} --to <ASSIGNED or RUNNING> --reason <reason>` (no later "
-                    "than the phase it was interrupted in), then `aew work redispatch {w} --reason <reason> --launch` "
-                    "reviews the new commit"),
+    ("INTERRUPTED", "after inspection, `aew work reconcile {w} --to <phase> --reason <reason>` (ASSIGNED or RUNNING, "
+                    "no later than the phase it was interrupted in), then `aew work redispatch {w} --reason <reason> "
+                    "--launch` reviews the new commit"),
     ("READY", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
     ("BLOCKED", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
     ("REPLAN_REQUIRED", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),

@@ -167,8 +167,8 @@ def next_step(work_id: str, unit: dict[str, Any], moved: str) -> str | None:
     if state in NEXT_DISPATCH_PINS:
         return f"{work_id}'s next dispatch pins the ref's current commit, so it reviews the new one"
     if state == "INTERRUPTED":
-        return (f"after inspection, `aew work reconcile {work_id} --to <ASSIGNED or RUNNING> --reason <reason>` (no "
-                f"later than the phase it was interrupted in), then {redispatch} reviews the new commit")
+        return (f"after inspection, `aew work reconcile {work_id} --to <phase> --reason <reason>` (ASSIGNED or "
+                f"RUNNING, no later than the phase it was interrupted in), then {redispatch} reviews the new commit")
     back = T.command(state, "RUNNING", work_id)
     if back:
         back = back.replace("<CLASS>", next(c for c, to in T.VERIFICATION_CLASSIFICATIONS.items() if to == "RUNNING"))

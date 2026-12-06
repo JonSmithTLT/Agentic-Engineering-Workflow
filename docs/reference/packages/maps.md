@@ -173,6 +173,7 @@ Bounded syntax facts from the Git tree, through the pinned Ctags bundle.
 ```
 
 - `def definitions`: A fresh, disposable extraction. Results are approximate syntax and qualify only the named tree.
+- `class ExtractorFailed`: The contained Ctags process exited non-zero. ``reason`` is bubblewrap's own last line of complaint, when it wrote one (for example an option it does not know), else the exit status.
 - `class Symbols`: *No docstring.*
 
 ## `aew.maps.service`

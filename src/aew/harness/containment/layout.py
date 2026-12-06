@@ -107,10 +107,16 @@ SECRET_DIRS = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".passwor
                ".config/anthropic",  # provider credential/config location
                # git's credential-cache daemon and its socket (STG-05 CB-03; the Lead, 2026-10-23): masked, so a host
                # that uses the cache still launches, where the socket inventory would refuse a visible one
-               ".cache/git/credential", ".git-credential-cache")
+               ".cache/git/credential", ".git-credential-cache",
+               # other tools' credential stores, each a directory of keys, tokens or secrets
+               ".local/share/keyrings", ".oci", ".config/op", ".config/glab-cli")
 SECRET_FILES = (".netrc", ".git-credentials", ".pgpass", ".pypirc", ".npmrc",
                 ".claude.json",  # provider credential/config location
-                ".config/git/credentials")  # git's store helper reads it too (the Lead, 2026-10-23)
+                ".config/git/credentials",  # git's store helper reads it too (the Lead, 2026-10-23)
+                # other tools' credential files: cloud and storage clients, package registries, infrastructure tools
+                ".boto", ".s3cfg", ".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials",
+                ".terraform.d/credentials.tfrc.json", ".vault-token", ".huggingface/token", ".cache/huggingface/token",
+                ".config/containers/auth.json", ".pulumi/credentials.json", ".databrickscfg", ".config/hub")
 # The display's credential files (STG-05 CB-04): masked like the secret files, plus the file the launching XAUTHORITY
 # names (:func:`_env_masks`). The launch self-test's row 3 finds each unreadable from inside.
 DISPLAY_FILES = (".Xauthority", ".ICEauthority")
@@ -134,6 +140,15 @@ SECRET_WHAT = {
     ".pypirc": "PyPI's upload credentials", ".npmrc": "npm's tokens", ".claude.json": "Claude Code's configuration",
     ".config/git/credentials": "git's stored credentials", ".Xauthority": "the X display's cookie",
     ".ICEauthority": "the ICE session's cookie",
+    ".local/share/keyrings": "the GNOME keyring's secrets", ".oci": "the Oracle Cloud CLI's keys",
+    ".config/op": "the 1Password CLI's configuration", ".config/glab-cli": "the GitLab CLI's login",
+    ".boto": "the Google Cloud Storage and boto credentials", ".s3cfg": "s3cmd's credentials",
+    ".cargo/credentials": "Cargo's registry tokens", ".cargo/credentials.toml": "Cargo's registry tokens",
+    ".gem/credentials": "RubyGems' API keys", ".terraform.d/credentials.tfrc.json": "Terraform's API tokens",
+    ".vault-token": "HashiCorp Vault's token", ".huggingface/token": "the Hugging Face token",
+    ".cache/huggingface/token": "the Hugging Face token", ".config/containers/auth.json": "Podman's registry logins",
+    ".pulumi/credentials.json": "Pulumi's access tokens", ".databrickscfg": "the Databricks CLI's tokens",
+    ".config/hub": "the hub CLI's GitHub token",
     ".bash_history": "bash's history", ".zsh_history": "zsh's history", ".zhistory": "zsh's history",
     ".sh_history": "the shell's history", ".local/share/fish/fish_history": "fish's history",
     ".python_history": "Python's REPL history", ".node_repl_history": "Node's REPL history",
@@ -357,7 +372,11 @@ def _bwrap_args(layout: Layout, argv: list[str], *, cwd: str | os.PathLike[str] 
     """:func:`bwrap_argv`, not yet counted against bubblewrap's limit."""
     # --new-session: no controlling terminal, so TIOCSTI has no terminal it would accept (CB-05; bubblewrap's answer to
     # CVE-2017-5226). bubblewrap's own processes stay in the caller's process group, so killing it still ends the run.
-    out = [layout.bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+    # --cap-drop ALL: a launch by root keeps no capability inside (bubblewrap otherwise keeps the caller's), so the
+    # read-only binds and masks cannot be remounted or unmounted from inside. A launch by any other user has none
+    # either way; the self-test's row 8 reads the effective set inside.
+    out = [layout.bwrap, "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+           "--unshare-pid", "--unshare-ipc", "--unshare-uts",
            *(["--unshare-net"] if layout.private_network else []),  # F28 §3.2: its own loopback only
            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", SANDBOX_TMP]
     for name in DISPLAY_ENV:

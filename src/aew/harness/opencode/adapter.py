@@ -485,9 +485,16 @@ class OpenCodeAdapter(HarnessAdapter):
     @classmethod
     def host_check(cls) -> tuple[str, str]:
         try:
-            path = binary_command()[-1]
+            command = binary_command()
         except AEWError as exc:
             return "WARN", f"harness launches are refused here: {exc.message}"
+        path = command[-1]
+        # Never started here. A script run through Python needs only to be a file; a binary run directly must also
+        # be executable by this account.
+        if not Path(path).is_file():
+            return "WARN", f"harness launches will fail here: {path} is not a file"
+        if len(command) == 1 and not os.access(path, os.X_OK):
+            return "WARN", f"harness launches will fail here: {path} is not executable by this account"
         return "PASS", (f"OpenCode CLI at {path} (tested versions: {', '.join(cls.tested_versions())}; its version is "
                         "checked at each launch)")
 

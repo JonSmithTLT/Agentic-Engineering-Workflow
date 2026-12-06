@@ -350,3 +350,72 @@ def test_a_taker_that_cannot_open_the_turnstile_still_takes_the_lock_and_it_stil
             FileLock(path, timeout=0.05).__enter__()
     with FileLock(path, timeout=0):
         pass
+
+
+def test_a_store_read_never_removes_the_temp_file_of_a_lock_free_write_in_flight(tmp_path, monkeypatch):
+    """An ``atomic_write`` made without the control lock (an operator adoption writing ``project.yaml``) keeps its
+    temporary file through another writer's recovery sweep, so its rename still lands; a temporary file a dead locked
+    writer left in the same directory is still removed."""
+    from aew import util
+
+    store = init(tmp_path)
+    target = tmp_path / "project.yaml"
+    target.write_text("old\n", encoding="utf-8")
+    dead = tmp_path / ".project.yaml.deadwriter.tmp"
+    dead.write_text("left by a crash\n", encoding="utf-8")
+    real_replace = util.replace_with_retry
+
+    def racing_replace(src, dst):
+        make_store(tmp_path).read()  # another writer's ordinary read: lock, recover, sweep
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(util, "replace_with_retry", racing_replace)
+    util.atomic_write(target, b"new\n", lock_free=True)
+    assert target.read_text(encoding="utf-8") == "new\n"
+    assert not dead.exists()
+    assert not list(tmp_path.glob(".project.yaml.*.tmp"))
+    assert store.read()["revision"] == 0
+
+
+def test_a_lock_error_that_is_not_contention_never_reads_as_a_lock_held_by_another(tmp_path, monkeypatch):
+    """A file system that refuses advisory locks (``ENOLCK`` on NFS without a lock manager) fails the take at once
+    with ``UNAVAILABLE`` and reason ``lock_unsupported``, naming the error, instead of waiting out the timeout and
+    reporting a holder that does not exist."""
+    import errno
+
+    from aew.engine.lock import FileLock
+    from aew.errors import Unavailable
+
+    def refuse(fh):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    monkeypatch.setattr(FileLock, "_try_lock", staticmethod(refuse))
+    with pytest.raises(Unavailable) as refused:
+        FileLock(tmp_path / "control.lock", timeout=5).__enter__()
+    assert refused.value.code == "UNAVAILABLE"
+    assert refused.value.details["reason"] == "lock_unsupported"
+    assert refused.value.details["errno"] == "ENOLCK"
+
+
+def test_a_directory_the_store_creates_is_always_fsynced_into_its_parent(tmp_path, monkeypatch):
+    """A record's new directory, in the store (``state/...``) or elsewhere in the AEW root (``work/T-7/``), has its
+    entry fsynced into its parent before the record is written into it, so the applied marker never outlives it."""
+    from aew import util
+    from aew.engine import store as store_module
+
+    init(tmp_path)
+    synced: list[Path] = []
+    real = util.fsync_dir
+
+    def record(path):
+        synced.append(Path(path))
+        real(path)
+
+    monkeypatch.setattr(util, "fsync_dir", record)
+    monkeypatch.setattr(store_module, "fsync_dir", record)
+    store_dir = store_module.store_of(tmp_path)
+    store_module.write_file(store_dir, store_dir / "cold" / "T-7" / "record.yaml", "x\n")
+    util.atomic_write(tmp_path / "work" / "T-7" / "completion.md", "done\n")
+    for created in (store_dir / "cold", store_dir / "cold" / "T-7", tmp_path / "work", tmp_path / "work" / "T-7"):
+        assert created.parent in synced, created
+    assert synced.index(store_dir / "cold") < synced.index(store_dir / "cold" / "T-7")  # top-down, then the file

@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from aew.harness.models import free_model_id
-from aew.kit.receipt import FIELDS
+from aew.kit.receipt import FAILED, FIELDS
 from vertical import oracle
 from vertical.ledger import (
     CONTAINMENT_MINIMUM,
@@ -122,7 +122,12 @@ def receipt_lines(receipt: dict[str, Any] | None) -> list[str]:
     header = receipt.get("header") or {}
     platform = header.get("platform")
     status = "RECORDED" if receipt.get("kind") == "real" else "NOT RECORDED (no real run evidence)"
+    outcome = receipt.get("outcome") if isinstance(receipt.get("outcome"), dict) else {}
+    if outcome.get("verdict") == FAILED:
+        status = f"{status}, FAILED ({outcome.get('why')})"
     lines = [f"Alpha receipt: {status}"]
+    if outcome:
+        lines.append(f"outcome: {json.dumps(outcome)}")
     if platform == "win32":
         lines.append(WINDOWS_UNQUALIFIED)
     lines.append(f"header: {json.dumps(header)}")

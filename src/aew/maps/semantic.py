@@ -58,19 +58,32 @@ def _provider() -> tuple[Path, dict[str, str]] | None:
     return Path(installed["path"]), {"id": PROVIDER, "version": shipped["version"], "sha256": payload["sha256"]}
 
 
+class ExtractorFailed(OSError):
+    """The contained Ctags process exited non-zero. ``reason`` is bubblewrap's own last line of complaint, when it
+    wrote one (for example an option it does not know), else the exit status."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 def _run(bwrap: str, scratch: Path, filenames: list[str], deadline: float) -> bytes:
-    """Mount the verified binary and the staged blobs alone. The process cannot read the project or use network."""
+    """Mount the verified binary and the staged blobs alone. The process cannot read the project or use network.
+    bubblewrap itself starts with only ``LC_ALL`` in its environment, so that and ``TMPDIR`` are all the extractor
+    sees (only flags bubblewrap 0.4.0 has: it has no ``--clearenv``)."""
     from aew.harness.procs import ProcessTree
 
-    argv = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
+    argv = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
             "--ro-bind", str(scratch / "ctags"), "/ctags", "--ro-bind", str(scratch / "inputs"), "/inputs",
             "--dev", "/dev", "--tmpfs", "/scratch", "--setenv", "TMPDIR", "/scratch",
             "--chdir", "/inputs", "--setenv", "LC_ALL", "C",
             "/ctags", *OPTIONS, *filenames]
     tree = ProcessTree()
+    errors = scratch / "extractor.err"  # outside every bind: the extractor cannot read or replace it
     try:
-        child = tree.spawn(argv, env={"LC_ALL": "C"}, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        with errors.open("wb") as err:
+            child = tree.spawn(argv, env={"LC_ALL": "C"}, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=err)
         assert child.stdout is not None
         data = bytearray()
         with child.stdout, selectors.DefaultSelector() as reader:
@@ -84,11 +97,26 @@ def _run(bwrap: str, scratch: Path, filenames: list[str], deadline: float) -> by
                     raise TimeoutError("extractor output or time budget exhausted")
             else:
                 raise TimeoutError("extractor time budget exhausted")
-        if child.wait(timeout=max(0, deadline - time.monotonic())) != 0:
-            raise OSError("the contained Ctags process failed")
+        status = child.wait(timeout=max(0, deadline - time.monotonic()))
+        if status != 0:
+            raise ExtractorFailed(_bwrap_complaint(errors)
+                                  or f"the contained Ctags process exited with status {status}")
         return bytes(data)
     finally:
         tree.close(timeout_s=0.5)
+
+
+def _bwrap_complaint(errors: Path, tail: int = 4096) -> str | None:
+    """bubblewrap's last line of complaint (``bwrap: ...``) in the last ``tail`` bytes of the extractor's standard
+    error, bounded and escaped, or None. Lines the extractor wrote are never repeated: they may quote the sources."""
+    try:
+        with errors.open("rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - tail))
+            text = f.read(tail).decode("utf-8", "replace")
+    except OSError:
+        return None
+    lines = [line for line in text.splitlines() if line.startswith("bwrap: ")]
+    return render_text(lines[-1]) if lines else None
 
 
 def _parse(data: bytes, staged: dict[str, list[str]], commit: str, name: str | None) -> tuple[
@@ -154,6 +182,8 @@ def definitions(repo: Path, commit: str, *, path: str | None = None, name: str |
             return _extract(repo, commit, path, name, patterns, bwrap, scratch, provider, deadline)
     except (TimeoutError, subprocess.TimeoutExpired):
         return Symbols([], cause="the extraction budget expired", exhausted=True)
+    except ExtractorFailed as exc:
+        return Symbols([], cause=f"the contained extractor failed: {exc.reason}")
     except (AEWError, OSError) as exc:
         expired = getattr(exc, "details", {}).get("reason") == "timeout"
         return Symbols([], cause="the tree or the contained extractor could not be read", exhausted=expired)

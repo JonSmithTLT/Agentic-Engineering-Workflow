@@ -631,6 +631,66 @@ def test_capability_fetch_through_the_cli_downloads_what_it_names(served, capsys
     assert any(line.startswith("downloaded ") for line in out["downloaded"]["fake"]) and _installed("fake")
 
 
+def _unreachable(monkeypatch) -> None:
+    import urllib.error
+
+    def unreachable(*_a: Any, **_k: Any) -> Any:
+        raise urllib.error.URLError(OSError("no route"))
+
+    monkeypatch.setattr("urllib.request.urlopen", unreachable)
+
+
+def test_a_named_fetch_that_could_not_download_never_exits_zero(reg, monkeypatch, capsys):
+    from aew.cli.main import main
+
+    _unreachable(monkeypatch)
+    assert main(["capability", "fetch", "fake", "--json"]) == errors.Unavailable.exit_code
+    assert json.loads(capsys.readouterr().out)["failed"] == {"fake": ops.FETCH_FAILED}
+    assert main(["capability", "fetch", "fake"]) == errors.Unavailable.exit_code
+    assert "FAILED fake: the download failed" in capsys.readouterr().out
+
+
+def test_a_fetched_payload_off_its_pin_never_exits_zero(reg, local, capsys):
+    from aew.cli.main import main
+
+    local(_same_size_other_archive(reg))
+    assert main(["capability", "fetch", "fake"]) == errors.IntegrityError.exit_code
+    assert "FAILED fake: refused: its payload does not match its pin" in capsys.readouterr().out
+    assert not _installed("fake")
+
+
+def test_a_check_whose_named_download_failed_never_exits_zero(reg, monkeypatch, capsys):
+    from aew.cli.main import main
+
+    _unreachable(monkeypatch)
+    assert main(["capability", "check", "fake", "--json"]) == errors.Unavailable.exit_code
+    assert json.loads(capsys.readouterr().out)["failed"] == {"fake": ops.FETCH_FAILED}
+    assert main(["capability", "check", "fake", "--offline", "--json"]) == 0  # nothing was to be downloaded
+
+
+def test_a_check_that_refuses_an_installed_payload_never_exits_zero(served, capsys):
+    from aew.cli.main import main
+
+    consent.at_fetch(["fake"])
+    record = records.shipped()["fake"]
+    path = P.path_of("fake", record["command"], record["payloads"][KEY])
+    os.chmod(path, 0o700)
+    path.write_bytes(path.read_bytes() + b"tampered")
+    assert main(["capability", "check", "fake", "--offline"]) == errors.IntegrityError.exit_code
+    assert "FAILED fake: refused: its payload does not match its pin" in capsys.readouterr().out
+
+
+def test_a_check_whose_health_check_failed_never_exits_zero(reg, monkeypatch, capsys):
+    from capability_stand_in import _health
+
+    from aew.cli.main import main
+
+    broken = {**reg["shipped"]["fake"], "health": _health(expect="needle three")}
+    monkeypatch.setattr(records, "shipped", lambda: {**reg["shipped"], "fake": broken})
+    monkeypatch.setattr(P, "fetch", lambda pinned: reg["archive"])
+    assert main(["capability", "check", "fake"]) == 1
+    assert "FAILED fake: its health check failed" in capsys.readouterr().out
+
 # ---------------------------------------------------------------------------------------------- logged, not voided
 
 

@@ -148,6 +148,9 @@ skipped:
     tests/unit/test_process_identity.py::test_a_comm_neither_breaks_nor_forges_a_line_of_proc_status_on_linux: >-
       /proc/<pid>/status and its Name line are Linux's (review of #250, M1); on Windows procs.host_pid returns its
       argument and reads no file. Covered on Linux.
+    tests/unit/test_containment_probe.py::test_the_probe_reads_its_capabilities_whatever_bytes_its_comm_holds: >-
+      a comm (prctl PR_SET_NAME) and /proc/self/status are Linux's; the probe runs only inside Linux bubblewrap, and
+      Windows has no OS filesystem containment to probe. Covered on Linux.
     tests/unit/test_process_tree.py::test_a_member_whose_main_thread_ended_while_another_runs_is_still_active_and_close_ends_it: >-
       /proc shows a process whose main thread ended as a zombie while another thread runs, on Linux (review of #608,
       M1); on Windows the job object counts only active processes. Covered on Linux.
@@ -219,6 +222,18 @@ skipped:
     tests/integration/test_authority.py::test_operator_authorized_takeover_supersedes_everyone: >-
       POSIX pty operator path; a Windows console would appear on the desktop. Covered on Linux; on Windows
       the refusal path runs and AT-1 substitutes the terminal channel in-process.
+    tests/integration/test_dashboard_session.py::test_the_control_key_is_never_written_through_a_planted_path_or_left_readable[a link to another file]: >-
+      POSIX file modes and symbolic links: Windows has no owner-only mode bits for the key file to keep. Covered on Linux.
+    tests/integration/test_dashboard_session.py::test_the_control_key_is_never_written_through_a_planted_path_or_left_readable[a file readable by others]: >-
+      POSIX file modes and symbolic links: Windows has no owner-only mode bits for the key file to keep. Covered on Linux.
+    tests/unit/test_doctor.py::test_a_harness_binary_that_cannot_run_is_never_a_pass[a file this account cannot execute]: >-
+      Windows has no execute permission bit (os.access X_OK is true for any existing file). The directory case runs on Windows; covered on Linux.
+    tests/unit/test_file_notifier.py::test_a_link_that_appears_after_the_check_is_never_written_through: >-
+      O_NOFOLLOW and POSIX symbolic links are POSIX's. Covered on Linux.
+    tests/unit/test_file_notifier.py::test_a_fifo_that_appears_after_the_check_never_blocks_the_notifier: >-
+      A FIFO (os.mkfifo) is POSIX's. Covered on Linux.
+    tests/unit/test_doctor.py::test_a_git_that_never_answers_fails_by_name_and_never_hangs_doctor: >-
+      A POSIX shell script stands in for a git that never answers. The timeout is the same subprocess call on every platform. Covered on Linux.
     tests/integration/test_dashboard_session.py::test_serve_at_a_real_terminal_shows_the_challenge_and_writes_the_url: >-
       POSIX pty operator path for `aew dashboard serve` (F20.3); a Windows console would appear on the desktop.
       Covered on Linux; on Windows the no-terminal refusals run and the serving console is substituted in-process.
@@ -953,6 +968,18 @@ skipped:
     tests/integration/test_containment.py::test_row_7_fails_a_reviewers_layout_that_shows_its_units_records: >-
       Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
       filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_no_named_credential_store_in_the_home_directory_is_readable_inside: >-
+      Linux bubblewrap containment (the home directory's credential stores masked); Windows has no OS filesystem
+      containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_a_root_launch_never_keeps_capabilities_inside_the_sandbox: >-
+      Linux bubblewrap containment (a contained process holds no capability, the self-test's row 8); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_containment.py::test_row_8_fails_a_sandbox_whose_process_holds_a_capability: >-
+      Linux bubblewrap containment (a contained process holds no capability, the self-test's row 8); Windows has no OS
+      filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).
+    tests/integration/test_semantic_map.py::test_the_real_contained_extractor_starts_and_a_failure_names_bubblewraps_own_complaint: >-
+      The syntax extractor runs only under Linux bubblewrap; elsewhere map.symbol reports it unsupported. Covered on
+      Linux (CI and the Rocky 8 lane).
     tests/integration/test_containment.py::test_a_work_unit_that_is_not_an_id_refuses_the_independent_roles_launch: >-
       Linux bubblewrap containment (F2/E13, M4-B; register F35, an independent role's read scope); Windows has no OS
       filesystem containment and records workdir_separation_only. Covered on Linux (CI and the Rocky 8 lane).

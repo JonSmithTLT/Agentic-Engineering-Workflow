@@ -17,6 +17,7 @@ from aew import SPEC_SET, __version__
 
 MIN_PYTHON = (3, 11)
 MIN_GIT: tuple[int, int] = (2, 31)
+GIT_TIMEOUT_S = 10.0  # `git --version` answers at once; one that does not (a wrapper waiting on a prompt) is a FAIL
 
 
 def _check(name: str, status: str, detail: str) -> dict[str, str]:
@@ -70,8 +71,13 @@ def _git() -> dict[str, str]:
     if git is None:
         return _check("git", "FAIL", "git executable not found on PATH")
     # No console window on Windows (CREATE_NO_WINDOW; 0, which every platform accepts, where there is none).
-    out = subprocess.run([git, "--version"], capture_output=True, text=True,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    try:
+        out = subprocess.run([git, "--version"], capture_output=True, text=True, timeout=GIT_TIMEOUT_S,
+                             stdin=subprocess.DEVNULL,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    except subprocess.TimeoutExpired:
+        return _check("git", "FAIL", f"{git} --version did not answer within {GIT_TIMEOUT_S:g}s; AEW runs git for "
+                      "every workspace and commit, so a git that hangs here hangs them too")
     match = re.search(r"(\d+)\.(\d+)", out)
     version: tuple[int, int] = (int(match.group(1)), int(match.group(2))) if match else (0, 0)
     return _check("git", "PASS" if version >= MIN_GIT else "FAIL", f"{out} (need >= {'.'.join(map(str, MIN_GIT))})")

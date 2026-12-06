@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -84,11 +85,28 @@ class WorkerProbe:
                                                              else "no known provider key"), until=until)
 
 
+def _why(exc: BaseException) -> str:
+    """A failed check's cause for its row: the exception's class, and an AEW error's code and closed reason; never its
+    message, which can carry a URL or a path."""
+    if isinstance(exc, AEWError):
+        reason = exc.details.get("reason")
+        closed = isinstance(reason, str) and re.fullmatch(r"[a-z][a-z0-9_]*", reason) is not None
+        return f"{type(exc).__name__} {exc.code}" + (f", {reason}" if closed else "")
+    return type(exc).__name__
+
+
 def lead_rows(engine: Any) -> list[dict[str, str]]:
-    """Check the routes a default contained Lead would open, independently of worker profiles."""
+    """Check the routes a default contained Lead would open, independently of worker profiles. Where the Lead has no
+    provider relay to check through (it is not contained on this platform, or the policy's network is not
+    ``proxy_only``), one WARN row says its model login was not checked, and why."""
     policy, _ = engine.execution_policy()
-    if not lead.contained_here() or netns.mode(policy) != netns.PROXY_ONLY:
-        return []
+    if not lead.contained_here():
+        return [result("default Lead", "WARN", "the Lead's model login was not checked: the Lead is not contained on "
+                       "this platform, so it has no provider relay to check through; its first model call decides")]
+    if (network := netns.mode(policy)) != netns.PROXY_ONLY:
+        return [result("default Lead", "WARN", f"the Lead's model login was not checked: the network mode is "
+                       f"{network}, not {netns.PROXY_ONLY}, so the Lead has no provider relay to check through; its "
+                       "first model call decides")]
     chosen = lead.LeadProviders(policy, [], os.environ)
     # A stored login of a sign-in the pinned OpenCode no longer makes is never relayed: say so, with its remedy.
     stale = [result(f"default Lead {e.integration}", "FAIL", f"stored login not relayed: it {issue}")
@@ -99,8 +117,9 @@ def lead_rows(engine: Any) -> list[dict[str, str]]:
     state = engine.aew_root / lead.LEAD_DIR
     try:
         surviving = login.surviving_login_providers(state / login.STORE_REL, state)
-    except (AEWError, OSError, sqlite3.Error, ValueError):
-        return stale + [result(f"default Lead {p}", "WARN", "could not verify logins in the project's OpenCode store")
+    except (AEWError, OSError, sqlite3.Error, ValueError) as exc:
+        return stale + [result(f"default Lead {p}", "WARN",
+                               f"could not verify logins in the project's OpenCode store ({_why(exc)})")
                         for p in routes]
     # An OAuth route seeds its own active row. On the other routes a surviving project login may override the key.
     conflicts = surviving.difference(chosen.refreshing).intersection(routes)
@@ -130,9 +149,9 @@ def lead_rows(engine: Any) -> list[dict[str, str]]:
             stack.callback(network.close)
             rows.extend(request(network, p, route=f"default Lead {p}", source=sources[p],
                                 until=time.monotonic() + relay.HEAD_TIMEOUT) for p in routes)
-    except (AEWError, OSError, ValueError):
-        rows.extend(result(f"default Lead {p}", "WARN", "the Lead's provider relay could not be established")
-                    for p in routes)
+    except (AEWError, OSError, ValueError) as exc:
+        rows.extend(result(f"default Lead {p}", "WARN",
+                           f"the Lead's provider relay could not be established ({_why(exc)})") for p in routes)
     return rows
 
 
@@ -143,12 +162,12 @@ def init_rows(engine: Any) -> list[dict[str, str]]:
 
     try:
         workers = model_list.doctor_rows(engine, catalog=False)
-    except Exception:
-        workers = [result("worker profiles", "WARN", "could not check the worker provider relays")]
+    except Exception as exc:
+        workers = [result("worker profiles", "WARN", f"could not check the worker provider relays ({_why(exc)})")]
     try:
         leads = lead_rows(engine)
-    except Exception:
-        leads = [result("default Lead", "WARN", "could not check the Lead's provider relays")]
+    except Exception as exc:
+        leads = [result("default Lead", "WARN", f"could not check the Lead's provider relays ({_why(exc)})")]
     return [
         *(workers or [result("worker profiles", "WARN", "no worker profile selected for a relay models request")]),
         *(leads or [result("default Lead", "WARN", "no provider relay on the Lead's launch route")]),

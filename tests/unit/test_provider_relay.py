@@ -8,6 +8,7 @@ credential here is a synthetic value. Every socket has a timeout and is closed i
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import http.client
 import json
@@ -15,6 +16,7 @@ import socket
 import sqlite3
 import threading
 import time
+import zlib
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -527,6 +529,35 @@ def test_a_credential_header_without_a_sentinel_passes_as_it_came():
     assert ("authorization", "Bearer public") in headers(upstream_got.split(b"\r\n\r\n")[0])
 
 
+@pytest.mark.parametrize(("key", "grant"), [
+    ("synthetic-key-with-a-newline\n", None), ("synthetic-key-with-a-return\r", None),
+    ("synthetic\x00key", None), ("synthetic-key-\u2028-unsendable", None),
+    ("synthetic-key-0123456789", "synthetic-account\r\nX-Injected: yes"),
+    ("synthetic-key-0123456789", "synthetic-account\x7f"),
+], ids=["key-lf", "key-cr", "key-nul", "key-not-latin-1", "grant-crlf", "grant-del"])
+def test_a_credential_or_grant_value_no_header_can_carry_is_refused_and_never_sent_or_echoed(key, grant):
+    """A key or a grant header value the relay would put in the upstream's head, holding a control character (a line
+    break left at a key's end, among them) or a character a header cannot carry, is refused 401
+    ``credential_malformed`` before anything is connected; the refusal and the record name the header, never the
+    value."""
+    token = relay.sentinel()
+    extra = {} if grant is None else {"ChatGPT-Account-Id": grant}
+    seam, entries = Seam(), []
+    with relayed(seam, credentials={}, resolve=lambda: ({token: key}, extra), record=entries.append) as (
+            service, client, _):
+        client.sendall(f"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer {token}\r\n"
+                       "Content-Length: 0\r\n\r\n".encode())
+        answer = read_all(client)
+    assert answer.startswith(b"HTTP/1.1 401 ") and b"X-AEW-Refusal: credential_malformed" in answer, answer
+    assert seam.calls == [] and service.counts() == {"credential_malformed": 1}
+    [entry] = entries
+    assert (entry["outcome"], entry["reason"], entry["upstream_headers_written"]) == (
+        "refused", "credential_malformed", False)
+    blob = answer.decode("latin-1") + json.dumps(entry)
+    assert key.strip() not in blob and "synthetic-account" not in blob
+    assert ("ChatGPT-Account-Id" if grant else "Authorization") in answer.decode("latin-1")
+
+
 def test_hop_by_hop_headers_are_dropped_and_both_sides_are_told_connection_close():
     request = (b"GET /v1/models HTTP/1.1\r\nConnection: keep-alive, X-Private\r\nKeep-Alive: timeout=5\r\nTE: trailers"
                b"\r\nProxy-Authorization: Basic eDp5\r\nX-Private: dropped\r\nAccept: */*\r\n\r\n")
@@ -626,6 +657,30 @@ def test_a_chunked_request_body_reaches_the_upstream_whole_and_nothing_after_it(
         upstream.close()
         read_all(client)
     assert ("transfer-encoding", "chunked") in headers(head) and rest == body
+
+
+@pytest.mark.parametrize(("named", "framing", "body", "expected"), [
+    ("content-length", "Content-Length: 12", b"hello, world", ("content-length", "12")),
+    ("Content-Length, keep-alive", "Content-Length: 12", b"hello, world", ("content-length", "12")),
+    ("transfer-encoding", "Transfer-Encoding: chunked", b"5\r\nhello\r\n0\r\n\r\n", ("transfer-encoding", "chunked")),
+])
+def test_a_connection_header_never_strips_the_framing_of_a_forwarded_body(named, framing, body, expected):
+    """A ``Connection`` header that names the request's framing field drops the field it names, but the body still
+    goes upstream, so the relay frames it itself: the upstream's head always says where the body ends, and the body
+    is exactly what that framing covers."""
+    seam = Seam()
+    with relayed(seam, operations=("POST /embeddings",)) as (_, client, _):
+        client.sendall(f"POST /v1/embeddings HTTP/1.1\r\nConnection: {named}\r\n{framing}\r\n\r\n".encode() + body)
+        upstream = seam.upstream()
+        head, rest = read_head(upstream)
+        while len(rest) < len(body):
+            rest += upstream.recv(4096)
+        upstream.sendall(OK)
+        upstream.close()
+        read_all(client)
+    sent = headers(head)
+    assert expected in sent and rest == body, head
+    assert [n for n, _ in sent if n in ("content-length", "transfer-encoding")] == [expected[0]], head
 
 
 def test_expect_100_continue_is_answered_by_the_relay_and_not_forwarded():
@@ -1670,6 +1725,61 @@ def test_an_unexpected_error_after_the_request_went_upstream_is_outcome_unknown(
     assert service.counts()["relay_error"] == 1
 
 
+@pytest.mark.parametrize(("sent", "expected"), [
+    (b"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer TOKEN\r\nContent-Length: 15\r\n\r\n"
+     b'{"input": "hi"}', 15),
+    (b"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer TOKEN\r\nTransfer-Encoding: chunked\r\n\r\n"
+     b'7\r\n{"input\r\n8\r\n": "hi"}\r\n0\r\n\r\n', 15),
+    (STREAMED_CALL + b"Content-Length: 5\r\n\r\nhello", 5),
+    (STREAMED_CALL + b"Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n", 11),
+    (b"GET /v1/models HTTP/1.1\r\n\r\n", 0),
+], ids=["model-length", "model-chunked", "streamed-length", "streamed-chunked", "no-body"])
+def test_each_forwarded_requests_record_names_the_bytes_of_body_it_sent_and_never_its_content(sent, expected):
+    """The record says how many bytes of body data each forwarded request sent upstream (a chunked body's data alone,
+    without its framing), so the size of a request a provider refused can be read from the record; a request refused
+    before its body went records none."""
+    seam, entries = Seam(), []
+    with relayed(seam, record=entries.append, operations=STREAMED) as (_, client, token):
+        client.sendall(sent.replace(b"TOKEN", token.encode()))
+        upstream = seam.upstream()
+        head, rest = read_head(upstream)
+        deadline = time.monotonic() + TIMEOUT
+
+        def whole() -> bool:  # a chunked body is whole at its last chunk, not once its data's length has come
+            return rest.endswith(b"0\r\n\r\n") if b"chunked" in head.lower() else len(rest) >= expected
+
+        while not whole() and time.monotonic() < deadline:
+            rest += upstream.recv(4096)
+        upstream.sendall(OK)
+        upstream.close()
+        read_all(client)
+    [entry] = entries
+    assert entry["request_bytes"] == expected and entry["outcome"] == "forwarded", entry
+    refused: list[dict[str, Any]] = []
+    with relayed(Seam(), record=refused.append) as (_, client, _):
+        client.sendall(b"DELETE /v1/models HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello")
+        read_all(client)
+    assert refused[0]["request_bytes"] is None and refused[0]["outcome"] == "refused"
+
+
+def test_an_unexpected_relay_error_is_recorded_by_its_class_and_never_its_message():
+    """A request the relay fails for a reason it did not expect is answered its fixed 502, and the record names the
+    error's class, never its message, which may hold what the request held."""
+    seam, records = Seam(), []
+
+    def boom(*_: Any) -> None:
+        raise LookupError(f"synthetic fault holding {SECRET}")
+
+    with relayed(seam, record=records.append, operations=STREAMED) as (service, client, _):
+        service._connect_upstream = boom  # type: ignore[method-assign]
+        client.sendall(STREAMED_CALL + b"Content-Length: 0\r\n\r\n")
+        answer = read_all(client)
+    assert answer.startswith(b"HTTP/1.1 502 ") and b"X-AEW-Refusal: relay_error" in answer
+    [row] = records
+    assert row["error_class"] == "LookupError" and row["reason"] == "relay_error"
+    assert SECRET not in json.dumps(row) and "synthetic fault" not in json.dumps(row)
+
+
 # ------------------------------------------------------------------------------------- a model call's body (E361)
 
 # What each model-call route's body carries, in the provider packages' request shapes, with a tool call's own
@@ -2244,6 +2354,101 @@ def test_a_failed_answer_cleaned_as_it_comes_goes_to_an_http_1_0_client_ended_by
     assert body == CLEANED and SECRET.encode() not in answer
 
 
+@pytest.mark.parametrize("coding", ["br", "zstd", "gzip"])
+def test_a_failed_answer_the_relay_cannot_read_never_reaches_the_sandbox_and_its_status_does(coding):
+    """A failed answer in a coding the relay cannot read (one it never asked for, or a body its coding does not
+    describe) could hold the credential where the relay cannot find it: its body is replaced by the relay's own fixed
+    message, under the upstream's status, and none of the upstream's body reaches the client."""
+    body = FAILED + b" some more of the provider's text"  # labelled gzip, but not gzip: unreadable as it says
+    head = (b"HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Encoding: " + coding.encode()
+            + b"\r\nContent-Length: %d\r\n\r\n" % len(body))
+    answer, entries, _ = answered([head + body])
+    status, fields, got = parsed(answer)
+    assert status == 401 and fields["X-AEW-Refusal"] == "upstream_answer_unreadable", answer
+    assert "Content-Encoding" not in fields and fields["Connection"] == "close"
+    assert SECRET.encode() not in answer and b"provider's text" not in answer and b"AEW:" in got
+    [entry] = entries
+    assert (entry["outcome"], entry["status"]) == ("forwarded", 401) and SECRET not in json.dumps(entry)
+
+
+@pytest.mark.parametrize(("split", "ended"), [(False, "complete"), (True, "withheld")],
+                         ids=["whole-in-the-hold", "still-coming"])
+def test_a_withheld_answer_is_never_recorded_as_ended_whole_unless_it_was(split, ended, monkeypatch):
+    """A failed answer the relay cannot read is withheld. Its entry says ``complete`` only when the relay read its body
+    to the end within the hold; a body still coming when the relay withheld it ends ``withheld``."""
+    monkeypatch.setattr(relay, "EXCERPT_DRAIN_S", 0.2)
+    head = (b"HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Encoding: br"
+            b"\r\nContent-Length: %d\r\n\r\n" % len(FAILED))
+    half = len(FAILED) // 2
+    seam, entries = Seam(), []
+    with relayed(seam, record=entries.append) as (_, client, token):
+        client.sendall(f"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer {token}\r\n"
+                       "Content-Length: 0\r\n\r\n".encode())
+        upstream = seam.upstream()
+        read_head(upstream)
+        upstream.sendall(head + (FAILED[:half] if split else FAILED))
+        if split:  # the rest comes after the hold, once the relay has withheld the answer and closed its side
+            time.sleep(0.5)
+            with contextlib.suppress(OSError):
+                upstream.sendall(FAILED[half:])
+        upstream.close()
+        answer = read_all(client)
+    assert parsed(answer)[1]["X-AEW-Refusal"] == "upstream_answer_unreadable" and SECRET.encode() not in answer
+    [entry] = entries
+    assert (entry["outcome"], entry["status"], entry["ended"]) == ("forwarded", 401, ended), entry
+    assert ended in relay.STREAM_ENDS
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["whole", "streamed"])
+def test_a_failed_answer_that_inflates_past_the_relays_bound_is_never_inflated_whole(split, monkeypatch):
+    """A gzip failed answer that inflates far past :data:`relay.MAX_INFLATED` is inflated only to that bound, whether
+    it comes whole or streams past the hold: whole, the client gets the relay's own body under the upstream's status;
+    streamed, its body is cut at the bound and reads as cut."""
+    monkeypatch.setattr(relay, "MAX_INFLATED", 64 * 1024, raising=False)
+    monkeypatch.setattr(relay, "EXCERPT_DRAIN_S", 0.2)
+    inflated = []
+    real = relay.zlib.decompressobj
+
+    class Counting:
+        def __init__(self, *args: Any) -> None:
+            self.inner = real(*args)
+
+        def decompress(self, data: bytes, *args: Any) -> bytes:
+            out = self.inner.decompress(data, *args)
+            inflated.append(len(out))
+            return out
+
+        def flush(self, *args: Any) -> bytes:
+            out = self.inner.flush(*args)
+            inflated.append(len(out))
+            return out
+
+    monkeypatch.setattr(relay.zlib, "decompressobj", Counting)
+    import random
+
+    # Streamed, it starts with bytes that inflate about as long as they are, so its first part stays under the bound;
+    # whole, it is all one run, a few KiB within the hold
+    start = random.Random(0).randbytes(16 * 1024) if split else b""
+    body = _gzip(start + SECRET.encode() + b"x" * (8 * 1024 * 1024))
+    assert split or len(body) < relay.EXCERPT_RAW_BYTES
+    head = b"HTTP/1.1 500 Internal Server Error\r\nContent-Encoding: gzip\r\n"
+    if split:  # the first part, under the bound, goes on cleaned; the rest comes after the hold
+        cut = 8 * 1024
+        parts = [head + b"Transfer-Encoding: chunked\r\n\r\n" + _chunked(body[:cut])[:-5], _chunked(body[cut:])]
+    else:
+        parts = [head + b"Content-Length: %d\r\n\r\n" % len(body) + body]
+    answer, entries, _ = answered(parts, pause=0.5 if split else 0.0)
+    assert sum(inflated) <= 2 * 64 * 1024 + relay.EXCERPT_RAW_BYTES, sum(inflated)  # the excerpt inflates its own
+    assert len(answer) < 2 * 64 * 1024 and SECRET.encode() not in answer
+    if split:
+        with pytest.raises(http.client.IncompleteRead):
+            parsed(answer)
+    else:
+        status, fields, _ = parsed(answer)
+        assert status == 500 and fields["X-AEW-Refusal"] == "upstream_answer_unreadable"
+    assert entries[0]["status"] == 500
+
+
 @pytest.mark.parametrize("framing", ["length", "chunked", "gzip", "close"])
 @pytest.mark.parametrize("status", [b"400 Bad Request", b"429 Too Many Requests", b"500 Internal Server Error",
                                     b"529 Overloaded"])
@@ -2393,6 +2598,75 @@ def test_the_scrub_takes_a_value_out_wherever_the_bytes_are_split(value):
         scrubbed = relay._Scrub([value])
         assert scrubbed.feed(data[:cut]) + scrubbed.feed(data[cut:]) + scrubbed.end() == expected, cut
     assert relay.scrub(data, [value]) == expected
+
+
+# A credential with characters each echo spelling changes: quotes, a backslash, a percent sign, braces, a non-ASCII
+# letter, a line separator, and characters a URL or HTML-safe JSON encoder escapes
+ODD = "sk-synthetic$\"'\\%{}\u00e9\u2028;--<x>&=+/0123456789"
+
+
+def _echo_spellings(value: str) -> dict[str, bytes]:
+    """``value`` as an upstream might echo it: in a JSON string (ASCII-escaped or not, ``/`` escaped or not,
+    ``\\uXXXX`` in either case, HTML-safe as Go writes it), percent-encoded (as a path or a form, hex in either case),
+    and in base64."""
+    import base64
+    import re
+    import urllib.parse
+
+    def upper(text: str) -> str:
+        return re.sub(r"\\u([0-9a-f]{4})", lambda m: "\\u" + m[1].upper(), text)
+
+    def lower(text: str) -> str:
+        return re.sub(r"%[0-9A-F]{2}", lambda m: m[0].lower(), text)
+
+    ascii_json, utf8_json = json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]
+    html_json = utf8_json
+    for char in "<>&\u2028":
+        html_json = html_json.replace(char, f"\\u{ord(char):04x}")
+    spellings = {"raw": value, "json-ascii": ascii_json, "json-utf8": utf8_json, "json-ascii-upper": upper(ascii_json),
+                 "json-slash": ascii_json.replace("/", "\\/"), "json-utf8-slash": utf8_json.replace("/", "\\/"),
+                 "json-html": html_json, "path": urllib.parse.quote(value),
+                 "path-all": urllib.parse.quote(value, safe=""), "path-lower": lower(urllib.parse.quote(value)),
+                 "form": urllib.parse.quote_plus(value), "form-lower": lower(urllib.parse.quote_plus(value)),
+                 "base64": base64.b64encode(value.encode()).decode().rstrip("="),
+                 "base64url": base64.urlsafe_b64encode(value.encode()).decode().rstrip("=")}
+    return {name: text.encode() for name, text in spellings.items()}
+
+
+@pytest.mark.parametrize("spelling", list(_echo_spellings(ODD)))
+def test_a_credential_an_upstream_echoes_in_an_encoded_spelling_never_reaches_the_record_or_the_sandbox(spelling):
+    """A failed answer that echoes a held value JSON-escaped, percent-encoded or in base64 leaves it, in none of those
+    spellings, in the record's excerpt (:class:`relay._Excerpt`) or in the body the client gets
+    (:class:`relay._Clean`), plain or gzip. The value holds characters no header can carry (a grant's value is held as
+    a key is), so the scrub is driven directly."""
+    forms = _echo_spellings(ODD)
+    message = b'{"error": "rejected: ' + forms[spelling] + b' end"}'
+    for coding, body in (("identity", message), ("gzip", _gzip(message))):
+        head = f"HTTP/1.1 401 Unauthorized\r\nContent-Encoding: {coding}\r\n\r\n".encode()
+        excerpt = relay._Excerpt(head)
+        excerpt.feed(body)
+        text = excerpt.text([ODD])
+        clean = relay._Clean(coding, [ODD], chunked=False)
+        sent = clean.take(body) + clean.end()
+        assert "rejected:" in text and " end" in text and b"rejected:" in sent and b" end" in sent, (text, sent)
+        leaked = [name for name, form in forms.items() if form in text.encode() or form in sent]
+        assert not leaked, (coding, leaked, text, sent)
+
+
+@pytest.mark.serial
+def test_scrubbing_a_large_failed_body_takes_time_in_proportion_to_its_size_never_its_square():
+    """A small deflate body can inflate to up to :data:`relay.MAX_INFLATED` in one piece, every few bytes an echo of a
+    held value. The scrub finds each echo in one pass over the bytes, whatever the number of spellings it looks
+    for, so cleaning about 800 KB of echoes stays well inside a generous bound."""
+    held = "AbCd/EfGh+IjKlMnOp/QrStUvWxYz0123456789=="
+    echoes = 16000
+    body = zlib.compress((b'{"e":"' + held.encode() + b'"}') * echoes)
+    clean = relay._Clean("deflate", [held, ODD], chunked=False)
+    started = time.monotonic()
+    sent = clean.take(body) + clean.end()
+    took = time.monotonic() - started
+    assert sent.count(relay.REDACTED) == echoes and held.encode() not in sent
+    assert took < 2.0, took
 
 
 # Each provider's normal request, as its SDK sends its key (OpenCode's integrations): OpenAI-shaped and OpenCode's own

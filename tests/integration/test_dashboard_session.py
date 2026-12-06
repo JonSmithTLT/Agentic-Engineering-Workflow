@@ -178,6 +178,31 @@ def test_the_endpoint_files_locate_the_server_and_never_hold_a_secret(dash: Dash
     assert sessions[0]["authorized_by"] == S.OPERATOR_TTY
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="POSIX file modes and symbolic links")
+@pytest.mark.parametrize("planted", ["a link to another file", "a file readable by others"])
+def test_the_control_key_is_never_written_through_a_planted_path_or_left_readable(project: Project, tmp_path,
+                                                                                  planted):
+    engine = Engine.discover(project.root)
+    key_path = engine.aew_root / service.KEY_REL
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    other = tmp_path / "other.txt"
+    other.write_text("the operator's file\n", encoding="utf-8")
+    os.chmod(other, 0o644)
+    if planted.startswith("a link"):
+        os.symlink(other, key_path)
+    else:
+        key_path.write_text("old\n", encoding="utf-8")
+        os.chmod(key_path, 0o644)
+    svc = service.Service(engine, port=0, hours=2, console=Console(), clock=Clock())
+    svc.start()
+    try:
+        assert not key_path.is_symlink() and key_path.read_text(encoding="utf-8").strip() == svc.control.key_hex
+        assert key_path.stat().st_mode & 0o777 == 0o600
+        assert other.read_text(encoding="utf-8") == "the operator's file\n" and other.stat().st_mode & 0o777 == 0o644
+    finally:
+        svc.stop()
+
+
 # ---------------------------------------------------------------------------------------------- refusals (401)
 
 

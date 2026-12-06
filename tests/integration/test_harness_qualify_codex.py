@@ -108,6 +108,7 @@ def test_the_fixtures_a_codex_run_writes_are_its_pin_on_the_next_run(full_run, t
     ({"plan_wrong_bearer": True}, "login.plan_synthetic", "a bearer other than the sentinel was sent"),
     ({"plan_side_call": True}, "login.plan_synthetic", "side calls to chatgpt_base_url: GET /backend-api/wham/usage"),
     ({"plan_no_tunnel": True}, "login.plan_destination", "no destination was seen"),
+    ({"plan_side_wrong_bearer": True}, "login.plan_synthetic", "a side call sent a bearer other than the sentinel"),
 ])
 def test_each_unsafe_codex_reading_fails_its_check(tmp_path, behaviour, check, says):
     record, *_ = qualify(tmp_path, [check], **behaviour)
@@ -126,6 +127,7 @@ def test_a_known_side_call_passes_and_stays_in_the_fact(tmp_path):
     record, *_ = qualify(tmp_path, ["login.plan_synthetic"], plan_settings_read=True)
     assert status(record) == {"login.plan_synthetic": core.PASS}
     assert record.facts["login.plan_synthetic"]["side_paths"] == ["GET /backend-api/wham/settings/user"]
+    assert record.facts["login.plan_synthetic"]["side_bearer_is_sentinel"] is True
 
 
 def test_the_plan_login_checks_never_run_on_a_network_that_is_not_blocked(tmp_path):

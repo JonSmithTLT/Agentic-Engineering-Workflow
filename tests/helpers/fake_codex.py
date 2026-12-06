@@ -217,10 +217,12 @@ class Server:
         if provider.get("requires_openai_auth"):
             tokens = json.loads((self.home / "auth.json").read_text(encoding="utf-8"))["tokens"]
             bearer = "not-the-sentinel" if self.behaviour.get("plan_wrong_bearer") else tokens["access_token"]
+            if self.behaviour.get("plan_side_wrong_bearer"):
+                self.side_call("wham/settings/user", "not-the-sentinel")
             if self.behaviour.get("plan_side_call"):
                 self.side_call("wham/usage")
             if self.behaviour.get("plan_settings_read"):
-                self.side_call("wham/settings/user")
+                self.side_call("wham/settings/user", bearer)
         else:
             bearer = os.environ.get(provider["env_key"], "")
         conn = http.client.HTTPConnection(url.hostname or "127.0.0.1", url.port or 80, timeout=120)
@@ -255,11 +257,13 @@ class Server:
         conn.getresponse().read()
         conn.close()
 
-    def side_call(self, path: str) -> None:
-        """A call to ``chatgpt_base_url`` (an account read), as a side feature left on makes."""
+    def side_call(self, path: str, bearer: str | None = None) -> None:
+        """A call to ``chatgpt_base_url`` (an account read), as a side feature left on makes; with ``bearer``, as
+        0.174.0's user-settings read sends the login's token."""
         url = urllib.parse.urlsplit(str(self.config.get("chatgpt_base_url") or ""))
         conn = http.client.HTTPConnection(url.hostname or "127.0.0.1", url.port or 80, timeout=30)
-        conn.request("GET", url.path.rstrip("/") + "/" + path)
+        conn.request("GET", url.path.rstrip("/") + "/" + path,
+                     headers={"Authorization": f"Bearer {bearer}"} if bearer is not None else {})
         conn.getresponse().read()
         conn.close()
 
@@ -392,7 +396,8 @@ def write_launcher(directory: Path, **behaviour: Any) -> Path:
     """A ``codex`` entry point (the pack runs a ``.py`` binary with the current Python), with ``behaviour`` switches:
     ``ignore_lockdown``, ``inject_as_user``, ``never_compact``, ``rui_switch_works``, ``web_search_builtin``,
     ``summary_in_base`` (the default base prompt mentions a summary, as a real one may), ``plan_wrong_bearer``,
-    ``plan_side_call``, ``plan_settings_read`` (the user-settings read 0.174.0 makes), ``plan_no_tunnel``."""
+    ``plan_side_call``, ``plan_settings_read`` (the user-settings read 0.174.0 makes), ``plan_side_wrong_bearer``,
+    ``plan_no_tunnel``."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "fake-codex.py"
     path.write_text(LAUNCHER.format(helpers=str(HERE), behaviour=behaviour), encoding="utf-8")

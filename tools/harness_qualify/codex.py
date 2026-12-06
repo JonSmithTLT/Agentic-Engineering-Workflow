@@ -743,13 +743,12 @@ def check_resume(ctx: Context) -> Outcome:
 PLAN_SENTINEL = "aew-qualify-plan-sentinel-not-a-token"
 PLAN_TYPE = "plus"  # a known non-managed plan, so no managed-policy bundle is fetched
 REFRESH_VAR = "CODEX_REFRESH_TOKEN_URL_OVERRIDE"
-# Calls to ``chatgpt_base_url`` that no switch turns off, each with what it is. The check allows only these (the fact
-# still lists every call, so a new or a gone one shows in the diff); AEW's sandbox points ``chatgpt_base_url`` at a
-# host that resolves nowhere, so such a call fails there and never reaches a real host.
+# Calls to ``chatgpt_base_url`` that no switch turns off, by path, each naming the call (its verdict, in
+# verdicts/codex.yaml, says why it is held). The check allows only these; the fact still lists every call, so a new or
+# a gone one shows in the diff. The Codex adapter must point ``chatgpt_base_url`` at a host that resolves nowhere, so
+# that such a call fails inside its sandbox.
 KNOWN_SIDE_PATHS = {
-    "GET /backend-api/wham/settings/user": "Codex's user-settings read (the backend client's get_user_settings: its "
-                                           "commit-attribution policy); 0.174.0 makes it with plugins, apps and "
-                                           "analytics off, and has no switch for it",
+    "GET /backend-api/wham/settings/user": "the backend client's get_user_settings",
 }
 
 

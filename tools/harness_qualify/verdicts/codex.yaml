@@ -52,5 +52,5 @@ versions:
         row: null
       - feature: 'User-settings read (`GET <chatgpt_base_url>/wham/settings/user`)'
         verdict: 'hold'
-        reason: 'With a ChatGPT login 0.174.0 reads the user''s Codex settings (its commit-attribution policy) at startup, with plugins, apps and analytics off; no switch for it is known. AEW points `chatgpt_base_url` at a host that resolves nowhere, so the call fails inside the sandbox and the relay never forwards it. The pack allows only this call by its path, so a new side call fails the check.'
+        reason: 'With a ChatGPT login 0.174.0 reads the user''s Codex settings (its commit-attribution policy) at startup, with plugins, apps and analytics off; no switch for it is known. The Codex adapter must point `chatgpt_base_url` at a host that resolves nowhere, so the call fails inside its sandbox and the relay never forwards it; until then the call is held. The pack allows only this call by its path, so a new side call fails the check.'
         row: 'F24'

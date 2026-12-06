@@ -49,6 +49,7 @@ MAX_SESSIONS = 256             # tracked sessions per source; a 257th makes the 
 MAX_ID = 64                    # a session id, message id or source id the meter keeps; longer ones are not kept
 MAX_CURSOR = 512               # an opaque cursor the meter keeps; a longer one is not kept (`truncated`)
 MAX_VERSION = 32
+MAX_HARNESS = U.MAX_SOURCE - len("harness:")  # the sample's harness.name: its R1 source is "harness:<name>"
 MAX_EPOCH = 64
 MAX_COUNT = U.MAX_COUNT
 
@@ -321,6 +322,9 @@ class Meter:
                  clock: Callable[[], float] = time.monotonic, main_session: str | None = None,
                  pinned_model: ModelKey | None = None, progress: P.Tracker | None = None,
                  progress_path: Path | None = None) -> None:
+        if U.identifier(reader.harness, MAX_HARNESS) is None:
+            raise ValueError(f"a sample names its harness in at most {MAX_HARNESS} bytes with no whitespace, not "
+                             f"{reader.harness!r}")
         kind, sid = source.get("kind"), source.get("id")
         if kind not in SOURCE_KINDS or U.identifier(sid, MAX_ID) is None:
             raise ValueError(f"a live usage source is {{kind: run|session, id}} with an id of at most {MAX_ID} "
@@ -672,8 +676,10 @@ class PushReader:
     The adapter tells it, from its own event thread: ``connect(version)`` once the harness is up, ``totals(session,
     Totals)`` whenever a session's totals are reported, ``call(session, Call)`` for each model call or compaction once
     it has ended (never one still in progress), and ``active(sessions)`` for the sessions in flight. Each poll counts
-    the calls pushed since the state's own cursor, so a read the meter drops counts nothing, and the next read counts
-    those calls again from the committed state. A call the meter has committed is forgotten.
+    the calls pushed since the state's own cursor, in the order they were pushed (so the digest's last words and
+    command are the latest), so a read the meter drops counts nothing, and the next read counts those calls again from
+    the committed state. A call the meter has committed is forgotten, and so is everything pushed for a session the
+    meter refused to track (past :data:`MAX_SESSIONS`, or an id it cannot keep): the source is ``truncated`` already.
 
     The cursor names this reader's epoch: a meter restarted with its persisted state and a new reader counts the new
     reader's calls from its first, and the calls the old reader had not committed are lost to the counted sums (the
@@ -685,8 +691,11 @@ class PushReader:
         self._epoch = secrets.token_hex(6)
         self._version: str | None = None
         self._connected = False
+        self._seq = 0  # the order calls were pushed in, across sessions
         self._totals: dict[str, Totals] = {}
-        self._calls: dict[tuple[str, str], tuple[int, list[Call]]] = {}  # (session, kind): (first index kept, calls)
+        # (session, kind): (index of the first call kept, [(push order, call), ...])
+        self._calls: dict[tuple[str, str], tuple[int, list[tuple[int, Call]]]] = {}
+        self._refused: set[str] = set()  # sessions the meter will never track: nothing pushed for them is kept
         self._active: set[str] = set()
 
     def connect(self, version: str | None) -> None:
@@ -695,14 +704,18 @@ class PushReader:
 
     def totals(self, session: str, totals: Totals) -> None:
         with self._lock:
-            self._totals[session] = totals
+            if session not in self._refused:
+                self._totals[session] = totals
 
     def call(self, session: str, call: Call) -> None:
         if call.kind not in TYPES:
             raise ValueError(f"a call is one of {TYPES}, not {call.kind!r}")
         with self._lock:
-            first, calls = self._calls.setdefault((session, call.kind), (0, []))
-            calls.append(call)
+            if session in self._refused:
+                return
+            _first, calls = self._calls.setdefault((session, call.kind), (0, []))
+            self._seq += 1
+            calls.append((self._seq, call))
 
     def active(self, sessions: Iterable[str]) -> None:
         with self._lock:
@@ -729,9 +742,12 @@ class PushReader:
             calls = {key: (first, list(log)) for key, (first, log) in self._calls.items()}
         if meter.server_version is None and version is not None:
             meter.server_version = U.identifier(version, MAX_VERSION) or "unknown"
+        refused: set[str] = set()
+        pending: list[tuple[int, dict[str, Any], dict[str, Any], Call]] = []
         for sid in sorted(set(totals) | {sid for sid, _ in calls}):
             s, _new = tracked(state, sid)
             if s is None:
+                refused.add(sid)  # the meter's sessions only grow: a session refused once is refused for good
                 continue
             if sid in totals:
                 observe_totals(state, s, totals[sid])
@@ -739,10 +755,18 @@ class PushReader:
                 first, log = calls.get((sid, kind), (0, []))
                 st = s["types"][kind]
                 start = max(self._start(st["cursor"]), first)
-                for call in log[start - first:]:
-                    if not copied(s, call):
-                        count_call(state, st, call, meter.progress)
+                pending += [(seq, s, st, call) for seq, call in log[start - first:]]
                 st["cursor"] = f"{self._epoch}:{first + len(log)}"
+        for _seq, s, st, call in sorted(pending, key=lambda item: item[0]):
+            if not copied(s, call):
+                count_call(state, st, call, meter.progress)
+        if refused:
+            with self._lock:
+                self._refused |= refused
+                for sid in refused:
+                    self._totals.pop(sid, None)
+                    for kind in TYPES:
+                        self._calls.pop((sid, kind), None)
         return active
 
     def committed(self, state: Mapping[str, Any]) -> None:

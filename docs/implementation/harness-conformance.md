@@ -184,7 +184,7 @@ One sample shape, `aew/usage-live/v1` (`schemas/usage-live.schema.json`), and on
 **The interface beyond the plan's signatures, and what it obliges (F19 and slice L2):**
 
 - `Meter(reader, ..., pinned_model=, main_session=)` and `OpenCodeMeter(..., pinned_model=, request_timeout_s=)`. `pinned_model` is the model preflight proved every model the server can call is pinned to (`Meter` takes it as `(provider, model, effort)`, `OpenCodeMeter` as OpenCode's `Model.Ref`). **Without it (the default), any part of a session's totals on no message, such as a title call (P1(b)), is a partition with no model, so the source never prices: F19 passes preflight's pin to every `OpenCodeMeter`, and L2's adapter passes the run's pinned model.** `main_session` names the session whose usage is not `foreign_tokens` (`OpenCodeMeter` sets it to the root session; L2 sets it to the run's session once it exists).
-- `client` may be `None` and bound later (`meter.client = ...`), so L2 creates the meter and writes its `unsent` sample before the server starts.
+- The meter reads through its reader, which may not be `ready()` yet: OpenCode's `PollReader()` starts with no client and the adapter binds it later (`meter_reader.client = ...`), so L2 creates the meter and writes its `unsent` sample before the server starts.
 - `poll()` returns the new sample, or the last published one when a request or write fails, or `None` before any sample is published: a failure never makes a sample up or spends a `seq`. `final()` raises `OSError` when its write fails and can then be called again; `set_prompt_state()` raises on a failed write and leaves the prompt state as it was.
 
 ### 5.2 A supervised run's live usage (register F25, for M4-H; slice L2)

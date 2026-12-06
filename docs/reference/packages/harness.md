@@ -1492,8 +1492,8 @@ into a new session whose totals start at zero, so a fork's copies (created befor
 ```
 
 - `def model_key`: A message's ``Model.Ref`` as ``(provider, model, effort)``; OpenCode's ``default`` variant is no effort (as the adapter's ``_effective`` reads it). A missing or over-long id is no model: its tokens are left to the totals.
-- `def OpenCodeMeter`: The meter of an evaluator-owned OpenCode server (R, R+, the A arm's headless Lead): its source is the root session, and its token semantics are the OpenCode adapter's pinned table (m6). The evaluator owns ``client`` and places ``state_path`` in the arm host's run root. ``pinned_model`` is a ``Model.Ref``.
-- `class PollReader`: The meter's reader of one OpenCode server. ``client`` may be bound later: a run's meter exists before its server does ({id}), and it is the meter's own client, never the adapter's.
+- `def OpenCodeMeter`: The meter of an evaluator-owned OpenCode server (R, R+, the A arm's headless Lead): its source is the root session, and its token semantics are the OpenCode adapter's pinned table. The evaluator owns ``client`` and places ``state_path`` in the arm host's run root. ``pinned_model`` is a ``Model.Ref``.
+- `class PollReader`: The meter's reader of one OpenCode server. ``client`` may be bound later: a run's meter exists before its server does, and it is the meter's own client, never the adapter's.
 - `def totals`: A ``Session.Info``'s totals. A fork starts with zero totals and copies of its source's finished messages, which keep their creation time: only messages created at or after the fork's own creation are its usage ({id}(d); OpenCode's own stats query excludes the copies the same way).
 
 ## `aew.harness.opencode.model_pricing`
@@ -1511,7 +1511,7 @@ OpenCode catalog pricing and paid-model admission.
 ```text
 OpenCode's assistant messages as the progress digest's neutral records (:class:`aew.harness.progress.Observation`).
 
-**What OpenCode carries** (the steering PR 1 probe of OpenCode 2.0.18; the tool parts are pinned in
+**What OpenCode carries** (as probed on OpenCode 2.0.18; the tool parts are pinned in
 ``tests/fixtures/opencode/openapi-2.0.18.min.json``):
 
 - ``write`` and ``edit`` tool parts name their file in ``state.input.path``, and ``edit`` also in

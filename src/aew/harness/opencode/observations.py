@@ -1,6 +1,6 @@
 """OpenCode's assistant messages as the progress digest's neutral records (:class:`aew.harness.progress.Observation`).
 
-**What OpenCode carries** (the steering PR 1 probe of OpenCode 2.0.18; the tool parts are pinned in
+**What OpenCode carries** (as probed on OpenCode 2.0.18; the tool parts are pinned in
 ``tests/fixtures/opencode/openapi-2.0.18.min.json``):
 
 - ``write`` and ``edit`` tool parts name their file in ``state.input.path``, and ``edit`` also in

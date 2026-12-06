@@ -69,8 +69,8 @@ def test_a_push_fed_meter_writes_the_sample_a_polled_one_writes(tmp_path: Path):
     assert json.loads((tmp_path / runlog.LIVE_FILE).read_text(encoding="utf-8")) == sample
 
 
-def test_a_pushed_call_counts_once_even_when_its_read_is_dropped(tmp_path: Path):
-    """A read the meter drops (another commit came first) changes nothing: the next read counts the same calls once,
+def test_a_pushed_call_counts_once_when_a_read_is_never_committed(tmp_path: Path):
+    """A read that is never committed changes nothing: the next read counts the same calls once,
     and a call the meter committed is forgotten by the reader."""
     reader = L.PushReader("fakeharness")
     m = meter(tmp_path, reader)
@@ -163,3 +163,67 @@ def test_the_generic_meter_and_digest_import_no_harness_adapter(module: str):
 def test_a_pushed_call_of_another_kind_is_refused():
     with pytest.raises(ValueError, match="a call is one of"):
         L.PushReader("fakeharness").call("s", L.Call(kind="title", tokens=tokens(1)))
+
+
+def test_pushed_calls_reach_the_digest_in_the_order_they_were_pushed(tmp_path: Path):
+    """Calls on two sessions within one poll are recorded as they were pushed, whatever the sessions' ids: the digest's
+    last words are the latest ones."""
+    tracker = P.Tracker(run="R-1", workspace=str(tmp_path), scope_paths=None, clock=lambda: 10.0)
+    reader = L.PushReader("fakeharness")
+    m = meter(tmp_path, reader, tracker=tracker)
+    reader.connect(VERSION)
+    reader.call("s-z", call(1, 1, observation=P.Observation(text="first, in s-z")))
+    reader.call("s-a", call(1, 1, observation=P.Observation(text="second, in s-a")))
+    valid(m.poll())
+    digest = runlog.read_progress(tmp_path)
+    assert digest is not None and "second, in s-a" in json.dumps(digest["last_message"])
+
+
+def test_what_is_pushed_for_a_session_the_meter_cannot_track_is_not_kept(tmp_path: Path):
+    """A session past the meter's bound makes the source truncated, and the reader keeps nothing pushed for it."""
+    reader = L.PushReader("fakeharness")
+    m = meter(tmp_path, reader)
+    reader.connect(VERSION)
+    for n in range(L.MAX_SESSIONS):
+        reader.totals(f"s-{n:04d}", L.Totals(tokens=tokens(1)))
+    reader.call("s-zzzz", call(1, 1))  # sorts last: the 257th session
+    assert valid(m.poll())["truncated"]
+    reader.call("s-zzzz", call(1, 1))
+    reader.totals("s-zzzz", L.Totals(tokens=tokens(5)))
+    assert valid(m.poll())["steps"] == 0
+    assert ("s-zzzz", "assistant") not in reader._calls and "s-zzzz" not in reader._totals
+
+
+def test_a_read_overtaken_by_a_commit_that_trimmed_the_reader_counts_nothing_twice(tmp_path: Path):
+    """A poll whose base was copied before another poll committed (and the reader forgot what that commit counted) is
+    dropped; the next poll and the final sample count every pushed call once."""
+    reader = L.PushReader("fakeharness")
+    m = meter(tmp_path, reader)
+    reader.connect(VERSION)
+    real = reader.read
+    nested = []
+
+    def read_after_another_commit(meter_: L.Meter, state: dict[str, Any]) -> set[str]:
+        if not nested:  # the outer poll's base is copied; another poll commits and trims before it reads
+            nested.append(True)
+            assert valid(m.poll())["steps"] == 3
+            reader.call("s-main", call(1, 1, created=9000.0))
+        return real(meter_, state)
+
+    for n in range(3):
+        reader.call("s-main", call(1, 1, created=1000.0 + n))
+    reader.read = read_after_another_commit  # type: ignore[method-assign]
+    assert valid(m.poll())["steps"] == 3  # the outer poll was overtaken: it committed nothing
+    reader.read = real  # type: ignore[method-assign]
+    reader.call("s-main", call(1, 1, created=9500.0))
+    assert valid(m.poll())["steps"] == 5
+    assert valid(m.final())["steps"] == 5
+
+
+def test_a_harness_name_the_sample_cannot_carry_is_refused_and_the_bound_is_the_schema_s(tmp_path: Path):
+    schema = json.loads((ROOT / "src" / "aew" / "schemas" / "usage-live.schema.json").read_text(encoding="utf-8"))
+    assert schema["properties"]["harness"]["properties"]["name"]["maxLength"] == L.MAX_HARNESS
+    meter(tmp_path, L.PushReader("h" * L.MAX_HARNESS))
+    for name in ("h" * (L.MAX_HARNESS + 1), "two words", ""):
+        with pytest.raises(ValueError, match="names its harness"):
+            meter(tmp_path, L.PushReader(name))

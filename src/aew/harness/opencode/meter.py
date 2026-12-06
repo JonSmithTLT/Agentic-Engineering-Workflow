@@ -36,7 +36,7 @@ from aew.harness.opencode.client import OpenCodeError, OpenCodeUnavailable
 from aew.harness.opencode.observations import observation
 
 SESSION_PAGE = 50              # the pinned session.list default page
-SESSION_PAGES = 6              # at most 300 sessions listed per poll (R2 nit 1); a seventh page is `truncated`
+SESSION_PAGES = 6              # at most 300 sessions listed per poll; a seventh page is `truncated`
 MESSAGE_PAGE = 200             # the pinned session.message.list maximum
 MESSAGE_PAGES = 1              # pages per message type per session per poll: the rest is read on the next poll
 
@@ -93,7 +93,7 @@ def _call(kind: str, m: Mapping[str, Any]) -> L.Call:
 
 class PollReader:
     """The meter's reader of one OpenCode server. ``client`` may be bound later: a run's meter exists before its server
-    does (L2), and it is the meter's own client, never the adapter's."""
+    does, and it is the meter's own client, never the adapter's."""
 
     def __init__(self, client: Any = None) -> None:
         self.client = client
@@ -166,7 +166,7 @@ class _Pass:
             nxt = _obj(page.get("cursor")).get("next")
             if len(data) < SESSION_PAGE or not isinstance(nxt, str) or not nxt:
                 break
-            if page_no == SESSION_PAGES - 1:  # a full last page: the end was not reached (R2 nit 1)
+            if page_no == SESSION_PAGES - 1:  # a full last page: the end was not reached
                 state["truncated"] = True
                 break
             params = {"cursor": nxt, "limit": str(SESSION_PAGE)}
@@ -266,7 +266,7 @@ class _Pass:
     def _terminal(self, kind: str, m: Mapping[str, Any], sid: str) -> bool:
         if kind == "compaction":  # Session.Message.Compaction: running | completed | failed (P1(f))
             return m.get("status") in ("completed", "failed")
-        # R3-m1: completed, or failed, or finished while its session is idle. On 2.0.18 `finish` and `error` are only
+        # Completed, or failed, or finished while its session is idle. On 2.0.18 `finish` and `error` are only
         # ever set together with `time.completed` (P1(a)), so `time.completed` alone decides there.
         return (_time(m, "completed") is not None or isinstance(m.get("error"), Mapping)
                 or (m.get("finish") is not None and sid not in self.active))
@@ -276,7 +276,7 @@ def OpenCodeMeter(client: Any, *, root_session: str, version: str, s_pot: int, s
                   k_assumed: int = 2, pinned_model: Mapping[str, Any] | None = None,
                   request_timeout_s: float = 2.0) -> L.Meter:
     """The meter of an evaluator-owned OpenCode server (R, R+, the A arm's headless Lead): its source is the root
-    session, and its token semantics are the OpenCode adapter's pinned table (m6). The evaluator owns ``client`` and
+    session, and its token semantics are the OpenCode adapter's pinned table. The evaluator owns ``client`` and
     places ``state_path`` in the arm host's run root. ``pinned_model`` is a ``Model.Ref``."""
     from aew.harness.opencode.adapter import OpenCodeAdapter  # the adapter imports this module
 

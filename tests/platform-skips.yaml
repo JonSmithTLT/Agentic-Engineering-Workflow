@@ -148,6 +148,9 @@ skipped:
     tests/unit/test_process_identity.py::test_a_comm_neither_breaks_nor_forges_a_line_of_proc_status_on_linux: >-
       /proc/<pid>/status and its Name line are Linux's (review of #250, M1); on Windows procs.host_pid returns its
       argument and reads no file. Covered on Linux.
+    tests/unit/test_containment_probe.py::test_the_probe_reads_its_capabilities_whatever_bytes_its_comm_holds: >-
+      a comm (prctl PR_SET_NAME) and /proc/self/status are Linux's; the probe runs only inside Linux bubblewrap, and
+      Windows has no OS filesystem containment to probe. Covered on Linux.
     tests/unit/test_process_tree.py::test_a_member_whose_main_thread_ended_while_another_runs_is_still_active_and_close_ends_it: >-
       /proc shows a process whose main thread ended as a zombie while another thread runs, on Linux (review of #608,
       M1); on Windows the job object counts only active processes. Covered on Linux.

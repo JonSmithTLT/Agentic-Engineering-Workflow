@@ -516,7 +516,8 @@ register PR.
 |---|---|---|---|
 | Slice 1 (WD §C) | 4 | S-M each | each closes its row, edits the burn-down, cites a vertical run at its head |
 | Successor origin (WD A4) | 1 | M | `test_a_successor_member_needs_the_brokers_authenticated_session_never_a_body_field` |
-| Capture verification (a verification task), then the instruction record + `aew instruct` (row owed) | 1 | M | the consumed-record case refused `ORIGIN_SOURCE_MISSING` |
+| The instruction record + `aew instruct` under F-a′ (row owed) | 1 | M | the consumed-record case refused `ORIGIN_SOURCE_MISSING` |
+| The capture verification (IR-08): a parallel F8 verification task, off E391's path (row owed) | 1 | - | a local-chat record is admitted only after it passes |
 | The local-channel confirmation (F-c), the channel the 2026-12-05 decision gives `aew instruct` (row owed) | 1 | M | `aew instruct` confirmed through the local-channel check; a plain `yes` at the terminal until then |
 | E391 CREATE_PROPOSED_WORK | 1-2 | M | step 4 reaches WIS; the cases in IR-09 (once the instruction record is adopted) |
 | E390 DECIDE_WORK_PROPOSAL, after the enum bytes and with F8's cut-over | 1 | M | step 5 follows the unit's tier (no PIN below Class 3; a PIN at Class 3-4); the oracle takes step 5's protection from the class; the plan-accept shell call goes |

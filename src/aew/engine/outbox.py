@@ -480,7 +480,11 @@ def read_transitions(aew_root: Path, since: int, through: int, *, outbox: dict[s
 
 
 def operator_checkpoints(aew_root: Path, state: Mapping[str, Any], after: int) -> tuple[int, list[dict[str, Any]]]:
-    """A bounded page of operator-visible workflow milestones from the committed transition chain."""
+    """A bounded page of operator-visible workflow milestones from the committed transition chain: each plan
+    acceptance, with the summary its commit recorded (``plan_summary``: posted as recorded, never rendered again, and
+    only while its SHA-256 still matches), and each Ticket completed."""
+    from aew.engine import plan_summary  # local: the summary's owner, read only here
+
     if state.get("outbox") is None:
         return state["revision"], []
     through = min(state["revision"], after + 64)
@@ -488,14 +492,19 @@ def operator_checkpoints(aew_root: Path, state: Mapping[str, Any], after: int) -
     found = []
     for record in records:
         for event in record.get("events") or []:
+            summary = None
             if event["kind"] == "work.binding" and event.get("field") == "accepted_plan":
                 change, next_step = "Plan accepted", "Check admission and start ready work."
+                summary = plan_summary.verified(event.get("summary"))
             elif event["kind"] == "work.state" and event.get("unit") == "ticket" and event.get("to") == "DONE":
                 change, next_step = "Ticket completed", "Continue with ready work or close the parent."
             else:
                 continue
             found.append({"work_id": event["id"], "change": change, "next": next_step,
                           "revision": record["revision"]})
+            if summary is not None:
+                found[-1]["summary"] = summary
+                found[-1]["summary_sha256"] = event["summary"]["sha256"]
         if len(found) >= 16:
             return record["revision"], found
     return through, found

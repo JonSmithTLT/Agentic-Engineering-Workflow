@@ -164,10 +164,20 @@ approval_history:
 # off, in before and after alike, so E231's saving stands. Measured with the pool gate's own render: on, guide 10603 ->
 # 10597 B; off, 10383 -> 10377 B; the system, join and MCP byte counts are unchanged. The baseline, the allocations and
 # the 40000 B cap are unchanged; the 6 B is more room under the cap.
+# The Lead accepts a Ticket's plan (A-60 PLA-04): the core's rule on whose each acceptance is says so, and names the
+# hard triggers that keep the operator's confirmation, and a new rule says how the Lead takes the operator's stop in
+# chat: 391 B, messaging on and off, in before and after alike, so E231's saving stands. The system text's wake guide
+# now always carries the `operator_checkpoint` line where AEW wakes the Lead (it was shown only with requirements intake
+# on), and that line tells the Lead not to restate AEW's plan summary: system +248 B, messaging on and off. Measured
+# with the pool gate's own render against main 6c369a2b: on, system 6509 -> 6757 B and guide 10597 -> 10988 B, so
+# 29025 -> 29664 B; off, system 6339 -> 6587 B and guide 10377 -> 10768 B, so 28801 -> 29440 B; join and MCP
+# unchanged. No allocation covers the 639 B and none is changed: the baseline, the allocations, the 40000 B cap and
+# operator_reserve all stand, and the growth sits in the room under the cap, as the 270 B above did. That room is the
+# operator's, so the pull request says so for the operator to accept or to ask for a cut.
 guide_core:
   measured: '2026-12-06'
-  messaging_on: {before: 17707, after: 10597}
-  messaging_off: {before: 17529, after: 10377}
+  messaging_on: {before: 18098, after: 10988}
+  messaging_off: {before: 17920, after: 10768}
   saving_bytes: 7110
 # When approved, a raise takes the systems board's wip_allowance shape.
 # wip_allowance:

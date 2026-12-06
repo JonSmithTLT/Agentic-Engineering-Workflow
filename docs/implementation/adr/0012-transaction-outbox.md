@@ -302,6 +302,14 @@ the committed transition chain. It saves its starting cursor before the first sc
 queued checkpoints after delivery. The wake gives the operator the
 work item, change, and next step in the Lead chat. It grants no authority.
 
+## Note of 2026-12-06: every plan acceptance is a checkpoint, with AEW's summary
+
+`plan.accept` records the `accepted_plan` value of `work.binding` on every acceptance, whatever the requirements
+intake switch, and the Lead broker's wake reads the checkpoints in every project. The event also carries the revision
+accepted, its SHA-256, the decision record, and `summary {text, sha256}`: AEW's summary of the acceptance, rendered once
+in that commit from committed records (`plan_summary`, A-60 PLA-09). The wake posts the recorded text, only while its
+SHA-256 matches, so a retried post or a resumed broker shows the same bytes and nothing renders it again.
+
 ## Checks before relying on this ADR
 
 - The probes ran against `tree/` at `dcd43f1` with a venv in this directory (`.venv/`, editable install of `tree/`). Re-run `repro/log_growth_probe.py` then `repro/log_recovery_probe.py` (the second needs the token the first leaves in `repro/work/token.txt`).

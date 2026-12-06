@@ -340,6 +340,8 @@ def wake_text(wake_id: str, shape: Mapping[str, Any], by_run: Mapping[str, Colle
         lines.append(f"- steering loop: stopped, {loop.get('code')} on {loop.get('subject')}")
     for item in clean.get("checkpoints") or []:
         lines.append(f"- {item['work_id']} — {item['change']}. {item['next']}")
+        if item.get("summary"):  # AEW's own, as its commit recorded it (``plan_summary``)
+            lines.append(str(item["summary"]))
     return "\n".join(lines)
 
 

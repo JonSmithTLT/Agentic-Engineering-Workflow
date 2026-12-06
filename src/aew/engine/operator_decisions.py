@@ -1,10 +1,13 @@
-"""The operator's confirmation of a plan acceptance and of a publish (the operator's ruling of 2026-11-26; E350).
+"""The operator's confirmation of a publish, and of the plan acceptances that are still the operator's.
 
-Accepting a Ticket's plan and publishing its candidate are the operator's decisions. In the operator's words: "Its me
-basically approving a plan fits requirements and final verification of the outputs actually does what I want it to".
-So when a Lead session carries one out, through its broker's relay, its typed tools or its steering loop, the commit
-needs the operator's confirmation, given through the operator endpoint's challenge, the out-of-band path `aew lead mode
-raise` uses (A1 §1.1):
+Publishing a candidate is the operator's decision, and so is accepting a Story's or an Epic's plan. A Ticket's plan is
+the Lead's to accept (A-60 PLA-04): its acceptance is the Lead's own act, attributed to its generation and bound to the
+plan revision and its SHA-256, and AEW posts its summary into the Lead's chat (:mod:`aew.engine.plan_summary`), where
+the operator can tell the Lead to stop. A Ticket plan still needs the operator when it hits a hard trigger
+(``RequirementIntake.plan_confirmation_trigger``): a protected path, a mutating Ticket with no declared scope, or an
+assessment that does not say ``requires_g3: false``. When a Lead session carries out a decision that is the operator's,
+through its broker's relay, its typed tools or its steering loop, the commit needs the operator's confirmation, given
+through the operator endpoint's challenge, the out-of-band path `aew lead mode raise` uses (A1 §1.1):
 
 1. The operator runs `aew operator confirm plan <T>` or `aew operator confirm publish <T>` at their own terminal.
 2. The endpoint previews the decision here (:func:`preview`): the exact plan revision and its SHA-256, or the exact
@@ -34,7 +37,7 @@ both the contained and the uncontained Lead session, so this one check covers bo
 never asks again. The operator's own `aew plan accept` or `aew integrate publish`, at their own terminal with the Lead
 credential, is the decision itself and asks nothing more.
 
-**Interim** (E350): the wire track replaces the typed code with DECIDE_WORK_PROPOSAL and APPROVE_INTEGRATION as
+**Interim**: the wire track replaces the typed code with DECIDE_WORK_PROPOSAL and APPROVE_INTEGRATION as
 G3-protected O-01 actions. A consumed G3 approval would then stand in for the code at the endpoint, as it does for the
 steering raise (`g3_adapter.BINDINGS`), and the binding and consumption here stay as they are.
 """
@@ -70,6 +73,10 @@ REQUIRED, STALE = "operator_confirmation_required", "operator_confirmation_stale
 MOVED = "operator_confirmation_moved"
 NOT_ENDPOINT = "operator_confirmation_not_endpoint"  # a principal the operator endpoint did not construct
 NO_TERMINAL = "no_terminal"  # `aew operator confirm` with no terminal to type the code back at
+# Why a decision a Lead session carries is the operator's (``consume``'s ``needed``): this, for a publish and for a
+# Story's or Epic's plan; a Ticket plan's hard trigger names its own (``RequirementIntake.plan_confirmation_trigger``).
+OPERATOR_DECISION = "operator_decision"
+PARENT_PLAN = "parent_plan"
 
 
 def command(decision: str, work_id: str, revision: int | str | None = None) -> str:
@@ -164,32 +171,35 @@ def confirm(k: Kernel, principal: Any, bound: dict[str, Any]) -> dict[str, Any]:
 
 
 def consume(k: Kernel, ctx: TxnContext, decision: str, work_id: str, binds: str, *,
-            revision: int | None = None) -> str | None:
+            revision: int | None = None, needed: str | None = OPERATOR_DECISION) -> str | None:
     """In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the
     candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the
     commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the
-    operator's own (:func:`required`): it is the decision itself, so a confirmation still standing for it is dropped
-    with it, never left for a later call."""
+    operator's own (:func:`required`), or when ``needed`` is None (a Ticket plan with no hard trigger, the Lead's own
+    act): then a confirmation still standing for it is dropped with it, never used and never left for a later call.
+    ``needed`` otherwise says why the decision is the operator's, and the refusal carries it as ``needs``."""
     held = _read(k.aew_root)["standing"].get(_key(decision, work_id))
     if held is not None:
         ctx.after_commit.append(lambda: _drop(k.aew_root, decision, work_id, held["id"]))
-    if not required():
+    if not required() or needed is None:
         return None
     then = command(decision, work_id, revision)
     if held is None:
         # Says what the operator does, never what they are challenged with: the challenge is the operator's and
         # stays at their terminal (O-SECRET: a model is never asked for a code).
+        why = "" if needed == OPERATOR_DECISION else f" ({needed.replace('_', ' ')})"
         raise OperatorAuthorizationRequired(
-            f"the {_what(decision)} of {work_id} is the operator's decision, and it waits for their confirmation, "
-            f"which they give in their own channel: tell the operator it waits for them to run `{then}` at their own "
-            "terminal, and call this again once they have confirmed it. Nothing this session passes counts as their "
-            "confirmation", reason=REQUIRED, decision=decision, work_id=work_id, ask_operator=then)
+            f"the {_what(decision)} of {work_id} is the operator's decision{why}, and it waits for their confirmation,"
+            f" which they give in their own channel: tell the operator it waits for them "
+            f"to run `{then}` at their own terminal, and call this again once they have confirmed it. Nothing this "
+            "session passes counts as their confirmation", reason=REQUIRED, decision=decision, work_id=work_id,
+            ask_operator=then, needs=needed)
     if held["binds"] != binds:
         raise OperatorAuthorizationRequired(
             f"the operator confirmed the {_what(decision)} of {work_id} for {held['binds'][:12]}, not the "
             f"{binds[:12]} this would commit: ask the operator to run `{then}` again for the current one, then call "
             "this again", reason=STALE, decision=decision, work_id=work_id, confirmed=held["binds"], current=binds,
-            ask_operator=then)
+            ask_operator=then, needs=needed)
     # Its provenance goes into this commit's record, since the held one is dropped once the commit lands (review of
     # #618, m1). The ids count again if `.aew/local` is removed, so what it binds and when stand beside the id.
     ctx.events.append({"kind": outbox.CONFIRMATION_USED, "id": held["id"], "decision": decision, "work": work_id,

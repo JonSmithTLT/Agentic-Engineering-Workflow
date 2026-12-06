@@ -66,8 +66,7 @@ def test_the_lead_s_wake_guidance_is_generated_from_the_wake_guide_and_nowhere_e
     # the timeout (no `why`). The guide holds every `why`; the Lead is told of one only once it can be returned.
     whys = [*K.waited_on(messaging), *(K.PUSHED_ONLY if push else ())]
     assert list(kinds) == [*(w for w in K.WHY if w in whys), K.TIMED_OUT] and K.TIMED_OUT not in K.WAKE_GUIDE
-    kinds.pop(K.OPERATOR_CHECKPOINT, None)
-    assert f"`{K.OPERATOR_CHECKPOINT}`" not in system
+    assert (f"`{K.OPERATOR_CHECKPOINT}`" in system) is push  # checkpoints reach a Lead wherever AEW wakes it
     assert generated == [f"    - {K.wake_line(key, messaging, pushed=push)}" for key in kinds]
     start = lines.index(generated[0])
     assert lines[start:start + len(generated)] == generated  # the entries, in the table's order, together
@@ -84,8 +83,9 @@ def test_the_lead_s_wake_guidance_is_generated_from_the_wake_guide_and_nowhere_e
     assert ("otherwise end your turn" in timed_out) is push and K.WAIT_AGAIN in timed_out
 
 
-def test_checkpoint_guidance_needs_intake_and_push_wakes():
-    switches = frozenset({projection.contract.REQUIREMENTS})
+@pytest.mark.parametrize("switches", [frozenset(), frozenset({projection.contract.REQUIREMENTS})],
+                         ids=["intake-off", "intake-on"])
+def test_checkpoint_guidance_needs_push_wakes_and_not_intake(switches):
     guidance = K.wake_line(K.OPERATOR_CHECKPOINT, pushed=True)
     assert guidance not in projection.lead_system(switches)
     assert guidance in projection.lead_system(switches, push_wake=True)

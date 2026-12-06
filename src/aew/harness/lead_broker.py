@@ -372,10 +372,11 @@ class LeadBroker:
         held, never lost, and the Lead's fallback is `harness_wait`."""
         from aew.harness.wake_queue import WakeQueue, clear_serving, mark_serving, serving
         from aew.policy.execution import PUSH_WAKE_ON, push_wake, quiet_wake_s
-        from aew.surface.contract import REQUIREMENTS
 
         own = _own_engine(self.engine)
-        start = own.store.read_committed()["revision"] if REQUIREMENTS in self.surface_switches else None
+        # The checkpoints (each plan acceptance with AEW's summary, each Ticket done) are posted whatever the
+        # project's switches: from the revision this broker starts at, or the cursor an earlier one left.
+        start = own.store.read_committed()["revision"]
 
         def quiet() -> int:
             policy, _ = own.execution_policy()

@@ -815,25 +815,34 @@ class WorkCommands:
             approval.compare("plan.accept", entry["path"], binding,
                              sha256_file(self.k.aew_root / entry["path"]), work_id=work_id)
             approval.compare("plan.accept", entry["path"], binding, entry["sha256"])
-            # The operator's decision (the ruling of 2026-11-26): a Lead session's acceptance needs their confirmation
-            # of exactly this plan, given at the operator endpoint, and uses it up.
-            confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision)
+            # A Story's or Epic's plan, and a Ticket plan with a hard trigger, is the operator's decision: a Lead
+            # session's acceptance needs their confirmation of exactly this plan, given at the operator endpoint, and
+            # uses it up. Any other Ticket plan is the Lead's own act (A-60 PLA-04).
+            confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision,
+                                   needed=self.confirmation_needed(ctx.state, work_id, entry))
+            summary = self.acceptance_summary(ctx.state, work_id, entry)
+            replanned = unit["state"] == "REPLAN_REQUIRED"
             for p in unit["plans"]:
                 if p["status"] == "accepted":
                     p["status"] = "superseded"
             entry["status"] = "accepted"
             unit["plan"] = {"accepted": revision, "path": entry["path"], "sha256": entry["sha256"],
-                            "ancestor_plans": self.units.ancestor_plan_snapshot(ctx.state, work_id)}
+                            "ancestor_plans": self.units.ancestor_plan_snapshot(ctx.state, work_id),
+                            "summary_sha256": summary["sha256"]}
             # The plan's declared review and verification become required gates (UAT 2026-09-30).
             self.roles.bind_plan_assurance(unit, revision, entry.get("assurance"))
             if H.is_parent(unit) and not unit.get("baseline_commit"):
                 unit["baseline_commit"] = self.k.authoritative_commit()
+            # The decision is the actor's (``ctx.actor``: a Lead's carries its generation), bound to the revision and
+            # its SHA-256; its body is AEW's summary, and the same bytes go on the checkpoint event the wake posts.
             decision = self.k.new_decision(ctx, "plan_acceptance", f"{work_id} plan v{revision} accepted",
                                          work_unit=work_id,
-                                         evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]])
-            if RequirementIntake(self.k).offered():
-                ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan"})
-            if unit["state"] == "REPLAN_REQUIRED":
+                                         evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]],
+                                         body=f"{summary['text']}\n\nsummary sha256: {summary['sha256']}\n")
+            ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan",
+                               "revision": revision, "sha256": entry["sha256"], "decision": decision,
+                               "summary": summary})
+            if replanned:
                 # Work done under the superseded plan never continues implicitly: the old attempt's workspace
                 # stops being live and its invocations are cancelled; the next assignment starts fresh (review M2).
                 self.invocations.release_workspace(ctx, unit, f"replanned: plan v{revision} accepted")
@@ -848,6 +857,41 @@ class WorkCommands:
             self.units.before_commit(ctx)
         return {"ok": True, "work_id": work_id, "accepted": revision, "decision": decision,
                 "revision": ctx.session.committed_revision}
+
+    def confirmation_needed(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> str | None:
+        """Why accepting ``plan`` (a proposed revision of ``work_id``) from a Lead session needs the operator's
+        confirmation, or None when it is the Lead's own act: a Story's or Epic's plan is the operator's until their
+        approval of the approach replaces it (A-60 PLA-02.c), and a Ticket plan is the operator's only on a hard
+        trigger."""
+        if H.is_parent(state["work"][work_id]):
+            return OD.PARENT_PLAN
+        return RequirementIntake(self.k).plan_confirmation_trigger(state, work_id, plan)
+
+    def acceptance_summary(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> dict[str, str]:
+        """AEW's summary of accepting ``plan`` on ``work_id`` (:mod:`aew.engine.plan_summary`), from the records this
+        transaction holds: the unit, its record and the plan's, each read only if it still matches its pinned digest,
+        the plan lint of a Ticket, and the assessment that counts for this revision."""
+        from aew.engine import assurance as A
+        from aew.engine import plan_summary
+
+        unit = state["work"][work_id]
+        intake = RequirementIntake(self.k)
+        unit_meta, _ = parse_frontmatter(intake.read_pinned(unit["record"], unit["record_sha256"]).decode(),
+                                         source=unit["record"])
+        unit_meta = SC.effective_meta(unit_meta, unit)
+        plan_meta, _ = parse_frontmatter(intake.read_pinned(plan["path"], plan["sha256"]).decode(),
+                                         source=plan["path"])
+        lint = None
+        if unit["kind"] == "ticket":
+            lint = A.plan_lint(meta=unit_meta, affected=list(plan_meta.get("affected_paths") or []),
+                               guardrails=self.k.policy("guardrails"), checks=self.k.policy("checks"),
+                               mutating=bool(unit.get("mutating")))
+        records, problems = E.scan(self.k.aew_root, work_id)
+        assessment = E.counting_assessment(records, {"accepted": plan["revision"], "sha256": plan["sha256"]})
+        return plan_summary.render(work_id=work_id, unit=unit, unit_meta=unit_meta, plan=plan, plan_meta=plan_meta,
+                                   effective_class=G.effective_class(state, work_id), lint=lint,
+                                   assessment=assessment, evidence_problems=len(problems),
+                                   replanned=unit["state"] == "REPLAN_REQUIRED")
 
     def work_transition(self, *, token: str, work_id: str, to: str,
                         reason: str | None = None, prior_value: str | None = None) -> dict[str, Any]:

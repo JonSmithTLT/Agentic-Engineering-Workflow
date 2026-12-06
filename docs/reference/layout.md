@@ -697,6 +697,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.harness.weaker_register`: `_ensure_created` (Path.exists), `_entries` (Path.glob), `_entries` (Path.read_bytes), `read` (Path.exists)
 - `aew.history.store`: `History._check` (Path.read_bytes), `History.unreferenced` (Path.is_file)
 - `aew.kit`: `prepare` (Path.exists), `prepare` (Path.read_bytes)
+- `aew.kit.__main__`: `_receipt_failure` (Path.read_text)
 - `aew.kit.receipt`: `_commit` (Path.exists), `_commit` (Path.is_file), `_commit` (Path.read_text)
 - `aew.knowledge.evidence`: `read` (Path.read_text)
 - `aew.knowledge.records`: `read_record` (Path.read_text)

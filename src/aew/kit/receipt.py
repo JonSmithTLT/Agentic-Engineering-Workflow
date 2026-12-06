@@ -21,10 +21,12 @@ from aew.engine import coverage
 from aew.engine.api import Engine
 from aew.engine.harness_ops import _missing_capabilities
 from aew.errors import AEWError, UsageError
+from aew.harness import contract as run_contract
 from aew.harness import runlog
 from aew.harness.containment import netns
 from aew.harness.models import free_model_id
 from aew.harness.opencode.capabilities import TESTED_VERSIONS
+from aew.harness.usage import MODEL_CHECK
 from aew.kit import KIT_RECORD, git
 from aew.maps.slices import HEADING
 from aew.policy.execution import push_wake
@@ -38,6 +40,10 @@ SHA = re.compile(r"[0-9a-f]{40,64}")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?")
 LABELS = {"os_readonly_roots", "workdir_separation_only"}
 MODEL = re.compile(r"[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.:+-]+)+")
+# A supervisor's model check that names the models the harness reported for the run: a model step ran.
+MODEL_STEP_RAN = frozenset({"match", "mismatch", "effort_unreported"})
+RUN_FAILED = frozenset({run_contract.LAUNCH_FAILED, run_contract.CRASHED, run_contract.ENDED_WITHOUT_EVIDENCE})
+FAILED, REACHED_MODEL, DRY_RUN = "failed", "reached_model", "dry_run"
 
 
 def _missing(why: str) -> str:
@@ -249,7 +255,42 @@ def _kind(policy: dict[str, Any], lead_labels: list[dict[str, Any]], versions: l
     return "not_recorded"
 
 
+def _outcome(kind: str, runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Each worker run's recorded status and supervisor model check, as closed words only, and the receipt's verdict.
+
+    ``failed`` means no worker run shows a model step (``MODEL_STEP_RAN``), or the receipt has no real-run evidence;
+    ``failed_runs`` names every run that ended in a failure status or with ``no_model_step`` or ``mismatch``. A dry
+    run is ``dry_run``: it never calls a real model."""
+    shown = {}
+    for record in runs:
+        status = record.get("status")
+        model_check = record.get("model_check")
+        check = model_check.get("status") if isinstance(model_check, dict) else None
+        shown[record["run"]] = {
+            "status": status if isinstance(status, str) and re.fullmatch(r"[a-z_]+", status) else "not recorded",
+            "model_check": check if check in MODEL_CHECK else "not recorded",
+            "reached_model": check in MODEL_STEP_RAN,
+        }
+    failed_runs = sorted(run for run, facts in shown.items()
+                         if facts["status"] in RUN_FAILED or facts["model_check"] in ("no_model_step", "mismatch"))
+    reached = sorted(run for run, facts in shown.items() if facts["reached_model"])
+    if kind == DRY_RUN:
+        verdict, why = DRY_RUN, "a dry run calls no real model"
+    elif kind != "real":
+        verdict, why = FAILED, "no real run evidence"
+    elif not runs:
+        verdict, why = FAILED, "no worker run was recorded"
+    elif not reached:
+        verdict, why = FAILED, "no worker run reached the model"
+    else:
+        verdict, why = REACHED_MODEL, f"{len(reached)} of {len(runs)} worker runs reached the model"
+    return {"verdict": verdict, "why": why, "runs": shown, "failed_runs": failed_runs}
+
+
 def write_receipt(dest: Path, *, readable: str | None = None) -> Path:
+    """Write ``receipt/alpha-receipt.json`` under ``dest`` from the kit's AEW records. Its ``outcome`` says whether
+    any worker run reached the model (``_outcome``); the receipt is written whatever the verdict, and the caller reads
+    the verdict back from the file."""
     if readable not in (None, "yes", "no"):
         raise UsageError("readability must be yes or no")
     dest = dest.resolve()
@@ -305,8 +346,9 @@ def write_receipt(dest: Path, *, readable: str | None = None) -> Path:
     no_step = [r["run"] for r in runs if (end := _time(r.get("ended_at"))) is not None
                and not any(stamp > end for stamp in lead_times)]
     seed_digest = kit.get("seed_digest")
+    kind = _kind(policy, lead_labels, versions)
     receipt = {
-        "schema": SCHEMA, "kind": _kind(policy, lead_labels, versions),
+        "schema": SCHEMA, "kind": kind, "outcome": _outcome(kind, runs),
         "header": {"aew_version": __version__, "aew_commit": _commit(),
                    "seed_digest": seed_digest if isinstance(seed_digest, str) and SHA.fullmatch(seed_digest) else
                    _missing("no seed digest"), "platform": sys.platform,

@@ -735,6 +735,15 @@ def test_report_reads_a_lone_receipt_without_a_scripted_verdict(tmp_path):
     assert "Alpha scripted gate:" not in text
 
 
+def test_report_never_reads_a_failed_receipt_as_a_plain_recording(tmp_path):
+    outcome = {"verdict": "failed", "why": "no worker run reached the model", "failed_runs": ["R-INV-0001-1"]}
+    receipt = {"kind": "real", "outcome": outcome, "header": {"platform": "linux"}}
+    (tmp_path / "alpha-receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
+    text = R.report(tmp_path)
+    assert "Alpha receipt: RECORDED, FAILED (no worker run reached the model)" in text
+    assert '"failed_runs": ["R-INV-0001-1"]' in text
+
+
 def test_report_explains_an_unreadable_or_non_object_receipt(tmp_path):
     path = tmp_path / "alpha-receipt.json"
     for payload, explanation in (("{", "could not read a JSON receipt"), ("[]", "expected a JSON object")):

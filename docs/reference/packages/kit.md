@@ -22,7 +22,7 @@ Operator entry point for the seeded kit.
 Project an alpha receipt from AEW records without running the project's commands.
 ```
 
-- `def write_receipt`: *No docstring.*
+- `def write_receipt`: Write ``receipt/alpha-receipt.json`` under ``dest`` from the kit's AEW records. Its ``outcome`` says whether any worker run reached the model (``_outcome``); the receipt is written whatever the verdict, and the caller reads the verdict back from the file.
 
 ## Modules with no docstring
 

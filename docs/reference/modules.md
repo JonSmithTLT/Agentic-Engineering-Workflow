@@ -2252,9 +2252,11 @@ Imports from the groups:
 - `aew.engine.harness_ops`
 - `aew.errors`
 - `aew.harness.containment.netns`
+- `aew.harness.contract`
 - `aew.harness.models`
 - `aew.harness.opencode.capabilities`
 - `aew.harness.runlog`
+- `aew.harness.usage`
 - `aew.kit`
 - `aew.maps.slices`
 - `aew.policy.execution`

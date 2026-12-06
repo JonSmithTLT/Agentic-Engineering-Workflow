@@ -171,8 +171,9 @@ def test_written_receipt_has_reader_fields_and_no_host_paths(tmp_path, monkeypat
     body = path.read_text(encoding="utf-8")
     receipt = json.loads(body)
     assert receipt["schema"] == SCHEMA
-    assert set(receipt) == {"schema", "kind", "header", "systems", *FIELDS}
+    assert set(receipt) == {"schema", "kind", "outcome", "header", "systems", *FIELDS}
     assert receipt["kind"] == "dry_run"
+    assert receipt["outcome"]["verdict"] == "dry_run"
     assert receipt["readability"] == "not asked"
     assert str(tmp_path) not in body and tmp_path.as_posix() not in body
     assert Path.home().name not in body and socket.gethostname() not in body
@@ -193,9 +194,58 @@ def test_real_lead_receipt_without_worker_launches(tmp_path):
     (directory / "label.json").write_text('{"filesystem":"os_readonly_roots"}', encoding="utf-8")
     receipt = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))
     assert receipt["kind"] == "real"
+    assert receipt["outcome"]["verdict"] == "failed"
     assert receipt["header"]["workers_launched"] == "no worker launched"
     assert receipt["systems"]["SYS-09"] == "not seen"
     assert receipt["no_wake"]["live_reach"].startswith("not recorded:")
+
+
+def _worker_runs(engine, *records):
+    for number, record in enumerate(records, 1):
+        run = f"R-INV-000{number}-1"
+        directory = runlog.run_dir(engine.aew_root, run)
+        directory.mkdir(parents=True)
+        runlog.write_record(directory, {"run": run, "launch": {"harness": "opencode", "version": "2.2.6"}, **record})
+
+
+def test_a_receipt_for_runs_that_never_reached_the_model_is_never_a_success(tmp_path, monkeypatch, capsys):
+    engine = prepare(tmp_path, MODEL, LEAD_MODEL)
+    failed = {"status": "crashed", "model_check": {"status": "no_model_step"}, "result": {"error": "401 Unauthorized"}}
+    _worker_runs(engine, failed, {**failed, "status": "ended_without_evidence"})
+    receipt = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))
+    outcome = receipt["outcome"]
+    assert (outcome["verdict"], outcome["why"]) == ("failed", "no worker run reached the model")
+    assert outcome["runs"]["R-INV-0001-1"] == {"status": "crashed", "model_check": "no_model_step",
+                                               "reached_model": False}
+    assert outcome["runs"]["R-INV-0002-1"]["status"] == "ended_without_evidence"
+    assert outcome["failed_runs"] == ["R-INV-0001-1", "R-INV-0002-1"]
+    assert "Unauthorized" not in json.dumps(receipt)  # closed words only, never the harness's free text
+    monkeypatch.setattr(sys, "argv", ["kit", "receipt", str(tmp_path), "--readable", "no"])
+    assert kit_main.main() == 1
+    err = capsys.readouterr().err
+    assert err.startswith("FAILED: no worker run reached the model.")
+    assert "R-INV-0001-1: crashed, model check no_model_step" in err
+
+
+def test_a_receipt_with_no_real_run_evidence_never_exits_as_a_success(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, MODEL, LEAD_MODEL)
+    monkeypatch.setattr(sys, "argv", ["kit", "receipt", str(tmp_path), "--readable", "no"])
+    assert kit_main.main() == 1
+    assert capsys.readouterr().err == "FAILED: no real run evidence.\n"
+
+
+def test_a_receipt_names_the_failed_run_beside_one_that_reached_the_model(tmp_path, monkeypatch, capsys):
+    engine = prepare(tmp_path, MODEL, LEAD_MODEL)
+    _worker_runs(engine, {"status": "ended_with_evidence", "model_check": {"status": "match"}},
+                 {"status": "launch_failed"})
+    outcome = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))["outcome"]
+    assert (outcome["verdict"], outcome["why"]) == ("reached_model", "1 of 2 worker runs reached the model")
+    assert outcome["failed_runs"] == ["R-INV-0002-1"]
+    assert outcome["runs"]["R-INV-0002-1"] == {"status": "launch_failed", "model_check": "not recorded",
+                                               "reached_model": False}
+    monkeypatch.setattr(sys, "argv", ["kit", "receipt", str(tmp_path), "--readable", "no"])
+    assert kit_main.main() == 0
+    assert capsys.readouterr().err == ""
 
 
 def test_receipt_reads_persisted_capability_declines(tmp_path, monkeypatch):
@@ -290,7 +340,9 @@ def test_main_records_readability(tmp_path, monkeypatch, flag, typed, expected):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: typed)
     answers = []
-    monkeypatch.setattr(kit_main, "write_receipt", lambda dest, *, readable: answers.append(readable) or dest)
+    written = tmp_path / "alpha-receipt.json"
+    written.write_text(json.dumps({"outcome": {"verdict": "reached_model"}}), encoding="utf-8")
+    monkeypatch.setattr(kit_main, "write_receipt", lambda dest, *, readable: answers.append(readable) or written)
     assert kit_main.main() == 0
     assert answers == [expected]
 

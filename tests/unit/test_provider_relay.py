@@ -527,6 +527,35 @@ def test_a_credential_header_without_a_sentinel_passes_as_it_came():
     assert ("authorization", "Bearer public") in headers(upstream_got.split(b"\r\n\r\n")[0])
 
 
+@pytest.mark.parametrize(("key", "grant"), [
+    ("synthetic-key-with-a-newline\n", None), ("synthetic-key-with-a-return\r", None),
+    ("synthetic\x00key", None), ("synthetic-key-\u2028-unsendable", None),
+    ("synthetic-key-0123456789", "synthetic-account\r\nX-Injected: yes"),
+    ("synthetic-key-0123456789", "synthetic-account\x7f"),
+], ids=["key-lf", "key-cr", "key-nul", "key-not-latin-1", "grant-crlf", "grant-del"])
+def test_a_credential_or_grant_value_no_header_can_carry_is_refused_and_never_sent_or_echoed(key, grant):
+    """A key or a grant header value the relay would put in the upstream's head, holding a control character (a line
+    break left at a key's end, among them) or a character a header cannot carry, is refused 401
+    ``credential_malformed`` before anything is connected; the refusal and the record name the header, never the
+    value."""
+    token = relay.sentinel()
+    extra = {} if grant is None else {"ChatGPT-Account-Id": grant}
+    seam, entries = Seam(), []
+    with relayed(seam, credentials={}, resolve=lambda: ({token: key}, extra), record=entries.append) as (
+            service, client, _):
+        client.sendall(f"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer {token}\r\n"
+                       "Content-Length: 0\r\n\r\n".encode())
+        answer = read_all(client)
+    assert answer.startswith(b"HTTP/1.1 401 ") and b"X-AEW-Refusal: credential_malformed" in answer, answer
+    assert seam.calls == [] and service.counts() == {"credential_malformed": 1}
+    [entry] = entries
+    assert (entry["outcome"], entry["reason"], entry["upstream_headers_written"]) == (
+        "refused", "credential_malformed", False)
+    blob = answer.decode("latin-1") + json.dumps(entry)
+    assert key.strip() not in blob and "synthetic-account" not in blob
+    assert ("ChatGPT-Account-Id" if grant else "Authorization") in answer.decode("latin-1")
+
+
 def test_hop_by_hop_headers_are_dropped_and_both_sides_are_told_connection_close():
     request = (b"GET /v1/models HTTP/1.1\r\nConnection: keep-alive, X-Private\r\nKeep-Alive: timeout=5\r\nTE: trailers"
                b"\r\nProxy-Authorization: Basic eDp5\r\nX-Private: dropped\r\nAccept: */*\r\n\r\n")

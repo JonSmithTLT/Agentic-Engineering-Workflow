@@ -24,7 +24,10 @@ holds only a sentinel in its place (:func:`sentinel`). For each request it:
    it starts: ``netns.provider_key_missing``). A credential that
    can change while the relay runs (a stored login the operator's own harness refreshes) is resolved for each
    request instead (``resolve``), with the headers that go with it; one that cannot be used now is answered 401,
-   or 503 for a busy or locked store, with the resolver's message (:class:`Unavailable`), and nothing is connected;
+   or 503 for a busy or locked store, with the resolver's message (:class:`Unavailable`), and nothing is connected.
+   A credential or grant header value that no header can carry (a control character, such as a line break left at a
+   key's end, or a character outside Latin-1) is refused 401 (:data:`CREDENTIAL_MALFORMED`), naming the header, never
+   the value, and nothing is connected;
 3. drops the hop-by-hop headers, sets ``Host`` to the upstream's, asks only for the codings it reads
    (``Accept-Encoding``, narrowed: :func:`_accept_encoding`) and asks for ``Connection: close``. A header the
    login's grant sets (``login_headers``, such as ChatGPT's account id) is the grant's alone: the client's, which holds
@@ -113,7 +116,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from aew.errors import ValidationFailed
 from aew.harness.containment.egress import CHUNK, Service
-from aew.harness.containment.http1 import HOP_BY_HOP, TOKEN, BadField, fields
+from aew.harness.containment.http1 import HOP_BY_HOP, TOKEN, BadField, fields, has_control
 from aew.harness.containment.http1 import chunk_size as _chunk_size
 from aew.harness.containment.http1 import close_head as _close_head
 from aew.harness.containment.http1 import head as _head
@@ -178,6 +181,8 @@ OPERATION_NOT_PERMITTED = "operation_not_permitted"
 # the provider (:func:`body_fields`), and a body the relay cannot read as one JSON object (so cannot hold to it).
 BODY_FIELD_NOT_PERMITTED = "body_field_not_permitted"
 BODY_UNREADABLE = "body_unreadable"
+# The refusal of a credential or grant header value the relay holds that no header can carry (:func:`_sendable`).
+CREDENTIAL_MALFORMED = "credential_malformed"
 # The refusals and ends of the relay's bounds (module docstring, "Bounds"), and the outcome of a request that may have
 # reached the upstream when its connection broke ("Outcome").
 REQUEST_TOO_LARGE = "request_too_large"
@@ -364,6 +369,23 @@ def _credential(value: str, credentials: Mapping[str, str], foreign: Collection[
         return credentials[value.strip()], value.strip()
     _placeholders(value, (), foreign)
     return value, None
+
+
+def _sendable(name: str, value: str) -> None:
+    """Refuse a value the relay itself puts in header ``name`` (a credential in place of its sentinel, or a grant's
+    header) when no header can carry it: a control character other than HTAB (a line break left at a key's end, among
+    them; RFC 9110 §5.5, :func:`aew.harness.containment.http1.has_control`), or a character outside Latin-1, which a
+    head is written in. 401 :data:`CREDENTIAL_MALFORMED`, naming the header and never the value: it would end the
+    head early or break its write, and is never sent."""
+    try:
+        encoded = value.encode("latin-1")
+    except UnicodeEncodeError:
+        encoded = None
+    if encoded is None or has_control(encoded):
+        raise _Refused(401, CREDENTIAL_MALFORMED, f"the credential the provider relay holds for the {name} header "
+                       "holds a control character (a line break at its end is the usual cause) or a character a "
+                       "header cannot carry, so this request was not sent to the provider. Set the key, or sign the "
+                       "stored login in again, without it, and start the run again")
 
 
 def _unambiguous(path: str) -> bool:
@@ -1078,10 +1100,13 @@ class ProviderRelay(Service):
                 value, one = _credential(value, credentials, self.foreign)
                 if one is not None:
                     swapped.add(self.sources.get(one, "unknown"))
+                    _sendable(name, value)
             else:
                 _placeholders(value, credentials, self.foreign)
             out.append((name, value))
         out.append(("Accept-Encoding", _accept_encoding(accepted)))
+        for name, value in extra.items():
+            _sendable(name, value)
         out += list(extra.items())
         out.append(("Connection", "close"))
         return out, swapped

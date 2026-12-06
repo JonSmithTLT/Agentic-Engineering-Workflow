@@ -978,6 +978,7 @@ None.
 - `aew.engine.workspace_ops`
 - `aew.errors`
 - `aew.harness.contract`
+- `aew.knowledge.evidence`
 - `aew.roles`
 - `aew.skills`
 
@@ -1262,7 +1263,11 @@ None.
 
 ### `aew.engine.ref_review`
 
+- `aew.engine.freshness`
+- `aew.engine.nonmutating_ops`
+- `aew.engine.transitions`
 - `aew.errors`
+- `aew.knowledge.evidence`
 - `aew.workspace.git`
 - `aew.workspace.worktrees`
 
@@ -1316,6 +1321,7 @@ None.
 - `aew.engine.ports`
 - `aew.engine.priority`
 - `aew.engine.queue_ops`
+- `aew.engine.ref_review`
 - `aew.engine.reports`
 - `aew.engine.scope_ops`
 - `aew.engine.seams`
@@ -1405,6 +1411,7 @@ None.
 - `aew.engine.attention`
 - `aew.engine.base`
 - `aew.engine.hierarchy`
+- `aew.engine.ref_review`
 - `aew.harness.notify`
 - `aew.harness.relay_status`
 - `aew.harness.wake_queue`

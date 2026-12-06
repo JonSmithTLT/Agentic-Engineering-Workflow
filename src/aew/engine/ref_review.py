@@ -19,7 +19,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from aew.errors import IllegalTransition, NotFound, PermissionDenied, Unavailable, UsageError
+from aew.engine import freshness as F
+from aew.engine import transitions as T
+from aew.errors import GitError, IllegalTransition, NotFound, PermissionDenied, Unavailable, UsageError
+from aew.knowledge.evidence import REF_REVIEW
 from aew.workspace import git, worktrees
 
 # A ref review's diff, from the merge-base to the pinned commit, is in its pack whole up to this many bytes; above it,
@@ -106,3 +109,55 @@ def pack_view(repo_root: Path, ref_pin: dict[str, Any]) -> dict[str, Any]:
     stat = git.object_git(*DIFF_ARGS, "--stat", base, commit, cwd=repo_root).stdout.decode("utf-8", "replace")
     names = git.object_git(*DIFF_ARGS, "--name-only", base, commit, cwd=repo_root).stdout.decode("utf-8", "replace")
     return {**view, "diff": None, "stat": stat, "paths": names.splitlines()}
+
+
+def attempt_view(repo_root: Path, work_id: str, unit: dict[str, Any]) -> dict[str, Any] | None:
+    """What ``work show``, ``status`` and ``resume`` say of a ref review's current attempt: its pin (the ref, the
+    pinned commit and merge-base) and the ref's freshness against it (``freshness.record_freshness``, the rule its
+    record's freshness follows). When the ref has moved: how (``moved``), "the ref has moved since this review"
+    (``detail``), and ``next``, the step that reviews the new commit (``next_step``). None for a Ticket that names no
+    ref, or has no pinned attempt yet. A git that cannot be read leaves the status UNKNOWN with git's message."""
+    pin = (unit.get("execution") or {}).get("ref_pin")
+    if not unit.get("review_ref") or not pin:
+        return None
+    view = {"ref": pin["name"], "pinned_commit": pin["commit"], "merge_base": pin["merge_base"]}
+    try:
+        fresh = F.record_freshness(repo_root, {"kind": REF_REVIEW, "reviewed_ref": pin}, None)
+    except GitError as exc:
+        return {**view, "status": F.UNKNOWN, "detail": exc.message}
+    view |= {"status": fresh["status"], "current_commit": fresh["current_commit"]}
+    if fresh["status"] == F.CURRENT:
+        return view
+    return {**view, "moved": fresh["moved"], "detail": F.REF_MOVED,
+            **({"next": step} if (step := next_step(work_id, unit, fresh["moved"])) else {})}
+
+
+def moved_line(view: dict[str, Any] | None) -> str | None:
+    """``attempt_view``'s one line when the ref has moved: the design's words, how it moved, the commit reviewed and
+    the step that reviews the new one. None while the ref is where the attempt pinned it."""
+    if not view or "moved" not in view:
+        return None
+    return (f"{view['detail']} ({view['ref']} {view['moved']}, reviewed {view['pinned_commit'][:12]})"
+            + (f": {view['next']}" if view.get("next") else ""))
+
+
+def next_step(work_id: str, unit: dict[str, Any], moved: str) -> str | None:
+    """The step that reviews a moved ref's new commit: a redispatch, which re-pins (``work redispatch``), from the
+    states it starts from; from another state, the Lead's edge back to RUNNING where the table has one, then the
+    redispatch; for a DONE Ticket a new ref review Ticket, since a finished review stays the review of its commit.
+    None when the ref is gone (a redispatch is refused until it exists again) or the Ticket is CANCELLED."""
+    from aew.engine.nonmutating_ops import EXECUTE_STATES  # local: that module dispatches through this one
+
+    state = unit["state"]
+    if moved == F.DELETED or state == "CANCELLED":
+        return None
+    if state == "DONE":
+        return (f"a new ref review Ticket reviews the new commit (`aew work create ticket --non-mutating "
+                f"--review-ref {unit['review_ref']} --class <0-4> --title <title>`), then plan and dispatch it")
+    redispatch = f"`{T.operation_command('work.redispatch', work_id)}`"
+    if state in EXECUTE_STATES:
+        return f"{redispatch} reviews the new commit"
+    back = T.command(state, "RUNNING", work_id)
+    if back:
+        return f"`{back}`, then {redispatch} reviews the new commit"
+    return f"once {work_id} is in ASSIGNED or RUNNING, {redispatch} reviews the new commit"

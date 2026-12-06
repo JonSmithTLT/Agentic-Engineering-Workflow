@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from aew.engine import ref_review as R
 from aew.util import sha256_file
 
 if TYPE_CHECKING:
@@ -96,7 +97,9 @@ class StatusViews:
         if "work_unit" in report:
             unit = report["work_unit"]
             summary = (report.get("coverage") or {}).get("summary") or {}
-            return "\n".join([*(f"{k}: {v}" for k, v in unit.items() if k != "coverage"),
+            line = R.moved_line(report.get("ref_review"))
+            moved = [f"ref_review: {line}"] if line else []
+            return "\n".join([*(f"{k}: {v}" for k, v in unit.items() if k != "coverage"), *moved,
                               *summary.get("lines", []), *([summary["headline"]] if summary else [])])
         lead = report["lead"]
         lines = [

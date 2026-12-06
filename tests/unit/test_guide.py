@@ -11,6 +11,7 @@ Since E231 the guide is a core, which every Lead request carries, and sections r
 from __future__ import annotations
 
 import copy
+import dataclasses
 import re
 from pathlib import Path
 
@@ -335,3 +336,29 @@ def test_the_classes_pointer_fires_when_a_ticket_may_be_class_0_is_refused_or_is
     doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
     assert "when a Ticket may be Class 0, a Class 0 Ticket is refused, or you raise a Ticket's class." in doc.core
     assert "`aew work reclassify <T> --class <0-4> --reason <reason>`" in doc.sections["classes"].text()
+
+
+def test_the_non_mutating_section_names_the_ref_review_card_with_its_use_when_from_the_card(monkeypatch):
+    """The Lead's line on a review of a named ref is derived from the card that executes one by default: its id and
+    first `use_when`. Planted: a changed `use_when` changes the line, and a card without one leaves no line."""
+    from aew import roles
+    from aew.knowledge import evidence as E
+
+    card = roles.builtin_cards()[E.REF_REVIEW_CARD]
+    line = f"A ref review's executor is `{card.id}`, the default when {card.meta['use_when'][0]}."
+    assert guide.ref_review_text() == line
+    assert line in lead_text.document(DEFAULT_GATES, CONFIGURED).sections["non-mutating"].text()
+    assert line not in lead_text.document(DEFAULT_GATES, CONFIGURED).core  # read on demand, never on every request
+    real = roles.builtin_cards
+
+    def planted(use_when: list[str]):
+        cards = dict(real())  # a copy: the built-in cards are cached for the process
+        cards[card.id] = dataclasses.replace(card, meta={**card.meta, "use_when": use_when})
+        return lambda: cards
+
+    monkeypatch.setattr(roles, "builtin_cards", planted(["a planted use"]))
+    assert guide.ref_review_text().endswith("the default when a planted use.")
+    monkeypatch.setattr(roles, "builtin_cards", planted([]))
+    assert guide.ref_review_text() == ""
+    assert "A ref review's executor" not in lead_text.document(DEFAULT_GATES, CONFIGURED).sections[
+        "non-mutating"].text()

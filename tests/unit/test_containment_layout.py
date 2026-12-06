@@ -296,6 +296,7 @@ def test_an_implementer_writes_its_source_and_private_git_but_never_the_real_git
     ws = os.path.realpath(tmp_path / "ws")
     common = os.path.realpath(tmp_path / "repo" / ".git")
     assert layout.access == "write" and layout.writable[0] == ws
+    assert "PYTEST_ADDOPTS" not in layout.env
     assert os.path.realpath(tmp_path / "run" / "git") in layout.writable
     assert common in layout.readonly                                  # objects, refs, worktrees/<id>/ (HEAD, index)
     assert os.path.realpath(Path(ws) / ".git") in layout.readonly       # the pointer file, re-bound over the source
@@ -318,6 +319,7 @@ def test_a_reader_writes_only_scratch_and_harness_state(tmp_path, fake_bwrap):
     assert set(layout.writable) == {os.path.realpath(tmp_path / "run" / "scratch"),
                                     os.path.realpath(tmp_path / "run" / "harness")}
     assert layout.env["PYTHONDONTWRITEBYTECODE"] == "1" and "GIT_INDEX_FILE" not in layout.env
+    assert layout.env["PYTEST_ADDOPTS"] == "-p no:cacheprovider"
     assert not (tmp_path / "run" / "git").exists()
 
 

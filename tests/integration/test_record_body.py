@@ -46,6 +46,20 @@ def refusal(p, record_id: str) -> dict:
     return res.error
 
 
+def test_invalid_submission_yaml_says_how_to_fix_it_and_resubmit(tmp_path):
+    p = sample_project(tmp_path)
+    wid = create_investigation(p, tmp_path)
+    role, _ = dispatch(p, wid)
+    report = tmp_path / "invalid.md"
+    report.write_text("---\nclaim: detail: unquoted\n---\nFindings.\n", encoding="utf-8")
+    result = role.aew("submit", "--kind", "discovery_record", "--file", str(report))
+    assert result.returncode != 0
+    assert "submission: invalid YAML" in result.error["message"]
+    assert "quote values containing a colon and space" in result.error["message"]
+    assert "resubmit with `aew submit --kind <kind> --file <file>`" in result.error["message"]
+    assert submit_record(role, "discovery_record")["evidence"]
+
+
 def test_a_current_records_body_is_printed_as_written(tmp_path):
     p = sample_project(tmp_path)
     wid, _, rec = submitted(p, tmp_path)

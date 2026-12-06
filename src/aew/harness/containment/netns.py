@@ -42,6 +42,7 @@ from aew.errors import AEWError, ContainmentUnavailable, HarnessIncompatible
 from aew.harness import agentenv
 from aew.harness.containment import client_cert, egress, relay
 from aew.harness.containment.layout import ISOLATED, NET_SHIM, NETWORK_MODES, PROXY_ONLY, SHARED, Layout
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import login
 from aew.http_close import REFUSAL_DRAIN_S
 
@@ -190,7 +191,8 @@ def check_plan_login(profile: Mapping[str, Any], policy: Mapping[str, Any] | Non
         login_warning_h(policy) * 3600, login.EXPIRY_MARGIN_S)
     if remaining <= minimum:
         raise HarnessIncompatible(f"{label}, but the login has {max(0, remaining) / 3600:.2f} h left and cannot "
-                                  f"cover this launch. To continue, {renew}.", reason="plan_login_expired")
+                                  f"cover this launch. {PLAN_LOGIN_REMEDY.format(provider=provider)}",
+                                  reason="plan_login_expired")
     return resolver, entry
 
 

@@ -45,6 +45,7 @@ uid=$(id -u "$OPERATOR") || fail "no account named $OPERATOR"
 PY=$(command -v python3.11) || fail "python3.11 is not installed (Rocky 8: dnf install python3.11)"
 [ -f /etc/machine-id ] || fail "/etc/machine-id is missing: the service derives its issuer_ref from it"
 
+# Build the wheelhouse with the target platform and interpreter in README.md.
 umask 022
 "$PY" -m venv --clear "$ROOT/venv"
 "$ROOT/venv/bin/python" -m pip install --quiet --no-index --no-compile --require-hashes \

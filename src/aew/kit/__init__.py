@@ -21,7 +21,7 @@ from aew.maps.service import first_map
 from aew.policy.checks import PYTEST_CACHES
 from aew.util import utc_now
 
-CHECK_COMMAND = "{python} -m pytest -q tests/unit"
+CHECK_COMMAND = "{python} -m pytest -p no:cacheprovider -q tests/unit"
 KIT_RECORD = "kit.json"
 OPENING_REQUEST_FILE = "opening-request.txt"
 MONEY_SCOPE = ("ledger/money.py", "tests/unit/test_money.py")

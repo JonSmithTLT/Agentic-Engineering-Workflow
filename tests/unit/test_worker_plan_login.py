@@ -18,6 +18,7 @@ from aew.harness.opencode import adapter, capabilities, login
 from tests.helpers.lead_session import CREDENTIAL_TABLE
 from tests.unit.test_provider_relay import TIMEOUT, ProviderRelay, Seam, headers, read_head
 
+LOGIN_REMEDY = "Log in again with your own OpenCode at your own terminal (`opencode auth login openai`)."
 PROFILE = {"profile": "impl", "provider": "openai", "credential": "plan_login"}
 ACCESS = "synthetic-plan-access-1111"
 EXPORT = "synthetic-unused-export-2222"
@@ -97,6 +98,15 @@ def test_plan_login_must_outlive_the_deadline(store, monkeypatch):
     with pytest.raises(HarnessIncompatible, match="cannot cover this launch") as failure:
         netns.check_plan_login({**PROFILE, "deadline_s": 3600}, {}, store, on_relay_route=True)
     assert failure.value.details["reason"] == "plan_login_expired"
+    assert LOGIN_REMEDY in failure.value.message
+
+
+def test_the_expired_workers_relay_refusal_tells_it_what_the_operator_must_do(store):
+    put(store, oauth(hours=-1))
+    with pytest.raises(relay.Unavailable) as failure:
+        login.StoredLogin("openai", store).worker_grant()
+    assert failure.value.cause == "expired"
+    assert f"Ask the operator to renew it: {LOGIN_REMEDY}" in str(failure.value)
 
 
 @pytest.mark.parametrize(("platform", "text"), [
@@ -156,17 +166,19 @@ def test_an_unreadable_store_is_refused_at_admission(store, monkeypatch, tmp_pat
 
 @pytest.mark.parametrize(("platform", "expected"), [("linux", "WARN"), ("win32", "FAIL")])
 def test_doctor_distinguishes_conditional_and_unavailable_plan_routes(store, monkeypatch, platform, expected):
-    put(store, oauth())
+    put(store, oauth(hours=2))
     monkeypatch.setattr(netns, "sys", SimpleNamespace(platform=platform))
     for name in ("HOME", "OPENCODE_DB"):
         monkeypatch.setenv(name, store[name])
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    policy = {"profiles": {"impl": {"provider": "openai", "model": "synthetic-model", "credential": "plan_login"}},
+    policy = {"profiles": {"impl": {"provider": "openai", "model": "synthetic-model", "credential": "plan_login",
+                                    "deadline_s": 60}},
               "harness": "opencode", "provider_env": ["OPENAI_API_KEY"], "containment": {"mode": "allow_weaker"}}
     rows = {row["check"]: row for row in readiness.readiness_checks(policy)}
     assert rows["provider-key"]["status"] == expected
     text = "shared with any Lead on the same login" if platform == "linux" else "Windows"
     assert text in rows["provider-key"]["detail"]
+    assert (LOGIN_REMEDY in rows["provider-key"]["detail"]) is (platform == "linux")
     assert "OPENAI_API_KEY" not in rows["provider-env"]["detail"]
 
 
@@ -265,6 +277,8 @@ def test_resolver_cause_reaches_a_failed_end_even_without_an_auth_reason(cause, 
     assert ended["cause"] == cause and "reason_code" not in ended
     assert ended["reason"] == "fake worker failed"
     assert contract.PLAN_LOGIN_FAILURES[cause] in ended["next_action"]
+    if cause == "plan_login_expired":
+        assert LOGIN_REMEDY in ended["next_action"]
     assert contract.PLAN_LOGIN_FAILURES[cause] in harness_ops._headline(run, contract.CRASHED, ended)
     state = {"invocations": {"INV-0001": {
         "status": "active", "token_id": "token-id", "execution_profile": PROFILE,

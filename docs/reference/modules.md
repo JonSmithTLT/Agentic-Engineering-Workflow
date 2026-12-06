@@ -1246,6 +1246,7 @@ None.
 - `aew.harness.agentenv`
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.netns`
+- `aew.harness.contract`
 - `aew.harness.opencode.lead`
 - `aew.harness.registry`
 - `aew.policy.execution`
@@ -1679,6 +1680,7 @@ None.
 - `aew.harness.containment.egress`
 - `aew.harness.containment.layout`
 - `aew.harness.containment.relay`
+- `aew.harness.contract`
 - `aew.harness.defects`
 - `aew.harness.opencode.lead`
 - `aew.harness.opencode.login`
@@ -1935,6 +1937,7 @@ None.
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
 - `aew.harness.containment.shim`
+- `aew.harness.contract`
 - `aew.harness.dashboard_autostart`
 - `aew.harness.lead_broker`
 - `aew.harness.models`
@@ -1969,6 +1972,7 @@ None.
 - `aew.errors`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
+- `aew.harness.contract`
 - `aew.harness.opencode.capabilities`
 
 ### `aew.harness.opencode.model_pricing`
@@ -2677,6 +2681,7 @@ Imports from the groups:
 - `aew.knowledge`
 - `aew.maps`
 - `aew.policy`
+- `aew.roles`
 - `aew.schemas`
 
 ### `aew.surface`
@@ -2715,6 +2720,7 @@ None.
 - `aew.maps.structural`
 - `aew.owners`
 - `aew.priority_levels`
+- `aew.roles`
 - `aew.surface.context`
 - `aew.surface.presentation`
 

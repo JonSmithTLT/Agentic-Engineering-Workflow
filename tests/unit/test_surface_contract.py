@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
+from aew import roles
 from aew.engine.dispatch import ENTRYPOINTS
 from aew.engine.primitives import JUDGMENT_BEARING, MECHANICAL, POLICY_RESOLVED
 from aew.errors import ValidationFailed
@@ -69,6 +70,17 @@ def test_every_argument_schema_is_valid_and_closed(catalog):
         for obj in objects:
             assert obj.get("additionalProperties") is False, f"{t.name}: an open object schema"
         assert t.description and len(t.description) < 300, t.name  # context cost: short, specific
+
+
+@pytest.mark.parametrize("catalog", CATALOGS)
+def test_ticket_draft_describes_the_implementer_cards_without_restricting_project_cards(catalog):
+    schema = catalog["ticket_draft"].input_schema
+    card = schema["properties"]["card"]
+    listed, default = card["description"].removeprefix("Implementer cards: ").split(". Default: ")
+    assert listed.split(", ") == sorted(c.id for c in roles.builtin_cards().values() if c.archetype == "implementer")
+    assert default == f"{roles.default_card('implementer')}."
+    assert {k: v for k, v in card.items() if k != "description"} == {"type": "string", "minLength": 1}
+    assert "card" not in schema["required"]
 
 
 def test_the_result_schema_is_valid_and_every_object_in_it_is_closed():

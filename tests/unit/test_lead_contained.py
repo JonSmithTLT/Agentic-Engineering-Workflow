@@ -157,8 +157,8 @@ def test_each_api_key_login_of_a_known_provider_is_relayed_and_the_others_say_wh
            "opencode off" in text
     assert "free" not in text and "egress proxy" not in text  # the free models are no route (2026-11-06)
     assert "mystery (key): not relayed; AEW does not know which variable" in text
-    assert "openai (oauth): relayed as stored, 2 h left; AEW never refreshes it: when it expires, `opencode auth " \
-           "list` at your own terminal refreshes it, and the Lead's next request works" in text
+    assert ("openai (oauth): relayed as stored, 2 h left; AEW never refreshes it. "
+            "Log in again with your own OpenCode at your own terminal (`opencode auth login openai`).") in text
     assert "xai (oauth): not relayed; of the refreshing logins, AEW serves those whose requests it has measured: " \
            "openai" in text
     assert not any(v in text for v in [*KEYS.values(), "acc", "xacc"])
@@ -175,7 +175,7 @@ def test_a_refreshing_login_is_read_on_each_request_and_never_refreshed_or_writt
     """Addendum 1, option (a): the relay's resolver reads the operator's login store on each request, read-only, so a
     refresh by the operator's own OpenCode is used from the next request on; the account header comes from the
     stored login. Expired (or within the margin), gone, or no longer a refreshing login: the message names the
-    provider and what to do (`opencode auth list` at their own terminal, then the next request works with no
+    provider and what to do (log in again with their own OpenCode, then the next request works with no
     restart), and holds no value. Reading never changes the store."""
     from aew.harness.containment import relay
 
@@ -265,7 +265,7 @@ def test_the_lead_announces_it_will_not_relay_a_refreshing_login_with_an_overrid
     assert "synthetic-key" not in keyed_out.getvalue()
 
 
-def test_an_expired_login_says_what_refreshes_it_and_that_the_next_request_works(tmp_path):
+def test_an_expired_login_names_a_fresh_operator_login_and_the_next_request_uses_it(tmp_path):
     from aew.harness.containment import relay
 
     db = store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access-1", time.time() - 1), 1)])
@@ -274,8 +274,8 @@ def test_an_expired_login_says_what_refreshes_it_and_that_the_next_request_works
         resolve()
     assert str(refused.value) == (
         "AEW: your stored openai login has expired, and the contained Lead never refreshes it (that would write your "
-        "OpenCode's own login). Run `opencode auth list` at your own terminal: your OpenCode refreshes it there, and "
-        "the Lead's next request then works, with no restart.")
+        "OpenCode's own login). Log in again with your own OpenCode at your own terminal "
+        "(`opencode auth login openai`). The Lead's next request uses the new login without a restart.")
     rewrite(db, chatgpt("synthetic-access-refreshed", time.time() + 3600))
     assert resolve()[0] == "synthetic-access-refreshed"
 
@@ -327,8 +327,7 @@ def test_a_relayed_login_close_to_expiry_is_named_at_launch_with_the_refresh_ste
         assert "synthetic" not in out.getvalue()
         return [ln for ln in out.getvalue().splitlines() if ln.startswith("aew opencode: your stored openai login")]
 
-    renew = ("To renew it now, log in again at your own terminal (`opencode auth login openai`): your OpenCode stores "
-             "a fresh login, and the Lead's next request uses it, with no restart.")
+    renew = "Log in again with your own OpenCode at your own terminal (`opencode auth login openai`)."
     assert warned(time.time() + 5 * 3600 + 60) == [
         "aew opencode: your stored openai login expires in 5 h (named when 24 h or less is left: "
         f"containment.lead.login_warning_h). {renew}"]
@@ -337,8 +336,7 @@ def test_a_relayed_login_close_to_expiry_is_named_at_launch_with_the_refresh_ste
         "aew opencode: your stored openai login expires in 48 h (named when 72 h or less is left: "
         f"containment.lead.login_warning_h). {renew}"]
     assert warned(time.time() - 60) == [
-        "aew opencode: your stored openai login has expired. Run `opencode auth list` at your own terminal: your "
-        "OpenCode refreshes it there, and the Lead's next request then works, with no restart."]
+        f"aew opencode: your stored openai login has expired. {renew}"]
 
 
 def test_a_fresh_login_is_what_the_relay_reads_next(tmp_path):

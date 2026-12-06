@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from aew.harness.containment import relay
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import capabilities
 
 DB = "opencode.db"
@@ -50,12 +51,6 @@ RESOLVE_RETRY_PAUSE_S = 0.1
 # Implementation bound: a request that starts with less than this left on the access token may outlive it mid-answer
 # (a 136 KB streamed answer took 7.8 s through a slow client in CS-3b's live lane), so the relay counts it expired.
 EXPIRY_MARGIN_S = 60.0
-# The cheapest use of the operator's own OpenCode that resolves, and so refreshes, a stored login: `opencode auth list`
-# went to the provider's token endpoint with no model call (measured on the Rocky VM, 2026-10-25).
-REFRESH_COMMAND = "opencode auth list"
-# What the operator runs when a relayed login has expired: the expiry message and the launch's warning both give it.
-REFRESH_STEP = (f"`{REFRESH_COMMAND}` at your own terminal: your OpenCode refreshes it there, and the Lead's next "
-                "request then works, with no restart")
 # The sign-in method of the plan login the pinned OpenCode makes and uses, by provider id: OpenCode 2.2.6's "Sign in
 # with ChatGPT" (token sharing; its ChatGPT provider plugin, packages/core/src/plugin/provider/chatgpt.ts at v2.2.6,
 # the same at v2.4.5). That plugin serves only a login of this method; a 2.0.18 `chatgpt-browser` login's token is
@@ -412,7 +407,9 @@ class StoredLogin:
                                     cause="method_changed")
         if entry.expires is None or entry.expires <= (time.time() + EXPIRY_MARGIN_S) * 1000:
             raise relay.Unavailable(f"{label} has expired, and the contained Lead never refreshes it "
-                                    f"(that would write your OpenCode's own login). Run {REFRESH_STEP}.",
+                                    f"(that would write your OpenCode's own login). "
+                                    f"{PLAN_LOGIN_REMEDY.format(provider=self.integration)} "
+                                    "The Lead's next request uses the new login without a restart.",
                                     cause="expired")
         return self._grant(entry)
 
@@ -426,9 +423,14 @@ class StoredLogin:
         try:
             return self()
         except relay.Unavailable as exc:
-            message = (f"AEW: the operator's {self.integration} plan login cannot be used ({exc.cause}). "
-                       + ("Try again once the store is available." if exc.retryable else
-                          "The operator renews it; this run cannot continue."))
+            if exc.retryable:
+                step = "Try again once the store is available."
+            elif exc.cause == "expired":
+                step = f"Ask the operator to renew it: {PLAN_LOGIN_REMEDY.format(provider=self.integration)}"
+                step += " This run cannot continue."
+            else:
+                step = "The operator renews it; this run cannot continue."
+            message = f"AEW: the operator's {self.integration} plan login cannot be used ({exc.cause}). {step}"
             raise relay.Unavailable(message, cause=exc.cause, retryable=exc.retryable) from None
 
 

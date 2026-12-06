@@ -105,6 +105,27 @@ def append(event: Mapping[str, Any], path: str) -> dict[str, Any]:
             if older.exists():
                 os.replace(older, target.with_name(f"{target.name}.{n + 1}"))
         os.replace(target, target.with_name(f"{target.name}.1"))
-    with target.open("a", encoding="utf-8", newline="\n") as fh:
+    with _open_appending(target, path) as fh:
         fh.write(text)
     return {"ok": True, "appended": str(target)}
+
+
+def _open_appending(target: Path, path: str) -> Any:
+    """``target`` opened to append, as :func:`problem` judged it: a link there is never followed (``O_NOFOLLOW``,
+    where the platform has it), a FIFO never waits for a reader (``O_NONBLOCK``), and what was opened must be a
+    regular file. Refuses, with the fix, otherwise."""
+    from aew.errors import CapabilityUnavailable
+
+    flags = (os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+             | getattr(os, "O_BINARY", 0))
+    try:
+        fd = os.open(target, flags, 0o666)
+    except OSError as exc:
+        raise CapabilityUnavailable(f"the file notifier cannot write: the file notifier's path `{path}` cannot be "
+                                    f"opened as a regular file ({exc.strerror or type(exc).__name__}). Fix: {FIX}",
+                                    reason="not_writable") from None
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise CapabilityUnavailable(f"the file notifier cannot write: the file notifier's path `{path}` is not a "
+                                    f"regular file. Fix: {FIX}", reason="not_writable")
+    return os.fdopen(fd, "a", encoding="utf-8", newline="\n")

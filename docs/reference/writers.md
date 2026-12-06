@@ -852,8 +852,8 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.harness.containment.shim:start_server` (direct: os.open): a relative path, `{}.tmp`, with no root this reading can name
 - `aew.harness.containment.shim:start_server` (direct: os.replace): `serve['url_file']`, from a value that is not a dict literal
 - `aew.harness.containment:establish` (direct: Path.unlink): `InvocationsPort.invocation_workspace` returns no expression; `integ['workspace']`, from a value that is not a dict literal; the attribute `contract.workspace` is not a value this reading can follow
+- `aew.harness.file_notifier:_open_appending` (direct: os.open): the attribute `a.path` is not a value this reading can follow
 - `aew.harness.file_notifier:append` (direct: Path.mkdir): the attribute `a.path` is not a value this reading can follow
-- `aew.harness.file_notifier:append` (direct: Path.open): the attribute `a.path` is not a value this reading can follow
 - `aew.harness.file_notifier:append` (direct: os.replace): the attribute `a.path` is not a value this reading can follow
 - `aew.harness.model_list:read` (direct: Path.mkdir): the attribute `contract.scratch` is not a value this reading can follow; the attribute `contract.workspace` is not a value this reading can follow
 - `aew.harness.opencode.adapter:OpenCodeAdapter._seed_plan_login` (direct: Path.mkdir): `run_dir` of `HarnessAdapter.__init__` is not passed at a call

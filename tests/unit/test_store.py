@@ -375,3 +375,23 @@ def test_a_store_read_never_removes_the_temp_file_of_a_lock_free_write_in_flight
     assert not dead.exists()
     assert not list(tmp_path.glob(".project.yaml.*.tmp"))
     assert store.read()["revision"] == 0
+
+
+def test_a_lock_error_that_is_not_contention_never_reads_as_a_lock_held_by_another(tmp_path, monkeypatch):
+    """A file system that refuses advisory locks (``ENOLCK`` on NFS without a lock manager) fails the take at once
+    with ``UNAVAILABLE`` and reason ``lock_unsupported``, naming the error, instead of waiting out the timeout and
+    reporting a holder that does not exist."""
+    import errno
+
+    from aew.engine.lock import FileLock
+    from aew.errors import Unavailable
+
+    def refuse(fh):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    monkeypatch.setattr(FileLock, "_try_lock", staticmethod(refuse))
+    with pytest.raises(Unavailable) as refused:
+        FileLock(tmp_path / "control.lock", timeout=5).__enter__()
+    assert refused.value.code == "UNAVAILABLE"
+    assert refused.value.details["reason"] == "lock_unsupported"
+    assert refused.value.details["errno"] == "ENOLCK"

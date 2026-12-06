@@ -549,17 +549,21 @@ def test_a_ticket_escalated_before_running_is_never_told_to_return_to_running(pr
     wid = ref_ticket(project, tmp_path)
     engine(project).work_dispatch(token=project.token, work_id=wid)
     project.lead("work", "transition", wid, "--to", "ESCALATED", "--reason", "ask the operator")
-    commit_on(project, "feature/x", "calc/more.py", "more = 1\n")
+    moved = commit_on(project, "feature/x", "calc/more.py", "more = 1\n")
     shown = project.ok("work", "show", wid)["ref_review"]
     replan = f"aew work transition {wid} --to REPLAN_REQUIRED --prior-value ESCALATED --reason <reason>"
-    assert shown["next"].startswith(f"`{replan}` (it left ASSIGNED, before RUNNING)") and "RUNNING --prior" not in \
-        shown["next"]
+    assert shown["next"].startswith(f"`{replan}` (a return from escalation goes no later than the phase {wid} left")
+    assert "RUNNING --prior" not in shown["next"]
     # the printed step, followed: the escalation guard admits it, where the edge back to RUNNING is refused
     assert refused(project, "work", "transition", wid, "--to", "RUNNING", "--prior-value", "ESCALATED", "--reason",
                    "resume")["details"]["reason"] == "beyond_the_phase_left"
     project.lead("work", "transition", wid, "--to", "REPLAN_REQUIRED", "--prior-value", "ESCALATED", "--reason",
                  "review the new commit")
     assert project.ok("work", "show", wid)["control"]["state"] == "REPLAN_REQUIRED"
+    # then the plan revision, and the next dispatch pins the moved commit
+    plan_unit(project, tmp_path, wid, "Review the new commit.\n", reason="the ref moved")
+    assert engine(project).work_dispatch(token=project.token, work_id=wid)["execution"]["ref_pin"]["commit"] == moved
+    assert project.ok("work", "show", wid)["ref_review"]["status"] == F.CURRENT
     assert_control_invariants(project)
 
 

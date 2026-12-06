@@ -173,9 +173,9 @@ def next_step(work_id: str, unit: dict[str, Any], moved: str) -> str | None:
     if state == "ESCALATED" and T.PHASE_ORDER.get(unit.get("escalated_from") or "", -1) < T.PHASE_ORDER["RUNNING"]:
         # A return from escalation goes no later than the phase the Ticket left, so one that left before RUNNING
         # cannot take the edge back to RUNNING: it replans, and the dispatch after the plan pins the new commit.
-        return (f"`{T.command(state, 'REPLAN_REQUIRED', work_id)}` (it left {unit.get('escalated_from')}, before "
-                f"RUNNING), then a plan revision: {work_id}'s next dispatch pins the ref's current commit, so it "
-                "reviews the new one")
+        return (f"`{T.command(state, 'REPLAN_REQUIRED', work_id)}` (a return from escalation goes no later than the "
+                f"phase {work_id} left, which is before RUNNING), then a plan revision: {work_id}'s next dispatch pins "
+                "the ref's current commit, so it reviews the new one")
     back = T.command(state, "RUNNING", work_id)
     if back:
         back = back.replace("<CLASS>", next(c for c, to in T.VERIFICATION_CLASSIFICATIONS.items() if to == "RUNNING"))

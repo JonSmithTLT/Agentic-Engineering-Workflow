@@ -4,5 +4,7 @@ prints the edge back to RUNNING, which the escalation guard refuses (`beyond_the
 REPLAN_REQUIRED, then a plan revision, whose dispatch pins the ref's current commit. Read from the unit's
 `escalated_from` and `transitions.PHASE_ORDER`, the bound the guard itself applies. Test:
 `test_a_ticket_escalated_before_running_is_never_told_to_return_to_running`, which follows the printed step and sees
-the edge back to RUNNING refused. What remains on this row: the dashboard's field (after the web developer's contract
+the edge back to RUNNING refused.
+
+**What remains:** the dashboard's field (after the web developer's contract
 version) and the finish line's live run.

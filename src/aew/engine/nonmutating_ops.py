@@ -191,8 +191,10 @@ class Inputs:
             digest = shown["digest"]
             argv = approval.command("input.acknowledge", work_id, digest,
                                     "--input", inp["id"], "--from", inp["from"], "--reason", "<reason>")
+            from aew.cli import purposes  # local: each offered argv carries its parser's purpose line
+
             out.append({**inp, "acknowledgement_subject": shown["subject"], "approval_digest": digest,
-                        "acknowledgement_argv": argv,
+                        **purposes.beside("acknowledgement_argv", argv),
                         "freshness": fresh["status"], "basis": fresh.get("basis"),
                         "acknowledgement": (ack or {}).get("decision"),
                         "blocks_dispatch": ev["_sha256"] != inp["sha256"]

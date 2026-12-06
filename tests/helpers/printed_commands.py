@@ -2,7 +2,7 @@
 
 A printed command is what a refusal, a result's next action, a resume or status line, or the guide tells a reader to
 run. It must run as printed: complete, with every required option, once its placeholders are filled. This module owns
-the three pieces the checks share:
+the pieces the checks share:
 
 - ``PLACEHOLDERS``: every ``<...>`` a printed command may hold, with the value a reader puts there. Any other ``<...>``
   is a defect: the reader cannot know what to put there.
@@ -11,6 +11,8 @@ the three pieces the checks share:
   through the CLI's own ``fields.expand``, and the result through the real ``build_parser()``, never a lenient one.
 - two finders, written independently, so that each checks the other: ``ast_sites`` (the check's recogniser, over the
   syntax tree) and ``token_sites`` (over the token stream).
+- ``offered_problems``: each argv a typed result offers to be run (``purpose_key``) that does not parse as
+  offered, or does not carry its command's purpose, the parser's own line (``aew.cli.purposes``), beside it.
 
 How sites are found: every string literal in ``src/aew`` (a constant, an f-string, ``+`` of those, and a conditional
 expression's first branch) that is not a docstring or an argparse ``help``/``description``/``epilog``/``usage``, and
@@ -645,3 +647,62 @@ def token_sites(root: Path = ROOT) -> list[tuple[str, int, str]]:
                     found += [(rel, line + text[: m.start()].count("\n"), kind)
                               for m in re.finditer(re.escape(needle), text)]
     return found
+
+
+# ---------------------------------------------------------------------------------------------- offered with a purpose
+
+# Each argv key a typed result offers to be run, with the key that carries its purpose beside it: the parser's own line
+# for the command (``aew.cli.purposes``). Besides the projection's ``cli_fallback``, every key ending ``argv`` is one
+# (``launch_argv``, ``plan_accept_argv``, ``hierarchy_argv``, ``acknowledgement_argv``, ``staff_argv``, an approval
+# subject's ``argv``), its purpose under ``argv`` read as ``purpose`` (``purposes.beside``).
+PURPOSE_OF = {"cli_fallback": "cli_purpose"}
+
+
+def purpose_key(key: Any) -> str | None:
+    """The key that carries the purpose of the argv offered under ``key``, or None where ``key`` offers none (a key
+    that is no name, such as a plan revision, offers none)."""
+    if not isinstance(key, str):
+        return None
+    return PURPOSE_OF.get(key) or (key.replace("argv", "purpose") if key.endswith("argv") else None)
+
+
+def _unparsed(command: str) -> str | None:
+    try:
+        parse(command, fenced=False)
+    except PrintedCommandError as exc:
+        return str(exc)
+    return None
+
+
+def offered_problems(value: Any, where: str = "") -> list[str]:
+    """Each argv ``value`` offers to be run that does not parse as offered, or lacks its parser's purpose beside it."""
+    out: list[str] = []
+    if isinstance(value, dict):
+        for key in value:
+            if (said_key := purpose_key(key)) is None:
+                continue
+            offered, said = value[key], value.get(said_key)
+            if isinstance(offered, list):
+                out += _argv_problems(offered, said, f"{where}.{key}")
+            elif isinstance(offered, dict):  # the projection's own fallbacks, by key
+                for name, argv in offered.items():
+                    out += _argv_problems(argv, (said or {}).get(name), f"{where}.{key}.{name}")
+        for key, child in value.items():
+            out += offered_problems(child, f"{where}.{key}")
+    elif isinstance(value, list):
+        for n, child in enumerate(value):
+            out += offered_problems(child, f"{where}[{n}]")
+    return out
+
+
+def _argv_problems(argv: list[str], said: Any, where: str) -> list[str]:
+    from aew.cli import purposes
+
+    command = "aew " + shlex.join(argv[1:] if argv[:1] == ["aew"] else argv)
+    out = [f"{where}: `{command}` does not run as offered: {why}"] if (why := _unparsed(command)) else []
+    owned = purposes.purpose(argv)
+    if not owned:
+        out.append(f"{where}: `{command}` has no purpose line in its parser")
+    elif said != owned:
+        out.append(f"{where}: `{command}` carries {said!r}, not its parser's purpose {owned!r}")
+    return out

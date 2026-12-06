@@ -71,6 +71,7 @@
         "auto_runnable": {"type": "boolean"},
         "reason_codes": {"type": "array", "items": {"type": "string"}},
         "cli_fallback": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/argv"}]},
+        "cli_purpose": {"type": "string", "minLength": 1, "description": "What the cli_fallback command does: its parser's help line. Present with a command whose parser gives one."},
         "woken": {"const": true, "description": "On a wait: a broker posts wakes, so the readable next step is the turn's end."}
       },
       "allOf": [
@@ -110,6 +111,7 @@
         "availability": {"$ref": "#/$defs/availability"},
         "default": {"const": "NONE"},
         "cli_fallback": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/argv"}]},
+        "cli_purpose": {"type": "string", "minLength": 1, "description": "What the cli_fallback command does: its parser's help line. Present with a command whose parser gives one."},
         "approval_options": {
           "description": "Arguments for the selected replacement, including the digest shown for that choice.",
           "type": "object",
@@ -222,6 +224,8 @@
                                          "type": "array", "minItems": 1, "items": {"type": "string"}}}
         },
         "cli_fallback": {"type": "object", "additionalProperties": {"$ref": "#/$defs/argv"}},
+        "cli_purpose": {"description": "What each cli_fallback command does, by the same key: its parser's help line.",
+                        "type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
         "actions": {"type": "array", "items": {"$ref": "#/$defs/action"}},
         "decisions_required": {"type": "array", "items": {"$ref": "#/$defs/decision"}},
         "blockers": {"type": "array", "items": {"$ref": "#/$defs/blocker"}},

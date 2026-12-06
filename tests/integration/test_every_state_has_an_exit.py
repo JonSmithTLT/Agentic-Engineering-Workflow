@@ -7,7 +7,8 @@ count: the guard could not say, and the call itself still answers. What has no e
 with its reason and the hint it does have; that list may only shrink. Register row E233 owns it (E133 left eleven).
 
 An exit must land (register E233). Every command the walk is offered, an action's or a decision's, parses as the real
-CLI takes it and is one a Lead session reaches (``lands``). The walk is made in projects whose execution policy routes
+CLI takes it and is one a Lead session reaches (``lands``), and carries its parser's purpose beside it
+(``printed_commands.offered_problems``). The walk is made in projects whose execution policy routes
 to a harness, as a Lead session's does, and it goes on by the one next step the readable result gives (``follow_next``)
 where that step is a command: a never-launched implementer's launch and then its move to RUNNING, the return from a
 failed review, a reviewer's dispatch. A move that carries the Lead's reason is never the next step, so the returns
@@ -346,6 +347,7 @@ def test_every_non_terminal_state_offers_an_exit_or_is_pinned_with_its_reason(tm
     assert "PUBLISH" in offers(seen["COMMIT_READY, prepared, entry VALIDATED"])
     assert differences(seen, DEAD_ENDS, MOST_DEAD_ENDS) == []
     assert lands(seen) == []
+    assert P.offered_problems(seen) == []  # and each says what it does: its parser's line
     # What each state E233 took off the list is offered, by name, and what follows the moves the walk made.
     for label, move in {"ASSIGNED": "work.transition", "REVIEW_FAILED": "work.transition",
                         "VERIFICATION_INCONCLUSIVE": "work.transition", "ESCALATED": "work.transition",

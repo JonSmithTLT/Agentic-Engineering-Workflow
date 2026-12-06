@@ -102,7 +102,17 @@ def _action(name: str, arguments: dict[str, Any], *, kind: str, availability: st
     return {"action": name, "kind": kind, "arguments": arguments, "operation_class": klass,
             "availability": availability, "callable": False,
             "auto_runnable": auto_runnable(t, availability, klass),
-            "reason_codes": sorted(set(reason_codes)), "cli_fallback": cli_fallback}
+            "reason_codes": sorted(set(reason_codes)), "cli_fallback": cli_fallback, **_purpose(cli_fallback)}
+
+
+def _purpose(argv: list[str] | None) -> dict[str, str]:
+    """``cli_purpose``, what the offered command does, beside its argv: its parser's own line
+    (:func:`aew.cli.purposes.purpose`), so a reader needs no ``--help`` to know it. Nothing when no command is
+    offered."""
+    from aew.cli import purposes  # local: the parser is built only when a projection offers a command
+
+    found = purposes.purpose(argv) if argv else None
+    return {"cli_purpose": found} if found else {}
 
 
 # The primitives each decision kind carries out, from which its one owner is read (register E335; the designer's
@@ -170,7 +180,7 @@ def _decision(name: str, subject: str, *, tool: str | None, arguments: dict[str,
               availability: str = UNKNOWN) -> dict[str, Any]:
     out = {"decision": name, "subject": subject, "owner": decision_owner(name), "evidence": list(evidence or []),
            "tool": tool, "arguments": arguments, "availability": availability, "default": "NONE",
-           "cli_fallback": cli_fallback}
+           "cli_fallback": cli_fallback, **_purpose(cli_fallback)}
     if inputs := judgment_inputs(name, tool, arguments):
         out["judgment_inputs"] = inputs
     return out
@@ -762,6 +772,9 @@ def _project(engine: Any, ctx: SurfaceContext, subject: str | None) -> dict[str,
                     ("integrate", "requeue", subject, "--reason", "<reason>"), queue_state)
         if fallback:
             out["cli_fallback"] = fallback
+            purposes = {key: found["cli_purpose"] for key, argv in fallback.items() if (found := _purpose(argv))}
+            if purposes:
+                out["cli_purpose"] = purposes
     coordination = engine.message_attention(work_id=None if subject == "project" else subject)
     if coordination is not None:
         out["coordination"] = coordination

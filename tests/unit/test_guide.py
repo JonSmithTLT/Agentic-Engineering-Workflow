@@ -19,6 +19,7 @@ import pytest
 from aew.engine import guide
 from aew.engine import transitions as T
 from aew.errors import NotFound
+from aew.harness import contract as K
 from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
 from aew.surface import contract, lead_text
 from aew.surface.context import NORMAL
@@ -73,8 +74,24 @@ def test_class_0_is_explained_as_evidenced_and_the_implementation_is_accepted_by
     assert "the post-integration verification, the guardrails, and an accepted plan all still apply" in classes
     assert "**Class 0 is still evidenced.**" not in doc.core and "gates" not in doc.sections
     assert "**Accept the implementation by transition**" in doc.core  # the most refused command in the dogfood
-    assert "(`aew evidence ingest` is for non-mutating Tickets only.)" in doc.core
+    assert "(`aew evidence ingest <T> --evidence <id>` is for non-mutating Tickets only.)" in doc.core
     assert "--class <0-4>" in doc.full() and "--class 1 " not in doc.full()  # X4a: no anchoring example
+
+
+def test_recovery_covers_a_failed_integration_verification_and_a_lost_or_crashed_runs_relaunch():
+    """A failed integration verification has its routes from AWAITING_DISPOSITION (a requeue; back to RUNNING;
+    REPLAN_REQUIRED; a cancel), and a lost or crashed run is relaunched by its command, each rendered from its owner,
+    never a pointer at a payload field. That each route is accepted from that state is the integration test's
+    (``test_failed_integration_routes``)."""
+    recovery = lead_text.document(DEFAULT_GATES, CONFIGURED).sections["recovery"].text()
+    [failed] = [line for line in recovery.splitlines() if "**A failed integration verification**" in line]
+    assert "`aew integrate requeue <T> --reason <reason> --prior-value AWAITING_DISPOSITION`" in failed
+    for to in ("RUNNING", "REPLAN_REQUIRED", "CANCELLED"):
+        assert T.command("COMMIT_READY", to) in failed
+    assert "verify ingest" not in failed and "classify" not in failed
+    [lost] = [line for line in recovery.splitlines() if "**A lost or crashed run**" in line]
+    assert K.launch_command("<invocation from aew harness status>", "<run from aew harness status>") in lost
+    assert "launch_argv" not in recovery
 
 
 def test_resolve_guidance_names_the_unfinished_intent_and_its_approval():
@@ -220,6 +237,9 @@ REVIEWED = {
     "do not avoid it to collect more evidence than the class requires":
         "judgement on choosing Class 0 (X4b), read with the class detail; the core's rules carry what the engine "
         "enforces about classes",
+    "The operator's own forms, refused here":
+        "the operator's runnable commands, so the Lead can tell them what to run; the core's rule on authority "
+        "candidates carries the refusal",
 }
 
 

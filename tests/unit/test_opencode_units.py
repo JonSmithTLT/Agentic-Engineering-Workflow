@@ -213,7 +213,8 @@ def test_invocation_rules_never_ask_and_deny_what_no_role_may_do(role, edit, web
     caps = ["documentation_lookup"] if role == "researcher" else ["exact_code_search"]
     rules = config_of(contract(role, capabilities_=caps))["permissions"]
     assert {r["effect"] for r in rules} <= {"allow", "deny"}  # an unanswered ask blocks a V2 session forever
-    for action in ("subagent", "question", "external_directory", "todowrite", "some_future_tool", "skill"):
+    for action in ("subagent", "question", "external_directory", "execute", "browser", "todowrite", "some_future_tool",
+                   "skill"):
         assert effect(rules, action) == "deny", action
     assert (effect(rules, "edit"), effect(rules, "webfetch"), effect(rules, "websearch")) == (edit, web, web)
     assert effect(rules, "shell") == effect(rules, "read") == "allow"

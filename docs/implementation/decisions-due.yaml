@@ -13,6 +13,20 @@ intro: |
   material go in a later note on the item's row ([`notes.d/<row>/`](notes.d/README.md)), which `python tools/register.py
   show <row>` prints beside the item: two changes that both extend one `what` conflict, two notes never do.
 items:
+- row: E118
+  needs: decision
+  owner: designer
+  due: Now
+  what: The mechanism that moves the contained Lead's server out of its shell's reach; E118's other fix is built
+
+- row: E161
+  needs: decision
+  owner: operator
+  due: Now
+  what: 'Where the operator''s own skill shares an id with one of AEW''s and the operator''s body wins: say so in the uncontained
+    Lead''s text and record, or give AEW''s shipped ids a prefix (`aew-`) so they cannot collide; decided on the live test''s
+    `colliding` record'
+
 - row: E367
   needs: decision
   owner: designer

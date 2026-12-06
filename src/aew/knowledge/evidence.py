@@ -141,6 +141,10 @@ def log_rel(work_id: str, evidence_id: str) -> str:
 
 
 def seal(meta: dict[str, Any], body: str) -> str:
+    """The sealed record text. Its body's line breaks are stored as line feeds, a carriage return that no line feed
+    follows included: :func:`read` reads the file with universal newlines, which turns such a carriage return into a
+    line feed, so a seal made over it would never verify again."""
+    body = body.replace("\r\n", "\n").replace("\r", "\n")
     meta = {k: v for k, v in meta.items() if k != "integrity"}
     meta["sealed_by"] = "aew-engine"
     meta["integrity"] = sha256_text(render_frontmatter(meta, body))

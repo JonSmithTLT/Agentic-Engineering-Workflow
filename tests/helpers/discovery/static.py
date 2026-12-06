@@ -84,7 +84,7 @@ def scan(guides: Mapping[str, str]) -> list[Finding]:
         for s in rules.suggestions(out):
             line = " ".join(s.text.split())
             findings.extend(Finding(rule, f"{STATIC}{source}|{line}", why) for rule, why in rules.judge(s))
-        for problem in rules.o_secret(text, plane):
+        for problem in rules.o_secret(text, plane, markdown=True):
             findings.append(Finding("O-SECRET", f"{STATIC}{source}|{problem}", problem))
     missing = rules.o_env(lead_system_text())
     if missing:

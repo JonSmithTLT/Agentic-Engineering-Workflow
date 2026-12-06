@@ -29,7 +29,7 @@ from typing import Any
 
 import yaml
 
-from discovery import modes
+from discovery import modes, rules
 
 PATH = Path(__file__).with_name("allowed.yaml")
 FINDINGS_SUFFIX = ".discovery.json"
@@ -155,6 +155,8 @@ def _failure(key: str, v: Verdict, details: Mapping[str, Mapping[str, Any]]) -> 
     else:
         todo = ("change the output so it passes the rule (tests/helpers/discovery/rules.py). Only the operator accepts "
                 "it instead: an entry under `allowed` and `residuals`, on a pull request labelled `operator-merge`")
+        if key.startswith("O-SECRET "):  # a prohibition is reworded to the one form the rule reads, never listed
+            todo += f". A prohibition passes only in the canonical form: {rules.canonical_form()}"
     return [f"  FAIL {key}", f"    why:  {detail}", f"    test: {test}", f"    do:   {todo}"]
 
 

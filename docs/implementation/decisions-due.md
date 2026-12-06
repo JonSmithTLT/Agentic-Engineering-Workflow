@@ -17,6 +17,22 @@ show <row>` prints beside the item: two changes that both extend one `what` conf
 
 ## Owed, soonest first
 
+### E118
+
+**Due by:** Now · **Owner:** designer · **Needs:** decision
+
+**What:** The mechanism that moves the contained Lead's server out of its shell's reach; E118's other fix is built
+
+**Blocks:** -
+
+### E161
+
+**Due by:** Now · **Owner:** operator · **Needs:** decision
+
+**What:** Where the operator's own skill shares an id with one of AEW's and the operator's body wins: say so in the uncontained Lead's text and record, or give AEW's shipped ids a prefix (`aew-`) so they cannot collide; decided on the live test's `colliding` record
+
+**Blocks:** -
+
 ### E367
 
 **Due by:** Now · **Owner:** designer · **Needs:** decision

@@ -73,7 +73,7 @@ def _base_files(cwd: Path, env: dict[str, str]) -> list[str]:
     files = [env.get("GIT_CONFIG_GLOBAL") or str(home / ".gitconfig"), str(xdg / "git" / "config"),
              env.get("GIT_CONFIG_SYSTEM") or "/etc/gitconfig"]
     proc = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"], cwd=cwd,
-                          capture_output=True, env=env)
+                          capture_output=True, env=env, creationflags=NO_WINDOW)
     if proc.returncode == 0:
         common, gitdir = (proc.stdout.decode("utf-8", "replace").splitlines() + ["", ""])[:2]
         files += [str(Path(common) / "config"), str(Path(gitdir) / "config.worktree"), str(Path(gitdir) / "HEAD")]
@@ -119,7 +119,7 @@ def configured_drivers(cwd: Path, env: dict[str, str] | None = None) -> list[dic
         known = sorted(set(_base_files(cwd, full)) | set(cached["files"] if cached else []))
         before = _signature(known)  # taken before reading, so a change made during the read is seen next time
         proc = subprocess.run(["git", "config", "--list", "--show-origin", "-z"], cwd=cwd, capture_output=True,
-                              env=full)
+                              env=full, creationflags=NO_WINDOW)
     except OSError:  # not a directory (yet): git itself reports it
         return []
     found: list[dict[str, str]] = []
@@ -194,7 +194,7 @@ def git(
         args = (args[0], "--no-ext-diff", "--no-textconv", *args[1:])
     with profile.phase("git"):
         proc = subprocess.run(["git", *safe_config(cwd, env), *args], cwd=cwd, env=full_env, capture_output=True,
-                              input=input)
+                              input=input, creationflags=NO_WINDOW)
     if check and proc.returncode != 0:
         raise GitError(
             f"git {' '.join(args)} failed ({proc.returncode})",

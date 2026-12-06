@@ -7,7 +7,7 @@
   "waits on the designer" and plans no build for it.
 - **What it changes:** nothing by itself. It changes no register row, board entry or threshold; those are W0's and the
   Lead's register PR's (§6). Requirement IDs appear only as IDs (AGENTS.md §7).
-- **Base:** this plan merges into `feature/post-uat`. Where the wave-1 code PRs merge is the operator's question (§9.3).
+- **Base:** this plan and the wave-1 code PRs merge into `feature/post-uat` (the operator's answers of 2026-12-06, §9.1).
 - **Read at:** `origin/main` `352bd9d9` (#715). Code that only `feature/post-uat` has is cited at `6469bf3d` (#697) and
   says so. Line numbers are at `352bd9d9` unless marked.
 - **Names.** "PR A1" and so on are this plan's PRs, as the register and the contracts cite them ("#632 PR A3"). They
@@ -45,7 +45,7 @@
   content hold (A-53 CRD-04) lifts only when its read is built, served and passes its conformance cases. D1 indexes the
   24 new routes as `D01-0.3.5/GET …`.
 - **Still with the designer or the operator** (§7): the unsigned drafts in §7, the dashboard's write door, and the
-  instruction record's adoption, which waits first on the operator's answer to its question 1.
+  instruction record's adoption, which waits on the designer's adoption ask (its question 1 is answered, §9.1).
 
 ## History
 
@@ -138,14 +138,14 @@ no register row yet (the Lead's register PR, §6).
 | **E382** REATTACH_LEAD | 10 | **AFTER** E381 and the reopen reads | answers R1, R9b, R9d; A-59; A-63; the operator's record of 2026-12-05 on V2's reaffirm (not in the repo; note owed) |
 | **E383** APPROVE_INTEGRATION | 7 | **AFTER** STG-26's qualified record, HAS-B3's fence owners (the ADC grant store, ATTACH's generation), CNI in the enum (with A3), AEV's TB01, the `packages` and `assurance` reads, and STG-37 | answers R2, R3, R4; WD A12 |
 | **E390** DECIDE_WORK_PROPOSAL | 5 | **AFTER** A3 vendors the pinned g3-0.6.2 bytes (WIS), and in step with F8's cut-over (A-60). Step 5 is unchanged before the cut-over (A-60 PLA-13.g): the Ticket-plan decision of 2026-12-06 changes practice for Ticket plans, not the oracle or the gate, and the scoping of `aew operator confirm plan` to Story and Epic plans is carried by that UAT fix on main, not by this track. F8's cut-over joins V1's critical path (the operator's answer of 2026-12-06 (option a), §9.1) | answers R4, R5, R7; A-60; the Ticket-plan decision of 2026-12-06 |
-| **E391** CREATE_PROPOSED_WORK | 4 | **AFTER** the successor origin and the instruction record | answer R6; WD A3, A4, A7 |
-| **The instruction record** and `aew instruct` (F8's first piece) | 4 | **ROW OWED.** Its capture verification is a verification task, and it gates the record's build; the record's adoption waits first on **the operator's answer to its question 1**, then on the designer | answer R6 (notes on E391 and F8); the operator's decisions of 2026-12-05 on admission through the local channel and on single use |
+| **E391** CREATE_PROPOSED_WORK | 4 | **AFTER** the successor origin, the designer's adoption ask for the instruction record, then its capture verification, and the instruction record | answer R6; WD A3, A4, A7 |
+| **The instruction record** and `aew instruct` (F8's first piece) | 4 | **ROW OWED.** Its capture verification is a verification task, and it gates the record's build; its question 1 is answered (the operator's answers of 2026-12-06, §9.1), and its adoption waits on the designer's adoption ask | answer R6 (notes on E391 and F8); the operator's decisions of 2026-12-05 on admission through the local channel and on single use |
 | **E392** DELEGATE_NEW_WORKER (+ CONTINUE_ELIGIBLE_WORK's real owner) | 6 | **AFTER** the successor origin (WD A4), the ADC grant store and delegated issuer, STG-26 with HAS-B5, and A-52 RHC's row | answer R2; WD A13 |
-| **STG-26** the host assessor | 6, 7 | Designed and sized: four PRs (A-61, "First build cut"), plus the operator's root acts on the operator's Rocky 8 VM. Outside wave 1, so when it starts under the freeze is the operator's question (§9.3) | A-61 |
-| **A-64's product PR** (the read-only Lead base) | 6, 7 | **ROW OWED** (with LBS-B1 to LBS-B3); when it starts under the freeze is the operator's question (§9.3) | A-64, briefed from LBS-07 |
+| **STG-26** the host assessor | 6, 7 | Designed and sized: four PRs (A-61, "First build cut"), plus the operator's root acts on the operator's Rocky 8 VM. Outside wave 1; it may start on `feature/post-uat` (the operator's answers of 2026-12-06, §9.1). PR 2's brief names the sudoers drop-in (HAS-B7, §9.1) as a precondition of the operator's root acts | A-61 |
+| **A-64's product PR** (the read-only Lead base) | 6, 7 | **ROW OWED** (with LBS-B1 to LBS-B3); it may start on `feature/post-uat` (the operator's answers of 2026-12-06, §9.1) | A-64, briefed from LBS-07 |
 | **The A-59 SSC build** (`seat_attach`, HEB's seat-setup hold SSC-14, the G3 current-key file SSC-R12) | 3, 10 | **ROW OWED.** `HEB_ALREADY_FENCED`'s wording is A-62's (0.10's notes, kept by 0.11) | A-59, A-62 |
 | **ADC's transition classifier** (ADC-02.l) | 10 | **ROW OWED** | the operator's record of 2026-12-05 on V2's reaffirm (not in the repo) |
-| **STG-37** (the design stage; the register PR assigns its row) D-01 0.3.5 and its deployment items | 7 (W09), 8, 10 | **ROW OWED.** Adopted and selected 2026-12-06 as A-65, with A-22's extension; publication through the Lead's PR, then the increments in §8, sized when its build is planned. When its build starts under the freeze is the operator's question (§9.3) | A-65 |
+| **STG-37** (the design stage; the register PR assigns its row) D-01 0.3.5 and its deployment items | 7 (W09), 8, 10 | **ROW OWED.** Adopted and selected 2026-12-06 as A-65, with A-22's extension; publication through the Lead's PR, then the increments in §8, sized when its build is planned. Its build may start on `feature/post-uat` (the operator's answers of 2026-12-06, §9.1) | A-65 |
 | **G3 owner enum** (g3-0.6.2) | 5, 7, 13 | Content adopted (answer R7); `g3-0.6.2-candidate` pinned 2026-12-06 (the operator's decisions of 2026-11-30 and 2026-12-01, pointers of 2026-12-06); pinned, not deployed: A3's batched reinstall vendors it | answer R7; A-59 SSC-R12 |
 | **SYS-46** | none | `register: []`; W0 files E181 and the Lead's register PR the rest | - |
 | **E97, E98; E308; E230** | none | After STG-14; Unscheduled; Unscheduled | - |
@@ -209,7 +209,7 @@ for the operator's UID by peer check, recorded as an amendment section of the AD
   `INHERITED_MODE_IN_FORCE`.
 - **The additive condition:** no `aew` command, launch, broker or endpoint starts or calls it; its entry point
   (`process_kind.py`) is registered and not started; the dispatch table is empty. If a builder cannot meet that, A2
-  waits for the freeze lift, and its base is the operator's question (§9.3).
+  waits for the freeze lift (§9.1); its base is `feature/post-uat`.
 - **Tests** (port `stg02/server.py`'s conformance driver): one subject twice is `INVALID_REQUEST` before owner state
   (I6-X07); a replayed client key is a lookup; a protected member where G3 does not count is held; an action with no
   owner is never consumed; one result per member in order; `test_no_aew_command_starts_the_o01_route_by_default`.
@@ -330,7 +330,7 @@ plus A2 if additive.
 ## 4. The dependency graph and the critical path
 
 `=LIFT=` marks the operator lifting the feature freeze. Left of it is dormant and additive; every cut-over is right of
-it. No lift is recorded.
+it. The lift is the end of the UAT's second part, in the operator's words (§9.1).
 
 ```
  SLICE 1 (V-01 fixes): [E374] [E378] [E380] [E373 + E163 withdrawn]
@@ -345,7 +345,7 @@ it. No lift is recorded.
  STG-26 PR1 -> PR2 (+ the operator's root acts on the qualified host) -> PR3 -> PR4 (+ LBS-03's cases)
  [A-64 product PR]   C1a/C2 + STG-26 PR2 -> [E1, after V-01]
  [successor origin (WD A4)] -> [F31 + E381 ATTACH] -> [SSC build] -> [E382 REATTACH + reaffirm]  => steps 3, 10
- [capture verification] -> [instruction record + aew instruct] -> [E391]                         => step 4
+ [adoption ask] -> [capture verification] -> [instruction record + aew instruct] -> [E391]       => step 4
  [enum bytes + A3] + [F8 cut-over (A-60)] -> [E390]                                               => step 5
  [enum bytes + A3] -> [E2] (held RESOURCE_WRITER_NOT_QUALIFIED until E98)
  [successor origin] + [ADC grant store + delegated issuer] + STG-26 + [HAS-B5] + [RHC row] -> [E392]  => step 6
@@ -364,11 +364,11 @@ chains after item 2; item 6 waits on 3 and 5:
 0. Slice 1;
 1. wave 1's approved eight (none started);
 2. the freeze lift, then A2 and A3 (the route and G3 on 0.11). STG-26's four PRs with the operator's acts on the
-   operator's Rocky 8 VM, A-64's product PR, and STG-37's publication and re-vendor start as early as the operator
-   allows (§9.3), in parallel;
+   operator's Rocky 8 VM, A-64's product PR, and STG-37's publication and re-vendor may start now on
+   `feature/post-uat` (§9.1), in parallel;
 3. the successor origin (WD A4), then F31 + ATTACH (step 3);
-4. the operator's answer to the instruction record's question 1 and the capture verification, then the instruction
-   record and E391 (step 4); E390 (step 5) at F8's cut-over, so V1 green waits on F8 (§9.1);
+4. the designer's adoption ask for the instruction record (its question 1 answered, §9.1), then the capture
+   verification, then the instruction record and E391 (step 4); E390 (step 5) at F8's cut-over, so V1 green waits on F8 (§9.1);
 5. the ADC grant store and delegated issuer, and STG-26's qualified result with HAS-B5, then E392 (step 6);
 6. STG-37's reads and HAS-B3's fence owners (the grant store, ATTACH's generation), then E383 (step 7) and the step-8
    reads: V1 green, with item 4's E390 at F8's cut-over;
@@ -417,20 +417,20 @@ operator's `wip_allowance` with a cap (`systems.yaml:14`).
 **The constraint every wave-1 brief carries** (the operator's, in the exception): dormant and additive, each PR with its
 pin test, and nothing the operator or the Lead uses changes before the UAT: `aew` commands and their output, refusal
 codes, defaults, effective steering modes, what launches read, G3 consent content, Lead-facing text and the vertical's
-counts. The freeze stands until the operator lifts it in their own words; no lift is recorded in the repository, and
-none is inferred from the UAT's progress. Every cut-over (A2 unless additive, A3, B2, C2, C3, D2, R2) waits for that lift. A reviewer who finds a
+counts. The freeze stands until the operator finishes the UAT's second part: "the freeze is until today when i finish the
+second part of the uat" (the operator's answers of 2026-12-06, §9.1). Every cut-over (A2 unless additive, A3, B2, C2, C3, D2, R2) waits for that lift. A reviewer who finds a
 change to anything on that list raises it as a major.
 
 **Bases.**
 1. This plan merges into `feature/post-uat`.
-2. Whether the wave-1 code PRs target `main` or `feature/post-uat` is the operator's question (§9.3).
+2. The wave-1 code PRs target `feature/post-uat` (the operator's answers of 2026-12-06, §9.1).
 3. Risk R13's shared-file rule also covers `feature/post-uat`'s edits: a wave-1 PR merged after them re-runs the
    schema, invariant and reference tests.
 4. The cut-overs merge after `feature/post-uat` reaches `main`.
 
 **Merge order** (the same as risk R12), in pairs: W0 + A1; F1 + F2 (one builder: F1, then F2); then B1a, C1a, D1 and E181-R1 two at a time.
-These are the approved eight. Then F3 (after F1) and A2 only once the operator includes them in wave 1 or lifts the
-freeze. A PR merges its base only when it conflicts.
+These are the approved eight. Then F3 (after F1) and A2 (additive until the lift), which the operator has let start on
+`feature/post-uat` (§9.1). A PR merges its base only when it conflicts.
 
 1. **W0: the board and the wire target (S, docs only; lane W).**
    - **Scope:** list E181 under a system in `systems.yaml` (SYS-46, or its own read-wire system); correct STG-14's Work
@@ -497,10 +497,10 @@ The designer's records rule; this table only points. "Waits on the designer" ite
 | 10 | Steering's on-switch and lapse | WD A6 | Answered | B1a, B2, C1a |
 | 11 | Confirmations | WD A13 | Answered; whether A-52 RHC releases step 6a is checked in E392's brief | E393, E392, A2 |
 | - | O-01's next revision (`HEB_ALREADY_FENCED`'s meaning, the seat-target items) | A-62 (O-01 0.10: the two seat leaves, `SEAT_SETUP_HELD`, and `HEB_ALREADY_FENCED`'s meaning in its notes), kept by A-63; A-59 SSC-05 | Answered; nothing is owed | the SSC build, E382 |
-| - | The instruction record's adoption | answer R6; the operator's decisions of 2026-12-05 | Decided in part on 2026-12-05: `aew instruct` is the channel while capture is unverified, and a record is single use. Its adoption waits first on the operator's answer to its question 1 (§9.3), then on the designer. Its capture verification is a Lead or builder task, not design | E391 |
+| - | The instruction record's adoption | answer R6; the operator's decisions of 2026-12-05 | Decided in part on 2026-12-05: `aew instruct` is the channel while capture is unverified, and a record is single use. Its question 1 is answered (the operator's answers of 2026-12-06, §9.1); its adoption waits on the designer's adoption ask. Its capture verification is a Lead or builder task, not design | E391 |
 | - | Unsigned drafts: whether a continue may relaunch (E400); MCP instructions in the Lead's pool (E367); policy-bounded Lead waivers after F8's cut-over | - | **Wait on the designer** and the operator | later |
 | - | Index rows for I-7's protected types (I7-R06) | - | The operator's question: the draft is done, and its questions 1 and 2 are the operator's, each with a recommendation | later |
-| - | The qualified host's sudo credential cache (A-61 HAS-B7) | - | The operator's question (§9.3) | STG-26 PR 2 |
+| - | The qualified host's sudo credential cache (A-61 HAS-B7) | the operator's answers of 2026-12-06 | Answered: (b), no cache (§9.1) | STG-26 PR 2's precondition only |
 
 ---
 
@@ -516,7 +516,7 @@ register PR.
 | Successor origin (WD A4) | 1 | M | `test_a_successor_member_needs_the_brokers_authenticated_session_never_a_body_field` |
 | Capture verification (a verification task), then the instruction record + `aew instruct` (row owed) | 1 | M | the consumed-record case refused `ORIGIN_SOURCE_MISSING` |
 | The local-channel confirmation (F-c), the channel the 2026-12-05 decision gives `aew instruct` (row owed) | 1 | M | `aew instruct` confirmed through the local-channel check; a plain `yes` at the terminal until then |
-| E391 CREATE_PROPOSED_WORK | 1-2 | M | step 4 reaches WIS |
+| E391 CREATE_PROPOSED_WORK | 1-2 | M | step 4 reaches WIS; a same-generation redraft carried; a cross-generation redraft refused; a second root on the same record refused; a rejected proposal's record stays consumed |
 | E390 DECIDE_WORK_PROPOSAL, after the enum bytes and with F8's cut-over | 1 | M | step 5 follows the unit's tier (no PIN below Class 3; a PIN at Class 3-4); the oracle takes step 5's protection from the class; the plan-accept shell call goes |
 | ADC grant store + delegated issuer | 2-3 | L | `test_a_delegated_member_with_a_grant_for_another_intent_is_refused` |
 | CONTINUE_ELIGIBLE_WORK real HEB + E392 | 2 | M-L | step 6 lands; maps include `SEAT_SETUP_HELD` |
@@ -563,6 +563,21 @@ G3 and the typed bindings, is E403: the designer's, best taken after V-01's PIN 
 as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are unchanged (the operator's answer of
 2026-12-06 (option a)).
 
+**Answered by the operator's answers of 2026-12-06:**
+- **The wave-1 base:** the wave-1 code PRs base on `feature/post-uat` ("feature/post-uat").
+- **Starts:** F3, A2, STG-26, A-64's product PR and STG-37's build may start, all on `feature/post-uat` ("they can
+  start on the post uat branch").
+- **The freeze lift:** "the freeze is until today when i finish the second part of the uat". Every cut-over waits on
+  that; §6 and risk R9 follow from it.
+- **HAS-B7** (A-61), as recommended: (b), no sudo credential cache on the qualified host. The operator installs a
+  sudoers drop-in, `Defaults:<account> timestamp_timeout=0`, and checks it with `visudo -cf`. STG-26 PR 2's brief
+  names that drop-in as a precondition of the operator's root acts; PR 2 is no longer blocked on HAS-B7.
+- **The instruction record's question 1**, as recommended: (b). A redraft in the same Lead generation, of an open root
+  proposal that has not been accepted, carries the consumed record forward, and the old proposal closes `SUPERSEDED`.
+  One record still backs at most one root. E391's cases add four: a redraft carried; a cross-generation redraft
+  refused; a second root on the same record refused; a rejected proposal's record staying consumed. E391 waits on the
+  designer's adoption ask for the instruction record, then the capture verification.
+
 **Standing as-built notes:**
 - **C4.** SET_STEERING_MODE's owner label is `ADC` (`g3_adapter.py:39`), a recorded bridge. It ends at A3's batched
   reinstall (answer R7).
@@ -589,7 +604,8 @@ as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are un
   burn-down in the same change (`tests/unit/test_v01_burn_down.py`).
 - **R9.** The board's limit: at `352bd9d9`, 9 of 12 (`systems.md`); 10 of 12 on `feature/post-uat` (`6469bf3d`, adding
   SYS-41). Wave 1 opens three systems: 12 on `main`, within the limit ([future-work.md](future-work.md) §1); 13 on
-  `feature/post-uat`, which needs the operator's dated `wip_allowance` with a cap before the third opens. Run
+  `feature/post-uat`, the base the operator chose (§9.1), which needs the operator's dated `wip_allowance` with a cap
+  before the third opens (§9.3). Run
   `python tools/systems.py check` on the actual base.
 - **R10.** `web/` is the web developer's. A4 lands only after they have moved off `web/src/stg02/`, and STG-02's four
   D-01 routes stay until E393 replaces them.
@@ -607,15 +623,10 @@ as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are un
 
 ### 9.3 Open questions for the operator
 
-1. **The base of the wave-1 code PRs:** `main` (under the dormant exception) or `feature/post-uat`.
-2. **Whether F3 and A2 (if additive) join wave 1**, or wait for the lift; and **whether STG-26, A-64's product PR and
-   STG-37's build start under the freeze** (each opens a new system) or wait for the lift.
-3. **The freeze lift,** in the operator's own words; every cut-over waits for it.
-4. **A `wip_allowance`** with a cap, if the base is `feature/post-uat` or if lanes G and L open while wave 1 is open.
-5. **HAS-B7, the qualified host's sudo credential cache** (A-61). It blocks STG-26 PR 2. The designer recommends (b):
-   no cache.
-6. **The instruction record's question 1.** It gates E391. The designer recommends (b): carried forward, within the
-   same Lead generation only.
+One question remains:
+
+1. **A `wip_allowance`** with a cap: the base is `feature/post-uat` (§9.1), and lanes G and L may open while wave 1
+   is open.
 
 The dashboard's write door is the designer's, after V-01 and I-6's settings door (§7 item 5). The operator's other
 open questions (E400, E367, I7-R06, policy-bounded Lead waivers) do not block the wire.

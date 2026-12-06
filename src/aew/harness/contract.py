@@ -15,6 +15,8 @@ messages with (``REDACTION_FORMS``). No other module in ``src/`` holds a credent
 from __future__ import annotations
 
 import re
+import textwrap
+import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any, NamedTuple
@@ -137,6 +139,32 @@ def scrub_credentials(env: dict[str, str]) -> dict[str, str]:
 
 def redact(text: str) -> str:
     return CREDENTIAL_RE.sub("aew1.<redacted>", text)
+
+
+# The one-line rule for a value someone other than AEW wrote, shown in the Lead's view or posted into its chat: the
+# typed surface's readable text and AEW's plan summaries share it.
+ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, beside its sidebar (watched, 2026-11-04)
+ROWS = 3  # a value takes at most this many, so one long value cannot fill the view: room for why a call stopped, or a
+#           hint (one ran to five rows, 362 characters, in the sizing corpus); the JSON keeps all of it
+_BREAKS = ("Cc", "Zl", "Zp")  # a control character or a line separator: a space, so the words either side stay apart
+
+
+def one_line(value: Any, rows: int | None = ROWS) -> str:
+    """``value`` on one line, as it will be shown, shortened to what wraps to ``rows`` (``None``: never, for a call or a
+    command that must run as printed). Authored text can hold anything: a line break or a terminal control in it would
+    forge a line of this text or reach the person's terminal raw (JSON used to escape them), and a fenced command some
+    messages end in would not run on one line. The JSON has all of it."""
+    words = str(value) if rows is None else str(value).split("```", 1)[0]
+    words = " ".join("".join(" " if unicodedata.category(c) in _BREAKS else "" if unicodedata.category(c)[0] == "C"
+                             else c for c in words).split())
+    text = redact(words)
+    wrapped = textwrap.wrap(text, ROW)
+    if rows is None or len(wrapped) <= rows:
+        return text
+    kept = text[:sum(len(line) for line in wrapped[:rows]) + rows - 2].rstrip()
+    if kept.count("`") % 2:  # half of a printed command would read as a whole one
+        kept = kept[:kept.rindex("`")].rstrip(" `")
+    return kept + "…"
 
 
 SECRET_KEYS = frozenset({"token", "invocation_token", "offer", "secret", "credential"})

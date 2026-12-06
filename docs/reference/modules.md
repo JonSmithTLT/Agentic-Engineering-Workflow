@@ -615,7 +615,6 @@ Imports from the groups:
 - `aew.schemas`
 - `aew.skills`
 - `aew.snapshot`
-- `aew.surface`
 - `aew.workspace`
 
 ### `aew.engine`
@@ -1214,7 +1213,7 @@ None.
 
 ### `aew.engine.plan_summary`
 
-- `aew.surface.readable`
+- `aew.harness.contract`
 - `aew.util`
 
 ### `aew.engine.ports`

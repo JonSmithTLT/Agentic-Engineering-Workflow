@@ -14,8 +14,8 @@ commit can carry it: the Lead broker's wake renders it from committed state and 
 once sealed, so every render of one wait gives the same bytes, and posts each wait once.
 
 Every value that someone other than AEW wrote (a title, a scope glob, a check name, a finding as the assessor wrote
-it) is put on one line by the surface's one-line rule (``readable._one_line``: control and format characters removed,
-line breaks spaced, and a long value cut with a visible ellipsis), so no value can add a line of its own.
+it) is put on one line by the one-line rule the surface shares (``contract.one_line``: control and format characters
+removed, line breaks spaced, and a long value cut with a visible ellipsis), so no value can add a line of its own.
 """
 
 from __future__ import annotations
@@ -37,10 +37,10 @@ ROWS = 4  # a value AEW quotes takes at most this many of the surface's rows
 
 
 def one_line(value: Any) -> str:
-    """``value`` as one line, by the surface's own rule (``readable._one_line``), at most :data:`ROWS` rows long."""
-    from aew.surface.readable import _one_line  # local: the surface's rule, read only when a summary is rendered
+    """``value`` as one line, by the shared one-line rule (``contract.one_line``), at most :data:`ROWS` rows long."""
+    from aew.harness.contract import one_line as shared  # local: read only when a summary is rendered
 
-    return _one_line(value, ROWS)
+    return shared(value, ROWS)
 
 
 def _listed(values: Sequence[Any], empty: str = "none") -> str:

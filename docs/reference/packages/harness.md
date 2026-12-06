@@ -740,6 +740,7 @@ messages with (``REDACTION_FORMS``). No other module in ``src/`` holds a credent
 - `def messaging_guide_lines`: On-only explanation owned beside the wake advice, not a separately maintained prose catalog.
 - `def mixes_case_and_digits`: The long-token form's predicate: a random key mixes upper case, lower case and digits; a model id, a git sha, a UUID, a request id or a path does not (PR #165 re-review, finding 1).
 - `def no_broker_step`: The next step where the project has wakes on and no broker is posting them (steering design r4 §1): the fallback, saying why it isn't the turn's end.
+- `def one_line`: ``value`` on one line, as it will be shown, shortened to what wraps to ``rows`` (``None``: never, for a call or a command that must run as printed). Authored text can hold anything: a line break or a terminal control in it would forge a line of this text or reach the person's terminal raw (JSON used to escape them), and a fenced command some messages end in would not run on one line. The JSON has all of it.
 - `def plan_login_failure`: *No docstring.*
 - `def plan_login_recovery`: *No docstring.*
 - `def preamble`: The first message's own text, before the pack: its heading, and the run's rules (:func:`run_rules`) where its harness has no system text to send them in (``HarnessAdapter.SYSTEM_RULES``, which ``rules_in_system`` carries). Where it has one, which a compaction keeps, this says only that they are there (register {id}: one owner for each line a worker is sent, and every run told them whatever its harness).

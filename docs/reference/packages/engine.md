@@ -1286,13 +1286,13 @@ commit can carry it: the Lead broker's wake renders it from committed state and 
 once sealed, so every render of one wait gives the same bytes, and posts each wait once.
 
 Every value that someone other than AEW wrote (a title, a scope glob, a check name, a finding as the assessor wrote
-it) is put on one line by the surface's one-line rule (``readable._one_line``: control and format characters removed,
-line breaks spaced, and a long value cut with a visible ellipsis), so no value can add a line of its own.
+it) is put on one line by the one-line rule the surface shares (``contract.one_line``: control and format characters
+removed, line breaks spaced, and a long value cut with a visible ellipsis), so no value can add a line of its own.
 ```
 
 - `def body`: The decision record's body for a summary: its text, then its SHA-256 on a line of its own.
 - `def from_body`: The summary text a decision record's body holds (:func:`body`) when it still matches ``sha256``, the digest another record (the acceptance's event) carries; else None. Two records, so a body changed after its commit is caught; nothing a Lead wrote enters either.
-- `def one_line`: ``value`` as one line, by the surface's own rule (``readable._one_line``), at most :data:`ROWS` rows long.
+- `def one_line`: ``value`` as one line, by the shared one-line rule (``contract.one_line``), at most :data:`ROWS` rows long.
 - `def render`: The summary of accepting ``plan`` (its ``revision`` and ``sha256``) on ``work_id``, and its SHA-256.
 - `def render_wait`: The checkpoint for an assessment that leaves ``unit``'s plan, which the Lead accepted alone, waiting on the operator (``plan_assurance.waits_for_operator``): what was assessed, the risk and the findings as the assessor wrote them, and the operator's command that clears the wait (``ask_operator``). Its SHA-256 beside it.
 

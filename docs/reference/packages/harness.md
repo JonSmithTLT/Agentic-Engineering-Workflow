@@ -874,7 +874,7 @@ Uncached, no-cost provider models requests made through the launcher's credentia
 ```
 
 - `def init_rows`: Finish project initialization with the live relay diagnostics. The project has already been pinned. A diagnostic failure leaves its own route unverified and never obscures the other route's result.
-- `def lead_rows`: Check the routes a default contained Lead would open, independently of worker profiles.
+- `def lead_rows`: Check the routes a default contained Lead would open, independently of worker profiles. Where the Lead has no provider relay to check through (it is not contained on this platform, or the policy's network is not ``proxy_only``), one WARN row says its model login was not checked, and why.
 - `def request`: Use the socket the run's shim forwards to, with the same sentinel its SDK sends. Inspect only the HTTP status. No redirects, raw response, credentials or arbitrary upstream header values enter a doctor row.
 - `def result`: *No docstring.*
 - `class WorkerProbe`: One provider/credential route in this doctor invocation, including a catalog served from disk.

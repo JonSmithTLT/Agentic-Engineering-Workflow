@@ -668,6 +668,46 @@
    "sha256": "9da9b7064fbf5abc608cd26abba251bac39c9d00409c7bb7d734e6b1610a2887"
   },
   {
+   "path": "A-63/O01-0.11-NOTES.md",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-63",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.11/O01-0.11-NOTES.md",
+   "source-sha256": "076e548db1b5565bfe289c8777d6d603eada50cae648d74b3d0d5eae4c53251d",
+   "edits-sha256": "a1df0f3bf5585a37ff72171685937e09c303b093fe9ce825cd63fbd0dac8fe52",
+   "header": true,
+   "sha256": "f4e6e81143baaa98580cc4c693978667cf19bee62ffa8c160d79442002a597b3"
+  },
+  {
+   "path": "A-63/action-registry-0.11.json",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-63",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.11/wire/action-registry-0.11.json",
+   "source-sha256": "15411e8319fc5aa338c9ce758d1cd903c5e8129cd4fe14f15659c33b5071ecb6",
+   "edits-sha256": "none",
+   "header": false,
+   "sha256": "15411e8319fc5aa338c9ce758d1cd903c5e8129cd4fe14f15659c33b5071ecb6"
+  },
+  {
+   "path": "A-63/refusal-reasons-0.11.json",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-63",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.11/wire/refusal-reasons-0.11.json",
+   "source-sha256": "9da9b7064fbf5abc608cd26abba251bac39c9d00409c7bb7d734e6b1610a2887",
+   "edits-sha256": "none",
+   "header": false,
+   "sha256": "9da9b7064fbf5abc608cd26abba251bac39c9d00409c7bb7d734e6b1610a2887"
+  },
+  {
+   "path": "A-64/LBS-POSITION.md",
+   "generated": "do not edit; regenerated from the adopted design text (see README.md)",
+   "position": "A-64",
+   "source": "30-stages/STG-38-lead-base-split/adopted/lbs-r5/LBS-POSITION.md",
+   "source-sha256": "2b9ebb3d70e4b585dce7f854a496d5e0da5aac7debf8b1c425c151fc4321ff69",
+   "edits-sha256": "6a4811b703db43fb66bc73e9c528ca6b5e96ed4f4103c36af822f8ad308d5da3",
+   "header": true,
+   "sha256": "a7ee285716b41018cb2ee00a4ed831e0f0fdce186e2d77a6ecf5bd49634c7aea"
+  },
+  {
    "path": "A-25/aew-d01-read-v0.3.4-FULL.schema.json",
    "generated": "do not edit; regenerated from the adopted design text (see README.md)",
    "position": "A-25",
@@ -688,24 +728,24 @@
    "sha256": "c5900baee2db33a1d87507d862d99da7c15b9c5b228f9feba70f6e24ea39e9b2"
   },
   {
-   "path": "A-62/o01-command-0.10.schema.json",
+   "path": "A-63/o01-command-0.11.schema.json",
    "generated": "do not edit; regenerated from the adopted design text (see README.md)",
-   "position": "A-62",
-   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/wire/o01-command-0.10.schema.json",
-   "source-sha256": "2fe7c656f2d424d39de626c75988febefc041e61dab2b34c944244cb1d2ca57e",
+   "position": "A-63",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.11/wire/o01-command-0.11.schema.json",
+   "source-sha256": "10cece383d5c7ffe8f6c1d89305b1643b3f2986a9b0795d3dee843b272b7de90",
    "edits-sha256": "none",
    "header": false,
-   "sha256": "2fe7c656f2d424d39de626c75988febefc041e61dab2b34c944244cb1d2ca57e"
+   "sha256": "10cece383d5c7ffe8f6c1d89305b1643b3f2986a9b0795d3dee843b272b7de90"
   },
   {
-   "path": "A-62/openapi-o01-0.10.yaml",
+   "path": "A-63/openapi-o01-0.11.yaml",
    "generated": "do not edit; regenerated from the adopted design text (see README.md)",
-   "position": "A-62",
-   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/wire/openapi-o01-0.10.yaml",
-   "source-sha256": "c6defba71436a31c449e970bdc086a72015ddb187fdce273798572e49ace06cf",
+   "position": "A-63",
+   "source": "30-stages/STG-34-standing-seat-consent/adopted/o01-0.11/wire/openapi-o01-0.11.yaml",
+   "source-sha256": "501ab2d4d30ed40061bca76f187ff90a373397610471a87f0eed12685b80a952",
    "edits-sha256": "none",
    "header": true,
-   "sha256": "198e33ef2764132c7efbaf1e2865617f6177f6f9517e138a4ba8703721213495"
+   "sha256": "cf4fc4465e00d61a8490b6f181881f998ebb845a25ccbee626f4ca6084a31b14"
   }
  ]
 }

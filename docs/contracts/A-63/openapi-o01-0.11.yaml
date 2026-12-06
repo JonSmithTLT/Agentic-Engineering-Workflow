@@ -1,16 +1,15 @@
 # generated: do not edit; regenerated from the adopted design text (see README.md)
-# position: A-62
-# source: 30-stages/STG-34-standing-seat-consent/adopted/o01-0.10/wire/openapi-o01-0.10.yaml
-# source-sha256: c6defba71436a31c449e970bdc086a72015ddb187fdce273798572e49ace06cf
+# position: A-63
+# source: 30-stages/STG-34-standing-seat-consent/adopted/o01-0.11/wire/openapi-o01-0.11.yaml
+# source-sha256: 501ab2d4d30ed40061bca76f187ff90a373397610471a87f0eed12685b80a952
 # edits-sha256: none
 
 openapi: 3.1.0
 info:
-  title: AEW O-01 0.10 53-action candidate (SSC and SMP; not adopted)
-  version: 0.10-candidate
-  description: 'Proposed O-01 exact-match 0.10 successor: A-43 0.9 with carried actions amended (A-59 seat leaves, A-56 steering
-    leaves, SEAT_SETUP_HELD). A 0.10 endpoint refuses a 0.9 or earlier header or body; a separate 0.9 deployment keeps A-43
-    unchanged.'
+  title: AEW O-01 0.11 53-action candidate (SSC-B3; not adopted)
+  version: 0.11-candidate
+  description: 'Proposed O-01 exact-match 0.11 successor: A-62 0.10 with REATTACH_LEAD''s recovery_classification_ref nullable.
+    A 0.11 endpoint refuses a 0.10 or earlier header or body; a separate 0.10 deployment keeps A-62 unchanged.'
 paths:
   /o01/v0/command-sets:
     post:
@@ -20,7 +19,7 @@ paths:
         in: header
         required: true
         schema:
-          const: o01-command-0.10-candidate
+          const: o01-command-0.11-candidate
       requestBody:
         required: true
         content:
@@ -38,7 +37,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -53,7 +52,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -68,7 +67,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -83,7 +82,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -98,7 +97,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -113,7 +112,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -138,7 +137,7 @@ paths:
         name: X-AEW-O01-Wire
         required: true
         schema:
-          const: o01-command-0.10-candidate
+          const: o01-command-0.11-candidate
       responses:
         '200':
           description: Qualified original owner-operation read; owner, operation_ref, original request set, intent, recipient
@@ -151,7 +150,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -166,7 +165,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -181,7 +180,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -196,7 +195,7 @@ paths:
             X-AEW-O01-Wire:
               required: true
               schema:
-                const: o01-command-0.10-candidate
+                const: o01-command-0.11-candidate
             Cache-Control:
               required: true
               schema:
@@ -698,26 +697,20 @@ components:
       - authority_decision_ref
       type: object
     ATTACH_LEADTarget:
-      type: object
       additionalProperties: false
+      allOf:
+      - oneOf:
+        - properties:
+            harness_ref:
+              type: 'null'
+            lead_route_ref:
+              type: 'null'
+        - properties:
+            harness_ref:
+              type: string
+            lead_route_ref:
+              type: string
       properties:
-        project_ref:
-          maxLength: 128
-          minLength: 3
-          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-          type: string
-        profile_binding_ref:
-          maxLength: 128
-          minLength: 3
-          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-          type: string
-        requested_lead_ref:
-          maxLength: 128
-          minLength: 3
-          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-          type: string
-        seat_class:
-          const: LEAD
         harness_ref:
           oneOf:
           - maxLength: 128
@@ -732,6 +725,23 @@ components:
             pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
             type: string
           - type: 'null'
+        profile_binding_ref:
+          maxLength: 128
+          minLength: 3
+          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+          type: string
+        project_ref:
+          maxLength: 128
+          minLength: 3
+          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+          type: string
+        requested_lead_ref:
+          maxLength: 128
+          minLength: 3
+          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+          type: string
+        seat_class:
+          const: LEAD
       required:
       - project_ref
       - profile_binding_ref
@@ -739,18 +749,7 @@ components:
       - seat_class
       - harness_ref
       - lead_route_ref
-      allOf:
-      - oneOf:
-        - properties:
-            harness_ref:
-              type: 'null'
-            lead_route_ref:
-              type: 'null'
-        - properties:
-            harness_ref:
-              type: string
-            lead_route_ref:
-              type: string
+      type: object
     AUTHORIZE_EXTERNAL_EFFECTTarget:
       additionalProperties: false
       properties:
@@ -1094,7 +1093,7 @@ components:
           pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
           type: string
         wire_version:
-          const: o01-command-0.10-candidate
+          const: o01-command-0.11-candidate
       required:
       - wire_version
       - request_set_ref
@@ -3372,8 +3371,10 @@ components:
           pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
           type: string
         recovery_classification_ref:
-          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-          type: string
+          oneOf:
+          - pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+            type: string
+          - type: 'null'
         harness_ref:
           oneOf:
           - maxLength: 128
@@ -4219,7 +4220,7 @@ components:
           pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$
           type: string
         wire_version:
-          const: o01-command-0.10-candidate
+          const: o01-command-0.11-candidate
       required:
       - wire_version
       - request_set_ref
@@ -4230,19 +4231,46 @@ components:
       - source_valid_until
       type: object
     SET_STEERING_MODETarget:
-      type: object
       additionalProperties: false
       properties:
-        lead_generation_ref:
-          maxLength: 128
-          minLength: 3
-          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-          type: string
         current_mode:
           enum:
           - CRAWL
           - WALK
           - RUN
+        harness_ref:
+          oneOf:
+          - maxLength: 128
+            minLength: 3
+            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+            type: string
+          - type: 'null'
+        lead_generation_ref:
+          maxLength: 128
+          minLength: 3
+          pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+          type: string
+        lead_route_ref:
+          oneOf:
+          - maxLength: 128
+            minLength: 3
+            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+            type: string
+          - type: 'null'
+        legality_ref:
+          oneOf:
+          - maxLength: 128
+            minLength: 3
+            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+            type: string
+          - type: 'null'
+        mission_ref:
+          oneOf:
+          - maxLength: 128
+            minLength: 3
+            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
+            type: string
+          - type: 'null'
         mode:
           enum:
           - CRAWL
@@ -4258,34 +4286,6 @@ components:
           minLength: 3
           pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
           type: string
-        mission_ref:
-          oneOf:
-          - maxLength: 128
-            minLength: 3
-            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-            type: string
-          - type: 'null'
-        harness_ref:
-          oneOf:
-          - maxLength: 128
-            minLength: 3
-            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-            type: string
-          - type: 'null'
-        lead_route_ref:
-          oneOf:
-          - maxLength: 128
-            minLength: 3
-            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-            type: string
-          - type: 'null'
-        legality_ref:
-          oneOf:
-          - maxLength: 128
-            minLength: 3
-            pattern: ^[A-Za-z][A-Za-z0-9:._/-]{2,127}$
-            type: string
-          - type: 'null'
       required:
       - lead_generation_ref
       - current_mode
@@ -4296,6 +4296,7 @@ components:
       - harness_ref
       - lead_route_ref
       - legality_ref
+      type: object
     STOP_CHILD_NOWTarget:
       additionalProperties: false
       properties:
@@ -4696,4 +4697,4 @@ components:
         result:
           $ref: '#/components/schemas/IntentResult'
         wire_version:
-          const: o01-command-0.10-candidate
+          const: o01-command-0.11-candidate

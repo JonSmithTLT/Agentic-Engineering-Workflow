@@ -68,7 +68,7 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 34 | closed: E167 | The `technical_writer` card, and `technical-writing` on `code_reviewer`, with E136's batches, closed by #611 |
 | 35 | E170 | A command that prints a record's text as written |
 | 36 | E168 | A review of any branch or ref, with `branch_reviewer` |
-| 37 | closed: E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept, closed by this branch |
+| 37 | closed: E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept, closed by #700 |
 | 38 | closed: E171 | The tool-consent prompt, CAP-1's follow-on, with `aew capability fetch`, closed by #343 |
 | 39 | closed: E182 | The systems generator: `systems.yaml` and its check (PR 1), then the rendered board (PR 2), then state read from the code with the N = 12 check (PR 3), closed by #346, #415, #421 and #430 |
 | 40 | E175 | Lead-worker messaging, placed by the operator (2026-11-10): MS3 (E131, closed by #422), MS4+MS6, MS5, then MS5b with default-on |
@@ -5016,7 +5016,7 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 **Closed:** 2026-12-06
 
-**By:** This branch, with E169: the hand path stays (the designer, 2026-11-06), and each role's block in the quickstart reads `AEW_INVOCATION_TOKEN` in the per-session hidden-input form, runs its commands with no prefix and ends by removing it (`lead_credential.unset_forms`), so the credential stays out of any agent's reach as `cli/credentials.py` says
+**By:** #700, with E169: the hand path stays (the designer, 2026-11-06), and each role's block in the quickstart reads `AEW_INVOCATION_TOKEN` in the per-session hidden-input form, runs its commands with no prefix and ends by removing it (`lead_credential.unset_forms`), so the credential stays out of any agent's reach as `cli/credentials.py` says
 
 *Later notes: `notes.d/E155/`, oldest first (`python tools/register.py show E155`).*
 
@@ -5056,7 +5056,7 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 **Closed:** 2026-12-06
 
-**By:** This branch: `rules.canonical_prohibition` is the one excuse beside the non-ask guards and the safe path; the negation constants, functions, limits and tests are gone, and the ablation and corpus scripts are rewritten. The count on the base: one static key, the quickstart's three placeholder lines, reworded to the safe path; no residual
+**By:** #700: `rules.canonical_prohibition` is the one excuse beside the non-ask guards and the safe path; the negation constants, functions, limits and tests are gone, and the ablation and corpus scripts are rewritten. The count on the base: one static key, the quickstart's three placeholder lines, reworded to the safe path; no residual
 
 *Later notes: `notes.d/E169/`, oldest first (`python tools/register.py show E169`).*
 

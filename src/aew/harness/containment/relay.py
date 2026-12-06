@@ -64,7 +64,8 @@ its parse while it is checked, until it has gone upstream: one that would pass i
 (:data:`RELAY_BUSY`), one that would pass it alone 413 (:data:`REQUEST_TOO_LARGE`), and nothing is connected. A
 request that finds :data:`MAX_ACTIVE` others in progress on the relay is refused 503 (:data:`RELAY_BUSY`) before its
 head is read, and nothing is connected. A response that has not ended :data:`STREAM_TIMEOUT` after the request was sent
-is ended (:data:`STREAM_TIMEOUT_REASON`), answered 504 if its head had not come.
+is ended (:data:`STREAM_TIMEOUT_REASON`), answered 504 if its head had not come. A failed answer's gzip or deflate
+body is inflated within :data:`MAX_INFLATED`: past it, it is withheld when whole within the hold, else cut there.
 
 **Outcome:** the relay never retries. Once any byte of a request may have gone upstream, a broken connection is
 :data:`UPSTREAM_OUTCOME_UNKNOWN` (outcome ``unknown``: the provider may have accepted it), never
@@ -1474,6 +1475,10 @@ def _status_code(head: bytes) -> int | None:
 # Implementation bound: how much of a failed answer's raw body is read for its excerpt, with room for chunk framing
 # and a compressed body's header before the :data:`EXCERPT_BYTES` of text.
 EXCERPT_RAW_BYTES = 16 * 1024
+# Implementation bound: how far a failed answer's gzip or deflate body is inflated on its way to the client
+# (:class:`_Clean`). A provider's error is a short JSON object or an HTML page; a body that inflates past this is
+# withheld when it is whole within the hold, and cut there when it streams on.
+MAX_INFLATED = 4 * 1024 * 1024
 # Implementation bound: how long the record waits for a failed answer's body once its client has gone (a client may
 # close as soon as it has the status). A provider's error body comes with its head or right after it.
 EXCERPT_DRAIN_S = 2.0
@@ -1606,16 +1611,29 @@ class _Clean:
         self.scrub = _Scrub(held)
         self.inflate = (zlib.decompressobj(zlib.MAX_WBITS | (16 if "gzip" in coding else 0))
                         if coding != "identity" else None)
+        self.inflated = 0  # the bytes inflated so far, within MAX_INFLATED
         self.chunked = chunked
         self.finished = False  # its rest and last chunk have gone: what the upstream sends after is not the body
 
+    def _inflated(self, data: bytes) -> bytes:
+        """Count ``data``, inflated, within :data:`MAX_INFLATED`: past it, ``zlib.error``, as for a body its coding
+        does not describe."""
+        self.inflated += len(data)
+        if self.inflated > MAX_INFLATED:
+            raise zlib.error(f"the failed answer's body inflates past {MAX_INFLATED} bytes")
+        return data
+
     def take(self, payload: bytes) -> bytes:
-        """What of ``payload`` (the body's next bytes, unframed) can go on now, its credentials out."""
-        return self.scrub.feed(self.inflate.decompress(payload) if self.inflate is not None else payload)
+        """What of ``payload`` (the body's next bytes, unframed) can go on now, its credentials out. An encoded body is
+        inflated at most one byte past :data:`MAX_INFLATED` in all (``zlib.error`` past it)."""
+        if self.inflate is None:
+            return self.scrub.feed(payload)
+        return self.scrub.feed(self._inflated(self.inflate.decompress(payload, MAX_INFLATED - self.inflated + 1)))
 
     def end(self) -> bytes:
         """The rest, once the body has ended."""
-        return self.scrub.feed(self.inflate.flush() if self.inflate is not None else b"") + self.scrub.end()
+        rest = self._inflated(self.inflate.flush()) if self.inflate is not None else b""
+        return self.scrub.feed(rest) + self.scrub.end()
 
     def frame(self, data: bytes) -> bytes:
         """``data`` as it goes to the client: one chunk, or as it is. An empty chunk would end the body, so none."""

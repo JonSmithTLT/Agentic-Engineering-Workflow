@@ -2313,6 +2313,56 @@ def test_a_failed_answer_the_relay_cannot_read_never_reaches_the_sandbox_and_its
     assert (entry["outcome"], entry["status"]) == ("forwarded", 401) and SECRET not in json.dumps(entry)
 
 
+@pytest.mark.parametrize("split", [False, True], ids=["whole", "streamed"])
+def test_a_failed_answer_that_inflates_past_the_relays_bound_is_never_inflated_whole(split, monkeypatch):
+    """A gzip failed answer that inflates far past :data:`relay.MAX_INFLATED` is inflated only to that bound, whether
+    it comes whole or streams past the hold: whole, the client gets the relay's own body under the upstream's status;
+    streamed, its body is cut at the bound and reads as cut."""
+    monkeypatch.setattr(relay, "MAX_INFLATED", 64 * 1024, raising=False)
+    monkeypatch.setattr(relay, "EXCERPT_DRAIN_S", 0.2)
+    inflated = []
+    real = relay.zlib.decompressobj
+
+    class Counting:
+        def __init__(self, *args: Any) -> None:
+            self.inner = real(*args)
+
+        def decompress(self, data: bytes, *args: Any) -> bytes:
+            out = self.inner.decompress(data, *args)
+            inflated.append(len(out))
+            return out
+
+        def flush(self, *args: Any) -> bytes:
+            out = self.inner.flush(*args)
+            inflated.append(len(out))
+            return out
+
+    monkeypatch.setattr(relay.zlib, "decompressobj", Counting)
+    import random
+
+    # Streamed, it starts with bytes that inflate about as long as they are, so its first part stays under the bound;
+    # whole, it is all one run, a few KiB within the hold
+    start = random.Random(0).randbytes(16 * 1024) if split else b""
+    body = _gzip(start + SECRET.encode() + b"x" * (8 * 1024 * 1024))
+    assert split or len(body) < relay.EXCERPT_RAW_BYTES
+    head = b"HTTP/1.1 500 Internal Server Error\r\nContent-Encoding: gzip\r\n"
+    if split:  # the first part, under the bound, goes on cleaned; the rest comes after the hold
+        cut = 8 * 1024
+        parts = [head + b"Transfer-Encoding: chunked\r\n\r\n" + _chunked(body[:cut])[:-5], _chunked(body[cut:])]
+    else:
+        parts = [head + b"Content-Length: %d\r\n\r\n" % len(body) + body]
+    answer, entries, _ = answered(parts, pause=0.5 if split else 0.0)
+    assert sum(inflated) <= 2 * 64 * 1024 + relay.EXCERPT_RAW_BYTES, sum(inflated)  # the excerpt inflates its own
+    assert len(answer) < 2 * 64 * 1024 and SECRET.encode() not in answer
+    if split:
+        with pytest.raises(http.client.IncompleteRead):
+            parsed(answer)
+    else:
+        status, fields, _ = parsed(answer)
+        assert status == 500 and fields["X-AEW-Refusal"] == "upstream_answer_unreadable"
+    assert entries[0]["status"] == 500
+
+
 @pytest.mark.parametrize("framing", ["length", "chunked", "gzip", "close"])
 @pytest.mark.parametrize("status", [b"400 Bad Request", b"429 Too Many Requests", b"500 Internal Server Error",
                                     b"529 Overloaded"])

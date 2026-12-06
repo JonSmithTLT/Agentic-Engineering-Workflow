@@ -427,6 +427,32 @@ def test_a_raise_through_the_endpoint_needs_the_code_shown_on_its_console(projec
         operator_client.request_raise(project.root / ".aew", "walk", ask=right, requester="test")
 
 
+def test_the_peer_uid_is_read_unsigned_as_the_kernels_uid_t(monkeypatch):
+    """A uid of 2**31 or more is the uid itself, never a negative number that no operator uid can equal."""
+    import socket
+    import struct
+
+    uid = 2**31 + 5
+    asked: list[int] = []
+
+    class Peer:
+        def __init__(self, *, fileno: int) -> None:
+            self.fileno = fileno
+
+        def getsockopt(self, level: int, option: int, size: int) -> bytes:
+            asked.append(size)
+            return struct.pack("iII", 4321, uid, 7)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(socket, "SO_PEERCRED", 17, raising=False)  # Linux's value; Windows has none
+    monkeypatch.setattr(operator_endpoint.socket, "socket", Peer)
+    monkeypatch.setattr(operator_endpoint.os, "dup", lambda fd: fd)
+    conn = type("Conn", (), {"fileno": lambda self: 3})()
+    assert operator_endpoint.peer_uid(conn) == uid and asked == [12]
+
+
 @pytest.mark.skipif(IS_WINDOWS, reason="the peer check reads POSIX peer credentials; the named pipe is labelled dev")
 def test_the_peer_check_refuses_another_principal_before_any_challenge(project, endpoint):
     """The mechanism the stand-in live test proves across users: a connection whose peer is not the operator

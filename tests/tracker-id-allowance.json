@@ -89,7 +89,7 @@
     "src/aew/harness/containment/netns.py": 24,
     "src/aew/harness/containment/peer.py": 4,
     "src/aew/harness/containment/probe.py": 22,
-    "src/aew/harness/containment/relay.py": 31,
+    "src/aew/harness/containment/relay.py": 30,
     "src/aew/harness/containment/shim.py": 6,
     "src/aew/harness/containment/sockets.py": 5,
     "src/aew/harness/contract.py": 32,

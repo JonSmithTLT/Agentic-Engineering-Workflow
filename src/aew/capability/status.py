@@ -122,10 +122,14 @@ def harness_identity() -> str | None:
     The limit: this follows the reading process's environment (the adapter's ``AEW_OPENCODE_BIN``), not a
     host fact with one owner, so a process that would launch another harness than the check's reads it STALE, and the
     cause says it is the harness this process would launch."""
-    from aew.harness.opencode.adapter import binary_command
+    from aew.harness import registry
+    from aew.policy.execution import DEFAULT_HARNESS
 
     try:
-        path = Path(binary_command()[-1]).resolve()
+        found = registry.load(DEFAULT_HARNESS).binary_path()
+        if found is None:
+            return None
+        path = Path(found).resolve()
         st = path.stat()
     except (AEWError, OSError):
         return None

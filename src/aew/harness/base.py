@@ -136,6 +136,31 @@ class HarnessAdapter(ABC):
         own). Every contained layout keeps it visible (``layout.for_run``)."""
         return None
 
+    TITLE = ""  # the harness's name as an operator reads it ("OpenCode"); the default is its adapter name
+
+    @classmethod
+    def title(cls) -> str:
+        return cls.TITLE or cls.name
+
+    @classmethod
+    def tested_versions(cls) -> tuple[str, ...]:
+        """The harness versions this adapter's pin was qualified at. The default is none."""
+        return ()
+
+    @classmethod
+    def host_check(cls) -> tuple[str, str]:
+        """The doctor's row for this harness on this host, as ``(status, detail)``: where a launch from this
+        environment finds its binary, without starting it. The default reads :meth:`binary_path`."""
+        path = cls.binary_path()
+        if path is None:
+            return "WARN", f"{cls.title()} launches are refused here: its binary was not found"
+        return "PASS", f"{cls.title()} at {path}"
+
+    @classmethod
+    def plan_login_qualified(cls) -> bool:
+        """Whether a plan login has been qualified on every version this adapter's pin allows. The default is no."""
+        return False
+
     @classmethod
     def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
         """Where the operator's own state for this harness is (its logins and configuration), as ``(path, what names

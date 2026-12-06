@@ -38,15 +38,14 @@ None.
 - `aew.capability.ops`
 - `aew.engine.api`
 - `aew.engine.readiness`
-- `aew.errors`
 - `aew.g3client`
 - `aew.g3standing`
 - `aew.harness.check_changes`
 - `aew.harness.containment.netns`
 - `aew.harness.doctor_relay`
 - `aew.harness.model_list`
-- `aew.harness.opencode.adapter`
-- `aew.harness.opencode.capabilities`
+- `aew.harness.registry`
+- `aew.policy.execution`
 - `aew.switch_offer`
 - `aew.util`
 
@@ -164,6 +163,7 @@ Imports from the groups:
 - `aew`
 - `aew.engine`
 - `aew.harness`
+- `aew.policy`
 - `aew.schemas`
 - `aew.stg02`
 
@@ -226,7 +226,8 @@ None.
 - `aew.capability.store`
 - `aew.errors`
 - `aew.harness.agentenv`
-- `aew.harness.opencode.adapter`
+- `aew.harness.registry`
+- `aew.policy.execution`
 - `aew.stg02.adopted`
 
 ### `aew.capability.store`
@@ -2544,7 +2545,7 @@ None.
 - `aew.harness.containment.netns`
 - `aew.harness.containment.routes`
 - `aew.harness.models`
-- `aew.harness.opencode.capabilities`
+- `aew.harness.registry`
 - `aew.schemas`
 - `aew.util`
 

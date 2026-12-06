@@ -97,20 +97,19 @@ def _yaml() -> dict[str, str]:
                   "control state several times slower on a large project; install a PyYAML built with libyaml")
 
 
-def _harness() -> dict[str, str]:
-    """The harness binary, a host prerequisite doctor names: where a launch
-    from this environment finds it, without starting it. WARN when there is none: AEW runs, and harness launches are
-    refused until it is there."""
-    from aew.errors import AEWError
-    from aew.harness.opencode import capabilities
-    from aew.harness.opencode.adapter import binary_command
+def _harness() -> list[dict[str, str]]:
+    """Each built-in harness's binary, a host prerequisite doctor names: where a launch from this environment finds
+    it, without starting it, as its adapter reads it (``HarnessAdapter.host_check``). WARN when there is none: AEW
+    runs, and that harness's launches are refused until it is there. The default harness's row is ``harness``; any
+    other's is ``harness <name>``."""
+    from aew.harness import registry
+    from aew.policy.execution import DEFAULT_HARNESS
 
-    try:
-        path = binary_command()[-1]
-    except AEWError as exc:
-        return _check("harness", "WARN", f"harness launches are refused here: {exc.message}")
-    return _check("harness", "PASS", f"OpenCode CLI at {path} (tested versions: "
-                  f"{', '.join(capabilities.TESTED_VERSIONS)}; its version is checked at each launch)")
+    rows = []
+    for name, adapter in registry.builtin_adapters():
+        status, detail = adapter.host_check()
+        rows.append(_check("harness" if name == DEFAULT_HARNESS else f"harness {name}", status, detail))
+    return rows
 
 
 def _capabilities() -> list[dict[str, str]]:

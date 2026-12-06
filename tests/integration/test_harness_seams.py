@@ -167,3 +167,41 @@ def test_a_missing_opencode_binary_is_no_binary_to_keep_visible(tmp_path, monkey
 
     monkeypatch.setenv(adapter.BIN_ENV, str(tmp_path / "absent"))
     assert OpenCodeAdapter.binary_path() is None
+
+
+class HostChecked(SecondHarness):
+    TITLE = "Second"
+
+    @classmethod
+    def host_check(cls) -> tuple[str, str]:
+        return "WARN", "Second's binary is not on this host"
+
+    @classmethod
+    def tested_versions(cls) -> tuple[str, ...]:
+        return ("9.9.9",)
+
+
+def test_doctor_names_every_builtin_harness_by_its_own_adapters_host_check(monkeypatch):
+    from aew import doctor
+
+    monkeypatch.setitem(registry.BUILTIN, H.CODEX_NAME, f"{__name__}:HostChecked")
+    rows = {row["check"]: row for row in doctor._harness()}
+    assert set(rows) == {"harness", f"harness {H.CODEX_NAME}"}
+    assert rows[f"harness {H.CODEX_NAME}"]["status"] == "WARN"
+    assert "Second's binary is not on this host" in rows[f"harness {H.CODEX_NAME}"]["detail"]
+    assert rows["harness"]["status"] in ("PASS", "WARN")  # OpenCode's row, as before
+
+
+def test_a_plan_login_on_another_harness_waits_for_that_adapters_qualification(monkeypatch):
+    from aew.harness.containment import routes
+    from aew.policy import execution as X
+
+    monkeypatch.setitem(registry.BUILTIN, H.CODEX_NAME, f"{__name__}:HostChecked")
+    monkeypatch.setitem(routes.PLAN_ROUTES, (H.CODEX_NAME, "openai"), "https://example.invalid/backend")
+    policy = {"harness": "opencode", "credentials": {}, "profiles": {
+        "standard": {"model": "openai/m", "provider": "openai", "harness": H.CODEX_NAME, "credential": "plan_login"}}}
+    problems = X._plan_login_problems(policy, adoption=True)
+    assert [code for _where, code, _text in problems] == [X.PLAN_QUALIFICATION]
+    assert "pinned Second 9.9.9" in problems[0][2]
+    monkeypatch.setattr(HostChecked, "plan_login_qualified", classmethod(lambda cls: True))
+    assert X._plan_login_problems(policy, adoption=True) == []

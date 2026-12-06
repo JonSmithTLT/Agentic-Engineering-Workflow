@@ -215,8 +215,10 @@ def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tupl
     if not providers:
         return []
 
+    from aew.harness import registry
     from aew.harness.containment import netns, routes
-    from aew.harness.opencode import capabilities
+
+    adapters = dict(registry.builtin_adapters())
 
     problems = []
     for where, provider, harness in sorted(providers):
@@ -228,10 +230,11 @@ def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tupl
         elif netns.stored_key_override(provider, policy):
             problems.append((where, PLAN_OVERRIDE,
                              f"plan_login for {provider} cannot be used with a containment.network.upstreams override"))
-        elif adoption and not set(capabilities.TESTED_VERSIONS).issubset(capabilities.PLAN_LOGIN_QUALIFIED_VERSIONS):
-            versions = ", ".join(capabilities.TESTED_VERSIONS)
-            problems.append((where, PLAN_QUALIFICATION,
-                             f"plan_login for {provider} is awaiting qualification for pinned OpenCode {versions}"))
+        elif adoption and harness in adapters and not adapters[harness].plan_login_qualified():
+            adapter = adapters[harness]
+            versions = ", ".join(adapter.tested_versions())
+            problems.append((where, PLAN_QUALIFICATION, f"plan_login for {provider} is awaiting qualification for "
+                             f"pinned {adapter.title()} {versions}"))
     return problems
 
 

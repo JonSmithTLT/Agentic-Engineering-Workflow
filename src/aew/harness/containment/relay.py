@@ -84,13 +84,14 @@ endpoint under the prefix, with no query, so the operator can see what to list. 
 one entry given to the relay's ``record`` (one per request, when the request ends): when, the provider route, the fixed
 destination, what became of its credential header (:data:`SWAP_OUTCOMES`), the login kind, what the relay answered and,
 for one it forwarded, the upstream's status, with a short excerpt of a failure's body, redacted, and how its stream
-ended (``ended``). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one attempt
-per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
-certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
-material), the bytes of the request's body data the relay sent upstream (``request_bytes``, without a chunked body's
+ended (``ended``, one of :data:`STREAM_ENDS`: ``withheld`` for a failed answer the relay could not read and withheld
+before its body ended). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one
+attempt per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a
+client certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never
+key material), the bytes of the request's body data the relay sent upstream (``request_bytes``, without a chunked body's
 framing; ``None`` when it did not go whole), and, for a request the relay failed for a reason it did not expect, that
-error's class name alone (``error_class``; never its message). Never a credential value. A forwarded request is
-also counted by its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``.
+error's class name alone (``error_class``; never its message). Never a credential value. A forwarded request is also
+counted by its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``.
 
 One request per connection: each answer says ``Connection: close``. The upstream is fixed, so the relay never judges
 a destination: ruling R-6 is the egress proxy's (``egress.py``), and this module does not use it. A host-local upstream
@@ -206,8 +207,9 @@ OUTCOMES = ("forwarded", "refused", "unknown")
 # How a forwarded request's stream ended, in its entry's ``ended`` (and ``stream_timeout`` for a request whose response
 # head never came). A stream cut by the run's end (``relay_closed``) or by its client (``client_gone``) stays
 # ``forwarded``: the relay ended it, not the provider; so does a non-2xx answer whose body broke, which the provider had
-# already settled.
-STREAM_ENDS = ("complete", "client_gone", "upstream_broken", "stream_timeout", "relay_closed")
+# already settled. A failed answer the relay could not read and withheld before its body ended (``withheld``) was never
+# read to its end, so it is not ``complete``.
+STREAM_ENDS = ("complete", "client_gone", "upstream_broken", "stream_timeout", "relay_closed", "withheld")
 # The operations every relay forwards (:func:`_operation`'s labels): a model call and the model list. Anything else
 # goes upstream only when the operator's adopted policy names it (:func:`listed_operations`). That these cover
 # OpenCode's calls through the relay is derived, not measured in a session of the pinned version
@@ -1266,9 +1268,10 @@ class ProviderRelay(Service):
         one goes on without it (:class:`_Clean`), framed by its new length when it is whole; one that is not whole yet
         goes on cleaned as it comes. A body the relay cannot read, in a coding outside :data:`READABLE_CODINGS` or one
         its coding does not describe, could hold a credential the relay cannot find: none of it goes on, and the
-        client gets the upstream's status with the relay's own fixed body (:data:`UPSTREAM_ANSWER_UNREADABLE`).
-        Returns how the body ended, when it has (the client's answer is whole once that body has gone, so the rest
-        is not read), and what cleans the rest, when it streams on (:meth:`_stream`)."""
+        client gets the upstream's status with the relay's own fixed body (:data:`UPSTREAM_ANSWER_UNREADABLE`); the
+        rest of such a body that had not ended by then is not read, and it ends ``withheld``. Returns how the body
+        ended, when it has (the client's answer is whole once that body has gone, so the rest is not read), and what
+        cleans the rest, when it streams on (:meth:`_stream`)."""
         raw, payload, ended = self._hold(upstream, reader, body, excerpt, deadline)
         clean = _Clean(excerpt.coding, held, chunked=http11) if excerpt.coding in READABLE_CODINGS else None
         first = b""
@@ -1281,7 +1284,7 @@ class ProviderRelay(Service):
                 clean = None
         if clean is None:  # unreadable: withheld whole, never passed on as it came
             conn.sendall(_withheld(response))
-            return ended or "complete", None
+            return ended or "withheld", None
         if ended is not None and not clean.scrub.found:
             conn.sendall(_close_head(response) + raw)
             return ended, None

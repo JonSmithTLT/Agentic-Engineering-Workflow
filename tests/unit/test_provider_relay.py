@@ -8,6 +8,7 @@ credential here is a synthetic value. Every socket has a timeout and is closed i
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import http.client
 import json
@@ -2363,6 +2364,34 @@ def test_a_failed_answer_the_relay_cannot_read_never_reaches_the_sandbox_and_its
     assert SECRET.encode() not in answer and b"provider's text" not in answer and b"AEW:" in got
     [entry] = entries
     assert (entry["outcome"], entry["status"]) == ("forwarded", 401) and SECRET not in json.dumps(entry)
+
+
+@pytest.mark.parametrize(("split", "ended"), [(False, "complete"), (True, "withheld")],
+                         ids=["whole-in-the-hold", "still-coming"])
+def test_a_withheld_answer_is_never_recorded_as_ended_whole_unless_it_was(split, ended, monkeypatch):
+    """A failed answer the relay cannot read is withheld. Its entry says ``complete`` only when the relay read its body
+    to the end within the hold; a body still coming when the relay withheld it ends ``withheld``."""
+    monkeypatch.setattr(relay, "EXCERPT_DRAIN_S", 0.2)
+    head = (b"HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Encoding: br"
+            b"\r\nContent-Length: %d\r\n\r\n" % len(FAILED))
+    half = len(FAILED) // 2
+    seam, entries = Seam(), []
+    with relayed(seam, record=entries.append) as (_, client, token):
+        client.sendall(f"POST /v1/responses HTTP/1.1\r\nAuthorization: Bearer {token}\r\n"
+                       "Content-Length: 0\r\n\r\n".encode())
+        upstream = seam.upstream()
+        read_head(upstream)
+        upstream.sendall(head + (FAILED[:half] if split else FAILED))
+        if split:  # the rest comes after the hold, once the relay has withheld the answer and closed its side
+            time.sleep(0.5)
+            with contextlib.suppress(OSError):
+                upstream.sendall(FAILED[half:])
+        upstream.close()
+        answer = read_all(client)
+    assert parsed(answer)[1]["X-AEW-Refusal"] == "upstream_answer_unreadable" and SECRET.encode() not in answer
+    [entry] = entries
+    assert (entry["outcome"], entry["status"], entry["ended"]) == ("forwarded", 401, ended), entry
+    assert ended in relay.STREAM_ENDS
 
 
 @pytest.mark.parametrize("split", [False, True], ids=["whole", "streamed"])

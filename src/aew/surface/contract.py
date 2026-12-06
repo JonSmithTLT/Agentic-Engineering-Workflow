@@ -262,9 +262,13 @@ ALL_SWITCHES = frozenset({MESSAGING, MAPS, MAP_SYMBOLS, MAP_PYTHON_AST, REQUIREM
 
 
 def map_symbol_profile(switches: frozenset[str]) -> bool | str:
+    """The syntax profile a map read context takes from a session's switches: ``python-ast``, else whether the
+    ``ctags`` profile is on."""
     from aew.policy import execution as X
 
     return X.MAPS_SYMBOLS_PYTHON if MAP_PYTHON_AST in switches else MAP_SYMBOLS in switches
+
+
 ENV_SWITCHES = "AEW_LEAD_SURFACE_SWITCHES"
 _SWITCH_TOOLS: dict[str, Tool] = {}
 

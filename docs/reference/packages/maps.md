@@ -99,6 +99,19 @@ fetch lazily is refused outright (``partial_clone``).
 - `def resolve`: ``(commit, tree, object_format)`` for ``rev``; ``MAP_CURRENTNESS_UNPROVEN`` (``unknown_commit``) when it does not resolve to a commit.
 - `class TrackedTree`: One commit's listing, and its blobs through a tracked read. ``fetch`` returns a blob's bytes by object id, or None when the object is missing; tests give an in-memory one, ``open_tree`` gives the batch process.
 
+## `aew.maps.python_index`
+
+```text
+A repository snapshot backed by reusable Python AST facts.
+
+The local SQLite store publishes a commit and its path membership in one transaction.
+The sealed root lists the exact paths and fact hashes. The relational projection lets
+map reads find definitions without running the parser or rewriting the root.
+```
+
+- `def build`: Build one complete snapshot of eligible paths. A failure leaves previous roots queryable.
+- `def definitions`: Look up a committed snapshot in read-only mode, filtering membership before returning matches.
+
 ## `aew.maps.query`
 
 ```text
@@ -201,6 +214,7 @@ What the ``aew map`` commands do (plan §4.4; ADR-0015). The CLI only parses and
 - `def lead_actor`: A Lead as the map registry's log names it, from ``require_lead``'s actor.
 - `def read_context`: The Lead's and the operator's map read context (register {id}): ``commit``, else the authoritative head, and with ``work`` that Ticket's scope paths. ``aew map show --scope ticket``, ``aew map search`` and the Lead's typed ``map`` tool (PR {id}) all read here, so they answer at the same basis; a worker's basis is its invocation's (``harness_ops.map_read_basis``). ``arguments``: how its refusals name an argument (``query.argument``).
 - `def refresh_at_dispatch`: The map of ``base``, made for a pack whose selected map is STALE or absent (ADR-0015, amended 2026-11-11 for register {id}/{id}: refreshed at use, never at publish). Only a Lead's dispatch calls it, under the control lock the dispatch holds, with ``actor`` the Lead its transaction authenticated: it writes the artifact and, with ``select`` (the base is the authoritative head), selects it as that Lead. A base that is not the head is stored and pinned only, so the project's selection never moves back to an older commit and two bases never trade it. A map already stored for ``base`` by this generator is used as it is (``store.find_structural``): a base that is not the head is never selected, so the next dispatch at it, in any process, finds its map there instead of making it again.
+- `def refresh_symbol_index`: Build derived index data at init or on explicit generation, outside dispatch and read paths.
 - `def select_architecture`: Record ``evidence_id`` as the architecture navigation reference (plan §5.2): it must exist and be discovery evidence; nothing else about it is checked or asserted.
 - `def show`: *No docstring.*
 
@@ -262,11 +276,11 @@ context names ``codebase_map``. A result that gives a pack to the Lead carries t
 ```text
 The closed writer of ``.aew/local/maps/`` (ADR-0015; design v0.5 §3.1 to §3.3; plan §4.1, §4.2).
 
-This module is the only code that writes under ``local/maps/``: the artifacts (design §3.2's ``map.artifact.*``
+This module owns writes of structural artifacts under ``local/maps/`` (design §3.2's ``map.artifact.*``
 family) and the registry with its log (``map.registry.*``). The Lead's synchronous ``aew map`` commands and
 ``aew init``'s first map call it today; {id}'s ``map_service`` will call the same functions under its own
 principal (ADR-0015 reconciles §3.2: adoption goes through this closed path, and the principal in front of
-it is what {id} adds).
+it is what {id} adds). The experimental Python index has its own transactional store under ``semantic/``.
 
 * **Placement.** ``.aew/local/`` is git-ignored, rebuildable data (KC §5.3, ``AEW_GITIGNORE``): a committed artifact
   would change the very path listing it describes. Deleting ``local/maps/`` means "no selection", which is safe

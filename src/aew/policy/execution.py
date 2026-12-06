@@ -263,7 +263,7 @@ PUSH_WAKE_OFF, PUSH_WAKE_ON = "off", "on"
 STRING_SWITCHES: dict[tuple[str, str], tuple[str, ...]] = {
     ("maps", "pack_slices"): (PACK_SLICES_OFF, PACK_SLICES_STRUCTURAL),  # register F22.1 (plan §5.1)
     ("maps", "reads"): (MAPS_READS_OFF, MAPS_READS_STRUCTURAL),  # register F15.8 (the mapping series' PR A)
-    ("maps", "symbols"): (MAPS_SYMBOLS_OFF, MAPS_SYMBOLS_CTAGS),
+    ("maps", "symbols"): (MAPS_SYMBOLS_OFF, MAPS_SYMBOLS_CTAGS, MAPS_SYMBOLS_PYTHON),
     ("recall", "raw_history_search"): (RAW_HISTORY_SEARCH_OFF, RAW_HISTORY_SEARCH_EXPLICIT),  # F21, Arm B; E185
     ("coordination", "messaging"): (MESSAGING_DISABLED, MESSAGING_ENABLED),  # register F9, F9-A (plan v4 D-15)
     ("surface", "presentation"): (PRESENTATION_STANDARD, PRESENTATION_COMPACT),  # register F9, F9-A (plan v4 D-33)
@@ -365,6 +365,8 @@ def maps_symbols(policy: dict[str, Any] | None) -> bool:
 
 
 def symbol_profile(policy: dict[str, Any] | None) -> str:
+    """The syntax profile a policy selects: ``ctags`` or ``python-ast`` when map reads are ``structural``, else
+    ``off``."""
     value = ((policy or {}).get("maps") or {}).get("symbols")
     if maps_reads(policy) == MAPS_READS_STRUCTURAL and value in (MAPS_SYMBOLS_CTAGS, MAPS_SYMBOLS_PYTHON):
         return str(value)

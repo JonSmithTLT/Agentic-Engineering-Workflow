@@ -43,6 +43,7 @@ def test_init_publishes_a_repo_wide_index_and_reads_it_without_extracting(tmp_pa
     context = replace(ctx(repo, engine.aew_root, scope=("src/**",)), symbols="python-ast")
     scoped = query.serve(context, "map.symbol", {"text": "Handler.run"})
     assert [row["path"] for row in scoped["items"]] == ["src/run.py"]
+    assert scoped["omitted"]["by_scope"] == 1 and all_rows["omitted"]["by_scope"] == 0  # other/run.py
     lead = SurfaceContext.outside_session(switches=switches_for(engine))
     typed = run_tool(engine, lead, "map", {"read": "symbol", "text": "Handler.run"})
     assert typed["result"]["items"] == all_rows["items"]

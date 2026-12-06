@@ -223,6 +223,10 @@ def _lookup(db: sqlite3.Connection, commit: str, *, path: str | None, name: str 
         GROUP BY m.problem
     """, basis)
     counts = dict(coverage)
+    outside = db.execute("""
+        SELECT count(*) FROM member m
+        WHERE m.extractor = ? AND m.revision = ? AND (? IS NULL OR m.path = ?) AND NOT in_scope(m.path)
+    """, basis).fetchone()[0]
     rows = db.execute("""
         SELECT m.path, m.blob, u.digest, d.name, d.scope, d.kind, d.line, d.end_line
         FROM member m JOIN definition d ON m.extractor = d.extractor AND m.blob = d.blob
@@ -234,4 +238,5 @@ def _lookup(db: sqlite3.Connection, commit: str, *, path: str | None, name: str 
     items = [{"path": file, "at": {"commit": commit, "blob": blob, "fact_sha256": digest}, "name": render_text(symbol),
               "scope": render_text(scope), "kind": kind, "line": line, "end_line": end_line, "language": "Python"}
              for file, blob, digest, symbol, scope, kind, line, end_line in rows[:MAX_ROWS]]
-    return Symbols(items, files=counts.pop(None, 0), skipped=counts, omitted=max(0, len(rows) - MAX_ROWS))
+    return Symbols(items, files=counts.pop(None, 0), skipped=counts, out_of_scope=outside,
+                   omitted=max(0, len(rows) - MAX_ROWS))

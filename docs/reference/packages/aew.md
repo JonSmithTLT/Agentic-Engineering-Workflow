@@ -498,7 +498,7 @@ on `--acquire` it doesn't exist before then. There is no new authorization kind 
 Small shared helpers: time, hashing, YAML/frontmatter I/O, crash-safe file writes.
 ```
 
-- `def atomic_write`: Replace ``path`` so readers see either the old or the complete new content.
+- `def atomic_write`: Replace ``path`` so readers see either the old or the complete new content. A caller that does not hold the control lock and writes in the AEW root passes ``lock_free``: its temporary file then ends in :data:`LOCK_FREE_TEMP_SUFFIX`, which the store's recovery sweep leaves alone.
 - `def code_fence`: A Markdown code fence for ``content``: longer than any run of backticks in it, so no line of it can close the fence; three backticks when it holds no run of three. The one owner of the rule, for every block of generated or recorded text a pack fences (``knowledge.context``, ``maps.slices``).
 - `def create_exclusive`: Atomically publish a new immutable file; fail if ``path`` already exists.
 - `def decode_text`: Text given to AEW is UTF-8. A byte-order mark is honoured and removed: UTF-8's, which Windows PowerShell 5.1 writes for ``-Encoding utf8``, and UTF-16's, which it writes for ``>`` and ``Out-File``. Anything else that is not UTF-8 is refused: it is never decoded with a platform code page.
@@ -508,6 +508,7 @@ Small shared helpers: time, hashing, YAML/frontmatter I/O, crash-safe file write
 - `def glob_any`: *No docstring.*
 - `def glob_match`: Match a repo-relative POSIX path against a glob supporting ``**``.
 - `def load_yaml`: ``text`` as YAML, safely: a syntax error, or a nesting deeper than :data:`YAML_MAX_DEPTH` (reason :data:`YAML_TOO_DEEP`), is a ValidationFailed, never a crash. ``remedy`` ends that refusal: what to do instead, for a file whose remedy is not flattening it. Every read in AEW passes the bound, the control store's own files included: their checksums keep out damage, not a writer (a same-account process, a worker on Windows, or a git checkout can write them and recompute the hash), so skipping the pass would turn a deep file into a process killed with no error. The pass costs 28-43% of a parse, once per version of a file a process parses (once per CLI command; again after each commit for a long-lived reader): 39 ms at 50 units, 379 ms at 500 (control state, Windows, libyaml).
+- `def make_dirs`: Create ``directory`` and every missing directory above it, top-down, fsyncing the parent of each one created (:func:`fsync_dir`): a file later written into it, and a record that names that file, then never outlive the directory's own entry after a crash.
 - `def parse_frontmatter`: *No docstring.*
 - `def read_text_input`: A ``--file``-style argument: a path, or ``-`` for stdin. Read once, as bytes (:func:`decode_text`).
 - `def read_yaml`: *No docstring.*

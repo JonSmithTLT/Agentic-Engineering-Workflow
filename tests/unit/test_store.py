@@ -395,3 +395,27 @@ def test_a_lock_error_that_is_not_contention_never_reads_as_a_lock_held_by_anoth
     assert refused.value.code == "UNAVAILABLE"
     assert refused.value.details["reason"] == "lock_unsupported"
     assert refused.value.details["errno"] == "ENOLCK"
+
+
+def test_a_directory_the_store_creates_is_always_fsynced_into_its_parent(tmp_path, monkeypatch):
+    """A record's new directory, in the store (``state/...``) or elsewhere in the AEW root (``work/T-7/``), has its
+    entry fsynced into its parent before the record is written into it, so the applied marker never outlives it."""
+    from aew import util
+    from aew.engine import store as store_module
+
+    init(tmp_path)
+    synced: list[Path] = []
+    real = util.fsync_dir
+
+    def record(path):
+        synced.append(Path(path))
+        real(path)
+
+    monkeypatch.setattr(util, "fsync_dir", record)
+    monkeypatch.setattr(store_module, "fsync_dir", record)
+    store_dir = store_module.store_of(tmp_path)
+    store_module.write_file(store_dir, store_dir / "cold" / "T-7" / "record.yaml", "x\n")
+    util.atomic_write(tmp_path / "work" / "T-7" / "completion.md", "done\n")
+    for created in (store_dir / "cold", store_dir / "cold" / "T-7", tmp_path / "work", tmp_path / "work" / "T-7"):
+        assert created.parent in synced, created
+    assert synced.index(store_dir / "cold") < synced.index(store_dir / "cold" / "T-7")  # top-down, then the file

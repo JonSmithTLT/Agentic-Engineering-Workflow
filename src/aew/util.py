@@ -351,10 +351,25 @@ def fsync_dir(path: Path) -> None:
 LOCK_FREE_TEMP_SUFFIX = ".lockfree.tmp"
 
 
+def make_dirs(directory: Path) -> None:
+    """Create ``directory`` and every missing directory above it, top-down, fsyncing the parent of each one created
+    (:func:`fsync_dir`): a file later written into it, and a record that names that file, then never outlive the
+    directory's own entry after a crash."""
+    missing = []
+    d = directory
+    while not d.is_dir() and d.parent != d:
+        missing.append(d)
+        d = d.parent
+    for d in reversed(missing):
+        d.mkdir(exist_ok=True)
+        fsync_dir(d.parent)
+
+
 def write_temp(directory: Path, data: bytes, prefix: str, *, suffix: str = ".tmp") -> Path:
     """A new temporary file in ``directory`` holding ``data``, fsynced. ``mkstemp`` creates it ``0600`` whatever the
     umask, so every file AEW publishes through it is owner-only (the store's files too, ``store.STORE_FILE_MODE``)."""
-    directory.mkdir(parents=True, exist_ok=True)
+    if not directory.is_dir():
+        make_dirs(directory)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
     try:
         with os.fdopen(fd, "wb") as fh:

@@ -1031,8 +1031,8 @@ sections:
     Notes: 'Needed by F19, routing comparisons and F15''s efficiency claims. Absorbs U4 when built. **Adopted 2026-10-06:**
       R1 to R7, R9 and R10 approved; R8 revised to attachment and generation accounting (Q12), with Lead usage per attachment;
       R7 and R9 carry an explicit projection scope and completeness; PR numbers in the sequencing are implementation notes.
-      Implementation-ready except the Lead part, held for the designer''s decision on the segment before F31 exists (decisions-due,
-      F25). **M4-H prerequisite ([Q7 v0.3.1](../design/q7-m4h-value-gate-experiment-v0.3.1.md) §9.2; operator, 2026-10-07):**
+      E97 owns the pre-attachment relay diagnostic. F31 is the Lead attachment boundary. The attachment usage ledger remains
+      here. **M4-H prerequisite ([Q7 v0.3.1](../design/q7-m4h-value-gate-experiment-v0.3.1.md) §9.2; operator, 2026-10-07):**
       live run-usage telemetry sufficient for the M4-H evaluator to enforce the sealed experimental USD cap. F25 stays measurement
       and ledger authority: the evaluator consumes its telemetry and performs experiment-local cap termination; general
       budget enforcement does not move into F25. **Slice 1 built** (the run-usage record, the OpenCode `usage_record`, the

@@ -554,6 +554,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.lock:FileLock._join_queue` (direct: open)
 - `local/operator/endpoint.log`
   - `aew.harness.operator_autostart:ensure` (direct: open)
+  - `aew.harness.operator_endpoint:OperatorEndpoint._lifecycle` (direct: Path.open)
 - `local/operator/endpoint.tmp`
   - `aew.harness.operator_endpoint:OperatorEndpoint._write_locator` (direct: Path.write_text)
 - `local/operator/sessions`, named by `aew.harness.operator_client:SESSIONS_REL`

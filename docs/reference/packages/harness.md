@@ -614,8 +614,10 @@ for one it forwarded, the upstream's status, with a short excerpt of a failure's
 ended (``ended``). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one attempt
 per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
 certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
-material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``. A request with a credential swapped in that the provider's
+material). A model request adds its safe request model identifier and, when available, a cooperative projection of
+the final usage event in its successful stream. Never a credential value. A forwarded request is also counted by
+its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``. A request with a
+credential swapped in that the provider's
 edge answered 400 with an HTML page, not the API's body, is also counted and given the reason
 :data:`MALFORMED_REQUEST` in its entry, as is a request refused because its credential holds a character no header
 carries: most likely a key pasted with a hidden character.
@@ -633,6 +635,7 @@ close arrives (seen in the live lane, 2026-10-24), and that is no cancelled turn
 
 - `def body_fields`: The fields of :data:`BODY_FIELDS`, and the ``tools.\<type>`` of each tool the client does not run itself, that a model call's JSON body uses. Raises ``ValueError`` on a ``tools`` that is not a list of objects.
 - `def describe`: For the run's label: ``network.provider_relay`` ({id} §3.1) and its fixed upstream, and whether it presents a client certificate (by its policy field: the label reaches the sandbox, so never a path).
+- `def journal_identifier`: Project a bounded model or response identifier, withholding credential-shaped values and known fragments.
 - `def listed_operations`: The operations a provider's ``containment.network.relay_operations`` entries add to :data:`DEFAULT_OPERATIONS`: each ``METHOD /path``, the path exact and relative to the prefix of whichever upstream the provider's relay uses (``POST /embeddings`` under ``https://api.openai.com/v1``; the same entry applies under a stored login's upstream). Raises ``ValidationFailed`` (reason ``bad_relay_operation``) on any other form (a path that ends in ``/`` among them), for a stored-login relay (``resolved``) on a path it could never match (one with ``:``, which its paths never hold), and on a model call or the model list, in any case (#551's review, m6, and its quick check).
 - `def malformed_text`: What a malformed request's line says on a route whose login is ``login`` (a record's ``login``).
 - `def opted_body_fields`: The fields a provider's ``containment.network.relay_body_fields`` entries opt in: each one of :data:`BODY_FIELDS` or a ``tools.\<type>``. Raises ``ValidationFailed`` (reason ``bad_relay_body_field``) on any other, so a misspelt entry never opts nothing in silently.
@@ -1813,7 +1816,7 @@ Project status from the retained Lead and worker provider-relay journals.
 - `def render`: *No docstring.*
 - `def summary`: One count per complete recorded request. For ties use run ID, then append order within the run.
 - `def valid_stamp`: *No docstring.*
-- `def visit`: Read each eligible run and its complete journal rows. Return true if any retained evidence was unreadable.
+- `def visit`: Read complete journal rows for each eligible run, optionally for one role; return true on unreadable evidence.
 
 ## `aew.harness.runlog`
 

@@ -19,6 +19,7 @@ from aew.engine import coverage as CV
 from aew.engine import gates as G
 from aew.engine import hierarchy as H
 from aew.engine import priority as PRIORITY
+from aew.engine import ref_review as R
 from aew.engine import scope_ops as SC
 from aew.engine import transitions as T
 from aew.engine import validation_ops as VO
@@ -186,7 +187,15 @@ class Resume:
         return self._ticket_actions(state, wid, u) + self._common_actions(state, wid, u)
 
     def _nm_ticket_next_actions(self, state: dict[str, Any], wid: str, u: dict[str, Any]) -> list[str]:
-        return self._nm_ticket_actions(state, wid, u) + self._common_actions(state, wid, u)
+        return self._nm_ticket_actions(state, wid, u) + self._ref_moved(wid, u) + self._common_actions(state, wid, u)
+
+    def _ref_moved(self, wid: str, u: dict[str, Any]) -> list[str]:
+        """A ref review whose ref has moved since its attempt was pinned, with the step that reviews the new commit
+        (``ref_review.attempt_view``). Unfinished Tickets only: a finished review is shown by `work show`."""
+        if u["state"] in H.TERMINAL or not u.get("review_ref"):
+            return []
+        line = R.moved_line(R.attempt_view(self.k.repo_root, wid, u))
+        return [line] if line else []
 
     def _common_actions(self, state: dict[str, Any], wid: str, u: dict[str, Any]) -> list[str]:
         """Plan bindings and stale inputs, for every Ticket (ADR-0007/0008)."""
@@ -871,7 +880,9 @@ class Resume:
                         ("work", "promote", work_id, "--to", "<kind>", "--title", "<title>", "--reason", "<reason>"),
                         approval.promotion_value(unit)),
                 }
+            ref = R.attempt_view(self.k.repo_root, work_id, unit)
             return {"revision": state["revision"], "work_unit": dict(unit, id=work_id),
+                    **({"ref_review": ref} if ref else {}),
                     **({"plan_accept_argv": plan_accept_argv} if plan_accept_argv else {}),
                     **({"hierarchy_argv": hierarchy_argv} if hierarchy_argv else {}),
                     **({"approval_subjects": subjects} if subjects else {}),

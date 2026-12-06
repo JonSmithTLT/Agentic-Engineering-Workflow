@@ -128,6 +128,26 @@ def test_a_short_form_that_is_also_a_branchs_name_is_refused_as_ambiguous(projec
     assert exc.value.details["candidates"] == ["refs/heads/heads/x", "refs/heads/x"]
 
 
+def test_a_short_name_git_also_reads_outside_the_reviewable_namespaces_is_refused_as_ambiguous(project):
+    """#661's quick check, n3: with both `refs/heads/notes/x` and `refs/notes/x`, git calls `notes/x` ambiguous; AEW
+    refuses it, naming both, rather than review the branch silently. Alone, each is what it was."""
+    root = project.root
+    git("branch", "notes/x", "feature/x", cwd=root)
+    assert G.full_ref_name("notes/x", cwd=root) == "refs/heads/notes/x"
+    git("update-ref", "refs/notes/x", "feature/x", cwd=root)
+    assert "ambiguous" in subprocess.run(["git", "rev-parse", "notes/x"], cwd=root, capture_output=True,
+                                         text=True).stderr  # git's own reading, which AEW's matches
+    with pytest.raises(UsageError) as exc:
+        G.full_ref_name("notes/x", cwd=root)
+    assert exc.value.details["reason"] == "ambiguous_ref"
+    assert exc.value.details["candidates"] == ["refs/heads/notes/x", "refs/notes/x"]
+    assert G.full_ref_name("refs/heads/notes/x", cwd=root) == "refs/heads/notes/x"
+    git("branch", "-D", "notes/x", cwd=root)
+    with pytest.raises(UsageError) as exc:
+        G.full_ref_name("notes/x", cwd=root)
+    assert exc.value.details["reason"] == "ref_namespace" and exc.value.details["ref"] == "refs/notes/x"
+
+
 def test_an_ambiguous_short_ref_is_refused_with_its_candidates(project):
     git("tag", "feature/x", "main", cwd=project.root)
     with pytest.raises(UsageError) as exc:
@@ -436,6 +456,103 @@ def test_a_ref_review_record_moves_from_current_to_moved_and_never_stale(project
     fresh = F.record_freshness(root, record(pin), None)
     assert fresh["moved"] == F.DELETED and fresh["status"] == F.UNKNOWN
     assert F.is_acceptable_input(fresh)  # never gates a consumer
+
+
+def test_work_show_status_and_resume_say_the_ref_has_moved_with_the_redispatch_that_reviews_the_new_commit(
+        project, tmp_path):
+    wid = ref_ticket(project, tmp_path)
+    eng = engine(project)
+    first = eng.work_dispatch(token=project.token, work_id=wid)["execution"]["ref_pin"]["commit"]
+    project.lead("work", "transition", wid, "--to", "RUNNING")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    assert shown == {"ref": "refs/heads/feature/x", "pinned_commit": first, "status": F.CURRENT,
+                     "merge_base": git("rev-parse", "main", cwd=project.root), "current_commit": first}
+    assert not any(F.REF_MOVED in a for a in eng.resume()["next_actions"])
+    moved = commit_on(project, "feature/x", "calc/more.py", "more = 1\n")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    redispatch = f"aew work redispatch {wid} --reason <reason> --launch"
+    assert (shown["status"], shown["moved"], shown["detail"]) == (F.UNKNOWN, F.FORWARD, F.REF_MOVED)
+    assert shown["current_commit"] == moved and shown["next"] == f"`{redispatch}` reviews the new commit"
+    status = eng.status(wid)
+    assert status["ref_review"] == shown
+    line = R.moved_line(shown)
+    assert line.startswith(F.REF_MOVED) and f"reviewed {first[:12]}" in line and redispatch in line
+    assert f"ref_review: {line}" in eng.render_status(status)
+    resumed = eng.resume()
+    assert f"{wid}: {line}" in resumed["next_actions"] and line in eng.render_resume(resumed)
+    assert any(line in a for a in eng.status()["next_actions"])
+    # the printed step, followed, reviews the new commit, and the notice is gone
+    project.lead("work", "redispatch", wid, "--reason", "review the new commit")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    assert (shown["status"], shown["pinned_commit"]) == (F.CURRENT, moved) and "next" not in shown
+    assert not any(F.REF_MOVED in a for a in engine(project).resume()["next_actions"])
+    assert_control_invariants(project)
+
+
+def test_a_finished_ref_review_whose_ref_moved_names_a_new_ticket_and_resume_stays_quiet(project, tmp_path):
+    wid = ref_ticket(project, tmp_path)
+    out = engine(project).work_dispatch(token=project.token, work_id=wid)
+    project.lead("work", "transition", wid, "--to", "RUNNING")
+    sealed = Role(project, out["invocation_token"], Path(out["observation"]["path"])).submit(
+        E.REF_REVIEW, REVIEW, "Reviewed.\n")["evidence"]
+    project.lead("evidence", "ingest", wid, "--evidence", sealed)
+    project.lead("work", "accept", wid)
+    moved = commit_on(project, "feature/x", "calc/more.py", "more = 1\n")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    assert shown["moved"] == F.FORWARD and "aew work create ticket --non-mutating --review-ref " \
+        "refs/heads/feature/x --class <0-4> --title <title>" in shown["next"]
+    assert not any(F.REF_MOVED in a for a in engine(project).resume()["next_actions"])
+    # the printed step, followed: a new Ticket on the same ref, whose dispatch pins the new commit
+    again = create_unit(project, "ticket", "Review feature/x again", cls=1,
+                        extra=("--non-mutating", "--review-ref", "refs/heads/feature/x", "--goal", "subtract exists"))
+    plan_unit(project, tmp_path, again, "Review the new commit.\n")
+    assert engine(project).work_dispatch(token=project.token, work_id=again)["execution"]["ref_pin"]["commit"] == moved
+    assert_control_invariants(project)
+
+
+@pytest.mark.parametrize("state, step", [
+    ("REVIEW_PENDING", "`aew work transition {w} --to RUNNING --prior-value REVIEW_PENDING --reason <reason>`, then "
+                       "`aew work redispatch {w} --reason <reason> --launch` reviews the new commit"),
+    ("VERIFICATION_FAILED", "`aew verify classify {w} --as LOCAL_IMPLEMENTATION_DEFECT --reason <reason> "
+                            "--approval-digest <shown digest>`, then `aew work redispatch {w} --reason <reason> "
+                            "--launch` reviews the new commit"),
+    ("INTERRUPTED", "after inspection, `aew work reconcile {w} --to <phase> --reason <reason>` (ASSIGNED or RUNNING, "
+                    "no later than the phase it was interrupted in), then `aew work redispatch {w} --reason <reason> "
+                    "--launch` reviews the new commit"),
+    ("READY", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
+    ("BLOCKED", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
+    ("REPLAN_REQUIRED", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
+    ("CANCELLED", None)])
+def test_the_step_that_reviews_a_moved_refs_new_commit_starts_where_a_redispatch_can(state, step):
+    unit = {"state": state, "review_ref": "refs/heads/feature/x"}
+    assert R.next_step("T-1", unit, F.FORWARD) == (step.format(w="T-1") if step else None)
+
+
+def test_the_printed_step_back_to_running_followed_from_escalated_reviews_the_new_commit(project, tmp_path):
+    wid = ref_ticket(project, tmp_path)
+    engine(project).work_dispatch(token=project.token, work_id=wid)
+    project.lead("work", "transition", wid, "--to", "RUNNING")
+    project.lead("work", "transition", wid, "--to", "ESCALATED", "--reason", "ask the operator")
+    moved = commit_on(project, "feature/x", "calc/more.py", "more = 1\n")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    back = f"aew work transition {wid} --to RUNNING --prior-value ESCALATED --reason <reason>"
+    assert shown["next"].startswith(f"`{back}`, then `aew work redispatch {wid}")
+    # the printed step, followed exactly as printed: the edge back, then the redispatch, which re-pins
+    project.lead("work", "transition", wid, "--to", "RUNNING", "--prior-value", "ESCALATED", "--reason", "resume")
+    project.lead("work", "redispatch", wid, "--reason", "review the new commit")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    assert (shown["status"], shown["pinned_commit"]) == (F.CURRENT, moved) and "next" not in shown
+    assert_control_invariants(project)
+
+
+def test_a_deleted_ref_says_it_moved_and_names_no_redispatch(project, tmp_path):
+    wid = ref_ticket(project, tmp_path)
+    engine(project).work_dispatch(token=project.token, work_id=wid)
+    git("worktree", "remove", "--force", str(project.root.parent / "wt-feature-x"), cwd=project.root)
+    git("branch", "-D", "feature/x", cwd=project.root)
+    shown = project.ok("work", "show", wid)["ref_review"]
+    assert (shown["moved"], shown["current_commit"]) == (F.DELETED, None) and "next" not in shown
+    assert R.moved_line(shown).endswith(f"{F.DELETED}, reviewed {shown['pinned_commit'][:12]})")
 
 
 def test_discovery_record_freshness_is_unchanged(project):

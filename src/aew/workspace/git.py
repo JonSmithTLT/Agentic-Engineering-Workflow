@@ -552,18 +552,20 @@ def full_ref_name(name: str, *, cwd: Path) -> str:
         raise NotFound(f"no ref {name} in this repository; AEW fetches nothing: create or fetch it yourself, then "
                        "name it again", reason="unknown_ref", ref=name)
     candidates = [prefix + name for prefix in REVIEWABLE_REF_PREFIXES if prefix + name in refs]
-    # git's own short forms (`heads/<b>`, `tags/<t>`, `remotes/<r>/<b>`) are candidates too, so a name both forms give,
-    # which git calls ambiguous, is refused here rather than read one way (#661's quick check, m6)
-    if f"refs/{name}" in refs and f"refs/{name}".startswith(REVIEWABLE_REF_PREFIXES):
+    # `refs/<name>` is a candidate too, in any namespace, as it is to git: git's own short forms (`heads/<b>`,
+    # `tags/<t>`, `remotes/<r>/<b>`), and a name git reads outside the accepted namespaces (`notes/<n>`). So a name two
+    # refs give, which git calls ambiguous, is refused here rather than read one way.
+    # Not counted: git's pseudo-refs under the git directory (`ORIG_HEAD`) and `refs/remotes/<name>/HEAD`.
+    if f"refs/{name}" in refs:
         candidates.append(f"refs/{name}")
-    if len(candidates) == 1:
-        return candidates[0]
-    if candidates:
+    if len(candidates) > 1:
         raise UsageError(f"{name!r} names {len(candidates)} refs ({', '.join(candidates)}): give the full name",
                          reason="ambiguous_ref", ref=name, candidates=candidates)
-    if f"refs/{name}" in refs:
-        raise UsageError(f"refs/{name} is outside the refs AEW reviews: name one in {accepted}",
-                         reason="ref_namespace", ref=f"refs/{name}", accepted=list(REVIEWABLE_REF_PREFIXES))
+    if candidates and candidates[0].startswith(REVIEWABLE_REF_PREFIXES):
+        return candidates[0]
+    if candidates:
+        raise UsageError(f"{candidates[0]} is outside the refs AEW reviews: name one in {accepted}",
+                         reason="ref_namespace", ref=candidates[0], accepted=list(REVIEWABLE_REF_PREFIXES))
     if _HEX.match(name) and object_git("cat-file", "-e", f"{name}^{{commit}}", cwd=cwd, check=False).returncode == 0:
         raise UsageError(f"{name!r} is a commit, not a ref: a review names a branch, tag or remote-tracking ref; to "
                          "review a bare commit, create a branch at it", reason="not_a_ref", ref=name)

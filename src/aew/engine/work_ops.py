@@ -918,6 +918,8 @@ class WorkCommands:
             # The record is shown as written; the scope a reader acts on is the effective one (register E126).
             meta, _ = parse_frontmatter(out["record"], source=unit["record"])
             out["effective_scope"] = SC.effective_scope(meta, unit)
+        if ref := R.attempt_view(self.k.repo_root, work_id, unit):  # its pin, and whether the ref has moved since
+            out["ref_review"] = ref
         # F9-A (plan D-24, D-31): the unit's coordination threads, only while the switch is on or a thread exists, so
         # a project that never enabled messaging shows exactly what it showed before. Display only: nothing here is
         # read by a gate or a transition.

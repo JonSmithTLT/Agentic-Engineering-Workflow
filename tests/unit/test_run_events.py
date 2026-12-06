@@ -46,3 +46,15 @@ def test_two_adapters_mapping_one_event_differently_are_refused(monkeypatch):
     monkeypatch.setattr(registry, "load", adapters.__getitem__)
     with pytest.raises(ValueError, match="shared"):
         RE.builtin_map()
+
+
+def test_a_conflicting_event_map_is_raised_by_the_delivery_check_never_read_as_an_absent_log(monkeypatch):
+    from aew.engine import coordination_ops
+
+    def conflict():
+        raise ValueError("harness adapters map event 'shared' differently")
+
+    monkeypatch.setattr(coordination_ops.run_events, "builtin_map", conflict)
+    ops = coordination_ops.Coordination.__new__(coordination_ops.Coordination)
+    with pytest.raises(ValueError, match="shared"):
+        ops._completed_message_step({"via": "post", "run": "r1", "transport_ref": "x", "at": "2026"}, {"r1"}, {})

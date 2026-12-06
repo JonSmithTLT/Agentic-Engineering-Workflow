@@ -692,13 +692,13 @@ class Coordination:
         if run not in runs:
             return False
         if run not in logs:
+            maps = run_events.builtin_map()  # a conflicting map is a defect: it raises, never reads as no log
             try:
                 raw = runlog.read_regular(runlog.run_dir(self.k.aew_root, run) / "events.jsonl")
                 events = [json.loads(line) for line in raw.splitlines()]
-                logs[run] = run_events.neutral([entry for entry in events if isinstance(entry, dict)],
-                                               run_events.builtin_map())
             except (OSError, ValueError):
-                logs[run] = []
+                events = []
+            logs[run] = run_events.neutral([entry for entry in events if isinstance(entry, dict)], maps)
         events = logs[run]
         ended = run_events.STEP_ENDED
         second = fact["at"][:19]

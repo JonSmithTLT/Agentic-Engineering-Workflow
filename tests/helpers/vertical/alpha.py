@@ -129,6 +129,12 @@ def receipt_lines(receipt: dict[str, Any] | None) -> list[str]:
     for field in FIELDS:
         value = receipt.get(field)
         lines.append(f"{field}: {json.dumps(value) if value is not None else 'not recorded'}")
+    gates = receipt.get("dead_end_gates")
+    stops = gates.get("recorded_stops") if isinstance(gates, dict) else None
+    if isinstance(stops, list):
+        typed = sum(isinstance(s, dict) and s.get("via") == "typed" for s in stops)
+        lines.append(f"recorded stops (Lead call log): {len(stops)}, {typed} typed and {len(stops) - typed} shell "
+                     "commands (by code and reason in dead_end_gates.recorded_stop_counts)")
     for name in ("workers_model", "lead_model"):
         model = header.get(name)
         if isinstance(model, str) and (reason := free_model_id(model)):

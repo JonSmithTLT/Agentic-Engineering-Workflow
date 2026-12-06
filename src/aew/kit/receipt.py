@@ -21,7 +21,7 @@ from aew.engine import coverage
 from aew.engine.api import Engine
 from aew.engine.harness_ops import _missing_capabilities
 from aew.errors import AEWError, UsageError
-from aew.harness import runlog
+from aew.harness import runlog, tool_calls
 from aew.harness.containment import netns
 from aew.harness.models import free_model_id
 from aew.harness.opencode.capabilities import TESTED_VERSIONS
@@ -38,6 +38,8 @@ SHA = re.compile(r"[0-9a-f]{40,64}")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?")
 LABELS = {"os_readonly_roots", "workdir_separation_only"}
 MODEL = re.compile(r"[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.:+-]+)+")
+CODE = re.compile(r"[A-Z][A-Z0-9_]*")  # an error code
+WORDS = re.compile(r"[a-z][a-z0-9_-]*(?: [a-z][a-z0-9_-]*)*")  # a typed tool's name, or a command's words
 
 
 def _missing(why: str) -> str:
@@ -225,6 +227,56 @@ def _system_facts(aew_root: Path, runs: list[dict[str, Any]], transitions: list[
     return systems
 
 
+def _recorded_stops(aew_root: Path, intents: dict[str, Any], engine: Engine) -> list[dict[str, Any]]:
+    """Every stop the Lead broker's call log holds (``tool_calls``): a typed call that stopped with a code, and a shell
+    command refused or answered ``ok: false``, oldest first, with the code and reason, and the Ticket of the stage
+    intent a typed call opened or resolved. The log is local telemetry, so each value is published only when it has the
+    shape of what the log writes, and ``None`` otherwise; a shell command's line never names a Ticket (its arguments
+    are not logged)."""
+    stops: list[dict[str, Any]] = []
+    for line in tool_calls.read(aew_root):
+        via = ("typed" if "tool" in line and not line.get("ok") else
+               "cli" if tool_calls.CLI_COMMAND in line else None)
+        code = line.get("error_code")
+        if via is None or (code is None and not (via == "cli" and line.get("exit") not in (None, 0))):
+            continue
+        what = line.get("tool") if via == "typed" else line.get(tool_calls.CLI_COMMAND)
+        reason = line.get("reason")
+        stop: dict[str, Any] = {
+            "via": via, "what": what if isinstance(what, str) and WORDS.fullmatch(what) else None,
+            "code": code if isinstance(code, str) and CODE.fullmatch(code) else None,
+            "reason": reason if isinstance(reason, str) and (
+                reason == tool_calls.NOT_A_CODE or tool_calls.REASON.fullmatch(reason)) else None}
+        if via == "cli":
+            exit_status = line.get("exit")
+            stop["exit"] = exit_status if isinstance(exit_status, int) and not isinstance(exit_status, bool) else None
+        else:
+            stop["ticket"] = _intent_ticket(line.get("stage_intent"), intents, engine)
+        stops.append(stop)
+    return stops
+
+
+def _intent_ticket(intent: Any, intents: dict[str, Any], engine: Engine) -> str | None:
+    if not (_id(intent) and intent.startswith("SI-")):
+        return None
+    if intent not in intents:
+        try:
+            intents[intent] = engine.stage_intent(intent)
+        except AEWError:
+            intents[intent] = {}
+    ticket = (intents[intent].get("subject") or {}).get("id")
+    return ticket if _id(ticket) and ticket.startswith("T-") else None
+
+
+def _stop_counts(stops: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for stop in stops:
+        code = stop["code"] or (f"exit {stop['exit']}" if stop["via"] == "cli" else "(unknown code)")
+        key = f"{stop['via']} {code}" + (f"/{stop['reason']}" if stop["reason"] else "")
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def _declines(prepared_at: Any) -> list[str]:
     start = _time(prepared_at)
     if start is None:
@@ -271,6 +323,8 @@ def write_receipt(dest: Path, *, readable: str | None = None) -> Path:
             intents[intent] = engine.stage_intent(intent)
         except AEWError:
             continue
+    # A copy: the system facts list only the intents the transitions name.
+    stops = _recorded_stops(aew_root, dict(intents), engine)
     gate_refusals = sorted(intent for intent, record in intents.items()
                            if ((record.get("stopped") or {}).get("error") or {}).get("code") == "GATE_UNSATISFIED")
     tickets = sorted({event["id"] for t in transitions for event in t.get("events") or []
@@ -321,7 +375,8 @@ def write_receipt(dest: Path, *, readable: str | None = None) -> Path:
                     "non_committing_steps": _missing("the transition log records committed steps only")},
         "validation_width": widths or _missing("no Tickets"),
         "scope": {"tickets": scopes, "created_tickets": tickets, "cancelled_tickets": cancelled},
-        "dead_end_gates": {"recorded_gate_refusals": gate_refusals,
+        "dead_end_gates": {"recorded_gate_refusals": gate_refusals, "recorded_stops": stops,
+                           "recorded_stop_counts": _stop_counts(stops),
                            "legal_next_steps_at_refusal": _missing("no contemporaneous projection is kept")},
         "readability": readable or "not asked",
         "containment": {"workers": {r["run"]: _label(r.get("containment") or {}) for r in runs},

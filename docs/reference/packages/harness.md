@@ -1037,8 +1037,10 @@ The Lead's harness runs in an owned process tree (:func:`aew.harness.procs.run_s
 outlives it, and an acquired seat is released only once that is proven, so no leftover process can take the seat.
 ```
 
+- `def cli_exit`: The exit status `aew` gives a relayed command's answer, as its ``main`` derives it: 1 for an answer that says ``ok: false``, the command's own exit status where it has one, 0 otherwise.
 - `def command_name`: The command as typed (``lead handoff offer``), for a refusal to name: argparse sets the command, then each sub-command, in order (the path above is a set; sorted, it named commands that do not exist; PR #91 re-review).
 - `def command_path`: The sub-command names of a parsed command (``aew lead handoff offer`` -> {lead, handoff, offer}).
+- `def command_words`: The leading words of a command line that are sub-commands of the live parser (``work create`` for ``aew work create ticket "a title"``), past `aew`'s own `-C \<dir>`; never an argument's value.
 - `def forward`: Client side: send a Lead-authenticated command to this Lead session's broker, with its file arguments as text.
 - `def guide_read`: ``(section,)`` for an `aew guide` command line (the section ``None`` for the listing), or ``None`` for any other command. Read from the words alone: `aew`'s own `-C \<dir>`, then `guide`, then its first word that is not an option.
 - `class Harness`: What a contained Lead session runs ({id} {id}): ``argv`` with ``env``, on the terminal relay when ``relay`` (``procs.run_session_tree``); ``label`` is the session's containment label, and ``close`` ends what the session holds outside its sandbox (its network).
@@ -1055,7 +1057,7 @@ outlives it, and an acquired seat is released only once that is proven, so no le
 - `def relays`: Inside the contained Lead (``AEW_LEAD_CONTAINED``, with its broker's coordinates), a read its broker runs on the host (``RELAYED_READS``).
 - `def require_credential`: A Lead session needs the Lead credential, from the operator (``lead_credential.required``: the variable, removed from the session's environment, or the hidden prompt) or a vacant seat (``--acquire``): refused before anything starts. ``aew opencode`` asks this before its contained Lead's own checks ({id}).
 - `def routes`: A Lead-authenticated command with no credential of its own, inside a Lead session. The typed surface's own transports never go through ``lead.cli``: they reach the broker through ``lead.tool`` themselves.
-- `def run_cli`: Run one Lead-authenticated ``aew`` command with ``token``, with every refusal a Lead session has: the relay of a shell command (``lead.cli``) and the typed surface's ``cli`` escape both come here. The caller serializes: the process-wide cwd and stdin swap below needs it.
+- `def run_cli`: Run one Lead-authenticated ``aew`` command with ``token``, with every refusal a Lead session has: the relay of a shell command (``lead.cli``) and the typed surface's ``cli`` escape both come here. The caller serializes: the process-wide cwd and stdin swap below needs it. ``parsed`` is given the command as soon as it parses, before any refusal, for the session's telemetry.
 - `def run_read`: Run one read relayed for the contained Lead (``RELAYED_READS``; {id} {id} addendum 4, ruling 1) on the host, and return what it printed, as it printed it, with its exit status. The request is parsed against the command's own parser, and runs as an argument list, never a shell string, on the Lead's project only, in a process of its own: a non-writer, reading lock-free as in the sandbox, with no credential and no broker in its environment, so a long read holds nothing of the session's. ``track`` is told when that process starts and ends, so the session ends it when it closes.
 - `def run_session`: ``aew lead session``: broker the Lead credential for one Lead harness session.
 - `def section_named`: What a guide read's line records of the section asked for: a name the guide has, or :data:`UNKNOWN_SECTION` for any other, never the text the Lead typed (review of #593, m1: the log holds no authored text).
@@ -2011,6 +2013,12 @@ typed calls that stopped (by error code: a stop is not always the Lead's misuse)
 guide reads and help lookups: what the scripted probe, the
 dogfood and UAT compare (``aew lead telemetry``).
 
+It also holds one line per command the Lead's shell relays to the broker (``lead.cli``; :func:`cli`): the command's
+words as the parser read them, never an argument's value, with the exit status the client derives, the refusal's code
+and reason, and how long it took. A typed call's line and a shell command's line both carry the refusal's
+``details["reason"]`` beside its code when it has one (:func:`reason_code`): only a code-shaped token is kept, so text a
+refusal echoes never reaches the log.
+
 It is telemetry under ``.aew/local/`` (git-ignored, rebuildable, KC §5.3): never control state, never read by a gate,
 and never a reason a call fails: building or writing a line that fails for any reason is logged and the line dropped
 (:func:`record`; PR #177 review, finding 4). It is bounded: every free-text field is cut to ``MAX_FIELD`` characters, so
@@ -2020,15 +2028,18 @@ a line stays under ``MAX_LINE`` bytes whatever the call carried; past ``MAX_BYTE
 
 - `def append`: Append ``line``, rotating first when the file is full. Never raises: the log is telemetry.
 - `def arguments_digest`: The digest of a call's arguments as canonical JSON (the broker receives them as JSON text), or of the text as given when it is not JSON.
-- `def counters`: Per Lead session (lines from before sessions were named fall under ``None``): its typed calls; those that stopped with an error code (a defect aside), by code in ``stopped_codes``, since a stop is not always the Lead's misuse (a launch that failed, a publish that only rebuilt, a report that failed: review of #593, m4); defects; and arguments the adapter refused before the runner (``INVALID_ARGUMENTS``, an unknown tool); its guide reads, by section; and its help lookups, by command. A line is counted by what it says, never by what it was meant to say: a guide read of a section that does not exist is a guide read that failed (``ok`` false), and still a read.
-- `def entry`: One line: from the call's ``StageResult``, or its adapter input error, or the refusal that ended it before either (an unknown ingress, a lost bridge). ``session`` and ``generation``: the Lead session that served it.
+- `def cli`: One shell command's line (``lead.cli``): its command words (``command``: the parser's path, never an argument's value), the exit status the client derives from the answer, the refusal's code and reason when it was refused (``error``: ``{"code", "details"}``; never its message), and how long it took. Never raises, like :func:`record`.
+- `def counters`: Per Lead session (lines from before sessions were named fall under ``None``): its typed calls; those that stopped with an error code (a defect aside), by code in ``stopped_codes``, since a stop is not always the Lead's misuse (a launch that failed, a publish that only rebuilt, a report that failed: review of #593, m4); defects; and arguments the adapter refused before the runner (``INVALID_ARGUMENTS``, an unknown tool); its guide reads, by section; and its help lookups, by command. Its stops are also counted by code and reason (``stopped_reasons``, :func:`stop_key`). Its shell commands are counted beside them: by command words (``cli_command_words``), and those refused or answered ``ok: false``, by code and reason (``cli_stopped_codes``; a non-zero exit with no code counts under ``exit \<n>``), so help lookups per shell command can be read off one row. A line is counted by what it says, never by what it was meant to say: a guide read of a section that does not exist is a guide read that failed (``ok`` false), and still a read.
+- `def entry`: One line: from the call's ``StageResult``, or its adapter input error, or the refusal that ended it before either (an unknown ingress, a lost bridge). ``session`` and ``generation``: the Lead session that served it. The refusal's reason is kept beside its code (:func:`reason_code`), never its message.
 - `def lookup`: One lookup line: a relayed ``aew guide`` read (``kind`` :data:`GUIDE`, with the section asked for, and whether it was printed) or a ``--help`` lookup (:data:`HELP`, with the command words it asked about). Never raises, like :func:`record`; the words are the caller's, cut to ``MAX_FIELD``, and never an argument's value.
 - `def path`: *No docstring.*
 - `def read`: Every line kept, oldest first (the rotated files, then the current one).
 - `def read_counted`: Every line kept, oldest first, and how many lines were skipped because they do not parse as a JSON object (a torn write: review of #593, n4). Telemetry: a bad line costs a count, never the read.
+- `def reason_code`: A refusal's ``details["reason"]`` as a line records it: the code when it is one snake_case token of at most ``MAX_FIELD`` characters, :data:`NOT_A_CODE` for any other value (some refusals carry a rationale or a message there), and ``None`` when the refusal has none.
 - `def record`: Build and append one line (:func:`entry`, :func:`append`). Never raises: whatever fails is logged, and the call it describes answers as it would have.
 - `def render_counters`: ``aew lead telemetry``: one paragraph per session, oldest first, and how many lines did not parse.
 - `def rotated`: *No docstring.*
+- `def stop_key`: How a stopped line is counted: its code, and its reason after a slash when it has one.
 
 ## `aew.harness.usage`
 

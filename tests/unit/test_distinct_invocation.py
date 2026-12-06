@@ -41,6 +41,15 @@ def test_a_card_naming_no_archetype_is_refused_at_load():
     assert "plannr" in err.value.message
 
 
+def test_a_card_naming_its_own_archetype_is_refused_at_load():
+    """Every run of such a card would count against itself and be refused, so it never loads."""
+    meta = {**roles.builtin_cards()["code_reviewer"].meta,
+            "independence": {"requires_distinct_invocation_from": ["reviewer"]}}
+    with pytest.raises(ValidationFailed) as err:
+        roles.validate_card(meta, source="roles/self.yaml")
+    assert err.value.details["reason"] == "own_independence_role"
+
+
 def _ops(author: dict):
     """The method under test needs only the accepted plan's author from its object."""
     return SimpleNamespace(_accepted_plan_author=lambda unit: author)

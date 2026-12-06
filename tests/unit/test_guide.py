@@ -181,7 +181,7 @@ def test_every_pointer_in_the_core_resolves_to_a_section_that_exists_and_is_not_
 
 def test_a_section_with_nothing_to_say_is_neither_offered_nor_pointed_to(monkeypatch):
     """A section can be empty for a project. It is then not a section at all: no pointer names it and `aew guide`
-    refuses it like any unknown name."""
+    refuses it like any unknown name. No shipped section is empty today, so an emptied one stands in."""
     monkeypatch.setattr(guide, "_history", lambda: guide.Section("history", "Finished work", "Finished units",
                                                                   "you need a finished unit", ()))
     doc = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS)
@@ -201,7 +201,7 @@ def test_a_lead_with_a_story_to_plan_is_told_to_staff_a_planner(monkeypatch):
     assert "Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic" in staffing
     assert "the plan would rest on code you have not read" in staffing and "write the plan yourself" in staffing
     [adopt] = re.findall(r"`(aew plan adopt [^`]+)`", staffing)
-    assert build_parser().parse_args(adopt.replace("<S>", "S-0001").replace("<id>", "EV-1")
+    assert build_parser().parse_args(adopt.replace("<W>", "S-0001").replace("<id>", "EV-1")
                                      .replace("<T>", "T-0001").split()[1:] + ["--assurance", "none"])
     monkeypatch.setattr(guide, "staffing_text", lambda: "")
     assert lead_text.document(DEFAULT_GATES, CONFIGURED).read("staffing").strip().endswith(

@@ -137,7 +137,7 @@ EOF
 
 ## Staffing: a planner, and the implementer
 
-Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic to split into Tickets, or the plan would rest on code you have not read (or an investigator first); say which in the plan. Then `aew plan adopt <S> --evidence <id> --from <T>`, with the plan's assurance, and accept it. Otherwise write the plan yourself.
+Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic to split into Tickets, or the plan would rest on code you have not read (or an investigator first); say which in the plan. Then `aew plan adopt <W> --evidence <id> --from <T>`, with the plan's assurance, and accept it. Otherwise write the plan yourself.
 
 Staff the implementer by the change's language or surface, with the Ticket's `card` (`aew role list` shows each card's `use_when` and skills): `c_engineer` when the Ticket's change surface is C/C++ source, so its run loads `c-development`; `python_engineer` when the Ticket's change surface is primarily Python, so its run loads `python-development`; `technical_writer` when the Ticket's change surface is the repository's documentation, so its run loads `technical-writing`. Otherwise the default, `engineer`, whose run loads `general-implementation` and may load `python-development` or `c-development` when its task matches. The runs of `c_engineer`, `engineer` and `python_engineer` may also load `debugging-root-cause-analysis` or `test-design` when their task matches.
 

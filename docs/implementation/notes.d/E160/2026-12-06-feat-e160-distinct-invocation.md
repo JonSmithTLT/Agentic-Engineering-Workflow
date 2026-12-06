@@ -15,5 +15,5 @@ names on the same unit, the unit's recorded implementer, or the planner invocati
 makes a new invocation, so the refusal holds by construction today: it is tested on crafted state
 (`tests/unit/test_distinct_invocation.py`), and a real adopted plan's assessor is checked to pass with the planner
 read from the record (`tests/integration/test_plan_assessment_dispatch.py`). **Unverified live:** no real-model Lead
-has read the new text yet. **Still open on this row:** the planner-review credit (with the designer's card question
+has read the new text yet. **What remains** the planner-review credit (with the designer's card question
 in the 2026-11-25 note), the gate's switch-on with F8's cutover, and child-plan coverage (F35).

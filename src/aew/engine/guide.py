@@ -439,7 +439,8 @@ class Guide(NamedTuple):
                           *(s.pointer() for s in self.sections.values())]) + "\n"
 
 
-# The words `aew guide` takes: the core, and the sections' names. A section empty for a project is not offered.
+# The words `aew guide` takes: the core, and the sections' names. A section empty for a project is not offered (no
+# shipped section is empty today: staffing always carries the planner passage).
 CORE = "core"
 SECTION_NAMES = ("classes", "setup", "steps", "staffing", "recovery", "non-mutating", "stories", "maps",
                  "history")
@@ -529,7 +530,7 @@ def planner_text() -> str:
     card = roles.default_card("planner")
     return (f"Staff a planner (a non-mutating Ticket, `--card {card}`) when the work is a Story or Epic to split "
             "into Tickets, or the plan would rest on code you have not read (or an investigator first); say which in "
-            "the plan. Then `aew plan adopt <S> --evidence <id> --from <T>`, with the plan's assurance, and accept it. "
+            "the plan. Then `aew plan adopt <W> --evidence <id> --from <T>`, with the plan's assurance, and accept it. "
             "Otherwise write the plan yourself.")
 
 

@@ -101,6 +101,10 @@ def validate_card(meta: dict[str, Any], *, source: str) -> None:
     if unknown:
         raise ValidationFailed(f"{source}: independence.requires_distinct_invocation_from names no archetype: "
                                f"{unknown}; archetypes are {', '.join(ARCHETYPES)}", reason="unknown_independence_role")
+    if base_name in _distinct_roles(meta):
+        raise ValidationFailed(f"{source}: independence.requires_distinct_invocation_from names the card's own "
+                               f"archetype {base_name!r}, so every run of the card would be refused; name the roles "
+                               "whose work it judges", reason="own_independence_role")
 
 
 def _distinct_roles(meta: dict[str, Any] | None) -> list[str]:

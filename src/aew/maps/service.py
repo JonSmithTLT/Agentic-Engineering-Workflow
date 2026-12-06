@@ -238,8 +238,9 @@ def index_note(answer: dict[str, Any] | None) -> str | None:
     None when it did (or none ran)."""
     if not answer or answer.get("status") in ("built", "reused"):
         return None
+    step = answer.get("next")
     return (f"python index at dispatch: no snapshot of the work's base ({answer.get('reason')}, after "
-            f"{answer.get('seconds', 0):g} s); {answer.get('next') or 'the Lead runs `aew map generate`'}")
+            f"{answer.get('seconds', 0):g} s)" + (f"; {step}" if step else ""))
 
 
 def first_map(engine: Any) -> dict[str, Any]:

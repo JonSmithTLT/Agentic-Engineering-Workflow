@@ -500,7 +500,9 @@ def _classes_core(paths: dict[str, Any], checks: str, post_verify: bool, unconfi
 
 def ref_review_text() -> str:
     """The card that executes a review of a named ref by default (``evidence.REF_REVIEW_CARD``), with its first
-    ``use_when``: derived from the card, never restated here. Empty when the card is missing or has no ``use_when``."""
+    ``use_when``: derived from the card, never restated here. The built-in card's, by intent: the guide is rendered
+    once for every project, so a project's own override of the card does not reach it. Empty when the card is missing
+    or has no ``use_when``."""
     from aew import roles
     from aew.knowledge.evidence import REF_REVIEW_CARD
 

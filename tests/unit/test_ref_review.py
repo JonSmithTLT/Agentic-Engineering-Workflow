@@ -513,12 +513,36 @@ def test_a_finished_ref_review_whose_ref_moved_names_a_new_ticket_and_resume_sta
 @pytest.mark.parametrize("state, step", [
     ("REVIEW_PENDING", "`aew work transition {w} --to RUNNING --prior-value REVIEW_PENDING --reason <reason>`, then "
                        "`aew work redispatch {w} --reason <reason> --launch` reviews the new commit"),
-    ("INTERRUPTED", "once {w} is in ASSIGNED or RUNNING, `aew work redispatch {w} --reason <reason> --launch` "
+    ("VERIFICATION_FAILED", "`aew verify classify {w} --as LOCAL_IMPLEMENTATION_DEFECT --reason <reason> "
+                            "--approval-digest <shown digest>`, then `aew work redispatch {w} --reason <reason> "
+                            "--launch` reviews the new commit"),
+    ("INTERRUPTED", "after inspection, `aew work reconcile {w} --to <ASSIGNED or RUNNING> --reason <reason>` (no later "
+                    "than the phase it was interrupted in), then `aew work redispatch {w} --reason <reason> --launch` "
                     "reviews the new commit"),
+    ("READY", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
+    ("BLOCKED", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
+    ("REPLAN_REQUIRED", "{w}'s next dispatch pins the ref's current commit, so it reviews the new one"),
     ("CANCELLED", None)])
 def test_the_step_that_reviews_a_moved_refs_new_commit_starts_where_a_redispatch_can(state, step):
     unit = {"state": state, "review_ref": "refs/heads/feature/x"}
     assert R.next_step("T-1", unit, F.FORWARD) == (step.format(w="T-1") if step else None)
+
+
+def test_the_printed_step_back_to_running_followed_from_escalated_reviews_the_new_commit(project, tmp_path):
+    wid = ref_ticket(project, tmp_path)
+    engine(project).work_dispatch(token=project.token, work_id=wid)
+    project.lead("work", "transition", wid, "--to", "RUNNING")
+    project.lead("work", "transition", wid, "--to", "ESCALATED", "--reason", "ask the operator")
+    moved = commit_on(project, "feature/x", "calc/more.py", "more = 1\n")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    back = f"aew work transition {wid} --to RUNNING --prior-value ESCALATED --reason <reason>"
+    assert shown["next"].startswith(f"`{back}`, then `aew work redispatch {wid}")
+    # the printed step, followed exactly as printed: the edge back, then the redispatch, which re-pins
+    project.lead("work", "transition", wid, "--to", "RUNNING", "--prior-value", "ESCALATED", "--reason", "resume")
+    project.lead("work", "redispatch", wid, "--reason", "review the new commit")
+    shown = project.ok("work", "show", wid)["ref_review"]
+    assert (shown["status"], shown["pinned_commit"]) == (F.CURRENT, moved) and "next" not in shown
+    assert_control_invariants(project)
 
 
 def test_a_deleted_ref_says_it_moved_and_names_no_redispatch(project, tmp_path):

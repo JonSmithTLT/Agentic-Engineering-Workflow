@@ -141,11 +141,18 @@ def moved_line(view: dict[str, Any] | None) -> str | None:
             + (f": {view['next']}" if view.get("next") else ""))
 
 
+# States from which the Ticket's next step is a dispatch (after a plan revision, from REPLAN_REQUIRED), which pins the
+# ref's current commit itself, so a redispatch on top of it would be a needless extra attempt.
+NEXT_DISPATCH_PINS = frozenset({"READY", "BLOCKED", "REPLAN_REQUIRED"})
+
+
 def next_step(work_id: str, unit: dict[str, Any], moved: str) -> str | None:
     """The step that reviews a moved ref's new commit: a redispatch, which re-pins (``work redispatch``), from the
-    states it starts from; from another state, the Lead's edge back to RUNNING where the table has one, then the
-    redispatch; for a DONE Ticket a new ref review Ticket, since a finished review stays the review of its commit.
-    None when the ref is gone (a redispatch is refused until it exists again) or the Ticket is CANCELLED."""
+    states it starts from; none beyond the next dispatch from ``NEXT_DISPATCH_PINS``; from INTERRUPTED, the
+    reconcile first; from another state, the Lead's edge back to RUNNING (from VERIFICATION_FAILED, the one
+    classification that leads there), then the redispatch; for a DONE Ticket a new ref review Ticket, since a finished
+    review stays the review of its commit. None when the ref is gone (a redispatch is refused until it exists again)
+    or the Ticket is CANCELLED."""
     from aew.engine.nonmutating_ops import EXECUTE_STATES  # local: that module dispatches through this one
 
     state = unit["state"]
@@ -157,7 +164,13 @@ def next_step(work_id: str, unit: dict[str, Any], moved: str) -> str | None:
     redispatch = f"`{T.operation_command('work.redispatch', work_id)}`"
     if state in EXECUTE_STATES:
         return f"{redispatch} reviews the new commit"
+    if state in NEXT_DISPATCH_PINS:
+        return f"{work_id}'s next dispatch pins the ref's current commit, so it reviews the new one"
+    if state == "INTERRUPTED":
+        return (f"after inspection, `aew work reconcile {work_id} --to <ASSIGNED or RUNNING> --reason <reason>` (no "
+                f"later than the phase it was interrupted in), then {redispatch} reviews the new commit")
     back = T.command(state, "RUNNING", work_id)
     if back:
+        back = back.replace("<CLASS>", next(c for c, to in T.VERIFICATION_CLASSIFICATIONS.items() if to == "RUNNING"))
         return f"`{back}`, then {redispatch} reviews the new commit"
-    return f"once {work_id} is in ASSIGNED or RUNNING, {redispatch} reviews the new commit"
+    return None

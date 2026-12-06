@@ -427,6 +427,47 @@ def test_a_raise_through_the_endpoint_needs_the_code_shown_on_its_console(projec
         operator_client.request_raise(project.root / ".aew", "walk", ask=right, requester="test")
 
 
+def test_a_confirmation_names_the_recorded_listener_instance(project, endpoint, monkeypatch):
+    ep, console = endpoint
+    _adopt(project, mode="crawl")
+    code = "QZX7JP"
+    requester = "qxpzé\u200buvlm"
+    monkeypatch.setattr(operator_endpoint.operator, "new_code", lambda: code)
+    aew_root = project.root / ".aew"
+    path = operator_client.locator_path(aew_root).with_name(operator_client.ENDPOINT_LOG)
+
+    def answer(_prompt: str) -> str:
+        assert f"confirmation code {code}" in console.lines[-1]
+        return code
+
+    ep.close()
+    again = operator_endpoint.OperatorEndpoint(ep.engine, console=console, dev=True)
+    again.start()
+    try:
+        while_open = path.read_bytes().splitlines()
+        result = operator_client.request_raise(aew_root, "walk", ask=answer, requester=requester)
+    finally:
+        again.close()
+    confirmation = next(row for row in _records(project) if row.get("source") == "raise")
+    identity = confirmation["by"]["principal"]["endpoint"]
+    old_start, old_stop, start, stop = map(json.loads, path.read_bytes().splitlines())
+    assert list(map(json.loads, while_open)) == [old_start, old_stop, start]
+    assert (start["event"], stop["event"], stop["reason"]) == ("start", "stop", "closed")
+    assert start["at"] <= stop["at"]
+    assert identity == {key: start[key] for key in ("instance_id", "pid", "started_at")}
+    assert start["address"] == stop["address"] == again.address and start["instance_id"] == stop["instance_id"]
+    assert result["mode"] == "walk"
+
+    # Even a retained start with the same PID cannot account for this confirmation.
+    assert old_start["pid"] == identity["pid"]
+    assert old_start["instance_id"] != identity["instance_id"]
+    records = path.read_bytes() + json.dumps(confirmation).encode()
+    for value in (code, requester):
+        for i in range(len(value) - 3):
+            piece = value[i:i + 4]
+            assert piece.encode() not in records and json.dumps(piece)[1:-1].encode() not in records
+
+
 def test_the_peer_uid_is_read_unsigned_as_the_kernels_uid_t(monkeypatch):
     """A uid of 2**31 or more is the uid itself, never a negative number that no operator uid can equal."""
     import socket

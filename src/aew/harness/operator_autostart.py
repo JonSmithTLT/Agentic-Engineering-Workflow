@@ -26,7 +26,7 @@ from typing import Any
 from aew.harness import contract, lead_broker, operator_client, procs
 
 OFF_ENV = "AEW_OPERATOR_AUTOSTART"
-LOG_NAME = "endpoint.log"  # the background endpoint's output: its start line and any failure, never a code
+LOG_NAME = operator_client.ENDPOINT_LOG  # background startup output goes beside the endpoint's own lifecycle records
 # The credentials: the endpoint uses none. The broker's coordinates stay, because the endpoint refuses on them.
 SECRET_ENV = tuple(name for name in contract.CREDENTIAL_ENV if name not in lead_broker.ENV_NAMES)
 # The launcher on Linux: a new session, then a fork whose parent exits, so the endpoint's parent is no Lead session.

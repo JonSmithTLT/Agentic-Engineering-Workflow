@@ -80,14 +80,17 @@ class OperatorPrincipal:
     endpoint_pid: int
     endpoint_started_at: str
     origin: dict[str, Any] | None = None  # how this one challenge was answered, when not by the typed code (G3-C)
+    endpoint_instance_id: str | None = None
 
     @property
     def guarantee(self) -> str:
         return GUARANTEE
 
     def record(self) -> dict[str, Any]:
-        out = {"uid": self.uid, "method": self.method, "guarantee": self.guarantee,
-               "endpoint": {"pid": self.endpoint_pid, "started_at": self.endpoint_started_at}}
+        endpoint = {"pid": self.endpoint_pid, "started_at": self.endpoint_started_at}
+        if self.endpoint_instance_id is not None:
+            endpoint["instance_id"] = self.endpoint_instance_id
+        out = {"uid": self.uid, "method": self.method, "guarantee": self.guarantee, "endpoint": endpoint}
         return out if self.origin is None else {**out, "origin": self.origin}
 
 

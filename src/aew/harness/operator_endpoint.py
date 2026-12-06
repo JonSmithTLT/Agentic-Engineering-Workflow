@@ -61,6 +61,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from multiprocessing.connection import Client, Listener
 from typing import Any
+from uuid import uuid4
 
 from aew import errors, operator
 from aew.engine.lock import FileLock
@@ -70,6 +71,7 @@ from aew.harness import g3_adapter, notify, procs
 from aew.harness.bridge import private_address
 from aew.harness.operator_client import (
     CHALLENGE_TIMEOUT_S,
+    ENDPOINT_LOG,
     LOCATOR_SCHEMA,
     LOCK_NAME,
     MAX_MESSAGE,
@@ -86,6 +88,7 @@ from aew.harness.operator_client import (
     read_locator,
     withdraw_locator,
 )
+from aew.util import utc_now_precise
 
 Console = Callable[[str], None]
 CLAIM_TIMEOUT_S = 0.5  # long enough to ride out another starter's failed claim, never a wait for a live endpoint
@@ -158,6 +161,7 @@ class OperatorEndpoint:
         self.timeout = timeout
         self.uid = os.getuid() if sys.platform != "win32" else None
         self.pid = os.getpid()
+        self.instance_id = uuid4().hex
         self.started_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         self._started = procs.started_at(self.pid)
         self._start_id = procs.start_id(self.pid)
@@ -169,6 +173,7 @@ class OperatorEndpoint:
         self._listener: Any = None
         self._lock: FileLock | None = None
         self._thread: threading.Thread | None = None
+        self._recorded_start = False
         self.watcher: notify.Watcher | None = None
         self.address = ""
         self.family = ""
@@ -184,22 +189,36 @@ class OperatorEndpoint:
         try:
             self.address, self.family, self._private_dir = private_address()
             self._listener = Listener(self.address, family=self.family)  # no key: the peer check authorizes
-            self._write_locator()  # under the lock: whatever locator was there is stale
             self.watcher = notify.Watcher(self.engine.repo_root, self.engine.aew_root)
+            self._lifecycle("start")  # before publishing the locator or accepting a challenge
+            self._recorded_start = True
+            self._write_locator()  # under the lock: whatever locator was there is stale
+            self._thread = threading.Thread(target=self._serve, name="aew-operator-endpoint", daemon=True)
+            self._thread.start()
+            self.watcher.start()
         except BaseException:
-            self._release()
+            self.close(reason="startup_failed")
             raise
-        self._thread = threading.Thread(target=self._serve, name="aew-operator-endpoint", daemon=True)
-        self._thread.start()
-        self.watcher.start()
 
     def serve_forever(self) -> None:
+        """Serve until stopped, handed over to a terminal, or no Lead session remains."""
+        reason = "closed"
         try:
             while not self._closed.wait(0.5):
-                if self._retired.is_set() or (self.background and self._no_session_left()):
+                if self._retired.is_set():
+                    reason = "terminal_handover"
                     return
+                if self.background and self._no_session_left():
+                    reason = "no_lead_sessions"
+                    return
+        except KeyboardInterrupt:
+            reason = "interrupted"
+            raise
+        except BaseException:
+            reason = "serve_failed"
+            raise
         finally:
-            self.close()
+            self.close(reason=reason)
 
     def _no_session_left(self) -> bool:
         """A challenge in hand finishes first. So does telling the operator how the session ended (plan v3 §2.8): the
@@ -211,29 +230,43 @@ class OperatorEndpoint:
             self.watcher.flush(until=self._retired.is_set)
         return not self._authorizing.locked() and no_session_left(self.engine.aew_root)
 
-    def close(self) -> None:
+    def close(self, *, reason: str = "closed") -> None:
         if self._closed.is_set():
             return
         self._closed.set()
-        if self.watcher is not None:
-            self.watcher.close(WAKE_TIMEOUT_S)  # bounded: a delivery in flight is killed, never waited for
-        if self._thread is not None and self._thread.is_alive():
-            # The serving thread observes the closure only after an accept, so this connection always has a taker;
-            # it runs on its own thread, bounded, so closing never waits on it (the 2026-10-08 CI hangs).
-            waker = threading.Thread(target=self._wake, daemon=True)
-            waker.start()
-            waker.join(WAKE_TIMEOUT_S)
-            self._thread.join(WAKE_TIMEOUT_S)
         try:
-            if self._listener is not None:
-                self._listener.close()
-        except OSError:
-            pass
-        if self._private_dir:
-            import shutil
+            if self.watcher is not None:
+                self.watcher.close(WAKE_TIMEOUT_S)  # bounded: a delivery in flight is killed, never waited for
+            if self._thread is not None and self._thread.is_alive():
+                # The serving thread observes the closure only after an accept. Wake it on its own thread so
+                # a stuck connection never makes closing wait indefinitely.
+                waker = threading.Thread(target=self._wake, daemon=True)
+                waker.start()
+                waker.join(WAKE_TIMEOUT_S)
+                self._thread.join(WAKE_TIMEOUT_S)
+            try:
+                if self._listener is not None:
+                    self._listener.close()
+            except OSError:
+                pass
+            if self._private_dir:
+                import shutil
 
-            shutil.rmtree(self._private_dir, ignore_errors=True)
-        self._release()
+                shutil.rmtree(self._private_dir, ignore_errors=True)
+        finally:
+            try:
+                if self._recorded_start:
+                    self._lifecycle("stop", reason=reason)
+            finally:
+                self._release()
+
+    def _lifecycle(self, event: str, *, reason: str | None = None) -> None:
+        """Append the listener's identity while holding its lock. Only endpoint-owned metadata enters this record."""
+        entry = {"schema": "aew/operator-endpoint-lifecycle/v1", "event": event, "at": utc_now_precise(),
+                 "instance_id": self.instance_id, "pid": self.pid, "started_at": self.started_at,
+                 "address": self.address, "family": self.family, "reason": reason}
+        with self._locator.with_name(ENDPOINT_LOG).open("ab") as log:
+            log.write((json.dumps(entry) + "\n").encode("utf-8"))
 
     def _release(self) -> None:
         """Remove this endpoint's locator and release the lock; only the lock's holder ever wrote the locator."""
@@ -481,7 +514,8 @@ class OperatorEndpoint:
 
     def _principal(self, origin: dict[str, Any] | None = None) -> OperatorPrincipal:
         return OperatorPrincipal(uid=self.uid, method="peer_credentials" if self.family == "AF_UNIX" else "named_pipe",
-                                 endpoint_pid=self.pid, endpoint_started_at=self.started_at, origin=origin)
+                                 endpoint_pid=self.pid, endpoint_started_at=self.started_at, origin=origin,
+                                 endpoint_instance_id=self.instance_id)
 
     def _await_code(self, conn: Any, code: str, command: str) -> OperatorPrincipal:
         """The code typed back at the requesting terminal, within the timeout: the operator principal of this one

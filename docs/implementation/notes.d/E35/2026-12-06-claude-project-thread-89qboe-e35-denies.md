@@ -8,5 +8,5 @@ and skills.
 
 **What remains** (unchanged otherwise): the "nothing else loaded" scenario on the model-visible request;
 `tool_output` limits; `HarnessAdapter.capabilities()` and `LaunchContract`'s `skills`, `tools_allowed` and
-`native_sandbox` with the label line; H-1's C1 compaction re-probe on 2.2.6; and H-2 and H-3 (the seams, H-2 and H-3
-frozen, SYS-50).
+`native_sandbox` with the label line; H-1's C1 compaction re-probe on 2.2.6; and H-2 and H-3. The seams, H-2 and H-3 are
+frozen (SYS-50).

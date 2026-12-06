@@ -366,7 +366,8 @@ def test_the_probe_reads_its_capabilities_whatever_bytes_its_comm_holds():
     """``/proc/self/status`` names the process by its comm, which can be any bytes; the probe's capability row still
     reads the Cap* masks when the comm is not UTF-8 and holds a carriage return."""
     child = ("import ctypes, json, sys; ctypes.CDLL(None).prctl(15, b'\\xff\\rCapEff:\\tff', 0, 0, 0); "
-             "ns = {'__name__': 'aew_probe_payload'}; exec(sys.stdin.read(), ns); print(json.dumps(ns['capabilities']()))")
+             "ns = {'__name__': 'aew_probe_payload'}; exec(sys.stdin.read(), ns); "
+             "print(json.dumps(ns['capabilities']()))")
     out = subprocess.run([sys.executable, "-I", "-c", child], input=probe._PAYLOAD, capture_output=True, text=True,
                          timeout=60, check=False)
     assert out.returncode == 0, out.stderr

@@ -25,13 +25,20 @@ from harness_qualify import core  # noqa: E402
 
 from aew.harness.harness_capabilities import CODEX  # noqa: E402
 
+BLOCKED = "blocked: run under the Codex stand-in test"
 
-def qualify(tmp_path: Path, only: list[str] | None = None, **behaviour: Any) -> tuple[Any, ...]:
+
+def qualify(tmp_path: Path, only: list[str] | None = None, *, network: str = BLOCKED, **behaviour: Any
+            ) -> tuple[Any, ...]:
+    """The pack against the stand-in. The plan-login checks run only on a blocked network; the stand-in reaches only
+    loopback, so the test says the network is blocked unless it asks otherwise."""
     binary = fake_codex.write_launcher(tmp_path / "bin", **behaviour)
     fixtures = tmp_path / "fixtures"
     fixtures.mkdir(exist_ok=True)
     pack = HQ.pack_for("codex", fixtures)
-    return (*HQ.run(pack, binary, out=tmp_path / "out", fixtures=fixtures, only=only), pack, fixtures)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(CX, "network_state", lambda: network)
+        return (*HQ.run(pack, binary, out=tmp_path / "out", fixtures=fixtures, only=only), pack, fixtures)
 
 
 def status(record: Any) -> dict[str, str]:
@@ -61,6 +68,7 @@ def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_r
     assert facts["tools.lockdown"]["skills"] == {"listed": ["skill-creator"], "refused": [], "list_error": False}
     assert facts["tools.request_user_input_switch"]["removes_request_user_input"] is False
     assert facts["login.plan_destination"]["hosts"] == ["chatgpt.com:443"]
+    assert facts["login.plan_destination"]["refresh_attempts"] == 0
     plan = facts["login.plan_synthetic"]
     assert plan["route_paths"] == ["POST /backend-api/codex/responses"]
     assert plan["bearer_is_sentinel"] is True and plan["refresh_attempts"] == 1 and plan["side_calls"] == []
@@ -95,6 +103,7 @@ def test_the_fixtures_a_codex_run_writes_are_its_pin_on_the_next_run(full_run, t
     ({"web_search_builtin": True}, "tools.lockdown", "offered beyond the lockdown: <web_search>"),
     ({"plan_wrong_bearer": True}, "login.plan_synthetic", "a bearer other than the sentinel was sent"),
     ({"plan_side_call": True}, "login.plan_synthetic", "side calls tried: aew-qualify-placeholder.invalid:443"),
+    ({"plan_no_tunnel": True}, "login.plan_destination", "no destination was seen"),
 ])
 def test_each_unsafe_codex_reading_fails_its_check(tmp_path, behaviour, check, says):
     record, *_ = qualify(tmp_path, [check], **behaviour)
@@ -107,6 +116,14 @@ def test_a_default_base_prompt_that_mentions_a_summary_is_never_read_as_a_compac
     record, *_ = qualify(tmp_path, ["compaction.declared_window"], summary_in_base=True)
     assert status(record) == {"compaction.declared_window": core.PASS}
     assert record.facts["compaction.declared_window"]["compacts_past_a_larger_window"] is False
+
+
+def test_the_plan_login_checks_never_run_on_a_network_that_is_not_blocked(tmp_path):
+    record, *_ = qualify(tmp_path, ["login.plan_destination", "login.plan_synthetic"], network="not blocked: test")
+    rows = {c["id"]: c for c in record.checks if c["id"].startswith("login.")}
+    assert {r["status"] for r in rows.values()} == {core.SKIPPED}
+    assert all(CX.UNBLOCKED in r["notes"] for r in rows.values())
+    assert not any(k.startswith("login.") for k in record.facts)
 
 
 def test_the_request_user_input_switch_is_a_reading_either_way(tmp_path):

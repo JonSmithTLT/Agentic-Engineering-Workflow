@@ -51,7 +51,7 @@ from typing import Any
 from aew.harness.harness_capabilities import CODEX
 
 from . import model as scripted
-from .core import API, FAIL, PASS, SKIPPED, Check, Context, Outcome, Release, dump
+from .core import API, FAIL, PASS, SKIPPED, Check, Context, Outcome, Release, dump, network_state
 
 HARNESS = "codex"
 PINNED = "0.174.0"  # the version the probe in eval/experiments/codex-probe/ read; no adapter pins one yet
@@ -852,30 +852,38 @@ def plan_turn(ctx: Context, home: Path, env: Mapping[str, str], wait: float) -> 
         srv.close()
 
 
-def _target_host(hit: Mapping[str, Any]) -> str:
+def _target_host(hit: Mapping[str, Any]) -> str | None:
+    """The host a proxied request named: a ``CONNECT`` target, or an absolute URL's host; None for anything else."""
     target = str(hit["target"])
     if hit["method"] == "CONNECT":
         return target
     m = re.match(r"https?://([^/]+)", target)
-    return m.group(1) if m else target
+    return m.group(1) if m else None
+
+
+BLOCKED = "blocked: run under"
+UNBLOCKED = ("the plan-login checks run only with --no-network: a transport that ignores the proxy (a websocket) "
+             "would otherwise reach the real host")
 
 
 def check_plan_destination(ctx: Context) -> Outcome:
     """Where the built-in provider sends a ChatGPT plan login when nothing redirects it: the hosts it resolves and
     asks the (refusing) proxy to reach. A tunnel hides the path, so the fact is the host and port, and any plain-HTTP
-    URL in full. The relay's route table is checked against this fact."""
-    proxy = Recorder(403)
+    URL's host. The relay's route table is checked against this fact. Loopback stays unproxied, and a refresh goes to a
+    refusing loopback recorder of its own, so no run-varying port reaches the fact."""
+    if not network_state().startswith(BLOCKED):
+        return Outcome(SKIPPED, notes=[UNBLOCKED])
+    proxy, refresh = Recorder(403), Recorder(400)
     try:
         home = plan_home(ctx, "plan-destination", None)
         env = {"HTTPS_PROXY": proxy.url, "https_proxy": proxy.url, "HTTP_PROXY": proxy.url, "http_proxy": proxy.url,
-               "NO_PROXY": "", "no_proxy": "", REFRESH_VAR: proxy.url + "/oauth/token"}
+               REFRESH_VAR: refresh.url + "/oauth/token"}
         run = plan_turn(ctx, home, env, 45)
     finally:
         proxy.close()
-    hosts = sorted({_target_host(h) for h in proxy.hits})
-    fact = {"hosts": hosts, "plain_http": sorted({str(h["target"]) for h in proxy.hits if h["method"] != "CONNECT"}),
-            "websocket_attempted": any(h["upgrade"] == "websocket" for h in proxy.hits),
-            "path_measured": False, **run}
+        refresh.close()
+    hosts = sorted({h for h in (_target_host(x) for x in proxy.hits) if h})
+    fact = {"hosts": hosts, "refresh_attempts": len(refresh.hits), "path_measured": False, **run}
     ok = bool(hosts)
     return Outcome(PASS if ok else FAIL, {"login.plan_destination": fact},
                    [] if ok else ["no destination was seen: the binary tried no host through the proxy"])
@@ -884,8 +892,11 @@ def check_plan_destination(ctx: Context) -> Outcome:
 def check_plan_synthetic(ctx: Context) -> Outcome:
     """The relay's plan route as the adapter will run it: a custom provider with ``requires_openai_auth`` at a
     loopback route that answers 401, the synthetic login, the refresh pointed at a loopback port that refuses, and the
-    side calls off behind a refusing proxy. The bearer must be the sentinel, the refresh must go only to the override,
-    and nothing may go anywhere else."""
+    side calls off behind a refusing proxy. The bearer must be the sentinel and nothing may go through the proxy; the
+    refresh attempts the override saw are recorded (a refresh sent anywhere else is a side call, the network being
+    blocked)."""
+    if not network_state().startswith(BLOCKED):
+        return Outcome(SKIPPED, notes=[UNBLOCKED])
     route, refresh, proxy = Recorder(401, {"models": []}), Recorder(400), Recorder(403)
     try:
         provider = ('[model_providers.aewplan]\nname = "AEW plan route"\n'
@@ -905,7 +916,8 @@ def check_plan_synthetic(ctx: Context) -> Outcome:
             "account_id_header": any(h["account_id_header"] for h in calls),
             "compressed": any(h["content_encoding"] for h in calls),
             "websocket_attempted": any(h["upgrade"] == "websocket" for h in calls),
-            "refresh_attempts": len(refresh.hits), "side_calls": sorted({_target_host(h) for h in proxy.hits}),
+            "refresh_attempts": len(refresh.hits),
+            "side_calls": sorted({str(_target_host(h) or h["target"]) for h in proxy.hits}),
             "side_switches_off": [f for f in ("plugins", "remote_plugin", "apps")
                                   if f in features(ctx)["lockdown_off"]], **run}
     notes = [n for ok, n in ((bool(calls), "nothing reached the plan route: the synthetic login was not used"),

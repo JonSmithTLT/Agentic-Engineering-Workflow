@@ -207,7 +207,8 @@ class Server:
         posts a refresh to the override, and the turn fails."""
         name = self.config.get("model_provider")
         if name is None:
-            self.tunnel("chatgpt.com:443")
+            if not self.behaviour.get("plan_no_tunnel"):
+                self.tunnel("chatgpt.com:443")
             raise ConnectionError("the built-in provider was refused")
         provider = self.config["model_providers"][name]
         url = urllib.parse.urlsplit(provider["base_url"])
@@ -377,7 +378,7 @@ def write_launcher(directory: Path, **behaviour: Any) -> Path:
     """A ``codex`` entry point (the pack runs a ``.py`` binary with the current Python), with ``behaviour`` switches:
     ``ignore_lockdown``, ``inject_as_user``, ``never_compact``, ``rui_switch_works``, ``web_search_builtin``,
     ``summary_in_base`` (the default base prompt mentions a summary, as a real one may), ``plan_wrong_bearer``,
-    ``plan_side_call``."""
+    ``plan_side_call``, ``plan_no_tunnel``."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "fake-codex.py"
     path.write_text(LAUNCHER.format(helpers=str(HERE), behaviour=behaviour), encoding="utf-8")

@@ -408,9 +408,9 @@ def test_a_corrupted_in_flight_body_cannot_create_a_posted_receipt(w):
             queue(w, b, poster).tick()
         doc = W.read(w.root / ".aew")
         lines = doc["wake"]["post_text"].splitlines()
-        frozen = json.loads(lines[2])
+        frozen = W.body_of(doc["wake"]["post_text"])
         frozen["coordination"]["awaiting_lead"][0]["rendered"] = "partial"
-        lines[2] = json.dumps(frozen)
+        lines[next(i for i, line in enumerate(lines) if line.startswith("{"))] = json.dumps(frozen)
         doc["wake"]["post_text"] = "\n".join(lines)
         (w.root / ".aew" / W.WAKES_REL).write_text(json.dumps(doc), encoding="utf-8")
         queue(w, b, poster).tick()

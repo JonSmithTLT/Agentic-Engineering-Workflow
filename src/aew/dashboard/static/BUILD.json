@@ -1,33 +1,33 @@
 {
   "builder": {
-    "image": "sha256:f63a4e3d892d50147c364a9b57cb97af840e2c0212558da43d53794b38882c45",
+    "image": "sha256:f488d0b69b0a69472af5b82f45aa5dac8f28d380a97d7dbe2e6bf671d3dd2fab",
     "node": "v22.22.2",
     "npm": "10.9.7",
     "procedure": "web/scripts/offline-gate.sh (npm run build), clean detached checkout"
   },
-  "built_at": "2026-11-20T04:41:02Z",
+  "built_at": "2026-12-06T22:02:25Z",
   "contract": {
     "path": "docs/design/dashboard-api-v1-provisional.yaml",
     "sha256": "417fa77739a006d65605737794efa6b957c68b6cecd9f6a4d0fd1869272187fb"
   },
   "files": {
-    "assets/HistorySearch-CnTPlOe8.js": "873fcecf80239dbb408cbc5e0336e81eabd81c9e681bd4f20ffb49c86053050a",
-    "assets/Maps-Co80OFf_.js": "45fd84cdf30e620f22dec1de2328882b2e72c35b2f1f1c05f88e413a2b006c82",
-    "assets/additive-schema-NEZgQ4bP.js": "32efd1bcf3f3627763d346a516493af68bd90a085b29ef3c112af19a1afaaf31",
+    "assets/HistorySearch-D_V0bOcT.js": "a6bf711b51fbbdea30fa19f78fbcdc7d05bf8294f6d75aba70da999e8f23d755",
+    "assets/Maps-D5rtZxM6.js": "8fbd9348c219e9729e23d9d69911feccdb9494385f4a24bc6bac778c9d71c1cc",
+    "assets/additive-schema-BNjGnxkS.js": "2c8d4b90f9b23f0820bfd9842b4d80e6780e68e36201dddc1116214cee9cf335",
     "assets/index-CJFzXDZo.css": "80aed41f2a724e7a40e55a12c4090d1fd61554a041fc66cbd355c078873d7ebd",
-    "assets/index-DxEbzhgS.js": "9942d68318b783aa26d7dfd4953d6ff9412cb9c54030b3a96e7035b343b61e7c",
-    "assets/maps-history-D8E1cSYj.js": "df30250be538d55bde193e8edbc8b671f434e692a9ea55e65221ee3a52dc23be",
+    "assets/index-DcerdBa7.js": "3db12ce0a6b1eb6ce2b624a3bcad99e6f957153e9d8dc87aabee161b9836a194",
+    "assets/maps-history-Bns9huMr.js": "a2b4cd92d0c4536e684332ffdee9df801431594a799b26ffc2dfe1b4de545595",
     "favicon.svg": "4b36423b9612fe050b423cc3f1d30c20168a5dfdad3957da144c7f1306e78c08",
-    "index.html": "01509735a44b51b4581aedbfc86184358c0f1002f1f37b69f57b69a170e64fe6"
+    "index.html": "cdbc6265bb8273f0245495c3e73ec80e48b8485a2f999cf0b4f10698d2e91436"
   },
   "inputs": {
-    "web/package-lock.json": "7004847f33bf98f079da5a03812f6a137614f02b293df55e57f6918bcbcffcf9",
-    "web/package.json": "e5e0b7f501d9f3770d85acf8e726b3bb3cd153910cde0cbbed0ff70fdb7985b4"
+    "web/package-lock.json": "ad4bb4d5c69d06de1207c4e99479a806713ffaf576a4e24ec99d54d92cdd6093",
+    "web/package.json": "b0259df5b14f68baa42630e6b973e4df3504acdd2119e7ddab75354343621bdb"
   },
   "schema": "aew/dashboard-build/v1",
   "source": {
-    "commit": "ca376e881614843a8a1f8de250fe8251c7ab1919",
-    "tree": "601aabf5cfa3c1307cae0432d565242e2022b483",
-    "web_tree": "d93ffafba8348c567f4531050978ce2a91369bc1"
+    "commit": "497d3a69c782a772a215581a9f71eb8202132016",
+    "tree": "cff91535572b47c353d46b394ca7c999b32a8da1",
+    "web_tree": "98f45e7c2c550a5d7c3daf47b8c95073bb77669c"
   }
 }

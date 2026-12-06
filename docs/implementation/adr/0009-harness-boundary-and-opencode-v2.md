@@ -2563,3 +2563,18 @@ and are removed by later amendments; until then the statement above holds only f
   from the neutral `wait_binding` module to `aew.harness.opencode.waits`; `wait_binding` keeps the binding record
   and, for now, the wait's upper bound, which is OpenCode's measured one. No other adapter offers a wait yet; the
   bound moves to the adapter before one does.
+
+## Amendment 2026-12-06 — a plan login's route is keyed by harness, and a login is relayed only for its own harness
+
+The plan-login upstream was keyed by provider alone. Two harnesses can send one provider's plan login to different
+hosts (OpenCode 2.2.6's ChatGPT sign-in goes to OpenAI's API; Codex's ChatGPT login goes to the ChatGPT backend), and
+a token sent to a host it was not issued for is refused upstream (401), which is how the 2026-12-05 plan-login failure
+showed.
+
+- **One table, by (harness, provider)** (`aew.harness.containment.routes.PLAN_ROUTES`). A key login still goes to the
+  provider's API whatever the harness. Every consumer of a plan route (admission, the worker and Lead relays, the
+  credentials report, the qualification pack) reads it through the run's harness.
+- **A login is relayed only for its own harness.** A plan login read from one harness's login store is relayed only
+  for that harness's runs, on its route. A profile on another harness is refused at admission, and a relay asked to
+  carry such a login is refused before anything is sent, both with reason `login_route_mismatch`, naming
+  `credential: api_key` as the way on.

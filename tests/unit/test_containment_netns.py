@@ -163,7 +163,7 @@ def test_a_relay_with_no_upstream_refuses_the_launch_and_leaves_no_network_direc
     layout = replace(BASE, network=L.PROXY_ONLY, net_dir=str(tmp_path / "aew-net-x"))
     (tmp_path / "aew-net-x").mkdir()
     with pytest.raises(ContainmentUnavailable) as caught:
-        netns.RunNetwork.start(layout, provider="acme", provider_env=["ACME_KEY"], policy=None,
+        netns.RunNetwork.start(layout, harness="opencode", provider="acme", provider_env=["ACME_KEY"], policy=None,
                                env={"ACME_KEY": KEY}, relay_needed=True)
     assert caught.value.details["reason"] == "no_upstream" and not (tmp_path / "aew-net-x").exists()
 
@@ -197,7 +197,7 @@ def test_the_runs_egress_proxy_gets_the_allowlist_its_caller_built_and_the_netwo
     monkeypatch.setattr(netns, "egress_policy", built)
     policy = {"containment": {"network": {"egress_allow": ["elsewhere.example:443"]}}}
     net = netns.RunNetwork.start(layout, provider=None, provider_env=[], policy=policy, env={}, relay_needed=False,
-                                 allow=given)
+                                 allow=given, harness="opencode")
     try:
         assert started == ([given] if given is not None else [])
         assert all(got is given for got in started)  # the same object, not an equal one
@@ -230,7 +230,7 @@ def test_a_workers_network_remembers_its_provider_and_whether_its_key_was_relaye
                                                    (["OPENCODE_API_KEY"], {"OPENCODE_API_KEY": KEY}, False, False)):
         layout = replace(BASE, network=L.PROXY_ONLY, net_dir=netns.private_dir())
         net = netns.RunNetwork.start(layout, provider="opencode", provider_env=provider_env, policy=None, env=env,
-                                     relay_needed=relay_needed)
+                                     harness="opencode", relay_needed=relay_needed)
         try:
             assert (net.provider, net.key_relayed) == ("opencode", keyed), (env, relay_needed)
         finally:

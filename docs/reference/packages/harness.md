@@ -647,6 +647,27 @@ close arrives (seen in the live lane, 2026-10-24), and that is no cancelled turn
 - `def unreachable_answer`: The fixed answer the in-sandbox shim gives on a relay leg whose relay takes no connection (:data:`RELAY_UNREACHABLE`), in the relay's own refusal form. The shim imports nothing of AEW, so ``netns`` puts it in the leg's spec (``netns.shim_spec``).
 - `class Upstream`: The relay's one destination, from the execution policy: ``scheme://host[:port][/base path]``.
 
+## `aew.harness.containment.routes`
+
+```text
+Where a plan login's relayed requests go, by (harness, provider), and the refusal of a plan login relayed for a
+harness it was not issued for.
+
+A key login goes to the provider's API whatever the harness (``netns.UPSTREAMS``, or the execution policy's
+``containment.network.upstreams`` override): a provider's key is the provider's. A plan login (a refreshing sign-in
+such as ChatGPT's) goes where the pinned harness itself sends that login's requests, which is measured for each
+harness and version and can differ between harnesses for one provider: :data:`PLAN_ROUTES`. No plan route is chosen
+by provider alone.
+
+A plan login is read from one harness's login store and its token is issued for that harness's route. Relaying it for
+a run of another harness, or for a (harness, provider) with no measured route, is refused before anything is sent
+(:func:`plan_route`, reason :data:`MISMATCH`): a token sent to a host it was not issued for is rejected upstream.
+```
+
+- `def plan_providers`: The providers whose plan login AEW serves on ``harness``.
+- `def plan_route`: The upstream a plan login of ``provider``, read from ``login_harness``'s login store, is relayed to for a run of ``harness``. Raises ``ContainmentUnavailable`` (reason :data:`MISMATCH`) when the login is another harness's, or AEW has measured no plan route for ``harness`` and ``provider``.
+- `def plan_upstream`: The upstream ``harness``'s plan login for ``provider`` goes to, or None where AEW has measured none.
+
 ## `aew.harness.containment.shim`
 
 ```text

@@ -724,7 +724,7 @@ class LeadProviders:
     """The provider routes of a contained Lead. Doctor checks the default start (no explicit provider variables)."""
 
     def __init__(self, policy: dict[str, Any] | None, provider_env: list[str], base: Mapping[str, str]) -> None:
-        from aew.harness.containment import client_cert, netns
+        from aew.harness.containment import client_cert, netns, routes
 
         self.provider_env = [str(n) for n in provider_env]
         by_variable = {v: p for p, v in netns.PROVIDER_KEY_ENV.items() if p not in netns.CATALOG_ADDRESSED}
@@ -746,7 +746,7 @@ class LeadProviders:
         self.refreshing_overrides: dict[str, str] = {}
         for entry in self.logins:
             provider = entry.integration
-            if (entry.kind == "oauth" and provider in netns.REFRESHING_UPSTREAMS
+            if (entry.kind == "oauth" and provider in routes.plan_providers(netns.STORE_HARNESS)
                     and netns.stored_key_override(provider, policy)):
                 variable = netns.PROVIDER_KEY_ENV[provider]
                 field = f"containment.network.upstreams.{provider}"
@@ -767,7 +767,7 @@ class LeadProviders:
                 self.lines.append(f"{entry.integration} ({entry.kind}): {_not_served(entry.integration)}")
             elif entry.kind == "oauth" and (issue := login.plan_method_issue(entry)) is not None:
                 self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; your stored login {issue}")
-            elif entry.kind != "key" and entry.integration in netns.REFRESHING_UPSTREAMS:
+            elif entry.kind != "key" and entry.integration in routes.plan_providers(netns.STORE_HARNESS):
                 self.refreshing[entry.integration] = entry
                 self.lines.append(f"{entry.integration} ({entry.kind}): relayed as stored, {_left(entry)}; AEW never "
                                   f"refreshes it: when it expires, `{login.REFRESH_COMMAND}` at your own terminal "
@@ -775,7 +775,7 @@ class LeadProviders:
             elif entry.kind != "key":
                 self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; of the refreshing logins, AEW "
                                   "serves those whose requests it has measured: "
-                                  f"{', '.join(sorted(netns.REFRESHING_UPSTREAMS))}")
+                                  f"{', '.join(sorted(routes.plan_providers(netns.STORE_HARNESS)))}")
             elif entry.integration not in netns.PROVIDER_KEY_ENV:
                 self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; AEW does not know which "
                                   "variable OpenCode reads its key from")

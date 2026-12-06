@@ -195,6 +195,7 @@ def contain_launch(policy: dict[str, Any] | None, adapter_cls: type[HarnessAdapt
             network = netns.RunNetwork.start(layout, provider=provider, provider_env=provider_env, policy=policy,
                                               env=os.environ, relay_needed=adapter_cls.PROVIDER_RELAY, allow=allow,
                                               stored=stored, plan=plan, policy_sha256=policy_sha256,
+                                              harness=adapter_cls.name,
                                               record=relay.RequestLog(run_dir / runlog.RELAY_REQUESTS))
             label["network"].update(network.describe())
             if changed:

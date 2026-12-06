@@ -198,24 +198,26 @@ def check_semantics(policy: dict[str, Any], *, source: str, adoption: bool = Fal
 
 
 def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tuple[tuple[str, ...], str, str]]:
-    providers: list[tuple[tuple[str, ...], str]] = [
-        (("credentials", provider), provider) for provider, value in (policy.get("credentials") or {}).items()
-        if value == PLAN_LOGIN
+    providers: list[tuple[tuple[str, ...], str, str]] = [
+        (("credentials", provider), provider, str(policy.get("harness") or DEFAULT_HARNESS))
+        for provider, value in (policy.get("credentials") or {}).items() if value == PLAN_LOGIN
     ]
     for name, profile in policy["profiles"].items():
         if profile.get("credential") == PLAN_LOGIN:
             inferred, sep, _ = profile["model"].partition("/")
-            providers.append((("profiles", name, "credential"), profile.get("provider") or (inferred if sep else "")))
+            providers.append((("profiles", name, "credential"), profile.get("provider") or (inferred if sep else ""),
+                              profile_harness(policy, profile)))
     if not providers:
         return []
 
-    from aew.harness.containment import netns
+    from aew.harness.containment import netns, routes
     from aew.harness.opencode import capabilities
 
     problems = []
-    for where, provider in sorted(providers):
-        if provider not in netns.REFRESHING_UPSTREAMS:
-            measured = ", ".join(sorted(netns.REFRESHING_UPSTREAMS))
+    for where, provider, harness in sorted(providers):
+        served = routes.plan_providers(harness)
+        if provider not in served:
+            measured = ", ".join(sorted(served))
             problems.append((where, PLAN_PROVIDER,
                              f"AEW serves the plan logins whose requests it has measured: {measured}"))
         elif netns.stored_key_override(provider, policy):

@@ -1539,6 +1539,7 @@ None.
 - `aew.harness.base`
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.netns`
+- `aew.harness.containment.routes`
 - `aew.harness.contract`
 - `aew.harness.registry`
 - `aew.harness.runlog`
@@ -1673,6 +1674,7 @@ None.
 - `aew.harness.containment.egress`
 - `aew.harness.containment.layout`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.defects`
 - `aew.harness.opencode.lead`
 - `aew.harness.opencode.login`
@@ -1708,6 +1710,10 @@ None.
 - `aew.http_close`
 - `aew.knowledge.manifest`
 
+### `aew.harness.containment.routes`
+
+- `aew.errors`
+
 ### `aew.harness.containment.shim`
 
 None.
@@ -1732,6 +1738,7 @@ None.
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.defects`
 - `aew.harness.relay_status`
 - `aew.harness.runlog`
@@ -1931,6 +1938,7 @@ None.
 - `aew.harness.containment.egress`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.containment.shim`
 - `aew.harness.dashboard_autostart`
 - `aew.harness.lead_broker`
@@ -2494,6 +2502,7 @@ None.
 
 - `aew.errors`
 - `aew.harness.containment.netns`
+- `aew.harness.containment.routes`
 - `aew.harness.models`
 - `aew.harness.opencode.capabilities`
 - `aew.schemas`

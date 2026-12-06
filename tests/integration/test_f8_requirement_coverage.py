@@ -153,3 +153,139 @@ def test_f8_coverage_reads_tickets_below_an_archived_story_of_an_epic(tmp_path):
     coverage = engine.requirements_show(epic)["coverage"]
     assert statuses(engine, epic) == {"R-1": "unserviced", "R-2": "delivered", "R-3": "unserviced"}
     assert coverage["requirements"][1]["tickets"] == [{"work_id": report, "state": "DONE", "status": "delivered"}]
+
+
+def lint(project, work_id):
+    out = project.ok("plan", "lint", work_id, "--json")
+    assert out["errors"] == []
+    return {finding["code"]: finding for finding in out["warnings"]}
+
+
+def test_f8_a_parent_lint_warns_of_uncovered_requirements_and_untraced_or_stale_children_and_blocks_nothing(tmp_path):
+    project = intake_project(tmp_path)
+    objective = create_unit(project, "story", "Add subtraction", cls=2)
+    carrier = create_planned_ticket(project, tmp_path, extra=("--parent", objective))
+    untraced = create_planned_ticket(project, tmp_path, title="Covers R-2", extra=("--parent", objective,
+                                                                                 "--depends-on", carrier))
+    engine = Engine.discover(project.root)
+    draft = propose(engine, project, objective, ITEMS)
+    trace(engine, project, carrier, draft["digest"], ["R-1"])
+
+    found = lint(project, objective)
+    assert set(found) == {"LINT_REQUIREMENT_UNCOVERED", "LINT_CHILD_UNTRACED"}
+    assert found["LINT_REQUIREMENT_UNCOVERED"]["requirements"] == ["R-2", "R-3"]
+    assert found["LINT_CHILD_UNTRACED"]["work_ids"] == [untraced]
+    assert project.ok("dispatch", "explain", carrier, "--entrypoint", "work.assign")["allowed"]
+
+    propose(engine, project, objective, [{**ITEMS[0], "text": "Expose subtract and keep operand order"}, *ITEMS[1:]])
+    found = lint(project, objective)
+    assert found["LINT_CHILD_TRACE_STALE"]["work_ids"] == [carrier]
+    assert found["LINT_REQUIREMENT_UNCOVERED"]["requirements"] == ["R-1", "R-2", "R-3"], "a stale trace services none"
+
+
+def test_f8_a_parent_lint_warns_when_only_a_finished_tickets_stale_trace_names_a_requirement(tmp_path):
+    project = intake_project(tmp_path)
+    objective = create_unit(project, "story", "Report the module", cls=2)
+    report = create_investigation(project, tmp_path, title="Report calc.core", parent=objective, cls=2)
+    engine = Engine.discover(project.root)
+    draft = propose(engine, project, objective, ITEMS)
+    trace(engine, project, report, draft["digest"], ["R-1", "R-2", "R-3"])
+    complete_investigation(project, report)
+    assert lint(project, objective) == {}
+    propose(engine, project, objective, [ITEMS[0], {**ITEMS[1], "text": "Report calc.core with examples"}, ITEMS[2]])
+    found = lint(project, objective)
+    assert set(found) == {"LINT_REQUIREMENT_UNCOVERED"}
+    assert found["LINT_REQUIREMENT_UNCOVERED"]["requirements"] == ["R-1", "R-2", "R-3"]
+
+
+def test_a_parent_lint_warns_of_overlapping_siblings_only_when_no_dependency_orders_them(tmp_path):
+    project = sample_project(tmp_path)
+    story = create_unit(project, "story", "Arithmetic")
+    first = create_planned_ticket(project, tmp_path, extra=("--parent", story))
+    after = create_planned_ticket(project, tmp_path, title="Use subtract", extra=("--parent", story,
+                                                                                  "--depends-on", first))
+    parallel = create_planned_ticket(project, tmp_path, title="Also edit core", extra=("--parent", story))
+    elsewhere = create_planned_ticket(project, tmp_path, title="Tests only", scope=("tests/**",),
+                                      extra=("--parent", story))
+
+    found = project.ok("plan", "lint", story, "--json")
+    assert found["errors"] == [] and not found["clean"]
+    pairs = [finding["work_ids"] for finding in found["warnings"]]
+    assert all(finding["code"] == "LINT_SIBLING_OVERLAP_UNORDERED" for finding in found["warnings"])
+    assert pairs == [[first, parallel], [after, parallel]]
+    assert elsewhere not in {work_id for pair in pairs for work_id in pair}
+    assert found["warnings"][0]["paths"] == ["calc/core.py"]
+
+    investigation = create_investigation(project, tmp_path, title="Read core", parent=story)
+    cancelled = create_planned_ticket(project, tmp_path, title="Dropped", extra=("--parent", story))
+    project.lead("work", "transition", cancelled, "--to", "CANCELLED", "--reason", "Not needed")
+    unplanned = create_unit(project, "ticket", "Not planned yet", parent=story,
+                            extra=("--goal", "a later change", "--scope", "calc/**"))
+    before = project.ok("work", "show", story)
+    found = project.ok("plan", "lint", story, "--json")
+    assert project.ok("work", "show", story) == before, "the lint reads only"
+    named = {work_id for finding in found["warnings"] for work_id in finding["work_ids"]}
+    assert investigation not in named and cancelled not in named
+    unknown, = [finding for finding in found["warnings"] if finding["code"] == "LINT_SIBLING_OVERLAP_UNKNOWN"]
+    assert unknown["work_ids"] == [unplanned]
+
+    refused = project.aew("plan", "lint", story, "--revision", "1")
+    assert refused.error["code"] == "USAGE"
+    assert project.ok("plan", "lint", first, "--json")["clean"]
+
+
+def test_a_parent_lint_counts_an_edge_to_a_story_as_waiting_on_everything_below_it(tmp_path):
+    project = sample_project(tmp_path)
+    epic = create_unit(project, "epic", "Arithmetic")
+    plan_unit(project, tmp_path, epic)
+    first = create_planned_ticket(project, tmp_path, extra=("--parent", epic))
+    stage = create_unit(project, "story", "A later stage", parent=epic)
+    plan_unit(project, tmp_path, stage)
+    create_planned_ticket(project, tmp_path, title="Stage work", scope=("tests/**",),
+                          extra=("--parent", stage, "--depends-on", first))
+    last = create_planned_ticket(project, tmp_path, title="After the stage", extra=("--parent", epic,
+                                                                                    "--depends-on", stage))
+    loose = create_planned_ticket(project, tmp_path, title="Unordered", extra=("--parent", epic))
+    pairs = [finding["work_ids"] for finding in project.ok("plan", "lint", epic, "--json")["warnings"]]
+    assert pairs == [[first, loose], [last, loose]]
+
+
+def planned(project, tmp_path, title, affected, *extra):
+    work_id = project.lead("work", "create", "ticket", "--title", title, "--class", "1", "--goal", "a change",
+                           "--scope", "calc/**", "--scope", "tests/**", *extra)["id"]
+    plan = tmp_path / f"{work_id}-plan.md"
+    plan.write_text("1. Change it.\n", encoding="utf-8")
+    project.lead("plan", "propose", "--assurance", "none", work_id, "--file", str(plan), "--affected", affected)
+    project.lead("plan", "accept", work_id, "--revision", "1")
+    return work_id
+
+
+def test_a_parent_lint_compares_globs_by_the_paths_they_can_name(tmp_path):
+    project = sample_project(tmp_path)
+    story = create_unit(project, "story", "Arithmetic")
+    broad = planned(project, tmp_path, "Every Python file", "**/*.py", "--parent", story)
+    narrow = planned(project, tmp_path, "Core modules", "calc/core*", "--parent", story)
+    tests = planned(project, tmp_path, "Test data", "tests/*.json", "--parent", story)
+    pairs = {tuple(finding["work_ids"]): finding["paths"]
+             for finding in project.ok("plan", "lint", story, "--json")["warnings"]}
+    assert pairs == {(broad, narrow): ["**/*.py", "calc/core*"]}, f"{tests} names no Python file"
+
+
+def test_a_parent_lint_follows_an_edge_a_ticket_inherits_from_its_story(tmp_path):
+    project = sample_project(tmp_path)
+    epic = create_unit(project, "epic", "Arithmetic")
+    plan_unit(project, tmp_path, epic)
+    first = create_planned_ticket(project, tmp_path, extra=("--parent", epic))
+    stage = create_unit(project, "story", "After the first", parent=epic, extra=("--depends-on", first))
+    plan_unit(project, tmp_path, stage)
+    inner = create_planned_ticket(project, tmp_path, title="Stage work", scope=("tests/**",), extra=("--parent", stage))
+    create_planned_ticket(project, tmp_path, title="After the stage work",
+                          extra=("--parent", epic, "--depends-on", inner))
+    assert project.ok("plan", "lint", epic, "--json")["warnings"] == []
+
+
+def test_a_parent_lint_reports_an_unplanned_only_child_as_no_overlap_question(tmp_path):
+    project = sample_project(tmp_path)
+    story = create_unit(project, "story", "One change")
+    create_unit(project, "ticket", "Not planned yet", parent=story, extra=("--goal", "a change", "--scope", "calc/**"))
+    assert project.ok("plan", "lint", story, "--json")["clean"]

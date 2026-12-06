@@ -37,7 +37,6 @@ import functools
 import hashlib
 import json
 import os
-import re
 import secrets
 import shutil
 import sqlite3
@@ -67,13 +66,11 @@ from aew.harness.contract import (
     AGENT_LOAD_TIMEOUT,
     AVAILABLE_TOOLS,
     CATALOG_TIMEOUT,
-    CREDENTIAL_PATTERNS,
-    LONG_TOKEN,
     PLUGINS_TIMEOUT,
     PROVIDER_AUTH_FAILED,
-    REDACTION_FORMS,
     UNAVAILABLE_TOOLS,
     LaunchContract,
+    redact_key_shaped,
 )
 from aew.harness.harness_capabilities import PARTIAL as CAP_PARTIAL
 from aew.harness.harness_capabilities import YES as CAP_YES
@@ -148,23 +145,6 @@ REASON_CODES = {AUTH_ERROR: PROVIDER_AUTH_FAILED}
 # Statuses whose message may concern a credential (unauthorized, forbidden, proxy authentication required): their
 # message is dropped whatever the type says, so a renamed or different classification fails closed (register V1).
 CREDENTIAL_STATUSES = frozenset({401, 403, 407})
-# Key-shaped text redacted from every provider message that is kept: an `sk-` key (masked or not), a bearer token, a
-# masked run of asterisks with whatever surrounds it, any strict provider-key shape, and a long token that mixes upper
-# case, lower case and digits, as a random key does. Model ids, git shas, UUIDs, request ids and paths are one case or
-# carry no digit, and stay: they are what an operator diagnoses a non-credential error from (PR #165 re-review, finding
-# 1). Every form comes from the one home of credential shapes, `aew.harness.contract` (F46.1 proposal §7 rule 8). The
-# prior pipeline runs unchanged (the broader forms, each with its own scoped flag, then the long-token form); the strict
-# patterns are applied after it, to its output. A later pass only replaces more text, so the redaction never narrows.
-KEY_SHAPED = re.compile("|".join(f.pattern for f in REDACTION_FORMS.values() if f.applies is None))
-STRICT_SHAPED = re.compile("|".join(CREDENTIAL_PATTERNS))
-_LONG_TOKEN_APPLIES = REDACTION_FORMS["long_token"].applies or (lambda _token: True)
-
-
-def redact_key_shaped(text: str) -> str:
-    def mixed(m: re.Match[str]) -> str:
-        return "<redacted>" if _LONG_TOKEN_APPLIES(m.group(0)) else m.group(0)
-
-    return STRICT_SHAPED.sub("<redacted>", LONG_TOKEN.sub(mixed, KEY_SHAPED.sub("<redacted>", text)))
 
 
 def _changed_now(contract: LaunchContract) -> Callable[[], list[str] | None] | None:
@@ -392,7 +372,7 @@ class OpenCodeAdapter(HarnessAdapter):
                                          "2.2.6": {"openai": U.DISJOINT, "opencode": {ZEN_RESPONSES: U.DISJOINT}}}
 
     # The harness capabilities this adapter provides (steering design §7; aew.harness.harness_capabilities).
-    harness_capabilities: dict[str, Support] = {
+    harness_capabilities: Mapping[str, Support] = {
         "wake_idle_session": Support(CAP_YES, "`session.prompt`"),
         "queue_until_turn_end": Support(CAP_YES, "`session.prompt` with `delivery: queue`"),
         "steer_running_turn": Support(CAP_YES, "`session.prompt` with `delivery: steer`"),
@@ -468,6 +448,24 @@ class OpenCodeAdapter(HarnessAdapter):
         if contract is None:
             return "`aew harness status` and its `launch_argv`"
         return f"`aew harness launch {contract.invocation} --prior-value {contract.run}`"
+
+    @classmethod
+    def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:
+        """``aew harness config opencode <invocation>``: the run's configuration, session body, exposed skills, prompt
+        size and the names of its server's private environment (never a value)."""
+        config = projection.invocation_config(contract, private_dirs=projection.private_output_dirs(
+            state_dir, os.sep, scratch=os.path.realpath(contract.scratch)),
+            skills_dir=projection.skills_at(state_dir, os.sep))
+        directory = os.path.realpath(contract.workspace)
+        return {"config": config, "session": projection.session_body(contract, directory, config["permissions"]),
+                "skills": projection.skills(contract),
+                "prompt": {"bytes": len(contract.prompt.encode("utf-8")), "pack_sha256": contract.pack_sha256},
+                "server_env": {"provider_variables": contract.extra.get("provider_env") or [],
+                               "private": ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+                                           "OPENCODE_CONFIG_CONTENT", *capabilities.FIXED_SWITCHES,
+                                           "OPENCODE_PASSWORD (random, per run)"]},
+                "agent_env": ["operating-system basics", "PATH (aew first)", "PYTHONUTF8", "AEW_INVOCATION", "AEW_RUN",
+                              "AEW_WORK_UNIT", "AEW_AGENT_ENDPOINT", "AEW_AGENT_KEY"]}
 
     @staticmethod
     def projected_config(contract: LaunchContract, state: str | None = None,

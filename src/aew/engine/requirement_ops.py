@@ -156,6 +156,32 @@ class RequirementIntake:
                 "unserviced": [row["id"] for row in requirements_out if row["status"] in {"stale", "unserviced"}],
                 "untraced_tickets": untraced, "stale_tickets": stale}
 
+    def decomposition_findings(self, state: dict[str, Any], parent: str) -> list[dict[str, Any]]:
+        """Plan-lint warnings for a parent from its objective's coverage: requirements no Ticket services, ``stale``
+        ones included (on the objective only), and open Tickets below ``parent`` with no trace or a stale one. Empty
+        without an intake."""
+        objective = self.objective(state, parent)
+        if (state["work"][objective].get("requirements_intake") or {}).get("draft") is None:
+            return []
+        coverage = self.coverage(state, objective)
+        below = set(hierarchy.descendants(state, parent))
+        out: list[dict[str, Any]] = []
+        if parent == objective:
+            missing = coverage["unserviced"]
+            if missing:
+                out.append({"code": "LINT_REQUIREMENT_UNCOVERED", "severity": "warning",
+                            "message": f"no Ticket's current trace names {missing}", "requirements": missing})
+        untraced = [work_id for work_id in coverage["untraced_tickets"] if work_id in below]
+        if untraced:
+            out.append({"code": "LINT_CHILD_UNTRACED", "severity": "warning",
+                        "message": f"open Ticket(s) {untraced} trace no requirement", "work_ids": untraced})
+        stale = [work_id for work_id in coverage["stale_tickets"] if work_id in below]
+        if stale:
+            out.append({"code": "LINT_CHILD_TRACE_STALE", "severity": "warning",
+                        "message": f"open Ticket(s) {stale} have a trace that is no longer current",
+                        "work_ids": stale})
+        return out
+
     def current_trace(
         self, unit: dict[str, Any], objective: str, trace: dict[str, Any], draft: dict[str, Any],
     ) -> bool:

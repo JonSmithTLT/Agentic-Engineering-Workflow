@@ -44,8 +44,13 @@ state, and nothing it reports is evidence: the agent acts on AEW only through th
 ```
 
 - `class HarnessAdapter`: ``launch`` / ``inspect`` / ``send`` / ``interrupt`` / ``terminate`` / ``collect`` for one run.
+- `def lists_models`: Whether an adapter class reads its harness's model list (:class:`ListsModels`).
+- `class ListsModels`: An adapter class that reads its harness's model list for ``aew doctor`` (``aew.harness.model_list``), the ``read_model_list`` capability. Generic code checks for it with :func:`lists_models`, so an adapter without it is never asked.
+- `def meets`: Whether an adapter class has every method ``protocol`` names (a class-level check: ``isinstance`` on a runtime protocol needs an instance, and these are asked before any launch).
+- `def protocol_members`: The methods a protocol above names, read from the protocol itself.
 - `def refusal_of`: The launch refusal reason in an error's or an acknowledgement's details (an adapter's, or the supervisor's missing-key refusal), if it is one of ``LAUNCH_REFUSALS``; else None.
 - `def relay_family_of`: The relay-route check a started launch reports (its adapter's ``health.relay_family.check``), if it is one a started launch can carry; else None.
+- `class ReportsSteps`: An adapter instance whose ``reports_steps`` is true: it binds a worker's message wait to the call or step that asked for it (``aew.harness.worker_messages``, the ``report_step_and_shell_calls`` capability). A binding is the adapter's own value, read back only by the adapter.
 
 ## `aew.harness.bridge`
 
@@ -740,6 +745,7 @@ messages with (``REDACTION_FORMS``). No other module in ``src/`` holds a credent
 - `def plan_login_recovery`: *No docstring.*
 - `def preamble`: The first message's own text, before the pack: its heading, and the run's rules (:func:`run_rules`) where its harness has no system text to send them in (``HarnessAdapter.SYSTEM_RULES``, which ``rules_in_system`` carries). Where it has one, which a compaction keeps, this says only that they are there (register {id}: one owner for each line a worker is sent, and every run told them whatever its harness).
 - `def redact`: *No docstring.*
+- `def redact_key_shaped`: ``text`` with every key-shaped run replaced by ``\<redacted>`` (the forms above, broadest first).
 - `class RedactionForm`: One broader form a provider message is redacted with: its pattern, and the predicate a match must also satisfy (``None``: every match is redacted).
 - `def relaunchable`: Whether a run observed in ``status`` leaves its active invocation with no live run and nothing to ingest: it ended, crashed, was stopped, was lost or never started, without its expected output. The invocation keeps its authority and is relaunched or cancelled ({id}): the engine's guidance says so for exactly these, and the action projection offers the relaunch (register {id}). A record that cannot be read is neither.
 - `def reread_line`: The pointer to the launch contract, read again where it was pinned (register {id}): its command is the pack's own (``context.OPERATION_COMMANDS``), for this invocation, whose contract is the only one a contained run can read (``layout.for_run`` binds it alone).
@@ -992,7 +998,7 @@ build of Codex" (or of OpenCode). So:
 whether supported or a gap with its register row.
 ```
 
-- `def declarations`: Every harness's column: an adapter's own declaration, or the recorded column of a harness with no adapter.
+- `def declarations`: Every harness's column: each built-in adapter's own declaration (``HarnessAdapter.harness_capabilities``), then the recorded column of each harness with no built-in adapter (:data:`RECORDED`). Operator-configured adapters (``AEW_HARNESS_ADAPTERS``) are not listed: the table is the shipped harnesses'.
 - `def problems`: Each (harness, feature, capability) a feature needs that the harness neither provides nor marks as a gap with a register row; and each declared name that is not a capability.
 - `class Support`: One capability on one harness: ``yes``, ``partial`` or ``gap``; how it is provided (or what the gap is); and, for a gap, the register row that holds the work.
 - `def verdict`: A feature on one harness: ``gap`` when any capability it needs is a gap (or undeclared), else ``partial`` when any is partial, else ``yes``. The weakest of its needs, so a reader sees at once what a harness lacks.
@@ -1248,7 +1254,6 @@ messages (non-authoritative telemetry that the supervisor compares with the pin)
 - `def new_message_id`: *No docstring.*
 - `class OpenCodeAdapter`: *No docstring.*
 - `def plugins_activating`: Whether a server error is OpenCode's "this location's plugins are still activating" (a 503 from the plugin service), which a wait waits out, rather than a failure.
-- `def redact_key_shaped`: *No docstring.*
 - `def relay_family`: Whether the run's provider relay's one upstream serves the pinned model's family ({id} §3.5; the designer's terms of 2026-11-06). A model of another family (an Anthropic model behind an OpenAI-style upstream) would have its requests sent to an endpoint that does not serve them, failing only at its first model call.
 - `def server_env`: The server's environment: operating-system basics, the provider variables the execution policy names, and private OpenCode state. Nothing else from the Lead's environment reaches OpenCode.
 - `def skill_loads`: One assistant message's ``skill`` calls: ``(ids loaded, other calls)``. A load is a content part with ``type`` ``tool``, ``name`` ``skill``, ``state.status`` ``completed`` and ``state.input`` a mapping whose ``id`` is a string the run exposed. Anything else named ``skill`` (a denied or unknown id, a failed or pending call, a streaming part whose input is still a string) is only counted: its id is the model's text and is never kept. Every ``skill`` part is one or the other, so their sum is ``tools_called["skill"]``.

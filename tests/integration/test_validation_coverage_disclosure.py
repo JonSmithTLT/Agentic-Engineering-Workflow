@@ -98,6 +98,31 @@ def test_doctor_reports_the_declaration_under_checks_configured_and_says_when_it
     assert any(r["check"] == "mutating-concurrency" for r in rows), rows  # its error drops no other row
 
 
+def test_doctor_never_drops_its_checks_configured_or_mutating_concurrency_line_on_an_error(tmp_path, monkeypatch):
+    """Each line reports FAIL with its error, as its neighbours do, and an error in one never drops the other."""
+    from aew.engine import api
+
+    p = sample_project(tmp_path)
+
+    def unreadable(*_args, **_kwargs):
+        raise OSError("checks.yaml unreadable")
+
+    with monkeypatch.context() as m:
+        m.setattr(CV, "checks_at_pin", unreadable)
+        rows = engine(p).doctor_checks()
+    assert {"check": "checks-configured", "status": "FAIL", "detail": "OSError: checks.yaml unreadable"} in rows, rows
+    assert [r["status"] for r in rows if r["check"] == "mutating-concurrency"] == ["PASS"], rows
+
+    def no_cap(_gates):
+        raise ValueError("mutating_concurrency unreadable")
+
+    monkeypatch.setattr(api, "mutating_cap", no_cap)
+    rows = engine(p).doctor_checks()
+    assert {"check": "mutating-concurrency", "status": "FAIL",
+            "detail": "ValueError: mutating_concurrency unreadable"} in rows, rows
+    assert [r["status"] for r in rows if r["check"] == "checks-configured"][0] in {"PASS", "WARN"}, rows
+
+
 @pytest.mark.parametrize("items", [[], None])
 def test_doctor_runs_only_an_adopted_selector_and_reports_its_explicit_empty_output(tmp_path, monkeypatch, items):
     from aew.harness import check_changes

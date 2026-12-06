@@ -2597,5 +2597,5 @@ ships, never from `AEW_HARNESS_ADAPTERS`: an entry there of a built-in's name re
 not what every run is masked from, since the operator's state for that harness is still on the host; an adapter only
 that variable names declares none of these (it is the operator's or a test's, read only for its own runs). A
 built-in that cannot be loaded refuses the layout rather than dropping its masks. The same holds for the built-ins'
-event maps and capability columns. The refusal of a mask that would hide what a run needs still words OpenCode's own directories;
-a second adapter's remedy texts come with that adapter.
+event maps and capability columns. The refusal of a mask that would hide what a run needs still words OpenCode's own
+directories; a second adapter's remedy texts come with that adapter.

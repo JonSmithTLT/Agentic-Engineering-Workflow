@@ -18,6 +18,8 @@ from aew.harness.models import ModelIdentity
 
 ENV = "AEW_HARNESS_ADAPTERS"
 BUILTIN = {"opencode": "aew.harness.opencode.adapter:OpenCodeAdapter"}
+# The harness the Lead runs on (``aew opencode``, ``aew.harness.opencode.lead``).
+LEAD_HARNESS = "opencode"
 
 
 def specs() -> dict[str, str]:

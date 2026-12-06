@@ -1,9 +1,9 @@
 """The one home of credential-shape literals (register F46.1, proposal §7 rule 8; p1, p3, q3, Q4).
 
 `aew.harness.contract` holds every credential-shape pattern: the strict, case-sensitive `CREDENTIAL_PATTERNS` a
-configuration projection withholds on, and the broader `REDACTION_FORMS` the OpenCode adapter redacts provider
-messages with. The adapter's `KEY_SHAPED` and `LONG_TOKEN` are built from them. Every synthetic value here is built at
-run time from obviously synthetic parts, and checked against the pattern it claims to match.
+configuration projection withholds on, and the broader `REDACTION_FORMS` an adapter redacts provider messages with.
+`KEY_SHAPED`, `STRICT_SHAPED`, `LONG_TOKEN` and `redact_key_shaped` are built from them, beside them. Every synthetic
+value here is built at run time from obviously synthetic parts, and checked against the pattern it claims to match.
 """
 
 from __future__ import annotations
@@ -93,12 +93,12 @@ def test_single_credential_pattern_home():
 
 def test_the_adapter_takes_its_forms_from_the_home():
     """`KEY_SHAPED` is the alternation of the home's scoped broader forms, `STRICT_SHAPED` that of its strict
-    patterns; `LONG_TOKEN` and its predicate are the home's."""
-    assert adapter.LONG_TOKEN is K.LONG_TOKEN
-    assert adapter.KEY_SHAPED.pattern == "|".join(f.pattern for f in K.REDACTION_FORMS.values() if f.applies is None)
-    assert adapter.STRICT_SHAPED.pattern == "|".join(K.CREDENTIAL_PATTERNS)
+    patterns; the OpenCode adapter redacts with the home's `redact_key_shaped`, not a copy."""
+    assert adapter.redact_key_shaped is K.redact_key_shaped
+    assert K.KEY_SHAPED.pattern == "|".join(f.pattern for f in K.REDACTION_FORMS.values() if f.applies is None)
+    assert K.STRICT_SHAPED.pattern == "|".join(K.CREDENTIAL_PATTERNS)
     for value in SYNTHETIC.values():  # every strict shape is redacted from a kept message too
-        assert value not in adapter.redact_key_shaped(f"upstream said {value} bad")
+        assert value not in K.redact_key_shaped(f"upstream said {value} bad")
 
 
 # The adapter's redaction before F46.1 (base commit e69313b, src/aew/harness/opencode/adapter.py), frozen here as the
@@ -136,7 +136,7 @@ def narrowed(text: str) -> set[str]:
     """What the current redaction shows that the frozen one did not: whole words it leaves that the frozen one hid,
     and, at the level of characters, any run it shows that appears nowhere in the frozen output. Empty when it
     redacts a superset."""
-    new, old = adapter.redact_key_shaped(text), frozen_redact(text)
+    new, old = K.redact_key_shaped(text), frozen_redact(text)
     shown_by_old = old.replace(MARK, "\0")
     return (surviving_words(new, text) - surviving_words(old, text)) | {
         run for run in visible_runs(new) if run not in shown_by_old}
@@ -163,14 +163,14 @@ def test_the_adapter_redaction_never_narrows():
     witnesses = [text for text in inputs if narrowed(text)]
     assert witnesses == [], witnesses[:5]
     for value in SYNTHETIC.values():  # and the strict shapes themselves are hidden
-        assert value not in adapter.redact_key_shaped(f"error {'Ab1' * 9}{value} end")
+        assert value not in K.redact_key_shaped(f"error {'Ab1' * 9}{value} end")
 
 
 def test_redaction_forms_scoped_flags():
     """q3: the broader forms stay case-insensitive in the adapter; the strict patterns stay case-sensitive in F1; no
     pattern string in the home starts with a global inline flag."""
-    assert adapter.redact_key_shaped("BEARER abc") == "<redacted>"
-    assert adapter.redact_key_shaped("SK-abc") == "<redacted>"
+    assert K.redact_key_shaped("BEARER abc") == "<redacted>"
+    assert K.redact_key_shaped("SK-abc") == "<redacted>"
     sk = next(p for p in K.CREDENTIAL_PATTERNS if p.startswith("sk-"))
     upper = SYNTHETIC[sk].replace("sk-", "SK-", 1)
     assert len(upper) == len(SYNTHETIC[sk]) and not K.credential_shaped(upper)
@@ -185,4 +185,4 @@ def test_redaction_forms_scoped_flags():
 ])
 def test_the_long_token_form_keeps_its_predicate(token, redacted):
     assert K.REDACTION_FORMS["long_token"].applies is K.mixes_case_and_digits
-    assert (token not in adapter.redact_key_shaped(f"failed on {token}")) is redacted
+    assert (token not in K.redact_key_shaped(f"failed on {token}")) is redacted

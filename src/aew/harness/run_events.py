@@ -34,8 +34,8 @@ def builtin_map() -> dict[str, tuple[str, Mapping[str, str]]]:
     from aew.harness import registry
 
     merged: dict[str, tuple[str, Mapping[str, str]]] = {}
-    for name in sorted(registry.BUILTIN):
-        for event, target in registry.load(name).NEUTRAL_EVENTS.items():
+    for _, adapter in registry.builtin_adapters():
+        for event, target in adapter.NEUTRAL_EVENTS.items():
             if event in merged and merged[event] != target:
                 raise ValueError(f"harness adapters map event {event!r} differently")
             merged[event] = target

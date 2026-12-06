@@ -41,9 +41,7 @@ def test_two_adapters_mapping_one_event_differently_are_refused(monkeypatch):
     class B:
         NEUTRAL_EVENTS = {"shared": (RE.STEP_ENDED, {})}
 
-    adapters = {"a": A, "b": B}
-    monkeypatch.setattr(registry, "BUILTIN", dict.fromkeys(adapters, "unused"))
-    monkeypatch.setattr(registry, "load", adapters.__getitem__)
+    monkeypatch.setattr(registry, "builtin_adapters", lambda: [("a", A), ("b", B)])
     with pytest.raises(ValueError, match="shared"):
         RE.builtin_map()
 

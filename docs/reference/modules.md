@@ -2876,5 +2876,5 @@ None.
 ## Dynamic imports this graph cannot follow
 
 - `aew.doctor:_modules`: __import__ with a computed module name
-- `aew.harness.registry:load`: importlib.import_module with a computed module name
-- `aew.harness.registry:load`: importlib.util.spec_from_file_location loads code by file path or name
+- `aew.harness.registry:_load`: importlib.import_module with a computed module name
+- `aew.harness.registry:_load`: importlib.util.spec_from_file_location loads code by file path or name

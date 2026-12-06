@@ -1295,8 +1295,8 @@ def _env_masks(env: Mapping[str, str]) -> list[tuple[str, str, str]]:
     if env.get("XDG_CONFIG_HOME"):
         out.append((os.path.join(env["XDG_CONFIG_HOME"], "git", "credentials"), "XDG_CONFIG_HOME",
                     SECRET_WHAT[".config/git/credentials"]))
-    for name in sorted(registry.BUILTIN):
-        out += registry.load(name).operator_state(env)
+    for _, adapter in registry.builtin_adapters():  # a failing load refuses the layout: no mask is dropped
+        out += adapter.operator_state(env)
     return [(os.path.expanduser(p), source, secret) for p, source, secret in out]
 
 
@@ -1848,9 +1848,9 @@ def _harness_binary() -> tuple[str, ...]:
     from aew.harness import registry  # registry -> base -> containment -> this module
 
     out = []
-    for name in sorted(registry.BUILTIN):
+    for _, adapter in registry.builtin_adapters():
         try:
-            path = registry.load(name).binary_path()
+            path = adapter.binary_path()
             if path:
                 out.append(_real(path))
         except (AEWError, OSError):

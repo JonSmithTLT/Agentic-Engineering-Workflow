@@ -121,10 +121,12 @@ PROVIDER_ENV_PROBLEMS = (UNSET, AEW_VARIABLE, HARNESS_VARIABLE, HOLDS_AEW_CREDEN
 def harness_prefixes() -> tuple[str, ...]:
     """Every built-in adapter's own variable prefixes (``HarnessAdapter.ENV_PREFIXES``). A harness's own variables
     configure the harness, which AEW configures itself (its projection, its state, its project-config switches): none
-    is ever a provider variable, apart from a built-in provider's key (``netns.PROVIDER_KEY_ENV``, its owner)."""
+    is ever a provider variable, apart from a built-in provider's key (``netns.PROVIDER_KEY_ENV``, its owner). Raises
+    ``HarnessIncompatible`` only when a built-in adapter cannot be loaded, a broken install
+    (``registry.builtin_adapters``)."""
     from aew.harness import registry  # registry -> base -> containment -> this module
 
-    return tuple(dict.fromkeys(p for name in sorted(registry.BUILTIN) for p in registry.load(name).ENV_PREFIXES))
+    return tuple(dict.fromkeys(p for _, adapter in registry.builtin_adapters() for p in adapter.ENV_PREFIXES))
 
 
 def provider_env_problem(name: str, env: Mapping[str, str]) -> str | None:

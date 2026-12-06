@@ -2589,8 +2589,13 @@ showed.
 
 Containment hid only OpenCode's operator state, kept only OpenCode's binary visible, and treated only `OPENCODE_`
 variables as a harness's own. Each adapter now declares them (`HarnessAdapter.operator_state`, `binary_path`,
-`ENV_PREFIXES`), and containment takes them from every built-in adapter: every harness's operator logins and
-configuration are masked from every contained run whatever its harness, every harness binary stays visible, and a
-variable with any built-in harness's prefix is never a provider variable. OpenCode's declarations are what was
-hard-coded before. The refusal of a mask that would hide what a run needs still words OpenCode's own directories;
+`ENV_PREFIXES`), and containment takes them from every built-in adapter (`registry.builtin_adapters`): every
+built-in harness's operator logins and configuration are masked from every contained run whatever its harness, every
+built-in harness's binary stays visible, and a variable with any built-in harness's prefix is never a provider
+variable. OpenCode's declarations are what was hard-coded before. The built-ins are loaded from the targets AEW
+ships, never from `AEW_HARNESS_ADAPTERS`: an entry there of a built-in's name replaces what that harness's runs launch,
+not what every run is masked from, since the operator's state for that harness is still on the host; an adapter only
+that variable names declares none of these (it is the operator's or a test's, read only for its own runs). A
+built-in that cannot be loaded refuses the layout rather than dropping its masks. The same holds for the built-ins'
+event maps and capability columns. The refusal of a mask that would hide what a run needs still words OpenCode's own directories;
 a second adapter's remedy texts come with that adapter.

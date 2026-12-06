@@ -282,3 +282,10 @@ def test_a_parent_lint_follows_an_edge_a_ticket_inherits_from_its_story(tmp_path
     create_planned_ticket(project, tmp_path, title="After the stage work",
                           extra=("--parent", epic, "--depends-on", inner))
     assert project.ok("plan", "lint", epic, "--json")["warnings"] == []
+
+
+def test_a_parent_lint_reports_an_unplanned_only_child_as_no_overlap_question(tmp_path):
+    project = sample_project(tmp_path)
+    story = create_unit(project, "story", "One change")
+    create_unit(project, "ticket", "Not planned yet", parent=story, extra=("--goal", "a change", "--scope", "calc/**"))
+    assert project.ok("plan", "lint", story, "--json")["clean"]

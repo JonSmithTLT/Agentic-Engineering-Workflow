@@ -1010,13 +1010,14 @@ class Engine:
         """A Story's or Epic's decomposition lint, warnings only: requirement coverage from the children's traces, and,
         among the children of each one parent at or below it, open mutating Tickets whose accepted plans can name a
         common path while no dependency orders them. Tickets under different parents are not compared. An open
-        mutating child with no accepted plan, or whose plan names no affected paths, is reported as unknown."""
+        mutating child with no accepted plan, or whose plan names no affected paths, is reported as unknown when it
+        has an open mutating sibling."""
         from aew.engine import assurance as A
         from aew.engine import hierarchy as H
         from aew.knowledge.records import read_record
 
         findings = self._requirement_intake.decomposition_findings(state, work_id)
-        fold = self._assurance._case_insensitive()
+        fold = self._assurance.case_insensitive()
         for parent in [work_id, *H.descendants(state, work_id)]:
             affected: dict[str, list[str]] = {}
             unknown: list[str] = []
@@ -1032,7 +1033,7 @@ class Engine:
                     affected[child] = paths
                 else:
                     unknown.append(child)
-            if unknown:
+            if unknown and len(affected) + len(unknown) >= 2:
                 findings.append({"code": "LINT_SIBLING_OVERLAP_UNKNOWN", "severity": "warning",
                                  "message": f"open Ticket(s) {unknown} under {parent} have no accepted plan naming "
                                             "affected paths, so their overlap with siblings is unknown",

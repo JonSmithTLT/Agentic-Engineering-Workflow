@@ -2095,6 +2095,7 @@ Work graph operations: Epic/Story/Ticket records, plan revisions, Lead transitio
 - `def awaiting_acceptance`: The proposed plan revisions of ``unit`` that ``plan accept`` would take now, oldest first: in a state that may accept a plan, and proposed against the plan accepted now (``plan_accept``'s own refusals). The action projection offers each as the operator's PLAN decision (register {id}).
 - `def entry_refused`: A refused entry into ``to`` through ``hub``: what was refused and why (``why``, and the guard's own refusal, ``refused``), and what the Lead may do instead, in the message and in ``details["instead"]``: meet what the guard requires and try again, take another phase the hub admits now, or leave the hub (``WorkUnits.hub_alternatives``).
 - `def plan_accept_states`: The states in which ``unit`` may accept a plan: a Ticket's ({id}), or any non-terminal state of a parent.
+- `def plan_path`: Where a unit's plan revision is recorded, under the store.
 - `class WorkCommands`: Lead commands on work units and plans: create, propose, accept, transition, reconcile, show, list.
 - `class WorkUnits`: The work graph's core: unit lookup, the single state-change point (its hooks are explicit), guard resolution by unit kind, plan and dispatch bindings, and the readiness/derivation pass every Lead commit runs.
 

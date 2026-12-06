@@ -723,12 +723,15 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.history.store:prewrite` (direct: Path.mkdir)
 - `work/{}-{}/epic.md`
   - `aew.engine.consult_ops:Consults.consult_start` (store-transaction: session.write)
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkCommands.work_create` (store-transaction: session.write)
 - `work/{}-{}/story.md`
   - `aew.engine.consult_ops:Consults.consult_start` (store-transaction: session.write)
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkCommands.work_create` (store-transaction: session.write)
 - `work/{}-{}/ticket.md`
   - `aew.engine.consult_ops:Consults.consult_start` (store-transaction: session.write)
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkCommands.work_create` (store-transaction: session.write)
 - `work/{}-{}/{}`
   - `aew.engine.hierarchy_ops:Hierarchy._create_promoted` (store-transaction: session.write)
@@ -757,6 +760,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `work/{}/gate-corrections/{}.yaml`
   - `aew.engine.gate_ops:GateRepair._write` (store-transaction: session.write)
 - `work/{}/plan-v{}.md`
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkUnits.propose` (store-transaction: session.write)
 - `work/{}/requirements-v{}.json`
   - `aew.engine.requirement_ops:RequirementIntake.propose` (store-transaction: session.write)
@@ -831,6 +835,7 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.engine.lock:FileLock._open` (direct: open): `run_dir` of `HarnessAdapter.__init__` is not passed at a call; a relative path, `aew/capability/register.lock`, with no root this reading can name; a relative path, `aew/weaker-contexts/register.lock`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.engine.migrate_ops:Migration.discard_unreachable` (direct: Path.unlink): under `.aew`, but its first directory or file name is computed
 - `aew.engine.store:ControlStore._remove_temp_files` (direct: Path.unlink): under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.discard_written_now` (direct: Path.unlink): under `.aew`, but its first directory or file name is computed
 - `aew.engine.store:Session.write_now` (direct: write_file): under `.aew`, but its first directory or file name is computed
 - `aew.engine.validation_ops:Validation.establish` (direct: shutil.rmtree): the attribute `layout.net_dir` is not a value this reading can follow
 - `aew.g3records:Writer._write` (direct: Path.mkdir): the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
@@ -918,4 +923,4 @@ Write sites whose destination this reading follows to a place outside `.aew`: ea
 - the repository's working tree: `aew.harness.containment:establish` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.write_text), `aew.harness.containment.probe:new_sentinel` (Path.write_bytes), `aew.workspace.integration:_prune_empty_parents` (Path.rmdir), `aew.workspace.integration:sync_worktree` (Path.unlink)
 - the task workspaces' directory: `aew.harness.check_changes:remove_copy` (shutil.rmtree), `aew.harness.check_changes:run_copy` (Path.mkdir), `aew.harness.check_changes:run_copy` (shutil.copyfile), `aew.harness.containment:establish` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.write_text), `aew.harness.containment.probe:new_sentinel` (Path.write_bytes), `aew.workspace.worktrees:_clear_orphan` (shutil.rmtree), `aew.workspace.worktrees:allocate` (Path.mkdir), `aew.workspace.worktrees:allocate_detached` (Path.mkdir), `aew.workspace.worktrees:remove` (shutil.rmtree)
 
-The `.aew` directory itself (a directory is created or its parent listed, not a path under it): `aew.engine.store:Session.write_now` (Path.mkdir), `aew.engine.store:store_dirs` (Path.mkdir), `aew.harness.supervisor:own_pack` (Path.mkdir)
+The `.aew` directory itself (a directory is created or its parent listed, not a path under it): `aew.engine.store:Session.discard_written_now` (Path.rmdir), `aew.engine.store:Session.write_now` (Path.mkdir), `aew.engine.store:store_dirs` (Path.mkdir), `aew.harness.supervisor:own_pack` (Path.mkdir)

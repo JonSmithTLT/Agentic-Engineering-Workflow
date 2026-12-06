@@ -805,6 +805,7 @@ None.
 - `aew.engine.transitions`
 - `aew.engine.work_ops`
 - `aew.errors`
+- `aew.harness.contract`
 - `aew.knowledge.evidence`
 - `aew.maps.slices`
 

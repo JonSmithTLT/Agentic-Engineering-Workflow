@@ -97,7 +97,46 @@ def test_an_inconclusive_record_is_taken_in_and_not_completed_with_the_reason(pr
     submit_record(role(project, out), "discovery_record", {**DISCOVERY, "result": "inconclusive"})
     shown = engine(project).consult_show(token=project.token, work_id=out["work_id"])
     assert shown["steps"] == ["ingested"] and shown["state"] == "RUNNING"
-    assert shown["not_completed"]["code"] and "redispatch" in shown["next_action"]
+    assert shown["not_completed"]["code"]
+    wid = out["work_id"]
+    assert f"aew work redispatch {wid} --launch --fields -" in shown["next_action"]
+    assert f"aew work transition {wid} --to CANCELLED --prior-value RUNNING --fields -" in shown["next_action"]
+
+
+def test_the_printed_redispatch_leads_to_a_fresh_answer_that_completes_the_consult(project):
+    """The next step a refused completion prints, followed: redispatch, a new passing record, then the read."""
+    out = start(project)
+    submit_record(role(project, out), "discovery_record", {**DISCOVERY, "result": "inconclusive"})
+    e = engine(project)
+    e.consult_show(token=project.token, work_id=out["work_id"])
+    again = e.work_redispatch(token=project.token, work_id=out["work_id"], reason="ask again with the new hint")
+    submit_record(role(project, again), "discovery_record", DISCOVERY)
+    shown = engine(project).consult_show(token=project.token, work_id=out["work_id"])
+    assert shown["steps"] == ["ingested", "completed"] and shown["state"] == "DONE"
+    assert_control_invariants(project)
+
+
+def test_a_refused_consult_leaves_no_file_and_the_next_ticket_takes_its_id(project):
+    """A consult refused after its files were written for the dispatch's pack (here: a profile policy does not hold)
+    commits nothing and leaves nothing on disk, so the id the counter gives again is free."""
+    with pytest.raises(AEWError):
+        start(project, profile="no-such-profile")
+    assert not (project.root / ".aew" / "work" / "T-0001").exists()
+    wid = create_unit(project, "ticket", "An investigation", cls=1, extra=("--non-mutating", "--goal", "g"))
+    assert wid == "T-0001"
+
+
+def test_files_a_dead_transaction_prewrote_never_block_the_next_ticket(project):
+    """A process that died between writing a consult's files and its commit left them at an id the counter gives
+    again: the next creation at that id replaces them."""
+    folder = project.root / ".aew" / "work" / "T-0001"
+    folder.mkdir(parents=True)
+    (folder / "ticket.md").write_text("left by a transaction that never committed\n", encoding="utf-8")
+    (folder / "plan-v1.md").write_text("left too\n", encoding="utf-8")
+    wid = create_unit(project, "ticket", "An investigation", cls=1, extra=("--non-mutating", "--goal", "g"))
+    assert wid == "T-0001" and "never committed" not in (folder / "ticket.md").read_text(encoding="utf-8")
+    assert not (folder / "plan-v1.md").exists()
+    assert_control_invariants(project)
 
 
 def test_the_read_refuses_a_ticket_that_is_not_a_consult(project):

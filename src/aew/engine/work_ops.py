@@ -104,6 +104,11 @@ def entry_refused(work_id: str, hub: str, to: str, reason: str, why: str, *, ins
     return GateUnsatisfied(f"{message}. Instead: {'; or '.join(texts)}", **details)
 
 
+def plan_path(work_id: str, revision: int) -> str:
+    """Where a unit's plan revision is recorded, under the store."""
+    return f"work/{work_id}/plan-v{revision}.md"
+
+
 class WorkUnits:
     """The work graph's core: unit lookup, the single state-change point (its hooks are explicit), guard resolution by
     unit kind, plan and dispatch bindings, and the readiness/derivation pass every Lead commit runs."""
@@ -428,7 +433,7 @@ class WorkUnits:
             body=body, supersedes=supersedes, reason=reason, affected_paths=affected_paths,
             source_evidence=source_evidence, assurance=assurance,
         )
-        return revision, supersedes, record.render(), f"work/{work_id}/plan-v{revision}.md"
+        return revision, supersedes, record.render(), plan_path(work_id, revision)
 
     @staticmethod
     def rollup(state: dict[str, Any], work_id: str) -> dict[str, Any]:
@@ -538,6 +543,7 @@ class WorkCommands:
             require(self.create_query(ctx.state, None, args))
             work_id, unit, text = self.draft_unit(ctx.state, args, ctx.actor)
             path = unit["record"]
+            self.clear_debris(path)
             ctx.session.write(path, text)
             ctx.refs.append(path)
             ctx.summary = f"created {kind} {work_id}: {title}"
@@ -641,6 +647,14 @@ class WorkCommands:
             raise UsageError(f"scope {joined[0]!r} is one glob containing a comma, which is almost certainly several "
                              "globs: give one glob per --scope and repeat --scope for each",
                              scope=joined)
+
+    def clear_debris(self, record: str) -> None:
+        """Remove what a transaction that never committed pre-wrote for the unit id the counter just gave again (a
+        process that died between ``Session.write_now`` and its commit): its record and first plan. The counter only
+        rises once a creation commits, so nothing committed can be at a fresh id's paths."""
+        work_id = record.split("/")[-2]  # work/<id>/<record name>
+        for leftover in (record, plan_path(work_id, 1)):
+            (self.k.aew_root / leftover).unlink(missing_ok=True)
 
     def draft_unit(self, state: dict[str, Any], a: dict[str, Any],
                     actor: dict[str, Any]) -> tuple[str, dict[str, Any], str]:

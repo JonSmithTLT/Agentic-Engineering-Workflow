@@ -117,6 +117,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.engine.stage_intents:StageIntents._end`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.store:ControlStore._commit_unprofiled`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.store:ControlStore._remove_temp_files`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.discard_written_now`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
 - `aew.engine.store:Session.write_now`: write_file of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
 - `aew.engine.usage_ops:write_pricing_snapshot`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.validation_ops:Validation.establish`: shutil.rmtree of a path this reading cannot place: the attribute `layout.net_dir` is not a value this reading can follow

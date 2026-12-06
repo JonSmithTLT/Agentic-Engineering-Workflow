@@ -29,6 +29,7 @@ from aew.engine import hierarchy as H
 from aew.engine import transitions
 from aew.engine.guards import require
 from aew.errors import AEWError, NotFound, UsageError
+from aew.harness import contract as K
 from aew.knowledge import evidence as E
 from aew.maps import slices
 
@@ -211,7 +212,11 @@ class Consults:
         if refusal is not None:
             out["not_completed"] = {"code": refusal.code, "message": refusal.message,
                                     "details": dict(refusal.details)}
+            redispatch = K.fields_command(f"aew work redispatch {work_id} --launch", "reason",
+                                          "why the consult is asked again")
+            cancel = K.fields_command(f"aew work transition {work_id} --to CANCELLED --prior-value {out['state']}",
+                                      "reason", "why the consult is dropped")
             out["next_action"] = (
-                f"{work_id} stays {out['state']}: {refusal.message}. Act on it with the tools that exist: redispatch "
-                "it for a fresh answer, or cancel it")
+                f"{work_id} stays {out['state']}: {refusal.message}. For a fresh answer, redispatch it, then read the "
+                f"new answer with `consult_show`:\n\n{redispatch}\n\nOr drop it:\n\n{cancel}")
         return out

@@ -118,7 +118,7 @@
     "src/aew/harness/supervisor.py": 50,
     "src/aew/harness/tool_calls.py": 7,
     "src/aew/harness/usage.py": 4,
-    "src/aew/harness/usage_live.py": 17,
+    "src/aew/harness/usage_live.py": 15,
     "src/aew/harness/wait_binding.py": 1,
     "src/aew/harness/wake_queue.py": 4,
     "src/aew/harness/weaker_register.py": 16,

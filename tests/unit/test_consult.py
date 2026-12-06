@@ -175,11 +175,11 @@ def test_a_consults_digest_keeps_no_last_message_and_raises_no_test_failed():
     from aew.harness import progress as P
 
     common = {"run": "R-1", "workspace": None, "scope_paths": None, "clock": lambda: 0.0}
-    said = {"content": [{"type": "text", "text": "The answer is in calc.py."}]}
+    said = P.Observation(text="The answer is in calc.py.")
     for consult in (False, True):
         tracker = P.Tracker(**common, consult=consult)
         state = P.empty_state(started_at=0.0)
-        tracker.observe(state, said)
+        tracker.record(state, said)
         assert (state["last_message"] is None) is consult
         assert (K.TEST_FAILED in tracker.detected) is not consult
 

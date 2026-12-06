@@ -2568,9 +2568,8 @@ and are removed by later amendments; until then the statement above holds only f
 
 The plan-login upstream was keyed by provider alone. Two harnesses can send one provider's plan login to different
 hosts (OpenCode 2.2.6's ChatGPT sign-in goes to OpenAI's API; Codex's ChatGPT login goes to the ChatGPT backend, as
-read in the Codex 0.174 source and not yet measured), and
-a token sent to a host it was not issued for is refused upstream (401), which is how the 2026-12-05 plan-login failure
-showed.
+read in the Codex 0.174 source and not yet measured), and a token sent to a host it was not issued for is refused
+upstream (401), which is how the 2026-12-05 plan-login failure showed.
 
 - **One table, by (harness, provider)** (`aew.harness.containment.routes.PLAN_ROUTES`), which replaces
   `netns.REFRESHING_UPSTREAMS` (named in earlier sections): its OpenCode entry is
@@ -2599,3 +2598,22 @@ that variable names declares none of these (it is the operator's or a test's, re
 built-in that cannot be loaded refuses the layout rather than dropping its masks. The same holds for the built-ins'
 event maps and capability columns. The refusal of a mask that would hide what a run needs still words OpenCode's own
 directories; a second adapter's remedy texts come with that adapter.
+
+## Amendment 2026-12-06 — the live meter reads a harness through its adapter's reader; progress takes neutral steps
+
+The live usage meter polled OpenCode's REST API itself, named `opencode` in every sample, and handed OpenCode's
+assistant messages to the progress digest, which parsed their tool parts. The meter now owns only what every harness
+shares, and its adapter's reader fills it.
+
+- **The meter and its reader** (`aew.harness.usage_live`). The meter keeps the sample's shape and bounds, the
+  persisted high-water state, the progress digest, its lock and the live file's one writer. A reader reads its harness
+  into a private copy of the state, a session's reported totals and each call that ended, as neutral records
+  (`Totals`, `Call`), and the meter turns them into the figure as before. OpenCode keeps a polling reader
+  (`aew.harness.opencode.meter`), its poll unchanged; a harness that pushes its usage feeds a `PushReader`, which
+  counts the calls pushed since the state's own cursor, so a dropped read counts nothing twice. The sample names the
+  reader's harness: `aew/usage-live/v1`'s `harness.name` is any adapter name, no longer only `opencode`.
+- **Neutral progress steps** (`aew.harness.progress`). The digest records an observation: a model step's words and
+  its tool steps, each a `file` step (the paths it wrote or edited), a `command` step (command line, exit code,
+  output) or another. OpenCode's tool parts are read into them by `aew.harness.opencode.observations`, which holds
+  what the 2.0.18 probe measured about them; the digest's rules (a refused write touched nothing, a running command
+  has no exit) are unchanged.

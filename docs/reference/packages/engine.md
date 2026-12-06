@@ -295,6 +295,33 @@ Pure functions only; ``Assurance.guard_conflict`` gathers the inputs and turns a
 - `class LiveTicket`: What the check needs of one live mutating Ticket.
 - `def overlapping_scopes`: Each pair ``[pattern of a, pattern of b]`` that can name a common path. With ``fold`` (a case-insensitive repository), two spellings of one path in different letter case are one path.
 
+## `aew.engine.consult_ops`
+
+```text
+The Lead's consult: a non-mutating agent for its own question, in one typed call ({id} {id}).
+
+A consult is a non-mutating Ticket with ``mode: consult``, at class 0. Every existing path works on it unchanged:
+dispatch, credential, containment and observation, archive, status and the concurrency cap. What differs:
+
+- **Its start is one transaction** (:meth:`Consults.consult_start`): the Ticket from the question, a plan of record
+  AEW writes from it and accepts itself, and the card's dispatch, with run 1 recorded for the run's supervisor. The
+  plan is AEW's own, so its acceptance is not the operator's decision that a Lead's plan acceptance is
+  (``operator_decisions``): the operator chose the consult gate path for it, and the decision record says
+  so. Nothing the Lead passes changes that: the plan's text is AEW's, from the question.
+- **Its gates are the gates policy's ``consult_path``** (``gates.path_table``): ``execute_record`` by default, the gate
+  that takes the record in, and no plan assessment, review or verification. The operator may add gates there.
+- **Its record is evidence for no other unit:** no dependency edge names a consult (``work_ops.parse_edges``), and an
+  accepted consult's record is never a consumed input (``nonmutating_ops.Inputs``).
+- **The Lead reads its answer with** :meth:`Consults.consult_show`, which commits ({id}): it always returns the
+  record's body framed as data, takes the record in (which ends the executor and frees its slot) and completes the
+  consult in the same transaction where the guard allows, a passing, fresh record with no gate pending. Otherwise the
+  consult stays ingested and not done, and the answer says why. Before a record exists it commits nothing.
+- **Its run's wake carries no words of the worker** (``harness.contract.CONSULT``): the answer arrives one way, through
+  the read, so the read is never skipped by accident.
+```
+
+- `class Consults`: *No docstring.*
+
 ## `aew.engine.context_ops`
 
 ```text
@@ -734,7 +761,7 @@ Which evidence may satisfy a gate (review 2026-09-26 {id}; KC §7.2/§16):
 - `def gate_kind`: The kind ``gate`` is on ``utype``'s evaluator: the fixed name itself, or its prefix. None: no evaluator.
 - `def gate_kinds`: The kinds ``utype``'s evaluator has, as a refusal lists them: the fixed names, then each prefix and ``\<...>``.
 - `def open_required_findings`: *No docstring.*
-- `def path_table`: The risk-path table for a unit's type: mutating Tickets ({id}), non-mutating Tickets, or parents.
+- `def path_table`: The risk-path table for a unit's type: mutating Tickets ({id}), non-mutating Tickets, consults, or parents.
 - `def satisfiable_by`: The unit types under a unit of ``kind`` that can satisfy its mandatory ``gate``. Any at all means the gate has an evaluator, so changing it is the operator's decision (designer, ITEMS 55 addendum 5, on the operator's condition 2). Passing a gate through is not evaluating it: an undefined `check:\<id>` has no evaluator on a mutating Ticket, and a non-mutating Ticket's pass-through does not give it one.
 - `def stranded_by`: The unit types under a unit of ``kind`` that its mandatory ``gate`` binds and that can never satisfy it.
 - `def unit_type`: *No docstring.*
@@ -879,6 +906,7 @@ edge to an archived unit reads the facts kept in ``archived_refs`` through ``ups
 - `def effective_edges`: A unit's own dependency edges plus every edge declared on its ancestors (inherited).
 - `def find_cycle`: A cycle in the waits-for graph (direct, inherited and hierarchical waits), or None.
 - `def imposed`: What ``holder`` imposes on its descendants, each with the unit whose policy set it: its own ``policy``, then what a promotion carried onto it from the ancestors it left behind (``carried_obligations``; register {id}, ADR-0007's amendment of 2026-11-27). Both bind its descendants only, and both hold ``min_descendant_class`` and ``mandatory_gates``.
+- `def is_consult`: *No docstring.*
 - `def is_parent`: *No docstring.*
 - `def is_v2`: *No docstring.*
 - `def recompute_parents`: Bring every parent's stored (derived) state up to date. Part of every Lead commit.

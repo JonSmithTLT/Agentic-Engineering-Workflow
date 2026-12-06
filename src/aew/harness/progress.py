@@ -114,7 +114,8 @@ def detected_in_poll(messaging: bool = False) -> tuple[str, ...]:
 DETECTED_IN_POLL: tuple[str, ...] = detected_in_poll()
 
 UNKNOWN = "unknown"
-SCOPE_PATHS, WORKSPACE_BASE = K.SCOPE_PATHS, K.WORKSPACE_BASE  # the launch contract's keys (contract.py owns them)
+# The launch contract's keys (contract.py owns them).
+SCOPE_PATHS, WORKSPACE_BASE, CONSULT = K.SCOPE_PATHS, K.WORKSPACE_BASE, K.CONSULT
 WORKING, IDLE, ENDED = "working", "idle", "ended"
 
 # Bounds, each from the steering design §2 unless said otherwise.
@@ -208,13 +209,16 @@ def valid_state(state: Any) -> bool:
 
 class Tracker:
     """One run's digest settings: its workspace, the Ticket's scope paths (None: not known to this run, so
-    ``out_of_scope`` reads ``unknown``) and the wall clock. Its methods change only the state they are given."""
+    ``out_of_scope`` reads ``unknown``) and the wall clock. Its methods change only the state they are given. A
+    consult's run (``consult``) keeps no ``last_message`` and raises no ``test_failed``: its answer reaches the Lead
+    only through the framed read (A-58 CL-R03)."""
 
     def __init__(self, *, run: str, workspace: str | None, scope_paths: Iterable[str] | None,
                   clock: Callable[[], float], changed: Callable[[], list[str] | None] | None = None,
-                  messaging: bool = False) -> None:
+                  messaging: bool = False, consult: bool = False) -> None:
         self.run = run
-        self.detected = detected_in_poll(messaging)
+        self.consult = consult
+        self.detected = tuple(w for w in detected_in_poll(messaging) if not (consult and w == TEST_FAILED))
         self.workspace = workspace
         # The workspace as given and as resolved: a path the model sends may name either (a link in the path).
         self._roots = [] if not workspace else list(dict.fromkeys([workspace, os.path.realpath(workspace)]))
@@ -234,7 +238,7 @@ class Tracker:
         texts = [p["text"] for p in content
                  if isinstance(p, Mapping) and p.get("type") == "text" and isinstance(p.get("text"), str)]
         said = "\n".join(t for t in texts if t.strip())
-        if said:  # a message with tool calls only keeps the last words the worker said
+        if said and not self.consult:  # a message with tool calls only keeps the last words the worker said
             state["last_message"] = _cut(_clean(said), MAX_MESSAGE)
         for part in content:
             if not isinstance(part, Mapping) or part.get("type") != "tool":

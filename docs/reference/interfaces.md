@@ -48,6 +48,8 @@ A named switch must be enabled in adopted policy when the row is registered; ses
 |---|---|---|---|---|---|---|---|
 | `checkpoint` | stage | MECHANICAL | built | - | yes | no | `checkpoint` |
 | `cli` | primitive | JUDGMENT_BEARING | built | - | yes | no | - |
+| `consult` | stage | JUDGMENT_BEARING | built | - | yes | yes | `consult.start`, `dispatch.launch` |
+| `consult_show` | stage | MECHANICAL | built | - | yes | no | `consult.show` |
 | `harness_status` | query | MECHANICAL | built | - | no | no | - |
 | `harness_wait` | wait | MECHANICAL | built | - | no | no | - |
 | `integration_publish` | decision | JUDGMENT_BEARING | built | - | yes | yes | `verify.ingest.integration`, `integrate.publish`, `invoke.create.mutating`, `dispatch.launch` |

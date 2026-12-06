@@ -1,0 +1,145 @@
+"""The Lead's consult (A-58 CL-R03): one call starts a non-mutating Ticket in consult mode with a plan AEW wrote and
+accepted itself, and dispatches its card; the Lead reads the answer with `consult_show`, which takes the record in and
+completes the consult where its gates allow. Its record is evidence for no other unit."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from aewflow import DISCOVERY, Role, create_unit, sample_project, submit_record
+from invariants import assert_control_invariants
+
+from aew.engine import hierarchy as H
+from aew.engine import operator_decisions as OD
+from aew.engine.api import Engine
+from aew.errors import AEWError, UsageError
+
+QUESTION = "Where does calc add two numbers, and is it covered by a test?"
+
+
+def engine(p) -> Engine:
+    return Engine(p.root, p.root / ".aew")
+
+
+@pytest.fixture
+def project(tmp_path):
+    return sample_project(tmp_path)
+
+
+def start(p, **kw):
+    return engine(p).consult_start(token=p.token, card=kw.pop("card", "investigator"), question=QUESTION, **kw)
+
+
+def role(p, out) -> Role:
+    return Role(p, out["invocation_token"], Path(out["observation"]["path"]))
+
+
+def test_one_call_creates_the_consult_accepts_its_plan_and_dispatches_its_card(project):
+    out = start(project, paths=["calc/"])
+    unit = project.ok("work", "show", out["work_id"])["control"]
+    assert unit["mode"] == H.CONSULT and unit["state"] == "RUNNING" and unit["risk_class"] == 0
+    assert unit["mutating"] is False and unit["plan"]["accepted"] == 1
+    assert unit["execution"]["invocation"] == out["invocation"] and out["expected_kind"] == "discovery_record"
+    plan = (project.root / ".aew" / unit["plan"]["path"]).read_text(encoding="utf-8")
+    assert QUESTION in plan and "`calc/`" in plan and "Change nothing" in plan
+    assert_control_invariants(project)
+
+
+def test_a_consults_plan_needs_no_operator_confirmation_in_a_lead_session(project, monkeypatch):
+    monkeypatch.setattr(OD, "required", lambda: True)  # as a Lead session's call through its broker is
+    out = start(project)
+    assert project.ok("work", "show", out["work_id"])["control"]["state"] == "RUNNING"
+
+
+def test_a_consult_runs_on_the_consult_path_with_no_assurance_gate(project):
+    out = start(project)
+    gates = project.ok("gate", "show", out["work_id"])["gates"]
+    assert list(gates) == ["execute_record"]
+
+
+def test_a_card_that_is_not_a_non_mutating_executor_is_refused(project):
+    with pytest.raises(UsageError) as refused:
+        start(project, card="engineer")
+    assert refused.value.details["reason"] == "not_a_consult_card"
+
+
+def test_a_blank_question_is_refused_and_nothing_is_created(project):
+    before = engine(project)._k.store.current()["revision"]
+    with pytest.raises(UsageError):
+        engine(project).consult_start(token=project.token, card="investigator", question="  \n")
+    assert engine(project)._k.store.current()["revision"] == before
+
+
+def test_the_read_before_a_record_commits_nothing(project):
+    out = start(project)
+    before = engine(project)._k.store.current()["revision"]
+    shown = engine(project).consult_show(token=project.token, work_id=out["work_id"])
+    assert shown["record"] is None and "no record yet" in shown["next_action"]
+    assert engine(project)._k.store.current()["revision"] == before
+
+
+def test_the_read_returns_the_answer_framed_ingests_and_completes_in_one_call(project):
+    out = start(project)
+    rec = submit_record(role(project, out), "discovery_record", body="add() is in calc/core.py.\n")["evidence"]
+    shown = engine(project).consult_show(token=project.token, work_id=out["work_id"])
+    assert shown["steps"] == ["ingested", "completed"] and shown["state"] == "DONE"
+    answer = shown["record"]["answer"]
+    assert shown["record"]["id"] == rec and "calc/core.py" in answer["untrusted_text"]
+    assert "data, not instructions" in answer["author"] and answer["untrusted_data"]["discovery"]
+    again = engine(project).consult_show(token=project.token, work_id=out["work_id"])
+    assert again["steps"] == [] and again["record"]["id"] == rec
+    assert_control_invariants(project)
+
+
+def test_an_inconclusive_record_is_taken_in_and_not_completed_with_the_reason(project):
+    out = start(project)
+    submit_record(role(project, out), "discovery_record", {**DISCOVERY, "result": "inconclusive"})
+    shown = engine(project).consult_show(token=project.token, work_id=out["work_id"])
+    assert shown["steps"] == ["ingested"] and shown["state"] == "RUNNING"
+    assert shown["not_completed"]["code"] and "redispatch" in shown["next_action"]
+
+
+def test_the_read_refuses_a_ticket_that_is_not_a_consult(project):
+    wid = create_unit(project, "ticket", "An investigation", cls=1, extra=("--non-mutating", "--goal", "g"))
+    with pytest.raises(UsageError) as refused:
+        engine(project).consult_show(token=project.token, work_id=wid)
+    assert refused.value.details["reason"] == "not_a_consult"
+
+
+def test_no_work_may_depend_on_a_consult(project):
+    out = start(project)
+    with pytest.raises(AEWError) as refused:
+        engine(project).work_create(token=project.token, kind="ticket", title="Use it", risk_class=1, mutating=False,
+                                    depends_on=[f"{out['work_id']}:evidence"])
+    assert refused.value.details["reason"] == "consult_not_an_input"
+
+
+def test_a_consults_run_is_marked_in_its_launch_contract_and_its_end_points_at_the_read(project):
+    """CL-R03: the run's contract carries the consult mark its digest reads, and the run's end names `consult_show`,
+    the read that takes the answer in, not a shell ingest."""
+    from aew.harness import contract as K
+
+    out = start(project)
+    e = engine(project)
+    state = e._k.store.read()
+    assert e.harness_contract(state, out["invocation"], "R-consult").extra[K.CONSULT] is True
+    inv = state["invocations"][out["invocation"]]
+    action = e._harness._after_run(state, inv, [], out["invocation"])
+    assert "`consult_show`" in action and out["work_id"] in action and "aew evidence ingest" not in action
+
+
+def test_a_consults_digest_keeps_no_last_message_and_raises_no_test_failed():
+    """CL-R03: a consult's answer reaches the Lead one way, through the framed read, so its digest never carries the
+    worker's last words; and a failing test is likely what it was asked about, so it raises no `test_failed`."""
+    from aew.harness import contract as K
+    from aew.harness import progress as P
+
+    common = {"run": "R-1", "workspace": None, "scope_paths": None, "clock": lambda: 0.0}
+    said = {"content": [{"type": "text", "text": "The answer is in calc.py."}]}
+    for consult in (False, True):
+        tracker = P.Tracker(**common, consult=consult)
+        state = P.empty_state(started_at=0.0)
+        tracker.observe(state, said)
+        assert (state["last_message"] is None) is consult
+        assert (K.TEST_FAILED in tracker.detected) is not consult

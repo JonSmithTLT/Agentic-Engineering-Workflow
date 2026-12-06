@@ -324,6 +324,19 @@ class Session:
         self._writes = [w for w in self._writes if w.path != path]
         self._writes.append(PendingWrite(path, content, immutable, fault))
 
+    def write_now(self, path: str) -> None:
+        """Write the content this session staged at ``path`` now, and reference it by hash (``prewritten``), so a later
+        step of the same transaction can read it from disk. For a path this transaction is the first to name (a unit it
+        creates): a file already there is what a transaction that never committed left, and is replaced."""
+        staged = next((w for w in self._writes if w.path == path), None)
+        if staged is None:
+            raise AEWError(f"nothing is staged at {path}")
+        target = self._store._abs(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_file(self._store.store_dir, target, staged.content)
+        self._writes.remove(staged)
+        self.prewritten(path, sha256_bytes(staged.content.encode("utf-8")))
+
     def prewritten(self, path: str, sha256: str) -> None:
         """Reference an immutable object the caller already wrote at ``path``; the commit refuses unless the file
         holds exactly ``sha256``."""

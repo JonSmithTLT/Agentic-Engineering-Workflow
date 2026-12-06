@@ -41,9 +41,9 @@ allocations:
     kind: measured
     source: "The operator approved a 235 B reserve transfer on 2026-11-26 ('1..yup budget is good.'), measured against main 612767d3. E329 then removed report_write's revision argument. Against main 2db9b762, report_write and the explain fold into work_show add 72 MCP B and 56 guide B with messaging on, for 26755 B and 16 tools. With messaging off they add 56 guide B and save 12 MCP B, for 26455 B and 15 tools. The system and join byte counts are unchanged. The 107 B of the transfer left unused returns to operator_reserve."
   E158:
-    bytes: 1200
-    kind: estimate
-    source: "E231 budget rule section 5 and the E158 consult decision. About 1,000 B for the tool and an estimated 200 B for its guidance. The separate Q-BUDGET proof supplies the net measurement."
+    bytes: 1199
+    kind: measured
+    source: "E231 budget rule section 5 and the E158 consult decision, which estimated 1200 B (about 1,000 B for the tool and 200 B for its guidance). Consult PR 1, the typed `consult` and `consult_show` tools and the core's line for each, measured with the pool gate's own render against feature/post-uat 5e7a9106. Messaging on: MCP 11917 -> 12988 B (+1071, the two compact rows) and guide 10603 -> 10731 B (+128), so 29031 -> 30230 B (+1199). Messaging off: MCP 12083 -> 13208 B (+1125, the standard rows) and guide 10383 -> 10511 B (+128), so 28807 -> 30060 B (+1253). The system and join byte counts are unchanged."
   E160:
     bytes: 300
     kind: estimate
@@ -72,14 +72,14 @@ allocations:
     bytes: 1130
     kind: measured
     source: "The guide's core carries each risk class in one line and what each class requires in this project (the per-class gate lines and the checks not configured yet, moved from the gates section, which no longer exists; the Class 0 evidence paragraph moved to the classes section). The first real-model UAT run logged `aew guide classes` and `aew guide gates` read together in both working Lead sessions, each time just before a Ticket was created. The operator approved the move on 2026-12-06 ('so yes if you also agree adding those 2 into teh core makes sense then do so'), taken from operator_reserve. Measured with the pool gate's own render against main 6970e1de: messaging on, guide 9473 -> 10603 B (+1130), so 27901 -> 29031 B; messaging off, guide 9253 -> 10383 B (+1130), so 27677 -> 28807 B. With maps.reads off the growth is the same 1130 B (on 9404 -> 10534, off 9184 -> 10314). The system, join and MCP byte counts are unchanged."
-  # The room between the derived ceiling (baseline 24797 + the allocations above 7664 = 32461 B) and the operator's
+  # The room between the derived ceiling (baseline 24797 + the allocations above 7663 = 32460 B) and the operator's
   # 40000 B cap: unallocated, kept by the operator's decision of 2026-11-26.
   # Under that fixed cap, a later measured saving grows this reserve, under the same quoted words and date, rather
   # than lowering the cap; any change to the cap itself is the operator's.
   operator_reserve:
-    bytes: 7539
+    bytes: 7540
     kind: reserve
-    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B. The operator approved moving up to 235 B to E157 on 2026-11-26; its measured 128 B leaves 9566 - 128 = 9438 B. F15.8's PR A2 takes its measured 769 B, which the operator approved on 2026-11-27, leaving 9438 - 769 = 8669 B. The guide core's classes and gates take their measured 1130 B, which the operator approved on 2026-12-06, leaving 8669 - 1130 = 7539 B."
+    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B. The operator approved moving up to 235 B to E157 on 2026-11-26; its measured 128 B leaves 9566 - 128 = 9438 B. F15.8's PR A2 takes its measured 769 B, which the operator approved on 2026-11-27, leaving 9438 - 769 = 8669 B. The guide core's classes and gates take their measured 1130 B, which the operator approved on 2026-12-06, leaving 8669 - 1130 = 7539 B. E158's consult measured 1199 B against its 1200 B estimate; the 1 B left returns here, 7540 B."
     operator: "For now put the cap at 40k or 42k or something the amount doesnt matter as much as ensuring its a guard against bloat"
     date: '2026-11-26'
 # Current cap: the operator's 40000 B (2026-11-26). The cap stays an anti-bloat guard. E231's guide core and pointers
@@ -159,11 +159,13 @@ approval_history:
 # The core's block on the classes and what each requires here adds 1130 B, messaging on and off, to `after`; its bytes are
 # in the classes_and_gates_in_core allocation. `before` (the whole guide the core replaced) stays, so the saving falls by
 # the same 1130 B.
+# E158's consult adds the core's lines for `consult` and `consult_show`, 128 B, messaging on and off, to `after`; its
+# bytes are in the E158 allocation, and `before` stays, so the saving falls by the same 128 B.
 guide_core:
   measured: '2026-12-06'
-  messaging_on: {before: 17713, after: 10603}
-  messaging_off: {before: 17535, after: 10383}
-  saving_bytes: 7110
+  messaging_on: {before: 17713, after: 10731}
+  messaging_off: {before: 17535, after: 10511}
+  saving_bytes: 6982
 # When approved, a raise takes the systems board's wip_allowance shape.
 # wip_allowance:
 #   count: <approved byte ceiling>

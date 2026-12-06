@@ -372,6 +372,10 @@ class WorkUnits:
                 up = H.upstream(state, dep_id)
                 if up is None:
                     raise NotFound(f"no work unit {dep_id}")
+            if H.is_consult(up):
+                raise UsageError(f"{dep_id} is a consult: its record answers the Lead's own question and is evidence "
+                                 "for no other unit, so no work depends on it. Open a non-mutating Ticket for a record "
+                                 "that other work consumes", reason="consult_not_an_input", dependency=dep_id)
             if H.is_parent(up):
                 dep_kind = dep_kind or "mutating"  # conservative: descendants' integrated outputs must be in the base
             else:
@@ -532,7 +536,7 @@ class WorkCommands:
                 return ctx.replayed
             # The guard's query (M4-E E4), then the same draft for real: the unit, its record and its counter.
             require(self.create_query(ctx.state, None, args))
-            work_id, unit, text = self._draft_unit(ctx.state, args, ctx.actor)
+            work_id, unit, text = self.draft_unit(ctx.state, args, ctx.actor)
             path = unit["record"]
             ctx.session.write(path, text)
             ctx.refs.append(path)
@@ -562,7 +566,7 @@ class WorkCommands:
             actor = {"kind": "lead", "session_label": lead.get("session_label"), "generation": lead.get("generation")}
             scratch = {**state, "work": dict(state["work"]), "counters": dict(state.get("counters") or {}),
                        "archived_refs": dict(state.get("archived_refs") or {})}
-            wid, unit, _text = self._draft_unit(scratch, args, actor)
+            wid, unit, _text = self.draft_unit(scratch, args, actor)
             args.setdefault("found", {}).update(work_id=wid, unit=unit)
 
         return checked(check)
@@ -638,7 +642,7 @@ class WorkCommands:
                              "globs: give one glob per --scope and repeat --scope for each",
                              scope=joined)
 
-    def _draft_unit(self, state: dict[str, Any], a: dict[str, Any],
+    def draft_unit(self, state: dict[str, Any], a: dict[str, Any],
                     actor: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
         """Create the unit in ``state`` (the transaction's, or the query's copy): its id from the counter, its record
         text and its control entry, checked against the graph. Returns (id, unit, record text)."""
@@ -818,21 +822,7 @@ class WorkCommands:
             # The operator's decision (the ruling of 2026-11-26): a Lead session's acceptance needs their confirmation
             # of exactly this plan, given at the operator endpoint, and uses it up.
             confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision)
-            for p in unit["plans"]:
-                if p["status"] == "accepted":
-                    p["status"] = "superseded"
-            entry["status"] = "accepted"
-            unit["plan"] = {"accepted": revision, "path": entry["path"], "sha256": entry["sha256"],
-                            "ancestor_plans": self.units.ancestor_plan_snapshot(ctx.state, work_id)}
-            # The plan's declared review and verification become required gates (UAT 2026-09-30).
-            self.roles.bind_plan_assurance(unit, revision, entry.get("assurance"))
-            if H.is_parent(unit) and not unit.get("baseline_commit"):
-                unit["baseline_commit"] = self.k.authoritative_commit()
-            decision = self.k.new_decision(ctx, "plan_acceptance", f"{work_id} plan v{revision} accepted",
-                                         work_unit=work_id,
-                                         evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]])
-            if RequirementIntake(self.k).offered():
-                ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan"})
+            decision = self.accept_entry(ctx, work_id, unit, entry, binding=binding)
             if unit["state"] == "REPLAN_REQUIRED":
                 # Work done under the superseded plan never continues implicitly: the old attempt's workspace
                 # stops being live and its invocations are cancelled; the next assignment starts fresh (review M2).
@@ -848,6 +838,29 @@ class WorkCommands:
             self.units.before_commit(ctx)
         return {"ok": True, "work_id": work_id, "accepted": revision, "decision": decision,
                 "revision": ctx.session.committed_revision}
+
+    def accept_entry(self, ctx: TxnContext, work_id: str, unit: dict[str, Any], entry: dict[str, Any], *,
+                     binding: str | None = None, body: str = "") -> str:
+        """Make the proposed plan revision ``entry`` the accepted one, inside the caller's transaction, once the caller
+        has checked who may accept it: the revision it replaces is superseded, its declared review and verification
+        become required gates, and the acceptance is recorded as a decision, whose id is returned."""
+        revision = entry["revision"]
+        for p in unit["plans"]:
+            if p["status"] == "accepted":
+                p["status"] = "superseded"
+        entry["status"] = "accepted"
+        unit["plan"] = {"accepted": revision, "path": entry["path"], "sha256": entry["sha256"],
+                        "ancestor_plans": self.units.ancestor_plan_snapshot(ctx.state, work_id)}
+        # The plan's declared review and verification become required gates (UAT 2026-09-30).
+        self.roles.bind_plan_assurance(unit, revision, entry.get("assurance"))
+        if H.is_parent(unit) and not unit.get("baseline_commit"):
+            unit["baseline_commit"] = self.k.authoritative_commit()
+        decision = self.k.new_decision(ctx, "plan_acceptance", f"{work_id} plan v{revision} accepted",
+                                       work_unit=work_id, body=body,
+                                       evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]])
+        if RequirementIntake(self.k).offered():
+            ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan"})
+        return decision
 
     def work_transition(self, *, token: str, work_id: str, to: str,
                         reason: str | None = None, prior_value: str | None = None) -> dict[str, Any]:

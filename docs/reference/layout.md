@@ -583,7 +583,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.coordination_ops:Coordination._write`
     - `aew.engine.hierarchy_ops:Hierarchy.work_close`
     - `aew.engine.integration_ops:Integration._finish_publish`
-    - `aew.engine.nonmutating_ops:NonMutating.work_accept`
+    - `aew.engine.nonmutating_ops:NonMutating.complete_in`
     - `aew.engine.requirement_ops:RequirementIntake.propose`
     - `aew.engine.work_ops:WorkUnits.propose`
     - `aew.harness.containment.layout:_withheld_evidence`
@@ -591,6 +591,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.history.store:prewrite`
 - `work/{}-{}` (kept in git); read by none
   - Written by
+    - `aew.engine.consult_ops:Consults.consult_start`
     - `aew.engine.hierarchy_ops:Hierarchy._create_promoted`
     - `aew.engine.work_ops:WorkCommands.work_create`
 - `work/{}/annotations` (kept in git); read by none

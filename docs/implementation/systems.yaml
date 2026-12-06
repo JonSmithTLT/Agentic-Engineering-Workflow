@@ -3827,7 +3827,8 @@ systems:
   - E158
   - E164
   - E165
-  as_built: []
+  as_built:
+  - modules:aew.engine.consult_ops
   touches:
   - src/aew/surface/contract.py
   - src/aew/surface/run.py
@@ -3847,25 +3848,21 @@ systems:
   - SYS-06
   - SYS-40
   state:
-    board_state: designed_only
-    built: 'no'
+    board_state: partly_built
+    built: partly
     wired: []
     on_by_default: false
     used_in_default_flow: 'no'
   finish_line: 'A `consult` tool that in one call creates a class 0 non-mutating Ticket with `mode: consult`, writes and
     accepts its plan of record, dispatches the card with the question and paths, and returns the Ticket and run ids; a consult
     gate path in the gates policy whose default is `[execute_record]` only (no plan assessment, review or verification);
-    the next Lead-credentialed call ingests ended consults; the wake carries engine-set fields only and the body comes through
-    `consult_show`; `consumes` and other units'' obligations refuse a consult''s record; steps and deadline always set (profile,
+    the Lead''s explicit read, `consult_show`, returns the body framed as data, ingests it and completes the consult where the
+    guard allows (A-58 CL-R03); the wake carries engine-set fields only; `consumes` and other units'' obligations refuse a consult''s record; steps and deadline always set (profile,
     else the consult policy''s `max_steps` and `deadline_s`, defaults sourced from measured runs); Lead pins limited to
     execution-policy profiles plus an operator-owned `allowed_models` list, empty by default, with `aew policy model allow`
     and a profile add as operator-decided commands; an operator-requested review is dispatched and attached; exercised in
     a real Lead run.'
   remaining:
-  - slice: consult mode, its gate path, the tool, `consult_show` with the ingest, and the wake (consult design, Placement, PR 1;
-      A-58 CL-R03)
-    row: E158
-    estimate: '1 PR (estimate; the designer''s reading, consult design Placement: 2 PRs in all)'
   - slice: the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement,
       PR 2)
     row: E158

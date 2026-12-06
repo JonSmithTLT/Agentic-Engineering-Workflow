@@ -85,7 +85,7 @@
     "src/aew/harness/containment/client_cert.py": 11,
     "src/aew/harness/containment/egress.py": 16,
     "src/aew/harness/containment/http1.py": 1,
-    "src/aew/harness/containment/layout.py": 46,
+    "src/aew/harness/containment/layout.py": 45,
     "src/aew/harness/containment/netns.py": 24,
     "src/aew/harness/containment/peer.py": 4,
     "src/aew/harness/containment/probe.py": 22,

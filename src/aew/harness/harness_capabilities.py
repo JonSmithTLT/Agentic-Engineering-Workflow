@@ -100,7 +100,7 @@ def declarations() -> dict[str, Mapping[str, Support]]:
     from aew.harness import registry
 
     columns: dict[str, Mapping[str, Support]] = {
-        name: registry.load(name).harness_capabilities for name in sorted(registry.BUILTIN)}
+        name: adapter.harness_capabilities for name, adapter in registry.builtin_adapters()}
     return {**columns, **{name: column for name, column in RECORDED.items() if name not in columns}}
 
 

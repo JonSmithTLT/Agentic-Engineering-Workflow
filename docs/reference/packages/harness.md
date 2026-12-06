@@ -27,6 +27,7 @@ secret, the harness server's password, the Lead's environment, or anything else 
 - `def build`: *No docstring.*
 - `def bypass_proxy_for_loopback`: A proxy variable the operator passes to a harness (``provider_env``, ``--provider-env``) is for its provider traffic; its loopback traffic (the run's own server, a loopback-hosted provider, the Lead TUI's link to its server) must never go through the proxy. So when one is set, the loopback hosts join ``NO_PROXY``, keeping any entries the operator passed. Without a proxy variable the environment is unchanged, and so is an operator's ``NO_PROXY=*``: it already bypasses everything, and urllib honours ``*`` only as the whole value (PR #159 review, finding 2).
 - `def env_fix`: How to give a launch the variable ``name``, naming whose environment matters. A launch reads the environment of the process that makes it: the terminal's `aew` command, or a running Lead session (with its steering loop), which keeps the environment it was started with.
+- `def harness_prefixes`: Every built-in adapter's own variable prefixes (``HarnessAdapter.ENV_PREFIXES``). A harness's own variables configure the harness, which AEW configures itself (its projection, its state, its project-config switches): none is ever a provider variable, apart from a built-in provider's key (``netns.PROVIDER_KEY_ENV``, its owner). Raises ``HarnessIncompatible`` only when a built-in adapter cannot be loaded, a broken install (``registry.builtin_adapters``).
 - `def lookup`: ``name``'s value in ``env`` with the platform's semantics for a variable name: case-insensitive on Windows (what ``os.environ`` and a child process do, while a copied ``dict(os.environ)`` holds upper-cased keys), exact elsewhere. Every provider-variable check and copy uses this one lookup, so the up-front launch check, ``aew doctor`` and the harness server's environment agree on a name's case (review of PR #214, {id}).
 - `def provider_env_problem`: The code of what keeps the provider variable ``name`` from a harness launched from ``env``, or None when it can be given. Never reads more than the variable's presence and whether it holds an AEW credential.
 - `def provider_env_problems`: ``(name, why)`` for each provider variable (``provider_env``, ``--provider-env``) that a harness could not be given from ``env``: an AEW variable, a harness's own variable (``OPENCODE_*``, a provider key apart), one that is unset or empty, or one that holds an AEW credential. The caller passes required names only. A built-in worker does not require another built-in provider's key ({id} user acceptance test). The launch refuses up front instead (``require_launchable``), the harness server's environment refuses again (``server_env``), and ``aew doctor`` reports the same text. No value is ever echoed.
@@ -646,6 +647,27 @@ close arrives (seen in the live lane, 2026-10-24), and that is no cancelled turn
 - `class Unavailable`: A name-only refusal whose message is sent to the client and whose cause is counted.
 - `def unreachable_answer`: The fixed answer the in-sandbox shim gives on a relay leg whose relay takes no connection (:data:`RELAY_UNREACHABLE`), in the relay's own refusal form. The shim imports nothing of AEW, so ``netns`` puts it in the leg's spec (``netns.shim_spec``).
 - `class Upstream`: The relay's one destination, from the execution policy: ``scheme://host[:port][/base path]``.
+
+## `aew.harness.containment.routes`
+
+```text
+Where a plan login's relayed requests go, by (harness, provider), and the refusal of a plan login relayed for a
+harness it was not issued for.
+
+A key login goes to the provider's API whatever the harness (``netns.UPSTREAMS``, or the execution policy's
+``containment.network.upstreams`` override): a provider's key is the provider's. A plan login (a refreshing sign-in
+such as ChatGPT's) goes where the pinned harness itself sends that login's requests, which is measured for each
+harness and version and can differ between harnesses for one provider: :data:`PLAN_ROUTES`. No plan route is chosen
+by provider alone.
+
+A plan login is read from one harness's login store and its token is issued for that harness's route. Relaying it for
+a run of another harness, or for a (harness, provider) with no measured route, is refused before anything is sent
+(:func:`plan_route`, reason :data:`MISMATCH`): a token sent to a host it was not issued for is rejected upstream.
+```
+
+- `def plan_providers`: The providers whose plan login AEW serves on ``harness``.
+- `def plan_route`: The upstream a plan login of ``provider``, read from ``login_harness``'s login store, is relayed to for a run of ``harness``. Raises ``ContainmentUnavailable`` (reason :data:`MISMATCH`) when the login is another harness's, or AEW has measured no plan route for ``harness`` and ``provider``.
+- `def plan_upstream`: The upstream ``harness``'s plan login for ``provider`` goes to, or None where AEW has measured none.
 
 ## `aew.harness.containment.shim`
 
@@ -1807,6 +1829,7 @@ so a waiting ``harness_wait`` sees it; the per-second rewrite bumps nothing.
 
 *Not shown: the docstring holds an absolute path or a timestamp, which the reference never carries.*
 
+- `def builtin_adapters`: Every built-in adapter, by name, loaded from the target AEW ships (:data:`BUILTIN`), never from ``ENV``. An ``ENV`` entry of a built-in's name replaces the adapter a run of that name launches; it never replaces what the built-in declares to every run (its operator-state masks, its own variables, its event map, its capabilities), because the operator's state for that harness is still on the host. An adapter only ``ENV`` names declares none of these: it is the operator's or a test's, and is read only for its own runs. Raises ``HarnessIncompatible`` when a built-in cannot be loaded, so nothing a built-in declares is ever silently left out.
 - `def load`: *No docstring.*
 - `def model_identity`: The named harness adapter's model identity (``HarnessAdapter.model_identity``), the one rule for resolving a profile's model (``aew.policy.execution.ModelIdentityFn``). An adapter that cannot be loaded here gets the rule every adapter inherits: its launch is refused on its own, and the pin it would carry is still the same pair.
 - `def specs`: *No docstring.*

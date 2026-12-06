@@ -18,14 +18,15 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from aew.harness.containment import netns, relay
+from aew.harness.containment import netns, relay, routes
 from aew.harness.opencode import capabilities, login
 from aew.harness.opencode.adapter import declared_only
 
 from . import model
 from .core import FAIL, PASS, Context, Outcome, network_state
 
-PATH = relay.Upstream(netns.REFRESHING_UPSTREAMS["openai"]).path  # where the pinned OpenCode sends its plan login
+# Where the pinned OpenCode sends its plan login.
+PATH = relay.Upstream(routes.PLAN_ROUTES[(netns.STORE_HARNESS, "openai")]).path
 ACCESS = "synthetic-qualify-plan-access"
 ACCOUNT = "synthetic-qualify-plan-account"
 FACT = "login.worker_plan_route"

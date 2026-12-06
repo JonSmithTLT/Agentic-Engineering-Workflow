@@ -41,20 +41,28 @@ def test_two_adapters_mapping_one_event_differently_are_refused(monkeypatch):
     class B:
         NEUTRAL_EVENTS = {"shared": (RE.STEP_ENDED, {})}
 
-    adapters = {"a": A, "b": B}
-    monkeypatch.setattr(registry, "BUILTIN", dict.fromkeys(adapters, "unused"))
-    monkeypatch.setattr(registry, "load", adapters.__getitem__)
+    monkeypatch.setattr(registry, "builtin_adapters", lambda: [("a", A), ("b", B)])
     with pytest.raises(ValueError, match="shared"):
         RE.builtin_map()
 
 
-def test_a_conflicting_event_map_is_raised_by_the_delivery_check_never_read_as_an_absent_log(monkeypatch):
+@pytest.mark.parametrize("logged", [True, False])
+def test_a_conflicting_event_map_is_raised_by_the_delivery_check_never_read_as_an_absent_log(
+        tmp_path, monkeypatch, logged):
+    from types import SimpleNamespace
+
     from aew.engine import coordination_ops
+    from aew.harness import runlog
 
     def conflict():
         raise ValueError("harness adapters map event 'shared' differently")
 
+    if logged:  # a readable log, and none at all: each reaches the read the error was once swallowed in
+        log = runlog.run_dir(tmp_path, "r1") / "events.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text('{"event": "harness.step.ended", "at": "2100-01-01T00:00:00Z"}\n')
     monkeypatch.setattr(coordination_ops.run_events, "builtin_map", conflict)
     ops = coordination_ops.Coordination.__new__(coordination_ops.Coordination)
+    ops.k = SimpleNamespace(aew_root=tmp_path)
     with pytest.raises(ValueError, match="shared"):
         ops._completed_message_step({"via": "post", "run": "r1", "transport_ref": "x", "at": "2026"}, {"r1"}, {})

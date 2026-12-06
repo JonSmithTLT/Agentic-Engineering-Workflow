@@ -25,7 +25,7 @@ import pytest
 from tcp_pair import tcp_pair
 
 from aew.errors import ValidationFailed
-from aew.harness.containment import netns, relay
+from aew.harness.containment import netns, relay, routes
 from aew.harness.containment.relay import ProviderRelay, Proxy, Upstream
 from aew.harness.opencode import login
 from aew.harness.opencode.login import WorkerKey
@@ -179,7 +179,7 @@ def _check_stored_worker_relay(monkeypatch, *, other_export: bool):
     ))
     monkeypatch.setattr(ProviderRelay, "start", lambda self: self)
     layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir="unused")
-    network = netns.RunNetwork.start(layout, provider="openai", provider_env=[variable, *exports],
+    network = netns.RunNetwork.start(layout, harness="opencode", provider="openai", provider_env=[variable, *exports],
                                     policy={}, env=exports, relay_needed=True, stored=WorkerKey(synthetic, (1, 10)))
     client, served = socket.socketpair()
     client.settimeout(TIMEOUT)
@@ -514,7 +514,7 @@ def test_the_lead_network_only_builds_refreshing_relays_to_the_builtin_upstream(
         if override:
             assert not network.relays and not network.login_sentinels and not reads
         else:
-            assert network.relays["openai"][1].upstream.url == netns.REFRESHING_UPSTREAMS["openai"]
+            assert network.relays["openai"][1].upstream.url == routes.PLAN_ROUTES[("opencode", "openai")]
             assert len(reads) == 1
     finally:
         network.dir = None
@@ -1290,7 +1290,7 @@ def test_only_the_adopted_policy_widens_a_runs_relay_and_a_bad_entry_refuses_its
 
     def network(policy: dict[str, Any] | None) -> netns.RunNetwork:
         return netns.RunNetwork.start(layout, provider="openai", provider_env=["OPENAI_API_KEY"], policy=policy,
-                                      env={"OPENAI_API_KEY": SECRET}, relay_needed=True)
+                                      env={"OPENAI_API_KEY": SECRET}, harness="opencode", relay_needed=True)
 
     listed = {"containment": {"network": {"relay_operations": {"openai": ["POST /embeddings"],
                                                                "anthropic": ["POST /files"]}}}}
@@ -1536,7 +1536,8 @@ def test_the_relays_bounds_are_stated_and_the_run_network_passes_its_policys_sha
     monkeypatch.setattr(ProviderRelay, "start", lambda self: self)
     layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir=str(tmp_path), private_network=True)
     net = netns.RunNetwork.start(layout, provider="openai", provider_env=["OPENAI_API_KEY"], policy=None,
-                                 env={"OPENAI_API_KEY": SECRET}, relay_needed=True, policy_sha256="cd" * 32)
+                                 env={"OPENAI_API_KEY": SECRET}, relay_needed=True, policy_sha256="cd" * 32,
+                                 harness="opencode")
     try:
         assert [kw["policy_sha256"] for kw in seen] == ["cd" * 32]
     finally:
@@ -2083,7 +2084,7 @@ def test_the_adopted_policy_opts_body_fields_in_per_provider_and_a_bad_entry_ref
 
     def network(policy: dict[str, Any] | None) -> netns.RunNetwork:
         return netns.RunNetwork.start(layout, provider="openai", provider_env=["OPENAI_API_KEY"], policy=policy,
-                                      env={"OPENAI_API_KEY": SECRET}, relay_needed=True)
+                                      env={"OPENAI_API_KEY": SECRET}, harness="opencode", relay_needed=True)
 
     opted = {"containment": {"network": {"relay_body_fields": {"openai": ["previous_response_id"],
                                                                 "anthropic": ["mcp_servers"]}}}}
@@ -2436,3 +2437,18 @@ def test_the_certificate_routes_request_carries_no_key_and_still_goes():
 
 
 CREDENTIAL_NAMES = relay.CREDENTIAL_HEADERS
+
+
+def test_the_leads_network_refuses_a_stored_plan_login_of_another_harness_and_starts_no_relay(monkeypatch):
+    from aew.errors import ContainmentUnavailable
+    from aew.harness import registry
+
+    started = []
+    monkeypatch.setattr(registry, "LEAD_HARNESS", "codex")
+    monkeypatch.setattr(netns, "listen", lambda _: None)
+    monkeypatch.setattr(relay, "ProviderRelay", lambda *a, **k: started.append(a))
+    layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir="unused")
+    with pytest.raises(ContainmentUnavailable) as caught:
+        netns.RunNetwork.start_lead(layout, keys={}, provider_env=[], policy={}, env={},
+                                    refreshing={"openai": lambda: ("synthetic-access", {})})
+    assert caught.value.details["reason"] == routes.MISMATCH and started == []

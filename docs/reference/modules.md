@@ -1567,6 +1567,7 @@ None.
 - `aew.harness.base`
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.netns`
+- `aew.harness.containment.routes`
 - `aew.harness.contract`
 - `aew.harness.registry`
 - `aew.harness.runlog`
@@ -1609,6 +1610,7 @@ None.
 - `aew.harness.bridge`
 - `aew.harness.containment.netns`
 - `aew.harness.contract`
+- `aew.harness.registry`
 - `aew.lead_credential`
 
 ### `aew.harness.base`
@@ -1686,8 +1688,8 @@ None.
 - `aew.errors`
 - `aew.g3client`
 - `aew.harness.containment.client_cert`
-- `aew.harness.opencode.adapter`
 - `aew.harness.opencode.login`
+- `aew.harness.registry`
 - `aew.hoststate`
 - `aew.knowledge.evidence`
 - `aew.roles`
@@ -1701,6 +1703,7 @@ None.
 - `aew.harness.containment.egress`
 - `aew.harness.containment.layout`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.defects`
 - `aew.harness.opencode.lead`
 - `aew.harness.opencode.login`
@@ -1736,6 +1739,10 @@ None.
 - `aew.http_close`
 - `aew.knowledge.manifest`
 
+### `aew.harness.containment.routes`
+
+- `aew.errors`
+
 ### `aew.harness.containment.shim`
 
 None.
@@ -1760,6 +1767,7 @@ None.
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.defects`
 - `aew.harness.relay_status`
 - `aew.harness.runlog`
@@ -1959,6 +1967,7 @@ None.
 - `aew.harness.containment.egress`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.containment.shim`
 - `aew.harness.dashboard_autostart`
 - `aew.harness.lead_broker`
@@ -2522,6 +2531,7 @@ None.
 
 - `aew.errors`
 - `aew.harness.containment.netns`
+- `aew.harness.containment.routes`
 - `aew.harness.models`
 - `aew.harness.opencode.capabilities`
 - `aew.schemas`
@@ -2895,5 +2905,5 @@ None.
 ## Dynamic imports this graph cannot follow
 
 - `aew.doctor:_modules`: __import__ with a computed module name
-- `aew.harness.registry:load`: importlib.import_module with a computed module name
-- `aew.harness.registry:load`: importlib.util.spec_from_file_location loads code by file path or name
+- `aew.harness.registry:_load`: importlib.import_module with a computed module name
+- `aew.harness.registry:_load`: importlib.util.spec_from_file_location loads code by file path or name

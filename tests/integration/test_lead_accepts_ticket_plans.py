@@ -34,9 +34,9 @@ from aew.harness.opencode.projection import lead_system
 from aew.kit import GATES as KIT_GATES
 from aew.knowledge.records import read_record
 from aew.surface import readable
-from aew.surface.contract import REQUIREMENTS
 from aew.surface import run as R
 from aew.surface.context import SurfaceContext
+from aew.surface.contract import REQUIREMENTS
 
 SCOPE = ("calc/**", "tests/**")
 PROTECTED = ".aew/knowledge/PROJECT.md"
@@ -301,6 +301,7 @@ def test_the_plan_decision_of_a_ticket_is_the_leads_and_asks_the_operator_nothin
     wid = _ticket(p, tmp_path)
     story = create_unit(p, "story", "Add subtraction")
     _propose(p, tmp_path, story, affected=())
+
     def status(unit: str) -> dict[str, Any]:
         return R.run_tool(Engine.discover(p.root), SurfaceContext.outside_session(), "status", {"work_id": unit})
 

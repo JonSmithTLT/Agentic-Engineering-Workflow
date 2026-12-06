@@ -4,8 +4,8 @@ a change that reaches a protected path; a Ticket plan with none is the Lead's (`
 
 A Lead session's `plan accept` of such a plan and its publish (its broker's relay and its typed tools) are refused
 until the operator has confirmed exactly that plan or candidate with `aew operator confirm`, through the endpoint's
-challenge, and go through once with it. Nothing the Lead passes counts as the confirmation. The operator's own call at their own terminal is the
-decision itself and needs nothing more."""
+challenge, and go through once with it. Nothing the Lead passes counts as the confirmation. The operator's own call
+at their own terminal is the decision itself and needs nothing more."""
 
 from __future__ import annotations
 

@@ -1633,7 +1633,8 @@ class EvidenceCommands:
         """Accepting a verification report for a mutating Ticket: a sealed verification of it by a verifier; for the
         Ticket's scope, the Ticket is VERIFY_PENDING and the report evaluated the workspace's current snapshot; for the
         integration's, the Ticket is COMMIT_READY with a prepared candidate bound to its current acceptance, the
-        Ticket's entry holds a live lease, and the report evaluated that candidate's current snapshot; the report is
+        Ticket's entry holds a live lease (or the report is the failing one routed to its AWAITING_DISPOSITION entry:
+        :meth:`_failed_at_disposition`), and the report evaluated that candidate's current snapshot; the report is
         bound to the current plan and attempt or candidate; and the state change its outcome implies is one the
         transition table and the state hooks allow. It records the report, its pinned reference and the outcome
         (:meth:`_verification_outcome`, the ingest's own)."""

@@ -26,7 +26,14 @@ changes or the lease is reconciled.
 
 **VALIDATE_ONLY (E6a).** A candidate that validated clean with no publication to make is kept, and its entry released
 to ``VALIDATED``: no lease, the candidate and its validation's identity recorded. The Lead publishes it later under a
-fresh lease (``regrant``: the ``integrate.prepare`` decision recomputed, FIFO among runnable entries).
+fresh lease (``regrant``: the ``integrate.prepare`` decision recomputed, FIFO among runnable entries). A VALIDATED
+entry keeps its FIFO place ahead of later entries only while the operator's standing publish confirmation, read from
+the operator-local store at each ask, binds its kept candidate and that candidate may be leased afresh now; a stale
+confirmation, or none, holds nothing (ADR-0004 amendment 2026-12-06).
+
+**Waiting for the Lead.** An entry routed AWAITING_DISPOSITION on a failing report is disposed of by ingesting that
+report, which needs no lease, or by moving its Ticket; a requeue onto the same inputs is refused (``disposal`` names
+the routes). Every refusal and hint that says why an entry waits takes its text from ``lease_wait`` or ``disposal``.
 
 **Retirement.** An entry whose Ticket is no longer COMMIT_READY (DONE, CANCELLED, back to RUNNING, VERIFICATION_FAILED,
 INTERRUPTED, ...) is retired in the same transaction: it leaves the hot queue for its unit's ``queue_history``, so

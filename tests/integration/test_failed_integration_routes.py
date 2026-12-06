@@ -76,6 +76,11 @@ def routed(p, wid: str) -> str:
     return entry(p, wid)["disposition"]["detail"]["report"]
 
 
+def _hints(p) -> list[str]:
+    """The engine's next actions for the project, as `aew status` lists them."""
+    return [str(x) for x in engine(p).status(usage=False, relay=False)["next_actions"]]
+
+
 def seed(p, change: Any) -> None:
     """One plain commit of ``change`` to control state, for a state no command makes."""
     e = engine(p)
@@ -89,22 +94,26 @@ def test_the_recovery_entry_prints_each_route_once():
     assert [next((k for k in OUTCOMES if k in route), route) for route in routes] == list(OUTCOMES), routes
 
 
-def _routed_fail(p, tmp_path, monkeypatch, custody):  # noqa: F811
-    """Drive ``p``'s Ticket to a failed integration verification: COMMIT_READY, its entry AWAITING_DISPOSITION."""
+def _routed_fail(p, tmp_path, monkeypatch, custody, *, result="fail", during=None):  # noqa: F811
+    """Drive ``p``'s Ticket to a failed integration verification: COMMIT_READY, its entry AWAITING_DISPOSITION (or,
+    for a ``pass``, VALIDATED). ``during(wid)`` runs while the verifier is still running, under the lease."""
     lab = launching(p, tmp_path, monkeypatch)
     sync = tmp_path / "sync"
     wid, report = verifying(p, tmp_path)
-    lab.script("default", verifier_script(sync, "fail"))
+    lab.script("default", verifier_script(sync, result))
     out = call(p, "ticket_prepare", work_id=wid, verification_evidence=report)
     assert out["ok"], out["stopped"]
     [run] = intent(p, out)["steps"][4]["outputs"]["runs"]
     custodian = lease(p)["custodian"]
     lab.until(lambda: (sync / "ready").exists(), "wait.condition", what="the verifier to report")
+    if during is not None:
+        during(wid)
     (sync / "release").touch()
     lab.wait(run)
     found, routed = engine(p).custody_step(custodian, custody[custodian])
-    assert found == CO.ACTED and routed["routed"]["to"] == "AWAITING_DISPOSITION", routed
-    assert control(p)["work"][wid]["state"] == "COMMIT_READY" and entry(p, wid)["state"] == "AWAITING_DISPOSITION"
+    to = "AWAITING_DISPOSITION" if result == "fail" else "VALIDATED"
+    assert found == CO.ACTED and routed["routed"]["to"] == to, routed
+    assert control(p)["work"][wid]["state"] == "COMMIT_READY" and entry(p, wid)["state"] == to
     return lab, wid
 
 
@@ -140,8 +149,19 @@ def test_each_printed_route_is_accepted_from_a_failed_integration_verification(t
 def test_the_failing_report_is_projected_and_ingested_without_a_lease_and_the_verdict_lands_on_the_ticket(
         tmp_path, monkeypatch, custody):  # noqa: F811
     p = sample_project(tmp_path)
-    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    waits: list[str] = []
+
+    def while_verifying(wid: str) -> None:  # the lease-held text names the verifier that is running now
+        state = control(p)
+        [verifier] = [i for i, inv in state["invocations"].items()
+                      if inv.get("custodian") == lease(p)["custodian"] and inv.get("status") == "active"]
+        waits.append(verifier)
+        waits.append(Q.lease_wait(state, wid))
+
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody, during=while_verifying)
     try:
+        verifier, wait = waits
+        assert f"its integration verifier {verifier} is validating" in wait, wait
         assert lease(p) is None
         report = routed(p, wid)
         projection.clear_cache()
@@ -177,6 +197,28 @@ def test_only_a_fail_is_ingested_without_a_lease():
     lost = {**entry_, "disposition": {"reason": "verification_not_clean",
                                       "detail": {"report": None, "result": None, "why": CO.RUN_LOST}}}
     assert Q.routed_report(lost) is None, "a lost run records no report: nothing to ingest, and requeue stays open"
+
+
+def test_a_passing_report_is_never_ingested_without_a_lease(tmp_path, monkeypatch, custody):  # noqa: F811
+    """A clean report, even one recorded on an entry that awaits the Lead as a failure, still needs the lease: only
+    the sealed report's own ``fail`` is ingested without one."""
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody, result="pass")
+    try:
+        report = entry(p, wid)["validated"]["report"]
+
+        def recorded_as_failed(st: dict[str, Any]) -> None:
+            e = next(e for e in st["queue"]["entries"].values() if e["work"] == wid)
+            e["state"] = "AWAITING_DISPOSITION"
+            e["disposition"] = {"reason": "verification_not_clean", "at": "2026-12-06T00:00:00Z",
+                                "detail": {"report": report, "result": "fail"}}
+
+        seed(p, recorded_as_failed)
+        res = lead(p, "verify", "ingest", wid, "--evidence", report)
+        assert res.returncode != 0 and "LEASE_NOT_HELD" in res.stdout + res.stderr, res
+        assert control(p)["work"][wid]["state"] == "COMMIT_READY"
+    finally:
+        lab.cleanup()
 
 
 def test_a_report_the_route_did_not_record_is_refused_without_a_lease(tmp_path, monkeypatch, custody):  # noqa: F811
@@ -241,12 +283,27 @@ def test_a_failed_entry_is_never_requeued_onto_the_same_inputs_and_the_refusal_r
         lab.cleanup()
 
 
-def test_a_failed_entry_is_requeued_once_the_head_has_moved(tmp_path, monkeypatch, custody):  # noqa: F811
+@pytest.mark.parametrize("deferred", [False, True], ids=["awaiting", "deferred first"])
+def test_a_failed_entry_is_requeued_once_the_head_has_moved(tmp_path, monkeypatch, custody, deferred):  # noqa: F811
     p = sample_project(tmp_path)
     lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    """The projection offers the requeue only when its own check would take it, read now: not on the inputs the
+    failed candidate was built from, and as soon as the authoritative head moves."""
+
+    def offered() -> dict[str, Any]:
+        projection.clear_cache()
+        return projection.project(engine(p), CTX, wid).get("cli_fallback", {})
+
     try:
+        state = "AWAITING_DISPOSITION"
+        assert any(Q.disposal(wid, *Q.entry_of(control(p), wid)) in h for h in _hints(p)), "the hint is the same text"
+        if deferred:
+            assert lead(p, "integrate", "defer", wid, "--reason", "later", "--prior-value", state).returncode == 0
+            state = "DEFERRED"
+        assert "integrate.requeue" not in offered(), "a requeue it would refuse is never offered"
         advance_head(p)
-        res = lead(p, "integrate", "requeue", wid, "--reason", "main moved", "--prior-value", "AWAITING_DISPOSITION")
+        assert offered()["integrate.requeue"][:3] == ["integrate", "requeue", wid]
+        res = lead(p, "integrate", "requeue", wid, "--reason", "main moved", "--prior-value", state)
         assert res.returncode == 0, res.stderr or res.stdout
         assert entry(p, wid)["state"] == "QUEUED"
     finally:

@@ -1152,6 +1152,10 @@ class Engine:
         return self._integration.integrate_requeue(token=token, work_id=work_id, reason=reason,
                                                    prior_value=prior_value)
 
+    def requeue_refusal(self, work_id: str) -> AEWError | None:
+        """Why ``work_id``'s queue entry would be refused a requeue for its inputs now, or None (read-only)."""
+        return self._integration.requeue_refusal(self._k.store.current(), work_id)
+
     def integrate_reorder(self, *, token: str, work_id: str, before: str | None,
                           reason: str) -> dict[str, Any]:
         return self._integration.integrate_reorder(token=token, work_id=work_id, before=before,

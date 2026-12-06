@@ -32,12 +32,13 @@ from printed_commands import SPAN, fill
 from test_integration_stages import checks_mode, contained, custody  # noqa: F401  (fixtures, found by name)
 from test_integration_stages import engine as stage_engine
 from test_integration_stages import lease as stage_lease
+from test_stage_runner import call
 
 from aew.engine import custody_ops as CO
 from aew.engine import operator_decisions as OD
 from aew.engine import queue_ops as Q
 from aew.engine.api import Engine
-from aew.surface import projection
+from aew.surface import projection, readable
 from aew.surface.context import SurfaceContext
 
 CTX = SurfaceContext.outside_session()
@@ -397,9 +398,10 @@ def test_the_lease_held_text_is_true_for_a_prepared_holder_and_its_routes_run(tm
     assert p.lead("integrate", "prepare", second)["ok"]
 
 
-def test_the_lease_held_text_is_true_for_a_validated_holder_and_its_routes_run(tmp_path):
+@pytest.mark.parametrize("route", ["publish", "defer"])
+def test_the_lease_held_text_is_true_for_a_validated_holder_and_its_routes_run(tmp_path, route):
     """A holder whose candidate validated under the lease publishes next, or is deferred: the refusal and the queued
-    Ticket's hint name both, and the defer named frees the lease for the waiting Ticket."""
+    Ticket's hint name both, and each command named frees the lease for the waiting Ticket."""
     p = sample_project(tmp_path)
     first, second = tickets(p, tmp_path, 2)
     prepare_and_validate(p, first)
@@ -410,7 +412,10 @@ def test_the_lease_held_text_is_true_for_a_validated_holder_and_its_routes_run(t
     assert any(hint in h for h in hints(p))
     commands = {c.split()[2]: c for c in SPAN.findall(hint) if c.startswith("aew integrate ")}
     assert set(commands) == {"publish", "defer"}, hint
-    assert run(p, *shlex.split(fill(commands["defer"]))[1:]).returncode == 0
+    if route == "publish":  # publication is the operator's: their standing confirmation is what the command needs
+        confirm(p.root, "publish", first)
+    res = run(p, *shlex.split(fill(commands[route]))[1:])
+    assert res.returncode == 0, res.stdout + res.stderr
     assert p.lead("integrate", "prepare", second)["ok"]
 
 
@@ -469,6 +474,18 @@ def test_a_dependency_on_an_upstream_that_cannot_unblock_is_warned_at_draft_and_
     blocked_by = control(p)["work"][wid]["blocked_by"]
     reason = "not_integrated (DEFERRED)" if stalled == "DEFERRED" else "not_done (VERIFICATION_FAILED)"
     assert blocked_by == [{"kind": "dependency", "id": up, "reason": reason}], blocked_by
+
+
+def test_the_draft_stage_shows_the_warning_of_a_dependency_that_cannot_unblock(tmp_path):
+    """`ticket_draft` carries its creation's warnings in its result, and the readable text shows each one."""
+    p = sample_project(tmp_path)
+    [up] = tickets(p, tmp_path, 1)
+    run(p, "integrate", "defer", up, "--reason", "later", "--prior-value", "QUEUED")
+    out = call(p, "ticket_draft", title="Use op0", risk_class=1, scope=["calc/core.py"],
+               goal=["op0 is used"], depends_on=[up])
+    assert out["ok"], out
+    text = readable.render(out)
+    assert any(line.startswith("warning:") and up in line and "DEFERRED" in line for line in text.splitlines()), text
 
 
 def test_a_dependency_on_an_upstream_that_can_still_unblock_is_not_warned(tmp_path):

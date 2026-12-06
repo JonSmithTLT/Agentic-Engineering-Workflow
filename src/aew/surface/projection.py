@@ -797,7 +797,9 @@ def _project(engine: Any, ctx: SurfaceContext, subject: str | None) -> dict[str,
             if queue_state != "DEFERRED" and part["unit"]["integration"].get("status") != "publishing":
                 fallback["integrate.defer"] = approval.bound_argv(
                     ("integrate", "defer", subject, "--reason", "<reason>"), queue_state)
-            if queue_state in {"DEFERRED", "AWAITING_DISPOSITION", "VALIDATED"}:
+            # Read now, never cached: whether the inputs changed reads the authoritative head, not committed state.
+            requeues = queue_state in {"DEFERRED", "AWAITING_DISPOSITION", "VALIDATED"}
+            if requeues and engine.requeue_refusal(subject) is None:
                 fallback["integrate.requeue"] = approval.bound_argv(
                     ("integrate", "requeue", subject, "--reason", "<reason>"), queue_state)
         if fallback:

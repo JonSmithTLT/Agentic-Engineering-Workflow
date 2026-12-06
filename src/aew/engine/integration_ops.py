@@ -504,8 +504,10 @@ class Integration:
 
     def integrate_requeue(self, *, token: str, work_id: str, reason: str,
                           prior_value: str | None = None) -> dict[str, Any]:
-        """Return a DEFERRED or AWAITING_DISPOSITION entry to the queue in its own place: the Lead's disposition when
-        the cause is settled (a policy changed, a head that moved twice, an inconclusive result to retry)."""
+        """Return a DEFERRED, AWAITING_DISPOSITION or VALIDATED entry to the queue in its own place: the Lead's
+        disposition when the cause is settled (a policy changed, a head that moved twice, an inconclusive result to
+        retry). An entry routed on a failed integration verification is refused while its inputs are unchanged
+        (:meth:`_require_new_inputs`)."""
         if not (reason and reason.strip()):
             raise UsageError("requeueing needs a reason")
         with self.k.lead_txn(token, "integrate.requeue", reason=reason) as ctx:
@@ -523,6 +525,18 @@ class Integration:
         return {"ok": True, "work_id": work_id, **moved, "queue": self._queue_brief(ctx.state, work_id),
                 "revision": ctx.session.committed_revision,
                 "next": f"`aew integrate prepare {work_id}` when it is next in the queue"}
+
+    def requeue_refusal(self, state: dict[str, Any], work_id: str) -> AEWError | None:
+        """Why a requeue of ``work_id``'s queue entry would be refused for its inputs now (:meth:`_require_new_inputs`),
+        or None; read-only."""
+        qid, entry = Q.entry_of(state, work_id) if Q.queued(state) else (None, None)
+        if entry is None:
+            return None
+        try:
+            self._require_new_inputs(state, work_id, qid, entry)
+        except AEWError as refused:
+            return refused
+        return None
 
     def _require_new_inputs(self, state: dict[str, Any], work_id: str, qid: str | None,
                             entry: dict[str, Any]) -> None:

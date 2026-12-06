@@ -937,7 +937,7 @@ class Harness:
         if lead:
             on = registry.LEAD_HARNESS
             if harness != on:
-                raise UsageError(f"no Lead projection for harness {harness!r}: the Lead runs on {on} (`aew {on}`)")
+                raise UsageError(f"no Lead projection for harness {harness!r}: the Lead runs on {on}")
             return {"harness": harness, "target": "lead", **lead_projection()}
         state = self.k.store.current()
         inv = state["invocations"].get(invocation or "")

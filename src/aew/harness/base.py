@@ -121,7 +121,7 @@ class HarnessAdapter(ABC):
         prints no secret). ``state_dir`` is the run's real harness state directory. An adapter that cannot print its
         projection refuses."""
         raise UsageError(f"harness {cls.name or cls.__name__} cannot print its projection: a launched run's own "
-                         "record (`aew harness status <run>`) shows what it was started with", reason="no_projection")
+                         "record (`aew harness status`) shows what it was started with", reason="no_projection")
 
     @abstractmethod
     def inspect(self) -> dict[str, Any]:

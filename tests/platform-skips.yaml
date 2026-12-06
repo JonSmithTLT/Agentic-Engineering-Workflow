@@ -16,6 +16,8 @@ skipped:
       A graceful interrupt is SIGINT to the session's process group, POSIX's. Covered on Linux; the test's two killed cases run on Windows, and the hosted start-serial control in evidence-proof cancels a real Windows serial lane during start-up.
     tests/unit/test_evidence_states.py::test_hosted_warning_attach_records_only_process_outcomes: >-
       The hosted Linux sampler retries py-spy through sudo. Linux exercises both routes with real subprocesses.
+    tests/integration/test_kit_dry_run.py::test_the_lead_accepts_the_kits_first_plan_and_has_it_assessed: >-
+      AEW posts no wakes on Windows (`wakes_post_here`), so a Ticket's plan stays the operator's there, which the same file's fail-closed case covers on every platform. Covered on Linux.
     tests/integration/test_relay_status.py::test_direct_relay_connect_destinations_match_the_receiver_and_report: >-
       Linux strace observes all connect attempts of the test's worker relay and its threads. Covered on Linux.
     tests/integration/test_seat_resume.py::test_v2_driver_answers_and_counts_the_resume_prompt: >-

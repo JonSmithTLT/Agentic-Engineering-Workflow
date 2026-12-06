@@ -615,6 +615,7 @@ Imports from the groups:
 - `aew.schemas`
 - `aew.skills`
 - `aew.snapshot`
+- `aew.surface`
 - `aew.workspace`
 
 ### `aew.engine`
@@ -1188,6 +1189,7 @@ None.
 - `aew.engine.plan_summary`
 - `aew.errors`
 - `aew.history.manifest`
+- `aew.knowledge.records`
 - `aew.schemas`
 - `aew.util`
 
@@ -1204,12 +1206,15 @@ None.
 - `aew.engine.dispatch`
 - `aew.engine.gates`
 - `aew.engine.hierarchy`
+- `aew.engine.operator_decisions`
+- `aew.engine.plan_summary`
 - `aew.engine.requirement_ops`
 - `aew.errors`
 - `aew.knowledge.evidence`
 
 ### `aew.engine.plan_summary`
 
+- `aew.surface.readable`
 - `aew.util`
 
 ### `aew.engine.ports`
@@ -1519,6 +1524,7 @@ None.
 - `aew.engine.guards`
 - `aew.engine.hierarchy`
 - `aew.engine.operator_decisions`
+- `aew.engine.plan_assurance`
 - `aew.engine.plan_summary`
 - `aew.engine.ports`
 - `aew.engine.priority`
@@ -1530,8 +1536,10 @@ None.
 - `aew.engine.transitions`
 - `aew.errors`
 - `aew.harness.contract`
+- `aew.harness.wake_queue`
 - `aew.knowledge.evidence`
 - `aew.knowledge.records`
+- `aew.policy.execution`
 - `aew.profile`
 - `aew.util`
 - `aew.workspace.git`

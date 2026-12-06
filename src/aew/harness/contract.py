@@ -547,7 +547,8 @@ WAKE_GUIDE: dict[str, Wake] = {
         act="read `aew requirements show <unit>` for the objective and reconsider the affected work",
         tell="which question was answered and what it changes"),
     OPERATOR_CHECKPOINT: Wake(
-        means="AEW recorded a plan acceptance, with its summary, or a completed Ticket",
+        means="AEW recorded a plan acceptance, with its summary, a plan that waits on the operator, or a completed "
+              "Ticket",
         act="read the committed `checkpoints` in this wake. A plan's summary there is AEW's, already in the chat for "
             "the operator: never restate or reword it",
         tell="each work item and what happens next, adding nothing in place of a plan's summary"),

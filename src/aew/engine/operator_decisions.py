@@ -4,8 +4,13 @@ Publishing a candidate is the operator's decision, and so is accepting a Story's
 the Lead's to accept (A-60 PLA-04): its acceptance is the Lead's own act, attributed to its generation and bound to the
 plan revision and its SHA-256, and AEW posts its summary into the Lead's chat (:mod:`aew.engine.plan_summary`), where
 the operator can tell the Lead to stop. A Ticket plan still needs the operator when it hits a hard trigger
-(``RequirementIntake.plan_confirmation_trigger``): a protected path, a mutating Ticket with no declared scope, or an
-assessment that does not say ``requires_g3: false``. When a Lead session carries out a decision that is the operator's,
+(``RequirementIntake.plan_confirmation_trigger``: a protected path, a mutating Ticket with no declared scope, or a
+newest assessment that does not say ``requires_g3: false``), and where the Lead's acceptance could not be backed (no
+summary reaches the chat, or no assessment is required: ``WorkCommands.confirmation_needed``). A plan the Lead
+accepted alone whose assessment then does not say ``requires_g3: false`` waits on the operator before dispatch
+(``plan_assurance.waits_for_operator``): their confirmation of that revision, then the Lead's `plan accept` of it
+again, clears the wait, and the acceptance stays the Lead's. When a Lead session carries out a decision that is the
+operator's,
 through its broker's relay, its typed tools or its steering loop, the commit needs the operator's confirmation, given
 through the operator endpoint's challenge, the out-of-band path `aew lead mode raise` uses (A1 §1.1):
 
@@ -77,6 +82,9 @@ NO_TERMINAL = "no_terminal"  # `aew operator confirm` with no terminal to type t
 # Story's or Epic's plan; a Ticket plan's hard trigger names its own (``RequirementIntake.plan_confirmation_trigger``).
 OPERATOR_DECISION = "operator_decision"
 PARENT_PLAN = "parent_plan"
+# What a plan the Lead accepted alone records as the operator's act that cleared its wait, where that act was the
+# operator's own `plan accept` rather than a confirmation (``WorkCommands.clear_operator_wait``).
+OWN_CALL = "operator_own_call"
 
 
 def command(decision: str, work_id: str, revision: int | str | None = None) -> str:
@@ -105,6 +113,11 @@ def subject(state: dict[str, Any], decision: str, work_id: str, revision: int | 
     if decision == PLAN:
         proposed = [p for p in unit.get("plans") or [] if p.get("status") == "proposed"]
         named = [p for p in proposed if revision is None or p["revision"] == revision]
+        accepted = unit.get("plan") or {}
+        if not named and accepted.get("lead_alone") and revision in (None, accepted.get("accepted")):
+            # The plan a Lead session accepted alone: confirming it clears a wait its assessment put on it
+            # (``WorkCommands.clear_operator_wait``), and changes nothing else.
+            named = [p for p in unit.get("plans") or [] if p["revision"] == accepted.get("accepted")]
         if not named:
             which = f"plan revision {revision}" if revision is not None else "plan revision"
             raise IllegalTransition(f"{work_id} has no proposed {which} to confirm: the Lead proposes one first",

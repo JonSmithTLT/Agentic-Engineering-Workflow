@@ -73,6 +73,9 @@ SESSION_GONE = "session_gone"
 # At expiry news can be repeated; no consumed/posted fact is invented. One deadline survives read/new/restart.
 UNCERTAIN_HOLD_S = 60.0
 COUNT_KEYS = ("steps", "files", "commands", "tests")
+# Under a checkpoint whose summary this wake changed (the scrub) or could not vouch for (its digest).
+SUMMARY_REDACTED = "(part of this summary was redacted in this wake; its record holds it whole)"
+SUMMARY_WITHHELD = "summary withheld: record no longer matches its digest"
 OFF_SWITCH = '`lead.push_wake: "off"` in the execution policy'
 
 
@@ -330,18 +333,27 @@ def wake_text(wake_id: str, shape: Mapping[str, Any], by_run: Mapping[str, Colle
     (:func:`plain_line`), the JSON, and one line per run of AEW's own values (steering design §2). What it quotes is
     scrubbed as a wait's result is, here, the one way out of this module."""
     clean = K.scrub({"id": wake_id, **shape})
+    raw = [item.get("summary") for item in shape.get("checkpoints") or []]
+    shown = clean
+    if clean.get("checkpoints"):  # a summary is posted once, as text below; its JSON keeps the SHA-256
+        shown = {**clean, "checkpoints": [{k: v for k, v in item.items() if k != "summary"}
+                                          for item in clean["checkpoints"]]}
     lines = [HEADER, plain_line(clean, by_run),
-             json.dumps(clean, sort_keys=True, ensure_ascii=bool(clean.get("messages")))]
+             json.dumps(shown, sort_keys=True, ensure_ascii=bool(clean.get("messages")))]
     for run, digest in sorted((clean.get("runs") or {}).items()):
         digest = digest or {}
         lines.append(f"- {run}: {digest.get('state', P.UNKNOWN)}, {digest.get('steps', P.UNKNOWN)} steps")
     loop = clean.get("loop")
     if loop:  # its code and subject are the loop's own values; its message stays in the JSON
         lines.append(f"- steering loop: stopped, {loop.get('code')} on {loop.get('subject')}")
-    for item in clean.get("checkpoints") or []:
+    for item, before in zip(clean.get("checkpoints") or [], raw, strict=False):
         lines.append(f"- {item['work_id']} — {item['change']}. {item['next']}")
         if item.get("summary"):  # AEW's own, as its commit recorded it (``plan_summary``)
             lines.append(str(item["summary"]))
+            if item["summary"] != before:
+                lines.append(SUMMARY_REDACTED)
+        elif item.get("summary_withheld"):
+            lines.append(SUMMARY_WITHHELD)
     return "\n".join(lines)
 
 
@@ -358,9 +370,12 @@ class WakeQueue:
                   ended_result: Callable[[str], dict[str, Any]] | None = None,
                   verify: Callable[[dict[str, Any]], list[str]] | None = None,
                   loop_ingests: Callable[[Mapping[str, Any], str | None], bool] = lambda state, work_id: False,
-                  checkpoint_start: int | None = None) -> None:
+                  checkpoint_start: int | None = None,
+                  operator_waits: Callable[[Mapping[str, Any]], list[dict[str, Any]]] = lambda state: []) -> None:
         """``loop_ingests``: whether the steering loop will take in a Ticket's ended run itself
-        (``SteeringLoop.will_ingest``): such a ``run_ended`` isn't the Lead's (A-58 ``CL-R07``)."""
+        (``SteeringLoop.will_ingest``): such a ``run_ended`` isn't the Lead's (A-58 ``CL-R07``). ``operator_waits``:
+        the plans that wait on the operator now, each a checkpoint with its own ``key``
+        (``Engine.plan_operator_waits``), posted once each where checkpoints are."""
         self.aew_root = Path(aew_root)
         self.poster, self.state, self.quiet_s, self.clock, self.new_id = poster, state, quiet_s, clock, new_id
         self.loop_ingests = loop_ingests
@@ -369,6 +384,7 @@ class WakeQueue:
         self.current, self.serial, self.ended_result = current, serial, ended_result
         self.verify = verify
         self.checkpoint_start = checkpoint_start
+        self.operator_waits = operator_waits
         self._initialize_checkpoint_cursor()
 
     def _initialize_checkpoint_cursor(self) -> bool:
@@ -412,6 +428,7 @@ class WakeQueue:
             self._gather_loop(state)
             self._gather_operator_answers(state)
             self._gather_checkpoints(state)
+            self._gather_operator_waits(state)
         if json.dumps(self.doc, sort_keys=True) != before:
             self._save()
         if settled and self.doc["wake"] is not None and not self.poster.busy():
@@ -531,6 +548,9 @@ class WakeQueue:
             self.doc["posted_operator_answers"] = sorted(set(self.doc.get("posted_operator_answers") or []) | delivered)
         if "checkpoint_through" in wake:
             self.doc["checkpoint_revision"] = wake["checkpoint_through"]
+        waits = {str(item["key"]) for item in wake.get("checkpoints") or [] if item.get("key")}
+        if waits:
+            self.doc["posted_plan_waits"] = sorted(set(self.doc.get("posted_plan_waits") or []) | waits)
 
     @staticmethod
     def _selection(wake: Mapping[str, Any]) -> str:
@@ -690,6 +710,25 @@ class WakeQueue:
         wake = self._wake()
         wake["checkpoints"] = checkpoints
         wake["checkpoint_through"] = through
+        wake["why"] = _ordered(wake)
+
+    def _gather_operator_waits(self, state: Mapping[str, Any]) -> None:
+        """Each plan that waits on the operator (``operator_waits``) and was not yet delivered, as a checkpoint beside
+        the committed ones: posted once, and recorded as delivered with them."""
+        if self.checkpoint_start is None:
+            return
+        posted = set(self.doc.get("posted_plan_waits") or [])
+        try:
+            waits = [w for w in self.operator_waits(state) if w["key"] not in posted]
+        except Exception:  # a wait that cannot be read now is the next tick's: never a lost wake
+            self.doc["last_failure"] = {"at": self.clock(),
+                                        "why": "the plans waiting on the operator could not be read"}
+            return
+        if not waits:
+            return
+        wake = self._wake()
+        held = {item.get("key") for item in wake.get("checkpoints") or []}
+        wake["checkpoints"] = [*(wake.get("checkpoints") or []), *(w for w in waits if w["key"] not in held)]
         wake["why"] = _ordered(wake)
 
     def _merge(self, run: str, found: list[dict[str, Any]], newest: int) -> None:

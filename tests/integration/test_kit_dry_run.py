@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+import bounds
 import pytest
 from conftest import Project, clean_env
 from fake_harness import HarnessLab
@@ -22,9 +23,11 @@ from vertical.scripted_operator import (
     world_fixtures,
 )
 
+from aew.engine.api import Engine
 from aew.harness.containment import netns
 from aew.kit import MONEY_SCOPE, OPENING_REQUEST, launch_argv, prepare
 from aew.kit.receipt import SCHEMA, write_receipt
+from aew.knowledge import evidence as E
 
 
 def offline_policy(doc):
@@ -37,8 +40,13 @@ def scrub_provider_environment(monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
+def push_wake_off(doc):
+    doc.setdefault("lead", {})["push_wake"] = "off"
+
+
 @pytest.fixture
-def offline_kit(tmp_path, monkeypatch):
+def offline_kit(tmp_path, monkeypatch, request):
+    """The kit opened offline. Parametrized indirectly with ``"off"``, its Lead broker posts no wakes."""
     home = tmp_path / "home"
     home.mkdir()
     clean_launching_env(monkeypatch, home)
@@ -55,6 +63,8 @@ def offline_kit(tmp_path, monkeypatch):
         lab = HarnessLab(Project(dest / "repo"), tmp_path, world.env)
         ledger = Ledger("E117")
         fixtures = {**world_fixtures(lab), "containment.network.upstreams": offline_policy}
+        if getattr(request, "param", None) == "off":
+            fixtures["lead.push_wake: off"] = push_wake_off
         known = {"fakeprov": OFFLINE_KEY}
         env = clean_env(lab.env)
         assert env["AEW_OPENCODE_BIN"] == world.env["AEW_OPENCODE_BIN"]
@@ -86,7 +96,8 @@ def test_dry_run_has_only_inert_provider_routes(offline_kit):
     assert lab.env[OFFLINE_KEY]
 
 
-def test_the_kit_reaches_its_first_ticket_with_a_fake_lead(tmp_path, offline_kit):
+def open_with_request(tmp_path, offline_kit):
+    """The kit's Lead session, opened by the scripted operator with the kit's opening request."""
     dest, engine, lab, ledger = offline_kit
     chat = Mailbox(tmp_path / "sync/chat", "operator")
     op = Operator(lab, ledger, tmp_path, chat)
@@ -99,7 +110,16 @@ def test_the_kit_reaches_its_first_ticket_with_a_fake_lead(tmp_path, offline_kit
     lab.closers.extend(op.closers)
     assert op.first_words(session) is not None, session.output()[-1500:]
     op.say("ask", OPENING_REQUEST)
-    # The scripted Lead creates one Ticket and then asks to approve its plan. Do not approve it.
+    return op, session, chat
+
+
+@pytest.mark.parametrize("offline_kit", ["off"], indirect=True)
+def test_the_kit_reaches_its_first_ticket_with_a_fake_lead(tmp_path, offline_kit):
+    """With no wake posted into the Lead's chat, AEW's summary of a plan cannot reach the operator there, so the
+    Ticket's plan stays the operator's (fail closed): the scripted Lead creates one Ticket and asks to approve its plan.
+    It is not approved."""
+    dest, engine, lab, ledger = offline_kit
+    op, session, chat = open_with_request(tmp_path, offline_kit)
     message = chat.receive(90, gone=session.ended)
     assert (message.get("type"), message.get("label")) == ("ask", "plan"), message
     assert engine.work_show("T-0001")["id"] == "T-0001"
@@ -113,3 +133,23 @@ def test_the_kit_reaches_its_first_ticket_with_a_fake_lead(tmp_path, offline_kit
     assert receipt["systems"]["SYS-02"]["lead"] == [label]
     assert receipt["systems"]["SYS-06"]["typed_stage_intents"]
     assert receipt["systems"]["SYS-08"]["stage_intents"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="AEW posts no wakes on Windows, so its plans stay the operator's")
+def test_the_lead_accepts_the_kits_first_plan_and_has_it_assessed(tmp_path, offline_kit):
+    """Wakes on, the kit's first Ticket plan is the Lead's: it accepts it with no operator step, the start waits on the
+    kit's plan assessment, and the Lead dispatches the assessor the projection offers. The assessment is recorded,
+    bound to the accepted revision."""
+    dest, engine, lab, _ = offline_kit
+    op, session, chat = open_with_request(tmp_path, offline_kit)
+    aew = dest / "repo" / ".aew"
+
+    def assessed():
+        plan = Engine.discover(dest / "repo").store.read()["work"].get("T-0001", {}).get("plan")
+        records, problems = E.scan(aew, "T-0001") if plan else ([], [])
+        return plan if plan and not problems and E.counting_assessment(records, plan) else None
+
+    plan = bounds.until(assessed, "wait.run_end", "the kit's first plan accepted and assessed",
+                        describe=lambda: session.output()[-1500:])
+    assert plan["lead_alone"] is True and "operator_confirmation" not in plan
+    assert op.end_session(session) == 0

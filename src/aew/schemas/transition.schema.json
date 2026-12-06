@@ -143,14 +143,8 @@
             "field": {"enum": ["parent", "role_plan", "accepted_plan"]},
             "revision": {"type": "integer", "description": "accepted_plan: the plan revision accepted"},
             "sha256": {"type": "string", "description": "accepted_plan: the accepted plan's SHA-256"},
-            "decision": {"type": "string", "description": "accepted_plan: the acceptance's decision record"},
-            "summary": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["text", "sha256"],
-              "description": "accepted_plan: AEW's summary of the acceptance, rendered once from committed records, and its SHA-256 (plan_summary)",
-              "properties": {"text": {"type": "string"}, "sha256": {"type": "string"}}
-            }
+            "decision": {"type": "string", "description": "accepted_plan: the acceptance's decision record, whose body is AEW's summary of it (plan_summary)"},
+            "summary_sha256": {"type": "string", "description": "accepted_plan: the SHA-256 of that summary"}
           }
         },
         {

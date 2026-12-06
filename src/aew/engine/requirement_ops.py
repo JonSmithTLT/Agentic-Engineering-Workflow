@@ -31,6 +31,21 @@ if TYPE_CHECKING:
 PROTECTED_PATH = "protected_path"
 NO_DECLARED_SCOPE = "no_declared_scope"
 ASSESSMENT_REQUIRES_G3 = "assessment_requires_g3"
+ASSESSMENT_UNREADABLE = "assessment_unreadable"
+# Why a Ticket plan stays the operator's where the Lead's own acceptance could not be backed
+# (``WorkCommands.confirmation_needed``).
+NO_PLAN_ASSESSMENT_GATE = "no_plan_assessment_gate"
+NO_SUMMARY_CHANNEL = "no_summary_channel"
+
+
+def _prefix_reached(protected: list[str], scope: list[str]) -> bool:
+    """Whether a scope pattern covers the literal prefix of a protected glob (its text before the first ``*``, ``?``
+    or ``[``): such a scope can create a file the glob protects, though no tracked file matches it yet."""
+    for pattern in protected:
+        cut = min((i for i, c in enumerate(pattern) if c in "*?["), default=None)
+        if cut is not None and glob_any(pattern[:cut] + "_", scope):
+            return True
+    return False
 
 
 class RequirementIntake:
@@ -351,21 +366,38 @@ class RequirementIntake:
         ``sha256``) from a Lead session still needs the operator's confirmation, or None. The screen above, applied to
         this one Ticket and to the plan it would accept, without its class floor:
 
-        - ``assessment_requires_g3``: an assessment counts for this revision, or for the plan accepted now, and does
-          not say ``requires_g3: false``;
+        - ``assessment_requires_g3`` (:meth:`g3_latched`): the newest assessment that counts for any revision of the
+          Ticket does not say ``requires_g3: false``;
+        - ``assessment_unreadable``: the Ticket's evidence has integrity problems, so that cannot be read;
         - ``no_declared_scope``: a mutating Ticket that declares no scope;
         - ``protected_path``: a mutating Ticket whose scope, or this plan's affected paths, reach a protected path
           (the guardrails' protected paths and review-trigger paths)."""
         unit = state["work"][work_id]
-        proposed = {"accepted": plan["revision"], "path": plan["path"], "sha256": plan["sha256"]}
-        for bound in (proposed, unit.get("plan")):
-            found = self._assessment_risk(work_id, bound)
-            if found is not None and found.get("requires_g3") is not False:
-                return ASSESSMENT_REQUIRES_G3
+        latched = self.g3_latched(work_id, unit)
+        if latched is not None:
+            return latched
         if not unit["mutating"]:
             return None
         protected, files = self._protected_paths()
-        return self._scope_trigger(unit, proposed, protected, files)
+        proposed = {"accepted": plan["revision"], "path": plan["path"], "sha256": plan["sha256"]}
+        return self._scope_trigger(unit, proposed, protected, files, prefixes=True)
+
+    def g3_latched(self, work_id: str, unit: dict[str, Any]) -> str | None:
+        """``assessment_requires_g3`` while the newest assessment that counts for a revision of ``unit`` (the highest
+        revision that has one, whatever its status now) does not say ``requires_g3: false``: a later revision clears
+        it only by its own assessment saying false. ``assessment_unreadable`` when the unit's evidence has integrity
+        problems. None otherwise."""
+        records, problems = evidence.scan(self.k.aew_root, work_id)
+        if problems:
+            return ASSESSMENT_UNREADABLE
+        newest = None
+        for entry in sorted(unit.get("plans") or [], key=lambda p: int(p["revision"])):
+            bound = {"accepted": entry["revision"], "path": entry["path"], "sha256": entry["sha256"]}
+            newest = evidence.counting_assessment(records, bound) or newest
+        if newest is None:
+            return None
+        risk = newest.get("assessment", {}).get("risk_class") or {}
+        return None if risk.get("requires_g3") is False else ASSESSMENT_REQUIRES_G3
 
     def _assessment_risk(self, work_id: str, plan: dict[str, Any] | None) -> dict[str, Any] | None:
         """The risk classification of the assessment that counts for ``plan`` (``{}`` when it has none), or None when
@@ -392,9 +424,10 @@ class RequirementIntake:
         return protected, files
 
     def _scope_trigger(self, unit: dict[str, Any], plan: dict[str, Any] | None, protected: list[str],
-                       files: list[str]) -> str | None:
+                       files: list[str], *, prefixes: bool = False) -> str | None:
         """Why a mutating unit's scope, or ``plan``'s affected paths, need the operator: no declared scope, or a
-        protected path reached; None when neither."""
+        protected path reached; None when neither. With ``prefixes``, a protected glob no tracked file matches yet is
+        reached too when a scope pattern covers its literal prefix (:func:`_prefix_reached`)."""
         text = self.read_pinned(unit["record"], unit["record_sha256"]).decode()
         meta, _ = parse_frontmatter(text, source=unit["record"])
         scope = (effective_meta(meta, unit).get("scope") or {}).get("paths", [])
@@ -405,8 +438,8 @@ class RequirementIntake:
             affected = list(plan_meta.get("affected_paths") or [])
         if not scope:
             return NO_DECLARED_SCOPE
-        if assurance.paths_in(protected, scope, [*files, *scope]) or any(glob_any(path, protected)
-                                                                         for path in affected):
+        if (assurance.paths_in(protected, scope, [*files, *scope]) or (prefixes and _prefix_reached(protected, scope))
+                or any(glob_any(path, protected) for path in affected)):
             return PROTECTED_PATH
         return None
 

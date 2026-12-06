@@ -89,6 +89,20 @@ IMPL_REPORT = {"claim": "format_amount keeps the minus sign; a focused test cove
 REVIEW = {"claim": "independent review of the change against the plan and contract",
           "review": {"independence": "R1", "disposition": "pass", "findings": [], "resolved_findings": []}}
 
+# The plan assessor's assessment (``aew plan assess``): the goal covered, a premise read and holding, no finding, and a
+# risk that needs no G3, so the plan the Lead accepted goes on with no operator step.
+ASSESSMENT = {"claim": "the plan covers the request and challenges its one premise",
+              "producer": {"model": "fake-model", "harness": "fake"},
+              "assessment": {
+                  "requirement_trace": [{"requirement": DRAFT["goal"][0], "status": "covered",
+                                         "plan_reference": "step 1"}],
+                  "premises_challenged": [{"premise": "ledger/money.py formats the amount", "source": "plan",
+                                           "challenge": "read ledger/money.py", "outcome": "holds",
+                                           "evidence": ["ledger/money.py:1"]}],
+                  "findings": [],
+                  "risk_class": {"minimum": 1, "reason": "a formatting fix behind no trust boundary",
+                                 "requires_g3": False}}}
+
 
 GATE_S = bounds.declare("vertical.implementer_gate", 1200, lanes={"vertical"},
                         why="how long a gated implementer waits for the test to release it (V2); was 1800 s, equal "
@@ -119,6 +133,8 @@ def write_scripts(scripts: Path, *, gate: Path | None = None) -> None:
     scripts.mkdir(parents=True, exist_ok=True)
     for name, steps in (("role-implementer-ticket", implementer(gate)),
                         ("role-reviewer-ticket", [{"do": "submit", "kind": "review", "meta": REVIEW}]),
+                        ("role-reviewer-plan_assessment",
+                         [{"do": "submit", "kind": "plan_assessment", "meta": ASSESSMENT}]),
                         ("role-verifier-ticket", verifier("ticket")),
                         ("role-verifier-integration", verifier("integration"))):
         (scripts / f"{name}.json").write_text(json.dumps(steps), encoding="utf-8")

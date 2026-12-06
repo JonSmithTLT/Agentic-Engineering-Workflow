@@ -387,7 +387,7 @@ class LeadBroker:
                           messages=own.message_delivery_view, available=own.message_available_ids,
                           current=self._receipt_current, serial=self.server.serialized,
                           verify=own.message_result_ids,
-                          checkpoint_start=start,
+                          checkpoint_start=start, operator_waits=own.plan_operator_waits,
                           ended_result=lambda run: own.harness_wait(run, timeout=0, triggers=True,
                                                                    message_after={}, record_return=False),
                           loop_ingests=lambda state, work_id: self.loop is not None and self.loop.will_ingest(

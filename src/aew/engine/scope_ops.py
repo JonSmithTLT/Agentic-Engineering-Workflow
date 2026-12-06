@@ -547,6 +547,13 @@ class ScopeCorrections:
         if glob_any(path, list(policy.get("generated_paths") or [])):
             raise ValidationFailed(f"`{path}` is a generated file", work_id=work_id, path=path,
                                    reason="generated_path")
+        triggers = [p for t in policy.get("review_triggers") or [] for p in t.get("paths") or []]
+        if (unit.get("plan") or {}).get("lead_alone") and glob_any(path, triggers):
+            # A scope reaching it would have made the plan the operator's (``plan_confirmation_trigger``).
+            raise ValidationFailed(
+                f"`{path}` matches a review trigger, and {work_id}'s plan was the Lead's own acceptance: a scope that "
+                "reaches it makes the plan the operator's. Propose a plan revision that names it, for the operator "
+                "to confirm", work_id=work_id, path=path, reason="review_trigger_on_lead_plan")
         for other, u in sorted(state["work"].items()):
             if u.get("kind") != "ticket" or u.get("state") in H.TERMINAL:
                 continue

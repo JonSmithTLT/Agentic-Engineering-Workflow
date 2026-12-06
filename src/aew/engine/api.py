@@ -1341,6 +1341,16 @@ class Engine:
         return self._work.plan_accept(token=token, work_id=work_id, revision=revision,
                                       binding=binding)
 
+    def plan_operator_waits(self, state: dict[str, Any]) -> list[dict[str, Any]]:
+        """The plans the Lead accepted alone that wait on the operator now, as checkpoints
+        (``PlanAssurance.operator_waits``)."""
+        return PlanAssurance(self._k).operator_waits(state)
+
+    def plan_operator_wait(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """The assessment that makes ``work_id``'s accepted plan wait on the operator, or None
+        (``PlanAssurance.operator_wait``)."""
+        return PlanAssurance(self._k).operator_wait(state, work_id)
+
     def plan_confirmation_needed(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> str | None:
         """Why a Lead session's acceptance of ``plan`` on ``work_id`` waits for the operator's confirmation, or None
         when it is the Lead's own act (``WorkCommands.confirmation_needed``)."""

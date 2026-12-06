@@ -340,6 +340,17 @@ def _plan_decisions(part: dict[str, Any], engine: Any, state: dict[str, Any], wi
         else:
             decision["ask_operator"] = OD.command(OD.PLAN, wid, n)
         part["decisions"].append(decision)
+    plan = state["work"][wid].get("plan") or {}
+    try:
+        waiting = engine.plan_operator_wait(state, wid) if plan.get("lead_alone") else None
+    except AEWError:
+        waiting = None
+    if waiting is not None:  # the plan the Lead accepted alone waits on the operator: theirs to confirm, then again
+        n = int(plan["accepted"])
+        part["decisions"].append({
+            "decision": "PLAN", "tool": None, "arguments": None, "evidence": [str(plan["path"]), str(waiting["id"])],
+            "availability": AVAILABLE, "ask_operator": OD.command(OD.PLAN, wid, n),
+            "cli": approval.command("plan.accept", wid, str(plan["sha256"]), "--revision", str(n))})
 
 
 def _stage_decisions(part: dict[str, Any], state: dict[str, Any], subject: str) -> None:
@@ -479,7 +490,25 @@ def _stage_actions(engine: Any, part: dict[str, Any], wid: str) -> tuple[list[di
     action = _action(stage, args, kind=contract.STAGE,
                      availability=found["availability"], reason_codes=found["reason_codes"], cli_fallback=cli)
     blockers = [_blocker(b["code"], b["message"], b.get("details")) for b in found["blockers"]]
-    return [action], blockers
+    return [action, *_assess_move(engine, wid, found["blockers"])], blockers
+
+
+def _assess_move(engine: Any, wid: str, blockers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The Lead's dispatch of a plan assessor, where the start is blocked because ``wid``'s accepted plan has no
+    assessment yet (``PLAN_ASSESSMENT_REQUIRED`` with the assessor call in its details, ``evidence.assessor_call``):
+    a primitive with that call's subject and choice (its rationale is the Lead's), and the availability its guard
+    answers now."""
+    if not any(b["code"] == "PLAN_ASSESSMENT_REQUIRED" and (b.get("details") or {}).get("work_id") == wid
+               and (b.get("details") or {}).get("arguments") for b in blockers):
+        return []
+    try:
+        found = engine.guard_query("plan.assess", wid, {})
+        availability, reasons = found["availability"], list(found["reason_codes"])
+    except AEWError as exc:
+        availability, reasons = UNKNOWN, [exc.code]
+    return [_action("plan.assess", {"subject": f"{wid}{E.PLAN_ITEM}", "choice": E.ASSESS_CHOICE},
+                    kind=contract.PRIMITIVE, availability=availability, reason_codes=reasons,
+                    cli_fallback=["lead", "tool", "resolve", "--arguments", "-"])]
 
 
 def _nm_dispatch(engine: Any, part: dict[str, Any], wid: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

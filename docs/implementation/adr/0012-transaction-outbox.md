@@ -306,9 +306,21 @@ work item, change, and next step in the Lead chat. It grants no authority.
 
 `plan.accept` records the `accepted_plan` value of `work.binding` on every acceptance, whatever the requirements
 intake switch, and the Lead broker's wake reads the checkpoints in every project. The event also carries the revision
-accepted, its SHA-256, the decision record, and `summary {text, sha256}`: AEW's summary of the acceptance, rendered once
-in that commit from committed records (`plan_summary`, A-60 PLA-09). The wake posts the recorded text, only while its
-SHA-256 matches, so a retried post or a resumed broker shows the same bytes and nothing renders it again.
+accepted, its SHA-256, the decision record, and `summary_sha256`. AEW's summary of the acceptance is rendered once in
+that commit from committed records (`plan_summary`, A-60 PLA-09) and is the decision record's body. The event holds
+only its SHA-256, so the hot state's last transition stays small. The wake reads the text from the decision record and
+posts it only while it matches the event's SHA-256: a retried post or a resumed broker shows the same bytes, nothing
+renders it again, and a text that no longer matches is withheld with a line that says so.
+
+Two consequences:
+
+- **"Ticket completed" checkpoints follow the same switch.** In every project where the broker posts wakes, the Lead
+  is woken once per Ticket DONE, as well as once per plan acceptance.
+- **A plan waiting on the operator is not a committed event.** A plan the Lead accepted alone can wait on the
+  operator, because its assessment does not say `requires_g3: false`. A worker's submission commits no control state,
+  so the broker's wake reads such waits from committed state and the sealed assessment
+  (`PlanAssurance.operator_waits`). It posts each one once, keyed by the revision and the assessment, and records it as
+  delivered.
 
 ## Checks before relying on this ADR
 

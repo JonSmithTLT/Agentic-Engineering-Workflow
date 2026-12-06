@@ -137,9 +137,15 @@ In the TUI, the agent is `aew-lead`, with these commands:
 
 **The Lead's guide.** The Lead's system text includes the project's guide to how AEW works (`aew guide`, rendered from this project's own gates policy when `aew opencode` starts): what each risk class requires and still guarantees, the Ticket lifecycle, and the typed tool for each step, with its shell command as the fallback. The default-policy version is [`lead-guide.md`](lead-guide.md).
 
-**Accepting a plan and publishing are your decisions.** When the Lead asks you to approve a plan, or to publish a
-Ticket's result, answering in chat is not enough: the Lead's step is refused until you confirm it at your own terminal,
-through the operator endpoint.
+**Which plans are yours, and publishing.** The Lead accepts a Ticket's plan itself where AEW can post its summary into
+the Lead's chat and the project's gates require a plan assessment: the summary appears in the chat (the plan, its
+scope and class, its checks and any assessor findings), and to stop the work you tell the Lead in chat to stop. A
+Story's or Epic's plan, a Ticket plan that reaches a protected path, declares no scope or whose assessment does not
+say `requires_g3: false`, a Ticket plan where no summary can reach the chat (wakes off, or Windows) or no assessment
+is required, and publishing a Ticket's result stay yours. A plan the Lead accepted waits for you too once its
+assessment does not say `requires_g3: false`: AEW posts that into the chat with the assessor's findings. For each of
+these, answering in chat is not enough: the Lead's step is refused until you confirm it at your own terminal, through
+the operator endpoint.
 
 ```bash
 aew operator serve --dev              # the endpoint, in a terminal of its own; it shows what you confirm and a one-time code

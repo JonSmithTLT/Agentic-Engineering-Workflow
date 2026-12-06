@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from aew.engine import approval, gates, hierarchy
+from aew.engine import approval, gates, hierarchy, operator_decisions
 from aew.engine.dispatch import Blocker, GuardRegistration
 from aew.engine.requirement_ops import RequirementIntake
 from aew.errors import GateUnsatisfied, NotFound, OperatorAuthorizationRequired, UsageError
@@ -16,6 +16,18 @@ if TYPE_CHECKING:
 
 POLICY_KEY = "require_plan_assessment"
 PREPARATORY = frozenset({"investigator", "researcher", "planner"})
+# Dispatch waits on the operator: a plan the Lead accepted alone whose assessment does not say requires_g3: false.
+OPERATOR_CONFIRMATION_REQUIRED = "PLAN_OPERATOR_CONFIRMATION_REQUIRED"
+
+
+def waits_for_operator(unit: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Whether ``unit``'s accepted plan, which a Lead session accepted alone (``lead_alone``), waits on the operator
+    because ``record``, the assessment that counts for it, does not say ``requires_g3: false``. A plan with no such
+    mark (the operator's own acceptance, one they confirmed, a parent's, or one accepted before the mark existed)
+    never waits here."""
+    if (unit.get("plan") or {}).get("lead_alone") is not True:
+        return False
+    return ((record.get("assessment") or {}).get("risk_class") or {}).get("requires_g3") is not False
 
 
 class PlanAssurance:
@@ -69,6 +81,39 @@ class PlanAssurance:
             blockers.extend(self.assessment_blockers(unit, subject, effective_class, record))
         return blockers
 
+    def operator_wait(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """The assessment that makes ``work_id``'s accepted plan wait on the operator (:func:`waits_for_operator`), or
+        None: none counts for it yet, its evidence cannot be read, or it says ``requires_g3: false``."""
+        unit = state["work"][work_id]
+        if evidence.plan_binding(unit.get("plan")) is None:
+            return None
+        records, problems = evidence.scan(self.k.aew_root, work_id)
+        record = None if problems else evidence.counting_assessment(records, unit.get("plan"))
+        return record if record is not None and waits_for_operator(unit, record) else None
+
+    def operator_waits(self, state: dict[str, Any]) -> list[dict[str, Any]]:
+        """Each unfinished Ticket whose plan waits on the operator now (:meth:`operator_wait`), as the checkpoint AEW
+        posts for it: AEW's summary (``plan_summary.render_wait``, from the unit and the sealed assessment, so the
+        same bytes each time it is read), its SHA-256, and a ``key`` naming the plan revision and the assessment, so
+        the wake posts it once."""
+        from aew.engine import plan_summary
+
+        found = []
+        for work_id, unit in sorted((state.get("work") or {}).items()):
+            if (unit.get("plan") or {}).get("lead_alone") is not True or unit.get("state") in hierarchy.TERMINAL:
+                continue
+            record = self.operator_wait(state, work_id)
+            if record is None:
+                continue
+            revision = int(unit["plan"]["accepted"])
+            ask = operator_decisions.command(operator_decisions.PLAN, work_id, revision)
+            summary = plan_summary.render_wait(work_id=work_id, unit=unit, assessment=record, ask_operator=ask)
+            found.append({"work_id": work_id, "change": "Plan waits on the operator",
+                          "next": f"Tell the operator it waits for them to run `{ask}`.",
+                          "key": f"{work_id}@{revision}@{record['id']}", "revision": state["revision"],
+                          "summary": summary["text"], "summary_sha256": summary["sha256"]})
+        return found
+
     def _requirements_match(self, state: dict[str, Any], work_id: str, record: dict[str, Any]) -> bool:
         intake = RequirementIntake(self.k)
         current = intake.scoped_inputs(state, work_id)
@@ -87,12 +132,21 @@ class PlanAssurance:
             return [Blocker("PLAN_ASSESSMENT_REQUIRED",
                             f"{work_id}'s assessment predates the independent risk classification; "
                             "propose and assess a new plan revision", details)]
+        blockers: list[Blocker] = []
+        if waits_for_operator(unit, record):
+            revision = int(unit["plan"]["accepted"])
+            ask = operator_decisions.command(operator_decisions.PLAN, work_id, revision)
+            blockers.append(Blocker(
+                OPERATOR_CONFIRMATION_REQUIRED,
+                f"{work_id}'s plan v{revision} was the Lead's own acceptance, and its assessment does not say "
+                f"requires_g3: false, so it waits for the operator: tell the operator it waits for them to run "
+                f"`{ask}` at their own terminal, then accept plan v{revision} again",
+                {**details, "ask_operator": ask, "requires_g3": risk.get("requires_g3")}))
         disposition = unit.get("plan_assessment_disposition") or {}
         if (disposition.get("assessment") != record["id"]
                 or disposition.get("assessment_integrity") != record["integrity"]):
             disposition = {}
         minimum_class = disposition.get("risk_class", risk["minimum"])
-        blockers = []
         if effective_class < minimum_class:
             blockers.append(Blocker("PLAN_CLASS_TOO_LOW", f"{work_id}'s assessment requires Class {minimum_class}",
                                     {**details, "class": effective_class, "minimum_class": minimum_class}))

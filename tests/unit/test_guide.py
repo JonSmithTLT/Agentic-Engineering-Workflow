@@ -16,9 +16,11 @@ from pathlib import Path
 
 import pytest
 
+from aew.cli.main import build_parser
 from aew.engine import guide
 from aew.engine import transitions as T
 from aew.errors import NotFound
+from aew.harness.opencode import projection
 from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
 from aew.surface import contract, lead_text
 from aew.surface.context import NORMAL
@@ -178,14 +180,32 @@ def test_every_pointer_in_the_core_resolves_to_a_section_that_exists_and_is_not_
 
 
 def test_a_section_with_nothing_to_say_is_neither_offered_nor_pointed_to(monkeypatch):
-    """A section can be empty for a project (no implementer card loads a shipped skill: no staffing line). It is then
-    not a section at all: no pointer names it and `aew guide` refuses it like any unknown name."""
-    monkeypatch.setattr(guide, "staffing_text", lambda: "")
+    """A section can be empty for a project. It is then not a section at all: no pointer names it and `aew guide`
+    refuses it like any unknown name. No shipped section is empty today, so an emptied one stands in."""
+    monkeypatch.setattr(guide, "_history", lambda: guide.Section("history", "Finished work", "Finished units",
+                                                                  "you need a finished unit", ()))
     doc = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS)
-    assert "staffing" not in doc.sections and "`aew guide staffing`" not in doc.core
+    assert "history" not in doc.sections and "`aew guide history`" not in doc.core
     with pytest.raises(NotFound) as refused:
-        doc.read("staffing")
+        doc.read("history")
     assert refused.value.details["sections"] == doc.names()
+
+
+def test_a_lead_with_a_story_to_plan_is_told_to_staff_a_planner(monkeypatch):
+    """The text a Lead run receives points it to the staffing section when it plans a Story or Epic, and that section
+    says when to staff a planner and how its proposal becomes the plan; with no implementer staffing line it stays."""
+    doc = lead_text.document(DEFAULT_GATES, CONFIGURED)
+    system = projection.lead_config(doc.core)["agents"][projection.LEAD_AGENT]["system"]
+    assert "`aew guide staffing` when you plan a Story or Epic" in system
+    staffing = doc.read("staffing")
+    assert "Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic" in staffing
+    assert "the plan would rest on code you have not read" in staffing and "write the plan yourself" in staffing
+    [adopt] = re.findall(r"`(aew plan adopt [^`]+)`", staffing)
+    assert build_parser().parse_args(adopt.replace("<unit>", "S-0001").replace("<id>", "EV-1")
+                                     .replace("<T>", "T-0001").split()[1:] + ["--assurance", "none"])
+    monkeypatch.setattr(guide, "staffing_text", lambda: "")
+    assert lead_text.document(DEFAULT_GATES, CONFIGURED).read("staffing").strip().endswith(
+        "Otherwise write the plan yourself.")
 
 
 def test_an_unknown_section_is_refused_with_every_name_that_exists():

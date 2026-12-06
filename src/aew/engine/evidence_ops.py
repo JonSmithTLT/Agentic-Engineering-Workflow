@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from aew import roles
 from aew.engine import approval, transitions
 from aew.engine import coverage as CV
 from aew.engine import disposition_ops as DO
@@ -1221,6 +1222,39 @@ class EvidenceCommands:
                 **diagnostic,
                 **({"failure_output": C.failure_output(run["log"])} if run["exit_code"] != 0 else {})}
 
+    def _require_distinct_invocation(self, state: dict[str, Any], inv_id: str, inv: dict[str, Any]) -> None:
+        """Refuse a submission by a run that is itself one of the runs its archetype and pinned card name in
+        ``independence.requires_distinct_invocation_from`` (:func:`aew.roles.distinct_from`): an invocation of a named
+        archetype on the same unit, its recorded implementer, or the planner invocation the unit's accepted plan was
+        adopted from. Each dispatch makes a new invocation, so this holds by construction today; the check keeps the
+        declared independence true if an invocation is ever reused."""
+        named = roles.distinct_from(inv["role"], (inv.get("card") or {}).get("content"))
+        if not named:
+            return
+        unit = state["work"].get(inv["work_unit"]) or {}
+        authors = {other: role for other in unit.get("invocations") or []
+                   if (role := (state["invocations"].get(other) or {}).get("role")) in named}
+        if "implementer" in named and unit.get("implementer_invocation"):
+            authors.setdefault(unit["implementer_invocation"], "implementer")
+        author = self._accepted_plan_author(unit) if "planner" in named else {}  # only a planner's run writes a plan
+        if author.get("role") in named and author.get("invocation"):
+            authors.setdefault(author["invocation"], author["role"])
+        if inv_id in authors:
+            raise ValidationFailed(
+                f"{inv_id} is the {authors[inv_id]} of {inv['work_unit']}'s work, and a {inv['role']} run must be a "
+                f"different invocation from its {', '.join(named)}, so it submits nothing here. Cancel it and "
+                f"dispatch a new {inv['role']} for {inv['work_unit']}:\n\n```sh\naew invoke cancel {inv_id} "
+                "--fields - <<'EOF'\nreason: 'not independent of the work it judges'\nEOF\n```",
+                reason="not_distinct_invocation", invocation=inv_id, role=authors[inv_id], named=list(named))
+
+    def _accepted_plan_author(self, unit: dict[str, Any]) -> dict[str, Any]:
+        """The ``author`` of ``unit``'s accepted plan revision, as its plan record states it, or empty."""
+        accepted = (unit.get("plan") or {}).get("accepted")
+        entry = next((e for e in unit.get("plans") or [] if e.get("revision") == accepted), None)
+        if entry is None:
+            return {}
+        return read_record(self.k.aew_root / entry["path"], "plan").meta.get("author") or {}
+
     def submit(self, *, invocation_token: str, kind: str, text: str,
                admitted: dict[str, str] | None = None,
                continued: tuple[str, list[str]] | None = None) -> dict[str, Any]:
@@ -1231,6 +1265,7 @@ class EvidenceCommands:
                                                     archived=self.archive.archived_credential)
             E.check_submission(inv["role"], kind, submitted, scope=inv.get("scope"),
                                expected=E.pinned_kind(state, inv))
+            self._require_distinct_invocation(state, inv_id, inv)
             # Any report — implementation, review or verification — is written only while the invocation's
             # own workspace/candidate is still live (review M2, re-review M2).
             workspace, ws_id, _ = self.invocations.invocation_workspace(state, inv)

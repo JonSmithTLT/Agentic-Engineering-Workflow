@@ -915,6 +915,7 @@ None.
 - `aew.maps.slices`
 - `aew.policy.checks`
 - `aew.policy.guardrails`
+- `aew.roles`
 - `aew.schemas`
 - `aew.snapshot.fingerprint`
 - `aew.util`

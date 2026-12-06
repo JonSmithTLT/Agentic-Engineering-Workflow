@@ -203,9 +203,9 @@ def refresh_symbol_index(engine: Any, *, commit: str | None = None, authorize: C
                          seconds: float | None = None) -> dict[str, Any]:
     """The Python index's snapshot of ``commit`` (default: the authoritative head), built or found stored: at init, by
     ``aew map generate``, and by a Lead's dispatch for the work's base (``seconds``: its share of the dispatch's
-    bound). ``authorize`` is the caller's re-check, run inside the publication. Never raises: anything that stops it
-    is one ``unavailable`` answer with its reason, recorded at ``INDEX_FAILED_REL``, so init, generation and the
-    dispatch go on. No read path builds it."""
+    bound). ``authorize`` is the caller's re-check, run inside the publication: it refuses by raising, and what it
+    returns is ignored. Never raises: anything that stops it is one ``unavailable`` answer with its reason, recorded at
+    ``INDEX_FAILED_REL``, so init, generation and the dispatch go on. No read path builds it."""
     from aew.maps import python_index
 
     start = time.monotonic()

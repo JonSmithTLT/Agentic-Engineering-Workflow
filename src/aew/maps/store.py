@@ -417,8 +417,10 @@ def _append_log(aew_root: Path, line: dict[str, Any]) -> None:
 
 
 def remember_refresh_failure(aew_root: Path, rel: str, record: dict[str, Any]) -> None:
-    """Write the last failed refresh at dispatch (``service.REFRESH_FAILED_REL``). A record that can't be written only
-    means the next dispatch tries again."""
+    """Write a failure record at ``rel``: the last failed structural refresh at dispatch
+    (``service.REFRESH_FAILED_REL``) or the last Python index build that did not publish
+    (``service.INDEX_FAILED_REL``). A record that can't be written only means the next attempt tries again, or the
+    Lead is not told by it."""
     path = aew_root / rel
     with contextlib.suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -426,7 +428,8 @@ def remember_refresh_failure(aew_root: Path, rel: str, record: dict[str, Any]) -
 
 
 def forget_refresh_failure(aew_root: Path, rel: str) -> None:
-    """Remove the failed-refresh record, after a refresh that succeeded."""
+    """Remove the failure record at ``rel`` (``service.REFRESH_FAILED_REL`` or ``service.INDEX_FAILED_REL``), after an
+    attempt that succeeded."""
     with contextlib.suppress(OSError):
         (aew_root / rel).unlink(missing_ok=True)
 
@@ -517,9 +520,9 @@ class IndexWriter:
                 members: list[tuple[str, str, str | None]], *, authorize: Callable[[], object] | None,
                 build: Callable[[], dict[str, Any]]) -> tuple[str, bytes] | None:
         """Publish ``revision``'s snapshot and its ``(path, blob, problem)`` members in one transaction, with
-        ``authorize`` called inside it before the snapshot is written (it raises to refuse, and then nothing is
-        published) and ``build()`` the record stored beside the root. Returns None when published, or the snapshot
-        another build published for ``revision`` meanwhile, which stands."""
+        ``authorize`` called inside it before the snapshot is written (it refuses by raising, and then nothing is
+        published; what it returns is ignored) and ``build()`` the record stored beside the root. Returns None when
+        published, or the snapshot another build published for ``revision`` meanwhile, which stands."""
         self.keep()
         self._bound()
         with self._db:

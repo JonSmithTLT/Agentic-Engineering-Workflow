@@ -8,7 +8,9 @@ map reads find definitions without running the parser or rewriting the root.
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -42,6 +44,7 @@ REL = store.PYTHON_INDEX_REL
 EXTRACTOR = {"id": MAPS_SYMBOLS_PYTHON, "version": str(VERSION), "runtime": sys.implementation.name,
              "python": ".".join(map(str, sys.version_info[:3]))}
 KEY = sha256(canonical_json(EXTRACTOR))
+_FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 def _declarations(tree: ast.Module) -> Iterator[tuple[str, str, str, str, int, int]]:
@@ -85,9 +88,10 @@ def _unit(writer: store.IndexWriter, tree: gitobjects.TrackedTree, path: str,
     return digest, problem, len(source)
 
 
-def _reused(existing: tuple[Any, ...], tree: gitobjects.TrackedTree, started: float) -> dict[str, Any]:
+def _reused(existing: tuple[Any, ...], started: float) -> dict[str, Any]:
     existing_root = json.loads(existing[1])
-    return {"status": "reused", "root": existing[0], "commit": tree.commit, "tree": tree.tree,
+    return {"status": "reused", "root": existing[0], "commit": existing_root["source_revision"],
+            "tree": existing_root["source_tree"],
             "files": len(existing_root["units"]), "reused": len(existing_root["units"]),
             "parsed": 0, "bytes_read": 0, "omitted": existing_root["omitted"],
             "other_sources": existing_root.get("other_sources", 0), "seconds": round(time.monotonic() - started, 3)}
@@ -99,14 +103,19 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
     (:func:`aew.maps.store.index_writer`). Parsed units are committed in batches as the walk goes, so a build that runs
     out of time (:class:`TimeBudget`) keeps them for the next one. The snapshot and its members publish in one
     transaction after ``authorize``: a refused or failed publication publishes nothing, and earlier snapshots stay
-    queryable."""
+    queryable. A snapshot already stored for a full ``commit`` id is answered before anything the time bounds, so it is
+    ``reused`` even with no time left."""
     started = time.monotonic()
     deadline = started + seconds
-    with (store.index_writer(aew_root, lock_wait_s=5 * COMMIT_SECONDS, deadline=deadline) as writer,
-          gitobjects.open_tree(repo, commit, deadline=deadline) as tree):
+    with contextlib.ExitStack() as stack:
+        writer = stack.enter_context(store.index_writer(aew_root, lock_wait_s=5 * COMMIT_SECONDS, deadline=deadline))
+        stored = writer.snapshot(KEY, commit) if _FULL_OID.fullmatch(commit) else None
+        if stored is not None:
+            return _reused(stored, started)
+        tree = stack.enter_context(gitobjects.open_tree(repo, commit, deadline=deadline))
         existing = writer.snapshot(KEY, tree.commit)
         if existing is not None:
-            return _reused(existing, tree, started)
+            return _reused(existing, started)
         units = []
         omitted: Counter[str] = Counter()
         parsed = bytes_read = other = 0
@@ -152,7 +161,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
                                   [(u["path"], u["blob"], u["problem"]) for u in units],
                                   authorize=authorize, build=record)
         if existing is not None:  # another build published this commit meanwhile
-            return _reused(existing, tree, started)
+            return _reused(existing, started)
     return result
 
 

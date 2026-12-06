@@ -1007,24 +1007,38 @@ class Engine:
                 "warnings": [f for f in findings if f["severity"] == "warning"]}
 
     def _parent_lint(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
-        """A Story's or Epic's decomposition lint, warnings only: requirement coverage from the children's traces, and
-        open mutating Tickets of the same parent whose accepted plans overlap with no dependency between them."""
+        """A Story's or Epic's decomposition lint, warnings only: requirement coverage from the children's traces, and,
+        among the children of each one parent at or below it, open mutating Tickets whose accepted plans can name a
+        common path while no dependency orders them. Tickets under different parents are not compared. An open
+        mutating child with no accepted plan, or whose plan names no affected paths, is reported as unknown."""
         from aew.engine import assurance as A
         from aew.engine import hierarchy as H
         from aew.knowledge.records import read_record
 
         findings = self._requirement_intake.decomposition_findings(state, work_id)
+        fold = self._assurance._case_insensitive()
         for parent in [work_id, *H.descendants(state, work_id)]:
             affected: dict[str, list[str]] = {}
+            unknown: list[str] = []
             for child in H.children(state, parent):
                 unit = state["work"][child]
+                if unit["kind"] != "ticket" or not unit.get("mutating") or unit["state"] in H.TERMINAL:
+                    continue
                 accepted = (unit.get("plan") or {}).get("accepted")
                 chosen = next((p for p in unit.get("plans") or [] if p["revision"] == accepted), None)
-                if unit["kind"] != "ticket" or not unit.get("mutating") or unit["state"] in H.TERMINAL or not chosen:
-                    continue
-                affected[child] = list(read_record(self._k.aew_root / chosen["path"], "plan").meta
-                                       .get("affected_paths") or [])
-            findings += A.sibling_overlaps(affected, lambda later, earlier: self._waits_on(state, later, earlier))
+                paths = list(read_record(self._k.aew_root / chosen["path"], "plan").meta.get("affected_paths") or []) \
+                    if chosen else []
+                if paths:
+                    affected[child] = paths
+                else:
+                    unknown.append(child)
+            if unknown:
+                findings.append({"code": "LINT_SIBLING_OVERLAP_UNKNOWN", "severity": "warning",
+                                 "message": f"open Ticket(s) {unknown} under {parent} have no accepted plan naming "
+                                            "affected paths, so their overlap with siblings is unknown",
+                                 "work_ids": unknown})
+            findings += A.sibling_overlaps(affected, lambda later, earlier: self._waits_on(state, later, earlier),
+                                           fold=fold)
         return {"ok": True, "work_id": work_id, "revision": (state["work"][work_id].get("plan") or {}).get("accepted"),
                 "clean": not findings, "errors": [], "warnings": findings}
 

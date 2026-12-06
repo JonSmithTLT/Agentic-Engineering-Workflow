@@ -712,6 +712,7 @@ None.
 
 ### `aew.engine.assurance`
 
+- `aew.engine.conflicts`
 - `aew.policy.guardrails`
 - `aew.util`
 

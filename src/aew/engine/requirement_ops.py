@@ -157,8 +157,9 @@ class RequirementIntake:
                 "untraced_tickets": untraced, "stale_tickets": stale}
 
     def decomposition_findings(self, state: dict[str, Any], parent: str) -> list[dict[str, Any]]:
-        """Plan-lint warnings for a parent from its objective's coverage: requirements no Ticket services (on the
-        objective only), and open Tickets below ``parent`` with no trace or a stale one. Empty without an intake."""
+        """Plan-lint warnings for a parent from its objective's coverage: requirements no Ticket services, ``stale``
+        ones included (on the objective only), and open Tickets below ``parent`` with no trace or a stale one. Empty
+        without an intake."""
         objective = self.objective(state, parent)
         if (state["work"][objective].get("requirements_intake") or {}).get("draft") is None:
             return []
@@ -166,10 +167,10 @@ class RequirementIntake:
         below = set(hierarchy.descendants(state, parent))
         out: list[dict[str, Any]] = []
         if parent == objective:
-            missing = [row["id"] for row in coverage["requirements"] if row["status"] == "unserviced"]
+            missing = coverage["unserviced"]
             if missing:
                 out.append({"code": "LINT_REQUIREMENT_UNCOVERED", "severity": "warning",
-                            "message": f"no Ticket's trace names {missing}", "requirements": missing})
+                            "message": f"no Ticket's current trace names {missing}", "requirements": missing})
         untraced = [work_id for work_id in coverage["untraced_tickets"] if work_id in below]
         if untraced:
             out.append({"code": "LINT_CHILD_UNTRACED", "severity": "warning",

@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from aew.engine.conflicts import overlapping_scopes
 from aew.policy.guardrails import ALWAYS_PROTECTED
 from aew.util import glob_any
 
@@ -123,15 +124,16 @@ def plan_lint(*, meta: dict[str, Any], affected: list[str], guardrails: dict[str
     return out
 
 
-def sibling_overlaps(affected: Mapping[str, list[str]], ordered: Callable[[str, str], bool]) -> list[dict[str, Any]]:
-    """Open mutating Tickets of one parent whose accepted plans name overlapping paths, with no dependency ordering
-    either one after the other: each pair is a warning, since running them in parallel would edit the same files."""
+def sibling_overlaps(affected: Mapping[str, list[str]], ordered: Callable[[str, str], bool], *,
+                     fold: bool = False) -> list[dict[str, Any]]:
+    """Open mutating Tickets of one parent whose accepted plans' affected paths can name a common path (the conflict
+    check's glob intersection; ``fold`` for a case-insensitive repository), with no dependency ordering either one
+    after the other: each pair is a warning, since running them in parallel would edit the same files."""
     out: list[dict[str, Any]] = []
     ids = sorted(affected)
     for i, first in enumerate(ids):
         for second in ids[i + 1:]:
-            pairs = [(p, q) for p in affected[first] for q in affected[second]
-                     if p == q or glob_any(p, [q]) or glob_any(q, [p])]
+            pairs = overlapping_scopes(affected[first], affected[second], fold=fold)
             shared = sorted({path for pair in pairs for path in pair})
             if shared and not ordered(first, second) and not ordered(second, first):
                 out.append({"code": "LINT_SIBLING_OVERLAP_UNORDERED", "severity": "warning",

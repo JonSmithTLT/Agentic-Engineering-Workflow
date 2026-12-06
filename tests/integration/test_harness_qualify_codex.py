@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,7 @@ def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_r
     plan = facts["login.plan_synthetic"]
     assert plan["route_paths"] == ["POST /backend-api/codex/responses"]
     assert plan["bearer_is_sentinel"] is True and plan["refresh_attempts"] == 1 and plan["side_calls"] == []
+    assert plan["side_paths"] == [] and facts["login.plan_destination"]["side_paths"] == []
     assert plan["side_switches_off"] == ["plugins", "remote_plugin", "apps"]
 
 
@@ -104,7 +106,7 @@ def test_the_fixtures_a_codex_run_writes_are_its_pin_on_the_next_run(full_run, t
     ({"never_compact": True}, "compaction.declared_window", "no compaction at the declared window"),
     ({"web_search_builtin": True}, "tools.lockdown", "offered beyond the lockdown: <web_search>"),
     ({"plan_wrong_bearer": True}, "login.plan_synthetic", "a bearer other than the sentinel was sent"),
-    ({"plan_side_call": True}, "login.plan_synthetic", "side calls tried: aew-qualify-placeholder.invalid:443"),
+    ({"plan_side_call": True}, "login.plan_synthetic", "side calls to chatgpt_base_url: GET /backend-api/wham/usage"),
     ({"plan_no_tunnel": True}, "login.plan_destination", "no destination was seen"),
 ])
 def test_each_unsafe_codex_reading_fails_its_check(tmp_path, behaviour, check, says):
@@ -136,6 +138,8 @@ def test_the_request_user_input_switch_is_a_reading_either_way(tmp_path):
 
 def test_the_lockdown_switches_off_only_the_feature_names_the_binary_lists():
     text = CX.config_toml("http://127.0.0.1:1/v1", lockdown=("apps", "goals"))
+    assert tomllib.loads(text)["web_search"] == "disabled"  # a top-level mode, not a feature
+    assert "web_search" not in tomllib.loads(CX.config_toml(None, lockdown=None))
     assert "apps = false" in text and "goals = false" in text
     assert "multi_agent = false" not in text
     assert "[agents]\nenabled = false" in text

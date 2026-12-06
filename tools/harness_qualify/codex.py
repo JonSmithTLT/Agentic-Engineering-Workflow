@@ -70,7 +70,11 @@ LOCKDOWN = ("multi_agent", "multi_agent_v2", "collab", "collaboration_modes", "c
             "web_search", "web_search_cached", "request_permissions_tool", "default_mode_request_user_input",
             "tool_suggest", "skill_search", "js_repl", "browser_use", "computer_use", "in_app_browser",
             "send_message_to_user_async", "agent_message_board", "shell_snapshot", "memories",
-            "unbounded_connection_retries")
+            "unbounded_connection_retries", "web_search_request", "standalone_web_search", "plugin_discovery_prefetch",
+            "recommended_plugins", "remote_control")
+# Web search is a mode, not only a feature: with no `web_search` set, 0.174.0 resolves the mode "cached" and offers
+# the Responses `web_search` built-in. The lockdown sets the mode, at the top level of the config.
+WEB_SEARCH_OFF = 'web_search = "disabled"'
 # What the lockdown may leave. `request_user_input` had no feature switch on 0.174.0: an adapter residual, refused by
 # the adapter when called, so it is allowed here and its presence is a fact the diff watches.
 LOCKDOWN_ALLOWED = frozenset({"exec_command", "write_stdin", "view_image", "request_user_input"})
@@ -115,6 +119,8 @@ def config_toml(base_url: str | None, *, window: int = 1_000_000, lockdown: tupl
     """The private ``config.toml``: the scripted provider (when given), AEW's fixed switches, the lockdown (the feature
     names to switch off, or None for none) and any ``extra`` TOML lines a check adds at the end."""
     lines = ['approval_policy = "never"', 'sandbox_mode = "read-only"', "check_for_update_on_startup = false"]
+    if lockdown is not None:
+        lines.append(WEB_SEARCH_OFF)
     if base_url is not None:
         lines = [f'model = "{MODEL}"', 'model_provider = "aewqualify"', f"model_context_window = {window}", *lines,
                  "", "[model_providers.aewqualify]", 'name = "AEW qualification"', f'base_url = "{base_url}"',
@@ -736,7 +742,6 @@ def check_resume(ctx: Context) -> Outcome:
 PLAN_SENTINEL = "aew-qualify-plan-sentinel-not-a-token"
 PLAN_TYPE = "plus"  # a known non-managed plan, so no managed-policy bundle is fetched
 REFRESH_VAR = "CODEX_REFRESH_TOKEN_URL_OVERRIDE"
-SIDE_PLACEHOLDER = "https://aew-qualify-placeholder.invalid/backend-api/"
 
 
 def _b64(obj: Any) -> str:
@@ -813,12 +818,12 @@ class Recorder:
         self._server.server_close()
 
 
-def plan_home(ctx: Context, name: str, provider: str | None) -> Path:
+def plan_home(ctx: Context, name: str, provider: str | None, side: str) -> Path:
     """A ``CODEX_HOME`` with the synthetic ChatGPT login in a file store, the side calls off (the lockdown's
-    ``plugins``, ``remote_plugin`` and ``apps`` where the binary lists them, and analytics) and their base a
-    placeholder that resolves nowhere. ``provider`` is a custom provider's table (TOML), made the model provider, or
-    None for the built-in one."""
-    top = ['model = "gpt-5.5"', 'cli_auth_credentials_store = "file"', f'chatgpt_base_url = "{SIDE_PLACEHOLDER}"']
+    ``plugins``, ``remote_plugin`` and ``apps`` where the binary lists them, and analytics) and their base,
+    ``chatgpt_base_url``, the loopback recorder ``side``, so a side call left on is seen with its path. ``provider`` is
+    a custom provider's table (TOML), made the model provider, or None for the built-in one."""
+    top = ['model = "gpt-5.5"', 'cli_auth_credentials_store = "file"', f'chatgpt_base_url = "{side}/backend-api/"']
     if provider is not None:
         top.append('model_provider = "aewplan"')
     tables = ("", "[analytics]", "enabled = false", *(("", provider) if provider else ()))
@@ -852,6 +857,11 @@ def plan_turn(ctx: Context, home: Path, env: Mapping[str, str], wait: float) -> 
         srv.close()
 
 
+def _side(rec: Recorder) -> list[str]:
+    """The calls a side recorder saw, as ``METHOD /path`` (no query: it can carry a run's ids)."""
+    return sorted({f"{h['method']} {str(h['target']).split('?')[0]}" for h in rec.hits})
+
+
 def _target_host(hit: Mapping[str, Any]) -> str | None:
     """The host a proxied request named: a ``CONNECT`` target, or an absolute URL's host; None for anything else."""
     target = str(hit["target"])
@@ -873,42 +883,43 @@ def check_plan_destination(ctx: Context) -> Outcome:
     refusing loopback recorder of its own, so no run-varying port reaches the fact."""
     if not network_state().startswith(BLOCKED):
         return Outcome(SKIPPED, notes=[UNBLOCKED])
-    proxy, refresh = Recorder(403), Recorder(400)
+    proxy, refresh, side = Recorder(403), Recorder(400), Recorder(404)
     try:
-        home = plan_home(ctx, "plan-destination", None)
+        home = plan_home(ctx, "plan-destination", None, side.url)
         env = {"HTTPS_PROXY": proxy.url, "https_proxy": proxy.url, "HTTP_PROXY": proxy.url, "http_proxy": proxy.url,
                REFRESH_VAR: refresh.url + "/oauth/token"}
         run = plan_turn(ctx, home, env, 45)
     finally:
-        proxy.close()
-        refresh.close()
+        for r in (proxy, refresh, side):
+            r.close()
     hosts = sorted({h for h in (_target_host(x) for x in proxy.hits) if h})
-    fact = {"hosts": hosts, "refresh_attempts": len(refresh.hits), "path_measured": False, **run}
+    fact = {"hosts": hosts, "refresh_attempts": len(refresh.hits), "side_paths": _side(side), "path_measured": False,
+            **run}
     ok = bool(hosts)
     return Outcome(PASS if ok else FAIL, {"login.plan_destination": fact},
                    [] if ok else ["no destination was seen: the binary tried no host through the proxy"])
 
 
 def check_plan_synthetic(ctx: Context) -> Outcome:
-    """The relay's plan route as the adapter will run it: a custom provider with ``requires_openai_auth`` at a
-    loopback route that answers 401, the synthetic login, the refresh pointed at a loopback port that refuses, and the
-    side calls off behind a refusing proxy. The bearer must be the sentinel and nothing may go through the proxy; the
-    refresh attempts the override saw are recorded (a refresh sent anywhere else is a side call, the network being
-    blocked)."""
+    """The relay's plan route as the adapter will run it: a custom provider with ``requires_openai_auth`` at a loopback
+    route that answers 401, the synthetic login, the refresh pointed at a loopback port that refuses, and the side calls
+    off, their base a loopback recorder and everything else behind a refusing proxy. The bearer must be the sentinel and
+    nothing may go through the proxy; the refresh attempts the override saw are recorded (a refresh sent anywhere else
+    is a side call, the network being blocked)."""
     if not network_state().startswith(BLOCKED):
         return Outcome(SKIPPED, notes=[UNBLOCKED])
-    route, refresh, proxy = Recorder(401, {"models": []}), Recorder(400), Recorder(403)
+    route, refresh, proxy, side = Recorder(401, {"models": []}), Recorder(400), Recorder(403), Recorder(404)
     try:
         provider = ('[model_providers.aewplan]\nname = "AEW plan route"\n'
                     f'base_url = "{route.url}/backend-api/codex"\nwire_api = "responses"\n'
                     "requires_openai_auth = true\nsupports_websockets = false\nrequest_max_retries = 0\n"
                     "stream_max_retries = 0")
-        home = plan_home(ctx, "plan-synthetic", provider)
+        home = plan_home(ctx, "plan-synthetic", provider, side.url)
         env = {"HTTPS_PROXY": proxy.url, "https_proxy": proxy.url, "HTTP_PROXY": proxy.url, "http_proxy": proxy.url,
                REFRESH_VAR: refresh.url + "/oauth/token"}
         run = plan_turn(ctx, home, env, 45)
     finally:
-        for r in (route, refresh, proxy):
+        for r in (route, refresh, proxy, side):
             r.close()
     calls = [h for h in route.hits if h["method"] != "CONNECT"]
     fact = {"route_paths": sorted({f"{h['method']} {str(h['target']).split('?')[0]}" for h in calls}),
@@ -918,11 +929,14 @@ def check_plan_synthetic(ctx: Context) -> Outcome:
             "websocket_attempted": any(h["upgrade"] == "websocket" for h in calls),
             "refresh_attempts": len(refresh.hits),
             "side_calls": sorted({str(_target_host(h) or h["target"]) for h in proxy.hits}),
+            "side_paths": _side(side),
             "side_switches_off": [f for f in ("plugins", "remote_plugin", "apps")
                                   if f in features(ctx)["lockdown_off"]], **run}
     notes = [n for ok, n in ((bool(calls), "nothing reached the plan route: the synthetic login was not used"),
                              (fact["bearer_is_sentinel"] or not calls, "a bearer other than the sentinel was sent"),
                              (not fact["side_calls"], f"side calls tried: {', '.join(fact['side_calls'])}"),
+                             (not fact["side_paths"],
+                              f"side calls to chatgpt_base_url: {', '.join(fact['side_paths'])}"),
                              (not fact["compressed"], "a compressed body was sent"),
                              (not fact["websocket_attempted"], "a websocket was tried")) if not ok]
     return Outcome(FAIL if notes else PASS, {"login.plan_synthetic": fact}, notes)

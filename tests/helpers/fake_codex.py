@@ -31,7 +31,8 @@ FEATURES = ("hooks", "multi_agent", "multi_agent_v2", "collab", "collaboration_m
             "code_mode_only", "apps", "plugins", "remote_plugin", "memory_tool", "goals", "image_generation",
             "web_search", "web_search_cached", "request_permissions_tool", "default_mode_request_user_input",
             "tool_suggest", "skill_search", "js_repl", "browser_use", "computer_use", "in_app_browser",
-            "send_message_to_user_async", "shell_snapshot", "memories")  # no agent_message_board, no retries switch
+            "send_message_to_user_async", "shell_snapshot", "memories", "web_search_request", "standalone_web_search",
+            "plugin_discovery_prefetch", "recommended_plugins", "remote_control")  # no agent_message_board, no retries
 SCHEMA_METHODS = ("initialize", "initialized", "thread/start", "thread/resume", "turn/start", "turn/steer",
                   "turn/interrupt", "thread/inject_items", "model/list", "skills/list", "skills/config/write",
                   "item/tool/call", "item/tool/requestUserInput", "item/commandExecution/requestApproval",
@@ -194,7 +195,8 @@ class Server:
                         "parameters": {"type": "object", "properties": {}}})
         if (self.config.get("features") or {}).get("multi_agent", True) or self.behaviour.get("ignore_lockdown"):
             out.append({"type": "function", "name": "spawn_agent", "parameters": {"type": "object", "properties": {}}})
-        if self.behaviour.get("web_search_builtin"):
+        # as 0.174.0: with no `web_search` mode set, the mode is "cached" and the built-in is offered
+        if self.config.get("web_search", "cached") != "disabled" or self.behaviour.get("web_search_builtin"):
             out.append({"type": "web_search"})
         out += [{"type": "function", "name": d["name"], "description": d.get("description", ""),
                  "parameters": d.get("inputSchema") or {}} for d in t["dynamic"]]
@@ -216,7 +218,7 @@ class Server:
             tokens = json.loads((self.home / "auth.json").read_text(encoding="utf-8"))["tokens"]
             bearer = "not-the-sentinel" if self.behaviour.get("plan_wrong_bearer") else tokens["access_token"]
             if self.behaviour.get("plan_side_call"):
-                self.tunnel("aew-qualify-placeholder.invalid:443")
+                self.side_call("wham/usage")
         else:
             bearer = os.environ.get(provider["env_key"], "")
         conn = http.client.HTTPConnection(url.hostname or "127.0.0.1", url.port or 80, timeout=120)
@@ -248,6 +250,14 @@ class Server:
             raise ConnectionError(f"no proxy, and no network to reach {target}")
         conn = http.client.HTTPConnection(proxy.hostname, proxy.port or 80, timeout=30)
         conn.request("CONNECT", target, headers={"Host": target})
+        conn.getresponse().read()
+        conn.close()
+
+    def side_call(self, path: str) -> None:
+        """A call to ``chatgpt_base_url`` (an account read), as a side feature left on makes."""
+        url = urllib.parse.urlsplit(str(self.config.get("chatgpt_base_url") or ""))
+        conn = http.client.HTTPConnection(url.hostname or "127.0.0.1", url.port or 80, timeout=30)
+        conn.request("GET", url.path.rstrip("/") + "/" + path)
         conn.getresponse().read()
         conn.close()
 

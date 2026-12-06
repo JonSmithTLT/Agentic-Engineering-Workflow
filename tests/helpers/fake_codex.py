@@ -194,6 +194,8 @@ class Server:
                         "parameters": {"type": "object", "properties": {}}})
         if (self.config.get("features") or {}).get("multi_agent", True) or self.behaviour.get("ignore_lockdown"):
             out.append({"type": "function", "name": "spawn_agent", "parameters": {"type": "object", "properties": {}}})
+        if self.behaviour.get("web_search_builtin"):
+            out.append({"type": "web_search"})
         out += [{"type": "function", "name": d["name"], "description": d.get("description", ""),
                  "parameters": d.get("inputSchema") or {}} for d in t["dynamic"]]
         return out
@@ -246,8 +248,9 @@ class Server:
         if t["compact"]:
             self.compact(tid, t)
         while True:
+            default = DEFAULT_BASE + (" End with a brief summary." if self.behaviour.get("summary_in_base") else "")
             base = [{"type": "message", "role": "developer",
-                     "content": [{"type": "input_text", "text": t["base"] or DEFAULT_BASE}]}]
+                     "content": [{"type": "input_text", "text": t["base"] or default}]}]
             body = {"model": self.config.get("model"), "input": base + t["history"], "tools": self.tools(t),
                     "stream": True}
             got = self.request(t, body, turn)
@@ -332,7 +335,8 @@ sys.exit(fake_codex.main(sys.argv[1:], {behaviour!r}))
 
 def write_launcher(directory: Path, **behaviour: Any) -> Path:
     """A ``codex`` entry point (the pack runs a ``.py`` binary with the current Python), with ``behaviour`` switches:
-    ``ignore_lockdown``, ``inject_as_user``, ``never_compact``, ``rui_switch_works``."""
+    ``ignore_lockdown``, ``inject_as_user``, ``never_compact``, ``rui_switch_works``, ``web_search_builtin``,
+    ``summary_in_base`` (the default base prompt mentions a summary, as a real one may)."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "fake-codex.py"
     path.write_text(LAUNCHER.format(helpers=str(HERE), behaviour=behaviour), encoding="utf-8")

@@ -57,6 +57,8 @@ def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_r
     assert facts["provider.request"]["compressed"] is False
     assert facts["provider.request"]["websocket_attempts"] == 0
     assert facts["features.list"]["lockdown_unknown"] == ["agent_message_board", "unbounded_connection_retries"]
+    assert facts["tools.lockdown"]["skills"] == {"listed": ["skill-creator"], "refused": [], "list_error": False}
+    assert facts["tools.request_user_input_switch"]["removes_request_user_input"] is False
 
 
 def test_a_codex_run_records_no_key_and_no_host_path(full_run, tmp_path):
@@ -64,7 +66,9 @@ def test_a_codex_run_records_no_key_and_no_host_path(full_run, tmp_path):
     text = json.dumps(core.document(record, diff, fixtures, adopt), default=str)
     assert CX.SYNTHETIC_KEY not in text
     assert "Bearer" not in text
-    assert str(Path.home()) not in json.dumps(record.facts)
+    facts = json.dumps(record.facts)
+    assert str(Path.home()) not in facts
+    assert str(_where.parent) not in facts  # the run's own folder, under pytest's tmp
     assert "cwd" not in record.facts["thread.start_reply"]["settled"]
 
 
@@ -82,12 +86,19 @@ def test_the_fixtures_a_codex_run_writes_are_its_pin_on_the_next_run(full_run, t
     ({"ignore_lockdown": True}, "tools.lockdown", "offered beyond the lockdown: spawn_agent"),
     ({"inject_as_user": True}, "input.inject_developer", "reached the model as 'user'"),
     ({"never_compact": True}, "compaction.declared_window", "no compaction at the declared window"),
+    ({"web_search_builtin": True}, "tools.lockdown", "offered beyond the lockdown: <web_search>"),
 ])
 def test_each_unsafe_codex_reading_fails_its_check(tmp_path, behaviour, check, says):
     record, *_ = qualify(tmp_path, [check], **behaviour)
     row = next(c for c in record.checks if c["id"] == check)
     assert row["status"] == core.FAIL
     assert any(says in n for n in row["notes"]), row["notes"]
+
+
+def test_a_default_base_prompt_that_mentions_a_summary_is_never_read_as_a_compaction(tmp_path):
+    record, *_ = qualify(tmp_path, ["compaction.declared_window"], summary_in_base=True)
+    assert status(record) == {"compaction.declared_window": core.PASS}
+    assert record.facts["compaction.declared_window"]["compacts_past_a_larger_window"] is False
 
 
 def test_the_request_user_input_switch_is_a_reading_either_way(tmp_path):

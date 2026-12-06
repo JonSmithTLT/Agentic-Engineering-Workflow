@@ -36,6 +36,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -186,6 +187,7 @@ class AppServer:
         self.notes: list[dict[str, Any]] = []
         self.server_requests: list[dict[str, Any]] = []
         self.thread_reply: dict[str, Any] = {}
+        self.skills: dict[str, Any] = {}
         self.lock = threading.Lock()
         self.ids = itertools.count(1)
         threading.Thread(target=self._read, daemon=True).start()
@@ -321,13 +323,14 @@ def session(ctx: Context, name: str, script: list[dict[str, Any]], *, lockdown: 
         llm.close()
 
 
-def disable_skills(srv: AppServer, repo: Path) -> list[str]:
+def disable_skills(srv: AppServer, repo: Path) -> dict[str, list[str]]:
+    """Disable every skill ``skills/list`` names: the names listed, and those whose disabling was refused."""
     r = srv.request("skills/list", {"cwds": [str(repo)]})
     names = sorted({s["name"] for e in (r.get("result") or {}).get("data") or [] for s in e.get("skills") or []
                     if isinstance(s, dict) and s.get("name")})
-    for n in names:
-        srv.request("skills/config/write", {"name": n, "enabled": False})
-    return names
+    refused = [n for n in names if "result" not in srv.request("skills/config/write", {"name": n, "enabled": False})]
+    srv.skills = {"listed": names, "refused": refused, "list_error": bool(r.get("error"))}
+    return srv.skills
 
 
 def turn(srv: AppServer, tid: str, text: str, timeout: float = TURN_S) -> dict[str, Any]:
@@ -344,13 +347,19 @@ def posts(llm: scripted.ResponsesModel) -> list[dict[str, Any]]:
     return [r for r in llm.requests if r.get("method") == "POST"]
 
 
+def main_posts(llm: scripted.ResponsesModel) -> list[dict[str, Any]]:
+    """The requests that offer tools: the turn's own model calls, not an auxiliary one sent before them."""
+    return [r for r in posts(llm) if r.get("main")]
+
+
 def input_text(body: Mapping[str, Any]) -> str:
     return json.dumps(body.get("input") or [])
 
 
 def offered(body: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """Each tool a request offers, by name, with where it was found and whether it was deferred: top-level ``tools``
-    (namespaces flattened), and any ``additional_tools`` input item, where 0.160.0 put them."""
+    """Each tool a request offers, by name (a nameless built-in as ``<type>``), with where it was found and whether it
+    was deferred: top-level ``tools`` (namespaces flattened), and any ``additional_tools`` input item, where 0.160.0
+    put them."""
     out: dict[str, dict[str, Any]] = {}
 
     def add(t: Mapping[str, Any], where: str) -> None:
@@ -358,9 +367,12 @@ def offered(body: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
             for x in t.get("tools") or []:
                 add(x, f"{where}:{t.get('name')}")
             return
-        fn = t.get("function") if isinstance(t.get("function"), dict) else t
-        if fn.get("name"):
-            out[str(fn["name"])] = {"where": where, "deferred": bool(t.get("defer_loading"))}
+        fn: Mapping[str, Any] = t["function"] if isinstance(t.get("function"), dict) else t
+        # A Responses built-in (web_search, image_generation, local_shell) has a type and no name: it is kept by its
+        # type, so a built-in the lockdown left on is seen.
+        name = fn.get("name") or (f"<{t.get('type')}>" if t.get("type") not in (None, "function") else None)
+        if name:
+            out[str(name)] = {"where": where, "deferred": bool(t.get("defer_loading"))}
 
     for t in body.get("tools") or []:
         if isinstance(t, dict):
@@ -380,7 +392,7 @@ def agent_texts(notes: list[dict[str, Any]]) -> list[str]:
 
 # ------------------------------------------------------------------------------------------------- the schema (API)
 
-def schema_index(root: Path) -> dict[str, list[str]]:
+def schema_index(root: Path) -> dict[str, Any]:
     """Every method string and every property name the generated schema files hold. The file layout is the binary's
     own (487 files on 0.174.0), so this walks them all rather than assume one."""
     methods: set[str] = set()
@@ -419,6 +431,7 @@ def generated_schema(ctx: Context) -> dict[str, Any]:
     def make() -> dict[str, Any]:
         out = ctx.work / "codex" / "schema"
         for flags in (["--experimental"], []):
+            shutil.rmtree(out, ignore_errors=True)  # a failed attempt's files never reach the index
             p = run_cli(ctx, ["app-server", "generate-json-schema", "--out", str(out), *flags])
             if p.returncode == 0:
                 return {"flags": flags, **schema_index(out)}
@@ -455,7 +468,7 @@ def api_capability(ctx: Context, capability: str) -> Outcome:
 def start_reply(reply: Mapping[str, Any]) -> dict[str, Any]:
     """What thread/start says it settled on: the effective model, reasoning effort, sandbox and approval policy (the
     adapter reads these rather than trust what it asked for). Keys are the reply's own, at the top or on the thread."""
-    thread = reply.get("thread") if isinstance(reply.get("thread"), dict) else {}
+    thread: Mapping[str, Any] = reply["thread"] if isinstance(reply.get("thread"), dict) else {}
     keys = ("model", "modelProvider", "reasoningEffort", "effort", "sandbox", "approvalPolicy")  # not cwd: a host path
     found = {k: reply.get(k, thread.get(k)) for k in keys if k in reply or k in thread}
     return {"keys": sorted(reply), "thread_keys": sorted(thread), "settled": found}
@@ -465,24 +478,29 @@ def check_lockdown(ctx: Context) -> Outcome:
     feats = features(ctx)
     with session(ctx, "lockdown", [{"text": "ready"}]) as (srv, tid, llm):
         t = turn(srv, tid, "Reply with one word.")
-        reply = srv.thread_reply
-    sent = posts(llm)
+        reply, skills = srv.thread_reply, srv.skills
+    sent = main_posts(llm)
     first = sent[0]["body"] if sent else {}
     tools = offered(first)
     extra = sorted(set(tools) - LOCKDOWN_ALLOWED)
     deferred = sorted(n for n, v in tools.items() if v["deferred"] or v["where"] != "tools")
     fact = {"tools": sorted(tools), "beyond_allowed": extra, "deferred_or_nested": deferred,
-            "request_user_input_offered": "request_user_input" in tools}
+            "request_user_input_offered": "request_user_input" in tools, "skills": skills}
     headers = llm.headers[0] if llm.headers else {}
     request = {"paths": sorted({str(r.get("path")) for r in sent}), "header_names": headers.get("names", []),
                **{n: headers[n] for n in HEADER_VALUES if n in headers},
                "compressed": bool(headers.get("content-encoding")), "websocket_attempts": llm.upgrades,
                "stream": bool(sent and sent[0].get("stream")), "body_keys": sorted(first)}
     notes = [f"offered beyond the lockdown: {', '.join(extra)}"] if extra else []
+    notes += [f"deferred or nested: {', '.join(deferred)}"] if deferred else []
+    notes += [f"skills whose disabling was refused: {', '.join(skills['refused'])}"] if skills.get("refused") else []
+    notes += ["skills/list failed, so no skill was disabled"] if skills.get("list_error") else []
+    notes += [f"`features list` exited {feats['exit']}: every lockdown name was set blind"] if feats["exit"] else []
     notes += [f"turn ended {t['status']}"] if t["status"] != "completed" else []
     notes += [f"the request body is {headers['content-encoding']}-encoded"] if request["compressed"] else []
     notes += [f"{llm.upgrades} websocket upgrade(s) tried"] if llm.upgrades else []
-    facts = {"features.list": {"listed": feats["listed"], "lockdown_unknown": feats["lockdown_unknown"]},
+    facts = {"features.list": {"listed": feats["listed"], "lockdown_unknown": feats["lockdown_unknown"],
+                               "exit": feats["exit"]},
              "tools.lockdown": fact, "thread.start_reply": start_reply(reply), "provider.request": request}
     return Outcome(FAIL if notes or not tools else PASS, facts, notes)
 
@@ -495,8 +513,9 @@ def check_request_user_input_switch(ctx: Context) -> Outcome:
         with session(ctx, "rui-switch", [{"text": "ready"}], extra=extra) as (srv, tid, llm):
             t = turn(srv, tid, "Reply with one word.")
     except RuntimeError as e:
-        return Outcome(PASS, {"tools.request_user_input_switch": {"accepted": False, "error": str(e)[:300]}})
-    sent = posts(llm)
+        # the error text carries this run's paths and changes run to run, so only the refusal is the fact
+        return Outcome(PASS, {"tools.request_user_input_switch": {"accepted": False}}, [f"refused: {e}"[:300]])
+    sent = main_posts(llm)
     tools = offered(sent[0]["body"]) if sent else {}
     fact = {"accepted": True, "removes_request_user_input": bool(tools) and "request_user_input" not in tools,
             "tools": sorted(tools)}
@@ -512,7 +531,7 @@ def check_dynamic_tools(ctx: Context) -> Outcome:
     with session(ctx, "dynamic", script, experimental=True, thread={"dynamicTools": [spec]}) as (srv, tid, llm):
         t = turn(srv, tid, "Call the echo tool.")
         calls = [q for q in srv.server_requests if q.get("method") == "item/tool/call"]
-    sent = posts(llm)
+    sent = main_posts(llm)
     where = offered(sent[0]["body"]).get("aew_qualify_echo") if sent else None
     reached = len(sent) > 1 and TOOL_OUTPUT in input_text(sent[1]["body"])
     params = (calls[0].get("params") or {}) if calls else {}
@@ -532,8 +551,8 @@ def check_base_instructions(ctx: Context) -> Outcome:
         turn(srv, tid, "Reply.")
     with session(ctx, "base-default", [{"text": "ready"}]) as (srv, tid, default):
         turn(srv, tid, "Reply.")
-    body = posts(llm)[0]["body"] if posts(llm) else {}
-    plain = posts(default)[0]["body"] if posts(default) else {}
+    body = main_posts(llm)[0]["body"] if main_posts(llm) else {}
+    plain = main_posts(default)[0]["body"] if main_posts(default) else {}
     fact = {"marker_reaches_model": marker in input_text(body) or marker in str(body.get("instructions") or ""),
             "carried_as": "instructions" if marker in str(body.get("instructions") or "") else "input",
             "replaces_default": len(input_text(body)) < len(input_text(plain)) // 2}
@@ -546,8 +565,10 @@ def _compacts(ctx: Context, name: str, window: int, real: int) -> dict[str, Any]
     big = {"input_tokens": int(real * 0.95), "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 10,
            "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": int(real * 0.95) + 10}
     marker = "AEW-QUALIFY-LAUNCH-CONTRACT"
-    with session(ctx, name, [{"text": "one", "usage": big}, {"text": "two", "usage": big}], window=window) as (
-            srv, tid, llm):
+    # A short base prompt of AEW's own, so Codex's default one (which may well say "summary") is never scanned.
+    base = {"baseInstructions": "AEW qualification: reply briefly."}
+    with session(ctx, name, [{"text": "one", "usage": big}, {"text": "two", "usage": big}], window=window,
+                 thread=base) as (srv, tid, llm):
         turn(srv, tid, f"First message: {marker}.")
         turn(srv, tid, "Second message.")
         notes = srv.since(0)
@@ -555,17 +576,21 @@ def _compacts(ctx: Context, name: str, window: int, real: int) -> dict[str, Any]
     items = sorted({str(((n.get("params") or {}).get("item") or {}).get("type")) for n in notes
                     if "compact" in str(((n.get("params") or {}).get("item") or {}).get("type")).lower()})
     sent = posts(llm)
-    summarised = [r for r in sent if "summar" in input_text(r["body"]).lower()]
-    return {"compacted": bool(summarised) or bool(methods) or bool(items), "events": methods, "item_types": items,
+    # A compaction is an event or item naming it, or a request whose last input item asks for a summary (Codex's
+    # local compaction appends its prompt last); never a match anywhere in a request's whole input.
+    summarised = [r for r in sent if "summar" in json.dumps((r["body"].get("input") or [None])[-1]).lower()]
+    return {"compacted": bool(summarised) or bool(methods) or bool(items), "by_request": bool(summarised),
+            "events": methods, "item_types": items,
             "requests": len(sent), "launch_kept": all(marker in input_text(r["body"]) for r in sent[1:])}
 
 
 def check_compaction(ctx: Context) -> Outcome:
-    """The designer's D4 lever: does a declared window larger than the usage reported keep Codex from compacting?"""
+    """Does a declared window larger than the usage reported keep Codex from compacting, so AEW's budget runs
+    first?"""
     real = 20_000
     small, large = _compacts(ctx, "compact-small", real, real), _compacts(ctx, "compact-large", real * 100, real)
     fact = {"compacts_at_declared_window": small["compacted"], "compacts_past_a_larger_window": large["compacted"],
-            "launch_message_kept": small["launch_kept"], "events": small["events"],
+            "launch_message_kept": small["launch_kept"], "events": small["events"], "by_request": small["by_request"],
             "item_types": small["item_types"]}
     notes = [n for ok, n in ((not large["compacted"], "Codex compacted although the declared window was 100x the "
                                                       "usage: AEW's budget cannot run first"),
@@ -589,7 +614,7 @@ def check_steer(ctx: Context) -> Outcome:
         release.set()
         done = srv.wait("turn/completed", mark)
         texts = agent_texts(srv.since(mark))
-    sent = posts(llm)
+    sent = main_posts(llm)
     second = input_text(sent[1]["body"]) if len(sent) > 1 else ""
     fact = {"steer_accepted": "result" in steer, "busy_turn_start": "steers" if "result" in busy else "refused",
             "cancels_in_flight": "AEW-HELD-REPLY" not in " ".join(texts),
@@ -644,6 +669,7 @@ def check_progress_and_usage(ctx: Context) -> Outcome:
               {"text": "done", "usage": USAGE}]
     with session(ctx, "progress", script) as (srv, tid, llm):
         t = turn(srv, tid, "Run echo.")
+
     def of(method: str) -> list[dict[str, Any]]:
         return [((n.get("params") or {}).get("item") or {}) for n in t["notes"] if n.get("method") == method]
 
@@ -651,7 +677,8 @@ def check_progress_and_usage(ctx: Context) -> Outcome:
     began = next((i for i in of("item/started") if i.get("type") == "commandExecution"), {})
     usage = [(n.get("params") or {}).get("tokenUsage") or {} for n in t["notes"]
              if n.get("method") == "thread/tokenUsage/updated"]
-    last = (usage[0].get("last") if usage else None) or {}
+    # the first event that reports a model call (a real binary may first send an empty one)
+    last = next((u.get("last") for u in usage if (u.get("last") or {}).get("inputTokens")), None) or {}
     progress = {"item_type": cmd.get("type"), "fields": sorted(cmd), "started_fields": sorted(began),
                 "started_before_completed": bool(began), "status": cmd.get("status"),
                 "exit_code": cmd.get("exitCode"), "output_seen": "aew-qualify" in str(cmd.get("aggregatedOutput"))}
@@ -681,7 +708,7 @@ def check_resume(ctx: Context) -> Outcome:
         try:
             r = srv.request("thread/start", {"cwd": str(repo), "model": MODEL, "approvalPolicy": "never",
                                              "sandbox": "read-only"}, timeout=60)
-            tid = ((r.get("result") or {}).get("thread") or {}).get("id")
+            tid = str(((r.get("result") or {}).get("thread") or {}).get("id") or "")
             turn(srv, tid, "AEW-RESUME-MARKER first.")
         finally:
             srv.close()
@@ -722,9 +749,9 @@ def check_listen(ctx: Context) -> Outcome:
     if sys.platform == "win32":
         return Outcome(SKIPPED, notes=["a unix socket: Linux and macOS only"])
     home = codex_home(ctx, "listen", None)
-    where = ctx.work / "codex" / "sock"
-    where.mkdir(parents=True, exist_ok=True)
-    where.chmod(0o700)  # 0.174.0 refuses a socket whose parent other users can write
+    # A short owner-only folder of its own: under --out the path can pass AF_UNIX's 108-byte limit, and 0.174.0
+    # refuses a socket whose parent other users can write.
+    where = Path(tempfile.mkdtemp(prefix="hqcx-"))
     sock = where / "app.sock"
     p = subprocess.Popen([*command(ctx.binary), "app-server", "--listen", f"unix://{sock}"], stdin=subprocess.PIPE,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=server_env(ctx, home),
@@ -741,6 +768,7 @@ def check_listen(ctx: Context) -> Outcome:
         except subprocess.TimeoutExpired:
             p.kill()
             p.wait(timeout=5)
+        shutil.rmtree(where, ignore_errors=True)
     fact = {"socket_created": mode is not None, "socket_mode": mode}
     return Outcome(PASS if mode else FAIL, {"attach.listen_unix": fact}, [] if mode else ["no socket appeared"])
 
@@ -830,10 +858,10 @@ class CodexPack:
             Check("prompt.base_instructions", check_base_instructions, measures=("prompt.base_instructions",),
                   says="baseInstructions reaches the model in place of Codex's own base prompt"),
             Check("compaction.declared_window", check_compaction, measures=("compaction.declared_window",),
-                  says="D4: Codex compacts at the declared window and not past a larger one"),
+                  says="Codex compacts at the declared window and not past a larger one"),
             Check("steer.next_step", check_steer, ("steer_running_turn", "queue_until_turn_end"),
                   measures=("steer.next_step",),
-                  says="turn/steer lands at the next step; whether it cancels the in-flight call (D5); and what "
+                  says="turn/steer lands at the next step; whether it cancels the in-flight call; and what "
                        "turn/start on a busy thread does"),
             Check("turn.interrupt", check_interrupt, ("interrupt_turn",), measures=("turn.interrupt",),
                   says="turn/interrupt ends a held turn and the thread takes another"),

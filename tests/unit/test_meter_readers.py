@@ -187,9 +187,8 @@ def test_what_is_pushed_for_a_session_the_meter_cannot_track_is_forgotten_at_eac
     for n in range(L.MAX_SESSIONS):
         reader.totals(f"s-{n:04d}", L.Totals(tokens=tokens(1)))
     reader.call("s-zzzz", call(1, 1))  # sorts last: the 257th session
-    reader.call("s" * (L.MAX_ID + 1), call(1, 1))  # an id the meter cannot keep
     assert valid(m.poll())["truncated"]
-    assert not [k for k in reader._calls if k[0] == "s-zzzz" or len(k[0]) > L.MAX_ID]
+    assert not [k for k in reader._calls if k[0] == "s-zzzz"]
     reader.call("s-zzzz", call(1, 1))
     reader.totals("s-zzzz", L.Totals(tokens=tokens(5)))
     assert valid(m.poll())["steps"] == 0
@@ -257,3 +256,37 @@ def test_a_harness_name_the_sample_cannot_carry_is_refused_and_the_bound_is_the_
     for name in ("h" * (L.MAX_HARNESS + 1), "two words", ""):
         with pytest.raises(ValueError, match="names its harness"):
             meter(tmp_path, L.PushReader(name))
+
+
+def test_a_session_id_the_meter_cannot_keep_is_forgotten_below_the_bound(tmp_path: Path):
+    reader = L.PushReader("fakeharness")
+    m = meter(tmp_path, reader)
+    reader.connect(VERSION)
+    long_id = "s" * (L.MAX_ID + 1)
+    reader.call(long_id, call(1, 1))
+    reader.call("s-main", call(1, 1))
+    sample = valid(m.poll())
+    assert sample["truncated"] and sample["steps"] == 1 and sample["sessions"] == 1
+    assert not [k for k in reader._calls if k[0] == long_id]
+
+
+def test_a_session_pushed_between_a_read_and_its_commit_at_the_bound_makes_the_source_truncated(tmp_path: Path):
+    """A new session pushed while a full state's read is being committed is not forgotten unseen: the next read meets
+    it and the source says it is truncated."""
+    reader = L.PushReader("fakeharness")
+    m = meter(tmp_path, reader)
+    reader.connect(VERSION)
+    for n in range(L.MAX_SESSIONS):
+        reader.totals(f"s-{n:04d}", L.Totals(tokens=tokens(1)))
+    assert not valid(m.poll())["truncated"]
+    real = reader.read
+
+    def push_after_the_read(meter_: L.Meter, state: dict[str, Any]) -> set[str]:
+        active = real(meter_, state)
+        reader.call("s-zzzz", call(1, 1))  # lands before this read's commit
+        return active
+
+    reader.read = push_after_the_read  # type: ignore[method-assign]
+    assert not valid(m.poll())["truncated"]
+    reader.read = real  # type: ignore[method-assign]
+    assert valid(m.poll())["truncated"]

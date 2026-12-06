@@ -758,13 +758,14 @@ class PushReader:
         return active
 
     def committed(self, state: Mapping[str, Any]) -> None:
-        """Forget the calls the committed state has counted, and what was pushed for a session it can never hold. Only
-        a committed state decides that: its sessions only grow, so one it cannot hold now it never will."""
+        """Forget the calls the committed state has counted, and what was pushed for a session it can never hold, once
+        a read has met such a session (the state is ``truncated``). Only a committed state decides that: its sessions
+        only grow, so one it cannot hold now it never will."""
         sessions = state.get("sessions") or {}
         full = len(sessions) >= MAX_SESSIONS
 
-        def never(sid: str) -> bool:
-            return sid not in sessions and (full or U.identifier(sid, MAX_ID) is None)
+        def never(sid: str) -> bool:  # a read met it and could not track it: the source is truncated already
+            return bool(state.get("truncated")) and sid not in sessions and (full or U.identifier(sid, MAX_ID) is None)
 
         with self._lock:
             for sid in [sid for sid in self._totals if never(sid)]:

@@ -9,7 +9,11 @@ The build records elapsed time, paths covered, blobs parsed or reused, bytes rea
 sealed facts. A failed initial build leaves project setup usable.
 
 The Lead, worker bridge and CLI use the stored index for definition lookup and outlines. Workers read the
-snapshot for their invocation base and use the Ticket's path scope. Run `aew map generate` to refresh after a
-commit changes. A query at an unindexed commit reports the missing snapshot and suggests that command.
+snapshot for their invocation base and use the Ticket's path scope. A Lead's dispatch builds the base's snapshot
+(bounded, never failing the dispatch), and `aew map generate --commit <commit>` builds any other. A query at an
+unindexed commit reports the missing snapshot and names that command as the Lead's step.
 Cross-file resolution, C/C++ build configurations, background refresh, and retention of historical roots
 remain work for the broader semantic map. Default-on requires measured task value under CAPR-B2.
+
+The extractor key includes the interpreter's Python patch version, so a Python patch upgrade hides every stored
+snapshot until the Lead runs `aew map generate` (or the next dispatch builds the base's snapshot).

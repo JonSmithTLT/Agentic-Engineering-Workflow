@@ -30,7 +30,7 @@ from aew.maps.slices import HEADING
 from aew.policy.execution import push_wake
 from aew.util import atomic_write, glob_any
 
-SCHEMA = "aew/alpha-receipt/v1"
+SCHEMA = "aew/alpha-receipt/v2"  # v2 adds dead_end_gates.recorded_stops and recorded_stop_counts
 FIELDS = ("no_wake", "validation_width", "scope", "dead_end_gates", "readability", "containment")
 SYSTEMS = ("SYS-02", "SYS-05", "SYS-06", "SYS-07", "SYS-08", "SYS-09", "SYS-19", "SYS-22", "SYS-39")
 ID = re.compile(r"(?:T|INV|SI|Q)-\d{4,}|R-INV-\d{4,}-\d+")
@@ -227,14 +227,20 @@ def _system_facts(aew_root: Path, runs: list[dict[str, Any]], transitions: list[
     return systems
 
 
-def _recorded_stops(aew_root: Path, intents: dict[str, Any], engine: Engine) -> list[dict[str, Any]]:
+def _recorded_stops(aew_root: Path, intents: dict[str, Any], engine: Engine) -> list[dict[str, Any]] | str:
     """Every stop the Lead broker's call log holds (``tool_calls``): a typed call that stopped with a code, and a shell
     command refused or answered ``ok: false``, oldest first, with the code and reason, and the Ticket of the stage
     intent a typed call opened or resolved. The log is local telemetry, so each value is published only when it has the
     shape of what the log writes, and ``None`` otherwise; a shell command's line never names a Ticket (its arguments
-    are not logged)."""
+    are not logged). A log that holds no line, or cannot be read, is "not recorded", never an empty list."""
+    try:
+        lines = tool_calls.read(aew_root)
+    except OSError:
+        return _missing("the Lead's call log could not be read")
+    if not lines:
+        return _missing("the Lead's call log holds no line")
     stops: list[dict[str, Any]] = []
-    for line in tool_calls.read(aew_root):
+    for line in lines:
         via = ("typed" if "tool" in line and not line.get("ok") else
                "cli" if tool_calls.CLI_COMMAND in line else None)
         code = line.get("error_code")
@@ -268,7 +274,9 @@ def _intent_ticket(intent: Any, intents: dict[str, Any], engine: Engine) -> str 
     return ticket if _id(ticket) and ticket.startswith("T-") else None
 
 
-def _stop_counts(stops: list[dict[str, Any]]) -> dict[str, int]:
+def _stop_counts(stops: list[dict[str, Any]] | str) -> dict[str, int] | str:
+    if isinstance(stops, str):
+        return stops
     counts: dict[str, int] = {}
     for stop in stops:
         code = stop["code"] or (f"exit {stop['exit']}" if stop["via"] == "cli" else "(unknown code)")

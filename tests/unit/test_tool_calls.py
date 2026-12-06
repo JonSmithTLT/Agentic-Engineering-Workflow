@@ -275,7 +275,7 @@ def test_the_counters_read_shell_commands_beside_typed_calls_and_lookups(tmp_pat
     assert name == "LS-a"
     assert (row["cli_commands"], row["cli_stopped"], row["typed_calls"], row["help_lookups"]) == (4, 3, 1, 1)
     assert row["cli_command_words"] == {"checkpoint": 2, "work create": 1, "integrate run": 1}
-    assert row["cli_stopped_codes"] == {"PERMISSION_DENIED/lead_session": 1, "USAGE": 1, "exit 1": 1}
+    assert row["cli_stopped_reasons"] == {"PERMISSION_DENIED/lead_session": 1, "USAGE": 1, "exit 1": 1}
     assert row["stopped_codes"] == {"VALIDATION_FAILED": 1}
     assert row["stopped_reasons"] == {"VALIDATION_FAILED/names_no_scope_module": 1}
     text = T.render_counters({name: row})
@@ -348,6 +348,27 @@ def test_a_shell_command_that_does_not_parse_or_fails_unexpectedly_is_still_a_li
     assert (unparsed[T.CLI_COMMAND], unparsed["exit"], unparsed["error_code"]) == ("work create", 2, "USAGE")
     assert (crashed[T.CLI_COMMAND], crashed["exit"], crashed["error_code"]) == ("checkpoint", 1, T.BRIDGE_ERROR)
     assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+
+
+def test_a_command_the_real_relay_refuses_after_parsing_names_its_words_and_reason(tmp_path):
+    """Through the broker's own ``run_cli``: a command kept out of a Lead session is refused once it parses, and its
+    line names the parsed command and the refusal's reason, never the argument the Lead typed."""
+    from aew.harness import lead_broker as B
+
+    broker = B.LeadBroker.__new__(B.LeadBroker)
+    broker.engine, broker._token = type("E", (), {"aew_root": tmp_path})(), "tok"
+    broker.session_id, broker.generation = "LS-real", 1
+    with pytest.raises(errors.PermissionDenied):
+        broker._run_cli(["capability", "check", SECRET], str(tmp_path), "")
+    [line] = T.read(tmp_path)
+    assert (line[T.CLI_COMMAND], line["exit"], line["error_code"], line["reason"]) == (
+        "capability check", 4, "PERMISSION_DENIED", "lead_session")
+    assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+    parsed: list = []  # the parsed command is handed back before the refusal
+    with pytest.raises(errors.PermissionDenied):
+        B.run_cli(broker.engine, "tok", ["capability", "check", SECRET], str(tmp_path), "", channel="lead_broker",
+                  parsed=parsed)
+    assert [B.command_name(ns) for ns in parsed] == ["capability check"]
 
 
 def test_a_shell_command_refused_for_lost_authority_is_a_line_too(tmp_path, monkeypatch):

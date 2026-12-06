@@ -187,7 +187,7 @@ def counters(lines: list[dict[str, Any]]) -> dict[str | None, dict[str, Any]]:
     and arguments the adapter refused before the runner (``INVALID_ARGUMENTS``, an unknown tool); its guide reads, by
     section; and its help lookups, by command. Its stops are also counted by code and reason (``stopped_reasons``,
     :func:`stop_key`). Its shell commands are counted beside them: by command words (``cli_command_words``), and those
-    refused or answered ``ok: false``, by code and reason (``cli_stopped_codes``; a non-zero exit with no code counts
+    refused or answered ``ok: false``, by code and reason (``cli_stopped_reasons``; a non-zero exit with no code counts
     under ``exit <n>``), so help lookups per shell command can be read off one row. A line is counted by what it says,
     never by what it was meant to say: a guide read of a section that does not exist is a guide read that failed (``ok``
     false), and still a read."""
@@ -197,7 +197,7 @@ def counters(lines: list[dict[str, Any]]) -> dict[str | None, dict[str, Any]]:
         row = out.setdefault(None if session is None else str(session), {
             **dict.fromkeys(COUNTERS, 0), "generation": line.get("generation"), "first_at": line.get("at"),
             "last_at": None, "stopped_codes": {}, "stopped_reasons": {}, "guide_sections": {}, "help_commands": {},
-            "cli_command_words": {}, "cli_stopped_codes": {}})
+            "cli_command_words": {}, "cli_stopped_reasons": {}})
         row["last_at"] = line.get("at")
         kind = line.get("lookup")
         if CLI_COMMAND in line:
@@ -212,7 +212,7 @@ def counters(lines: list[dict[str, Any]]) -> dict[str | None, dict[str, Any]]:
             else:
                 continue
             row["cli_stopped"] += 1
-            row["cli_stopped_codes"][key] = row["cli_stopped_codes"].get(key, 0) + 1
+            row["cli_stopped_reasons"][key] = row["cli_stopped_reasons"].get(key, 0) + 1
         elif kind == GUIDE:
             row["guide_reads"] += 1
             name = line.get("section") or "(list)"
@@ -252,7 +252,7 @@ def render_counters(sessions: dict[str | None, dict[str, Any]], skipped: int = 0
                     f"{row['stopped']} stopped{by(row['stopped_reasons'])}, {row['defects']} defects, "
                     f"{row['invalid_arguments']} with invalid arguments; "
                     f"{row['cli_commands']} shell commands{by(row['cli_command_words'])}, "
-                    f"{row['cli_stopped']} stopped{by(row['cli_stopped_codes'])}; "
+                    f"{row['cli_stopped']} stopped{by(row['cli_stopped_reasons'])}; "
                     f"{row['guide_reads']} guide reads{by(row['guide_sections'])}; "
                     f"{row['help_lookups']} help lookups{by(row['help_commands'])}."]
     return "\n".join(out)

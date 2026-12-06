@@ -227,6 +227,27 @@ def test_a_receipt_for_runs_that_never_reached_the_model_is_never_a_success(tmp_
     assert "R-INV-0001-1: crashed, model check no_model_step" in err
 
 
+def test_a_run_the_provider_refused_never_counts_as_reaching_the_model(tmp_path, monkeypatch, capsys):
+    """The record a rejected credential leaves (tests/integration/test_opencode_adapter.py, the rejected provider key
+    test): the harness named its model before the provider call, so the model check is ``match``, and the run ended
+    ``crashed`` with the adapter's ``provider_auth_failed``. No model answered, so the receipt fails."""
+    engine = prepare(tmp_path, MODEL, LEAD_MODEL)
+    pinned = {"provider": "fakeprov", "model": "fake-model", "effort": "high"}
+    refused = {"status": "crashed", "reason_code": "provider_auth_failed", "exit_code": 1,
+               "harness_outcome": "the agent's turn ended: failed (provider.auth, 401)",
+               "model_check": {"status": "match", "requested": pinned, "effective": [pinned], "mismatches": []},
+               "result": {"effective": [pinned], "steps": 1, "turn": "ended",
+                          "usage": {"cost": 0, "outcome": "failed", "tokens": {"input": 0, "output": 0}}}}
+    _worker_runs(engine, refused, refused)
+    outcome = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))["outcome"]
+    assert (outcome["verdict"], outcome["why"]) == ("failed", "no worker run reached the model")
+    assert outcome["runs"]["R-INV-0001-1"] == {"status": "crashed", "model_check": "match", "reached_model": False}
+    assert outcome["failed_runs"] == ["R-INV-0001-1", "R-INV-0002-1"]
+    monkeypatch.setattr(sys, "argv", ["kit", "receipt", str(tmp_path), "--readable", "no"])
+    assert kit_main.main() == 1
+    assert capsys.readouterr().err.startswith("FAILED: no worker run reached the model.")
+
+
 def test_a_receipt_with_no_real_run_evidence_never_exits_as_a_success(tmp_path, monkeypatch, capsys):
     prepare(tmp_path, MODEL, LEAD_MODEL)
     monkeypatch.setattr(sys, "argv", ["kit", "receipt", str(tmp_path), "--readable", "no"])

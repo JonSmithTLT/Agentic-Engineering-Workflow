@@ -40,7 +40,8 @@ SHA = re.compile(r"[0-9a-f]{40,64}")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?")
 LABELS = {"os_readonly_roots", "workdir_separation_only"}
 MODEL = re.compile(r"[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.:+-]+)+")
-# A supervisor's model check that names the models the harness reported for the run: a model step ran.
+# A supervisor's model check that names the models the harness reported for the run: a model step started. The
+# harness names a step's model before it calls the provider, so the check alone does not say a model answered.
 MODEL_STEP_RAN = frozenset({"match", "mismatch", "effort_unreported"})
 RUN_FAILED = frozenset({run_contract.LAUNCH_FAILED, run_contract.CRASHED, run_contract.ENDED_WITHOUT_EVIDENCE})
 FAILED, REACHED_MODEL, DRY_RUN = "failed", "reached_model", "dry_run"
@@ -258,18 +259,23 @@ def _kind(policy: dict[str, Any], lead_labels: list[dict[str, Any]], versions: l
 def _outcome(kind: str, runs: list[dict[str, Any]]) -> dict[str, Any]:
     """Each worker run's recorded status and supervisor model check, as closed words only, and the receipt's verdict.
 
-    ``failed`` means no worker run shows a model step (``MODEL_STEP_RAN``), or the receipt has no real-run evidence;
-    ``failed_runs`` names every run that ended in a failure status or with ``no_model_step`` or ``mismatch``. A dry
-    run is ``dry_run``: it never calls a real model."""
+    A run reached the model when its model check shows a model step (``MODEL_STEP_RAN``) and its adapter did not
+    report that the provider refused it (a ``reason_code`` in ``ADAPTER_REASON_CODES``, such as
+    ``provider_auth_failed``): a refused step names its model and gets no answer. ``failed`` means no worker run
+    reached the model, or the receipt has no real-run evidence; ``failed_runs`` names every run that ended in a
+    failure status or with ``no_model_step`` or ``mismatch``. A dry run is ``dry_run``: it never calls a real
+    model."""
     shown = {}
     for record in runs:
         status = record.get("status")
         model_check = record.get("model_check")
         check = model_check.get("status") if isinstance(model_check, dict) else None
+        reason_code = record.get("reason_code")
+        refused = isinstance(reason_code, str) and reason_code in run_contract.ADAPTER_REASON_CODES
         shown[record["run"]] = {
             "status": status if isinstance(status, str) and re.fullmatch(r"[a-z_]+", status) else "not recorded",
             "model_check": check if check in MODEL_CHECK else "not recorded",
-            "reached_model": check in MODEL_STEP_RAN,
+            "reached_model": check in MODEL_CHECK and check in MODEL_STEP_RAN and not refused,
         }
     failed_runs = sorted(run for run, facts in shown.items()
                          if facts["status"] in RUN_FAILED or facts["model_check"] in ("no_model_step", "mismatch"))

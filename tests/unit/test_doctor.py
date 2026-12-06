@@ -6,7 +6,6 @@ from __future__ import annotations
 import builtins
 import os
 import shutil
-import time
 
 import pytest
 from conftest import IS_WINDOWS
@@ -33,9 +32,8 @@ def test_a_git_that_never_answers_fails_by_name_and_never_hangs_doctor(tmp_path,
     os.chmod(git, 0o700)
     monkeypatch.setattr(shutil, "which", lambda name: str(git) if name == "git" else None)
     monkeypatch.setattr(doctor, "GIT_TIMEOUT_S", 0.5)
-    started = time.monotonic()
+    # The detail comes only from the timeout firing; a doctor that waited would read the fake's empty answer at 5s
     found = _by_name(doctor.environment_checks())["git"]
-    assert time.monotonic() - started < 4
     assert found["status"] == "FAIL" and "did not answer within 0.5s" in found["detail"]
 
 

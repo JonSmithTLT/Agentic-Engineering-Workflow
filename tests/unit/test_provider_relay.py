@@ -2652,6 +2652,7 @@ def test_a_credential_an_upstream_echoes_in_an_encoded_spelling_never_reaches_th
         assert not leaked, (coding, leaked, text, sent)
 
 
+@pytest.mark.serial
 def test_scrubbing_a_large_failed_body_takes_time_in_proportion_to_its_size_never_its_square():
     """A small deflate body can inflate to up to :data:`relay.MAX_INFLATED` in one piece, every few bytes an echo of a
     held value. The scrub finds each echo in one pass over the bytes, whatever the number of spellings it looks

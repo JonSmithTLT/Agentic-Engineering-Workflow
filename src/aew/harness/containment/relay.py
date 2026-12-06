@@ -49,7 +49,9 @@ holds only a sentinel in its place (:func:`sentinel`). For each request it:
    (JSON-escaped, percent-encoded, base64), are taken out by the record's own redaction
    (:class:`_Scrub`). One whole within the hold that holds none goes on exactly as it came; one whole that holds one
    goes on without it, framed by its new length; any other goes on cleaned as it comes, unencoded and re-framed
-   (:meth:`ProviderRelay._failed_answer`). A failed answer's head is cleaned of them like its body, its framing and
+   (:meth:`ProviderRelay._failed_answer`). One the relay cannot read (a coding outside :data:`READABLE_CODINGS`, or
+   a body its coding does not describe) never goes on: the client gets its status with the relay's own fixed body
+   (:data:`UPSTREAM_ANSWER_UNREADABLE`). A failed answer's head is cleaned of them like its body, its framing and
    coding left as they came (:func:`_scrub_head`). A 2xx answer streams as it comes, untouched.
 
 **Bounds:** the relay bounds request size, the model-call bodies it holds, concurrency and stream time, each an
@@ -181,6 +183,9 @@ OPERATION_NOT_PERMITTED = "operation_not_permitted"
 # the provider (:func:`body_fields`), and a body the relay cannot read as one JSON object (so cannot hold to it).
 BODY_FIELD_NOT_PERMITTED = "body_field_not_permitted"
 BODY_UNREADABLE = "body_unreadable"
+# The mark on a failed answer whose body the relay withheld because it could not read it to take a credential out
+# (:meth:`ProviderRelay._failed_answer`): the client gets the upstream's status and the relay's own body.
+UPSTREAM_ANSWER_UNREADABLE = "upstream_answer_unreadable"
 # The refusal of a credential or grant header value the relay holds that no header can carry (:func:`_sendable`).
 CREDENTIAL_MALFORMED = "credential_malformed"
 # The refusals and ends of the relay's bounds (module docstring, "Bounds"), and the outcome of a request that may have
@@ -1246,22 +1251,27 @@ class ProviderRelay(Service):
                        body: _Body, excerpt: _Excerpt, held: list[str], deadline: float,
                        http11: bool) -> tuple[str | None, _Clean | None]:
         """Send a failed answer on with the request's credential values (``held``) out of its body. Its first bytes
-        are held first (:meth:`_hold`): a body whole in them that holds none, or in a coding the relay does not read,
-        goes on exactly as it came. One that holds one goes on without it (:class:`_Clean`), framed by its new length
-        when it is whole; one that is not whole yet goes on cleaned as it comes. Returns how the body ended, when it
-        has, and what cleans the rest, when it streams on (:meth:`_stream`)."""
+        are held first (:meth:`_hold`): a body whole in them that holds none goes on exactly as it came. One that holds
+        one goes on without it (:class:`_Clean`), framed by its new length when it is whole; one that is not whole yet
+        goes on cleaned as it comes. A body the relay cannot read, in a coding outside :data:`READABLE_CODINGS` or one
+        its coding does not describe, could hold a credential the relay cannot find: none of it goes on, and the
+        client gets the upstream's status with the relay's own fixed body (:data:`UPSTREAM_ANSWER_UNREADABLE`).
+        Returns how the body ended, when it has (the client's answer is whole once that body has gone, so the rest
+        is not read), and what cleans the rest, when it streams on (:meth:`_stream`)."""
         raw, payload, ended = self._hold(upstream, reader, body, excerpt, deadline)
-        clean: _Clean | None = None
+        clean = _Clean(excerpt.coding, held, chunked=http11) if excerpt.coding in READABLE_CODINGS else None
         first = b""
-        if excerpt.coding in READABLE_CODINGS:
+        if clean is not None:
             try:
-                clean = _Clean(excerpt.coding, held, chunked=http11)
                 first = clean.take(payload)
                 if ended == "complete":
                     first += clean.end()
-            except zlib.error:  # not what its coding says: a client cannot read it either
+            except zlib.error:  # not what its coding says: the relay cannot read it either
                 clean = None
-        if clean is None or (ended is not None and not clean.scrub.found):
+        if clean is None:  # unreadable: withheld whole, never passed on as it came
+            conn.sendall(_withheld(response))
+            return ended or "complete", None
+        if ended is not None and not clean.scrub.found:
             conn.sendall(_close_head(response) + raw)
             return ended, None
         if ended == "complete":
@@ -1470,7 +1480,7 @@ EXCERPT_DRAIN_S = 2.0
 _ELLIPSIS_MASKED = re.compile(r"\S{2,}\.{3}\S{2,}")  # a provider's own masking of a key it was sent (abcd...wxyz)
 REDACTED = b"<redacted>"
 # The codings of a failed answer's body the relay reads to remove a credential from it (:class:`_Clean`), as the
-# record's excerpt reads them (:meth:`_Excerpt.text`); a body in any other passes as it came.
+# record's excerpt reads them (:meth:`_Excerpt.text`); a body in any other is withheld (:func:`_withheld`).
 READABLE_CODINGS = frozenset({"identity", "gzip", "x-gzip", "deflate"})
 
 
@@ -1567,6 +1577,22 @@ def _scrub_head(head: bytes, held: Collection[str]) -> bytes:
         name, colon, value = raw.partition(b":")
         out.append(raw if not colon or name.strip().lower() in _FRAMING_FIELDS else name + colon + scrub(value, held))
     return b"\r\n".join(out) + b"\r\n\r\n"
+
+
+def _withheld(response: bytes) -> bytes:
+    """What the client gets for a failed answer whose body the relay cannot read (:meth:`ProviderRelay._failed_answer`):
+    ``response``'s status line and fields, already cleaned (:func:`_scrub_head`), without its framing, coding and
+    content type, with the relay's own fixed body in their place, marked :data:`UPSTREAM_ANSWER_UNREADABLE`."""
+    message = (b"AEW: the provider answered with this status, in a body the provider relay could not read (a content "
+               b"coding it does not decode, or a body its coding does not describe). The relay cannot take a "
+               b"credential out of a body it cannot read, so it did not pass that body on; the run's relay record "
+               b"keeps what it could read of it")
+    lines = response[:-4].split(b"\r\n")
+    drop = _FRAMING_FIELDS | {b"content-type", b"x-aew-refusal"}
+    kept = [raw for raw in lines[1:] if raw.split(b":", 1)[0].strip().lower() not in drop]
+    kept += [b"X-AEW-Refusal: " + UPSTREAM_ANSWER_UNREADABLE.encode(), b"Content-Type: text/plain; charset=utf-8",
+             b"Content-Length: %d" % len(message)]
+    return _close_head(b"\r\n".join([lines[0], *kept]) + b"\r\n\r\n") + message
 
 
 class _Clean:

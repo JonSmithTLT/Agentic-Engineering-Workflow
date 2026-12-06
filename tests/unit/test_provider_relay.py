@@ -2296,6 +2296,23 @@ def test_a_failed_answer_cleaned_as_it_comes_goes_to_an_http_1_0_client_ended_by
     assert body == CLEANED and SECRET.encode() not in answer
 
 
+@pytest.mark.parametrize("coding", ["br", "zstd", "gzip"])
+def test_a_failed_answer_the_relay_cannot_read_never_reaches_the_sandbox_and_its_status_does(coding):
+    """A failed answer in a coding the relay cannot read (one it never asked for, or a body its coding does not
+    describe) could hold the credential where the relay cannot find it: its body is replaced by the relay's own fixed
+    message, under the upstream's status, and none of the upstream's body reaches the client."""
+    body = FAILED + b" some more of the provider's text"  # labelled gzip, but not gzip: unreadable as it says
+    head = (b"HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Encoding: " + coding.encode()
+            + b"\r\nContent-Length: %d\r\n\r\n" % len(body))
+    answer, entries, _ = answered([head + body])
+    status, fields, got = parsed(answer)
+    assert status == 401 and fields["X-AEW-Refusal"] == "upstream_answer_unreadable", answer
+    assert "Content-Encoding" not in fields and fields["Connection"] == "close"
+    assert SECRET.encode() not in answer and b"provider's text" not in answer and b"AEW:" in got
+    [entry] = entries
+    assert (entry["outcome"], entry["status"]) == ("forwarded", 401) and SECRET not in json.dumps(entry)
+
+
 @pytest.mark.parametrize("framing", ["length", "chunked", "gzip", "close"])
 @pytest.mark.parametrize("status", [b"400 Bad Request", b"429 Too Many Requests", b"500 Internal Server Error",
                                     b"529 Overloaded"])

@@ -256,6 +256,8 @@ def render(report: dict[str, Any]) -> str:
                      f"outcome unknown {failure['reason'] or 'unknown'} (the provider may have accepted it)"
                      if failure["outcome"] == "unknown" else
                      f"upstream HTTP {failure['status']} {http.client.responses.get(failure['status'], '')}".rstrip())
+            if failure["reason"] == relay.MALFORMED_REQUEST:
+                cause += f": {relay.MALFORMED_TEXT}"
             lines.append(f"    {failure['at']} ({failure['run']}) {failure['destination']}: {cause}")
     lines.append("Runtime sandbox process-environment count: unmeasured. Launch checks cover only the supplied "
                  "environment and generated configuration at launch.")

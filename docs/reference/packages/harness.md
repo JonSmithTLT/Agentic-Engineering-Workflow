@@ -615,7 +615,10 @@ ended (``ended``). Each entry also carries its own ``request_id`` (random, one p
 per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
 certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
 material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``.
+not 2xx, so a 401 is never counted only as ``allowed``. A request with a credential swapped in that the provider's
+edge answered 4xx with an HTML page, not the API's body, is also counted and given the reason
+:data:`MALFORMED_REQUEST` in its entry, as is a request refused because its credential holds a character no header
+carries: most likely a key pasted with a hidden character.
 
 One request per connection: each answer says ``Connection: close``. The upstream is fixed, so the relay never judges
 a destination: ruling {id} is the egress proxy's (``egress.py``), and this module does not use it. A host-local upstream

@@ -54,13 +54,14 @@ def _observation(raw: bytes, run: str) -> tuple[str, dict[str, Any], dict[str, A
         return None
     reason = row.get("reason")
     reason = reason if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,64}", reason) else None
+    if outcome not in ("refused", "unknown") and reason != relay.MALFORMED_REQUEST:
+        reason = None  # a forwarded request's only reason is the relay's class of a malformed one
     operation = row.get("operation")
     return route, {"at": at, "run": run, "role": "lead" if run.startswith("lead-") else "worker",
                    "login": login, "swap": swap, "outcome": outcome or "unknown",
                    "operation": operation if operation in ("model", "models_list") else "unknown",
                    "status": _code(row.get("status")) if outcome in ("forwarded", "unknown") else None,
-                   "answered": _code(row.get("answered")),
-                   "reason": reason if outcome in ("refused", "unknown") else None}, row
+                   "answered": _code(row.get("answered")), "reason": reason}, row
 
 
 def _count(row: dict[str, Any]) -> str:
@@ -145,6 +146,8 @@ def _result(row: dict[str, Any]) -> str:
         result = f"upstream HTTP {row['status']}"
     else:
         result = "upstream status unknown"
+    if row["reason"] == relay.MALFORMED_REQUEST:
+        result += f": {relay.MALFORMED_TEXT}"
     return f"{result}, {row['login']} login, swap {row['swap']}, {row['at']} ({row['role']} {row['run']})"
 
 

@@ -1343,6 +1343,82 @@ def test_the_execution_policy_takes_a_relay_operation_only_as_method_and_exact_p
             execution.parse(policy([bad]), source="t")
 
 
+# ------------------------------------------------------------------------------------ a malformed request, named
+
+# Synthetic keys as a paste can leave them: a trailing line break, a zero-width space, and both.
+PASTED = {"line_break": "SYNTHqzxwvutsrqpoNMLKjihg\n", "zero_width": "SYNTHqzx​wvutsrqpoNMLKjihg",
+          "both": "SYNTHqzx​wvutsrqpoNMLKjihg\n"}
+# A provider edge's answer to a header it cannot parse: an HTML page, before any API body.
+EDGE_PAGE = b"<html><body><h1>400 Bad Request</h1><p>edge</p></body></html>\n"
+EDGE_400 = (b"HTTP/1.1 400 Bad Request\r\nServer: edge\r\nContent-Type: Text/HTML; charset=UTF-8\r\n"
+            b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(EDGE_PAGE)) + EDGE_PAGE
+
+
+def _slices(key: str) -> set[bytes]:
+    """Every piece of four characters or more of the key, as typed and with its hidden characters removed, in each
+    form a record or an output could hold it: text, UTF-8 and JSON-escaped."""
+    out: set[bytes] = set()
+    for form in {key, key.strip(), "".join(c for c in key if c.isprintable())}:
+        for i in range(len(form)):
+            for j in range(i + 4, len(form) + 1):
+                piece = form[i:j]
+                out |= {piece.encode("utf-8"), json.dumps(piece)[1:-1].encode(), json.dumps(piece, ensure_ascii=False)
+                        [1:-1].encode("utf-8")}
+    return out
+
+
+@pytest.mark.parametrize("pasted", sorted(PASTED))
+def test_a_key_pasted_with_hidden_characters_is_named_a_malformed_request_and_never_shown(pasted, tmp_path, capsys,
+                                                                                         caplog):
+    """A key with a hidden character makes a request the provider's edge refuses with an HTML page, or one whose
+    credential header the relay cannot write. Either is recorded as a malformed request, with the remedy in
+    `aew credentials` and `aew status`; no piece of the key is in the record, the answer the run gets, or any text an
+    operator reads."""
+    from aew.harness import credential_report, relay_status, runlog
+
+    caplog.set_level("DEBUG")
+    key = PASTED[pasted]
+    run_dir = runlog.run_dir(tmp_path, "R-INV-0001-1")
+    run_dir.mkdir(parents=True)
+    seam = Seam()
+    token = relay.sentinel()
+    with relayed(seam, credentials={token: key}, record=relay.RequestLog(run_dir / runlog.RELAY_REQUESTS)) as (
+            service, client, _):
+        client.sendall(f"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\n\r\n".encode())
+        if pasted == "line_break":  # it reaches the edge, which answers
+            read_head(seam.upstream())
+            seam.upstream().sendall(EDGE_400)
+            seam.upstream().close()
+        answer = read_all(client)
+    [entry] = [json.loads(line) for line in (run_dir / runlog.RELAY_REQUESTS).read_bytes().splitlines()]
+    assert entry["reason"] == relay.MALFORMED_REQUEST and service.counts()[relay.MALFORMED_REQUEST] == 1
+    if pasted == "line_break":
+        assert (entry["outcome"], entry["status"]) == ("forwarded", 400) and answer.startswith(b"HTTP/1.1 400 ")
+    else:  # nothing connected, and the run is told why
+        assert seam.calls == [] and (entry["outcome"], entry["answered"]) == ("refused", 502)
+        assert relay.MALFORMED_TEXT.encode() in answer
+    report = credential_report.summary(tmp_path, None)
+    report_text = credential_report.render(report)
+    status_text = "\n".join(relay_status.render(relay_status.summary(tmp_path)))
+    assert report_text.count(relay.MALFORMED_TEXT) == 1 and status_text.count(relay.MALFORMED_TEXT) == 1
+    out, err = capsys.readouterr()
+    shown = [(run_dir / runlog.RELAY_REQUESTS).read_bytes(), answer, json.dumps(report).encode(),
+             report_text.encode(), status_text.encode(), out.encode(), err.encode(), caplog.text.encode()]
+    leaked = [piece for piece in _slices(key) for text in shown if piece in text]
+    assert leaked == []
+
+
+def test_an_html_4xx_to_a_request_with_no_credential_swapped_in_is_no_malformed_request():
+    """A route that swaps in no key (a client certificate's, say) can meet an HTML 4xx for other reasons, such as a
+    server's own certificate page: its status is recorded as it came, and the key's remedy is not named."""
+    seam, records = Seam(), []
+    _, answer, service = exchange(seam, b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", EDGE_400,
+                                  record=records.append)
+    [row] = records
+    assert answer.startswith(b"HTTP/1.1 400 ") and (row["swap"], row["status"], row["reason"]) == ("none", 400, None)
+    assert relay.MALFORMED_REQUEST not in service.counts()
+
+
 # ---------------------------------------------------------------------------------------------- bounds and outcome
 
 MODEL_CALL = b"POST /v1/responses HTTP/1.1\r\n"

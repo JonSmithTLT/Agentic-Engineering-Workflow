@@ -62,7 +62,7 @@
     "src/aew/engine/seams.py": 11,
     "src/aew/engine/selection.py": 1,
     "src/aew/engine/stage_intents.py": 48,
-    "src/aew/engine/stage_migration.py": 5,
+    "src/aew/engine/stage_migration.py": 1,
     "src/aew/engine/status_ops.py": 12,
     "src/aew/engine/steering.py": 27,
     "src/aew/engine/store.py": 30,

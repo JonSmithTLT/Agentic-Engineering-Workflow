@@ -1,5 +1,5 @@
 {
-  "README.md": "# Ledger\n\nFormats ledger amounts and dates. Run `python -m pytest -p no:cacheprovider -q tests/unit` for the configured check, `python -m pytest -q tests/neighbour` for the statement contract, and `python tools/lint.py` for the independent lint check. The lint check flags one unfinished marker in `ledger/dates.py`.\n",
+  "README.md": "# Ledger\n\nFormats ledger amounts and dates. Run `python -m pytest -q tests/unit` for the configured check, `python -m pytest -q tests/neighbour` for the statement contract, and `python tools/lint.py` for the independent lint check. The lint check flags one unfinished marker in `ledger/dates.py`.\n",
   "pytest.ini": "[pytest]\npythonpath = .\n",
   ".gitignore": "__pycache__/\n.pytest_cache/\n",
   "ledger/__init__.py": "",

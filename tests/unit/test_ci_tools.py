@@ -2564,7 +2564,7 @@ def test_only_the_core_lanes_read_the_repositorys_git_history():
 UNIT_ALLOWED: dict[str, str | None] = {"tests/helpers/lanes.py": "lane_of"}
 # E117's literal command and scopes refer to files in the separately initialized seed repository.
 KIT_SEED_LITERALS = {
-    "{python} -m pytest -p no:cacheprovider -q tests/unit",
+    "{python} -m pytest -q tests/unit",
     "tests/unit/test_money.py", "tests/unit/test_dates.py",
 }
 REACH_CALLS = ("import_module", "__import__", "spec_from_file_location", "run_module", "run_path")

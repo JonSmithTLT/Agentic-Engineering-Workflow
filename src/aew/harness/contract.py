@@ -58,7 +58,10 @@ PLAN_LOGIN_FAILURES = {
 }
 
 
-PLAN_LOGIN_REMEDY = "Log in again with your own OpenCode at your own terminal (`opencode auth login {provider}`)."
+PLAN_LOGIN_REMEDY = (
+    "Log in again with your own OpenCode at your own terminal (`opencode auth login {provider}`) "
+    "and choose the ChatGPT plan login."
+)
 
 
 def plan_login_recovery(provider: str, invocation: str, run: str, *, retryable: bool = False) -> str:

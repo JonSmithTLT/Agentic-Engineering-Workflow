@@ -157,6 +157,7 @@ def test_authority_classification_has_one_core_rule_and_no_setup_section():
     assert authority in doc.core
     assert "Only the operator can classify them" in authority
     assert "no Lead credential" in authority and "you keep working" in authority
+    assert "Ask them during the session." in authority
     assert "setup" not in guide.SECTION_NAMES
 
 

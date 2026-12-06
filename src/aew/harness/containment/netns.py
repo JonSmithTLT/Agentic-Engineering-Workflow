@@ -146,18 +146,18 @@ def check_plan_login(profile: Mapping[str, Any], policy: Mapping[str, Any] | Non
     provider = str(profile["provider"])
     name = profile["profile"]
     use_key = f"Or set `credential: api_key` on {name}."
-    renew = f"log in again with ChatGPT at your own terminal (`opencode auth login {provider}`)"
+    renew = PLAN_LOGIN_REMEDY.format(provider=provider)
     label = f"profile {name} uses your {provider} plan"
     resolver = login.StoredLogin(provider, env)
     try:
         entry = resolver.deciding_login()
     except relay.Unavailable as exc:
-        action = "Try again once the store is available." if exc.retryable else f"To use the plan, {renew}."
+        action = "Try again once the store is available." if exc.retryable else renew
         raise HarnessIncompatible(f"{label}, but the stored login could not be read. {action} {use_key}",
                                   reason="plan_login_unreadable") from None
     if entry is None:
         raise HarnessIncompatible(f"{label}, but you have no stored {provider} login. "
-                                  f"To use the plan, {renew}. {use_key}",
+                                  f"{renew} {use_key}",
                                   reason="plan_login_missing")
     if entry.kind == "key":
         from aew.harness import registry
@@ -176,14 +176,13 @@ def check_plan_login(profile: Mapping[str, Any], policy: Mapping[str, Any] | Non
         needs_export = (f" Profiles {', '.join(key_profiles)} on {provider} use an API key and will then need "
                         f"{PROVIDER_KEY_ENV[provider]} set where AEW starts." if key_profiles else "")
         raise HarnessIncompatible(
-            f"{label}, but your stored {provider} login is an API key. To use the plan, log in with ChatGPT "
-            f"at your own terminal (`opencode auth login {provider}`).{needs_export} {use_key}",
+            f"{label}, but your stored {provider} login is an API key. {renew}{needs_export} {use_key}",
             reason="plan_login_kind_changed")
     if entry.kind != "oauth" or not entry.secret or entry.expires is None:
         raise HarnessIncompatible(f"{label}, but your stored {provider} login has a shape AEW doesn't read. "
-                                  f"Log in again at your own terminal. {use_key}", reason="plan_login_unknown_shape")
+                                  f"{renew} {use_key}", reason="plan_login_unknown_shape")
     if (issue := login.plan_method_issue(entry)) is not None:
-        raise HarnessIncompatible(f"{label}, but your stored {provider} login {issue}. {use_key}",
+        raise HarnessIncompatible(f"{label}, but your stored {provider} login {issue} {use_key}",
                                   reason="plan_login_method_changed")
     remaining = entry.expires / 1000 - time.time()
     deadline = profile.get("deadline_s")
@@ -191,7 +190,7 @@ def check_plan_login(profile: Mapping[str, Any], policy: Mapping[str, Any] | Non
         login_warning_h(policy) * 3600, login.EXPIRY_MARGIN_S)
     if remaining <= minimum:
         raise HarnessIncompatible(f"{label}, but the login has {max(0, remaining) / 3600:.2f} h left and cannot "
-                                  f"cover this launch. {PLAN_LOGIN_REMEDY.format(provider=provider)}",
+                                  f"cover this launch. {renew}",
                                   reason="plan_login_expired")
     return resolver, entry
 

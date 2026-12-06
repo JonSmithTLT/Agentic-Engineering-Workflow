@@ -1,6 +1,8 @@
-"""The operator docs give the offline wheel recipe and the provider relay record’s meaning."""
+"""The operator docs give the offline wheel recipe and the provider relay record's meaning."""
 
 from pathlib import Path
+
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -19,3 +21,12 @@ def test_the_opencode_guide_explains_what_a_relay_client_gone_entry_can_mean():
     assert "`client_gone`" in paragraph and "close-delimited response" in paragraph
     assert "before it reads upstream bytes already ready" in paragraph
     assert "does not establish that a turn was cancelled" in paragraph
+
+
+def test_the_plan_login_docs_give_the_operator_the_same_recovery_step():
+    remedy = PLAN_LOGIN_REMEDY.format(provider="openai")
+    assert "choose the ChatGPT plan login" in remedy and "opencode auth login openai" in remedy
+    guide = (REPO / "docs/guides/opencode.md").read_text(encoding="utf-8")
+    adr = (REPO / "docs/implementation/adr/0009-harness-boundary-and-opencode-v2.md").read_text(encoding="utf-8")
+    assert remedy in guide and remedy in adr
+    assert "opencode auth list" not in adr

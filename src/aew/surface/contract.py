@@ -112,7 +112,7 @@ PRIORITY_LEVELS: list[str] = list(priority_levels.LEVELS)
 IMPLEMENTER_CARDS = ", ".join(sorted(c.id for c in roles.builtin_cards().values() if c.archetype == "implementer"))
 IMPLEMENTER_CARD = {
     "type": "string", "minLength": 1,
-    "description": f"Implementer cards: {IMPLEMENTER_CARDS}. Default: {roles.default_card('implementer')}.",
+    "description": f"Built-in implementer cards: {IMPLEMENTER_CARDS}. Default: {roles.default_card('implementer')}.",
 }
 EVIDENCE_ID = {"type": "string", "minLength": 1, "description": "the evidence id you inspected"}
 EXECUTION = _obj({

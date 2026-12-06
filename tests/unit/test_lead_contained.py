@@ -23,6 +23,7 @@ import pytest
 from aew import errors
 from aew.harness import lead_broker, procs
 from aew.harness.containment import client_cert, netns
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import lead, login, projection
 from aew.harness.opencode.capabilities import TESTED_VERSIONS
 from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
@@ -30,6 +31,7 @@ from aew.surface import lead_text
 
 KEYS = {"openai": "sk-synthetic-openai-0001", "anthropic": "sk-ant-synthetic-0002", "opencode": "synthetic-oc-0003",
         "mystery": "synthetic-mystery-0004"}
+RENEW = PLAN_LOGIN_REMEDY.format(provider="openai")
 PLAN = login.PLAN_METHODS["openai"]  # the sign-in method of the pinned OpenCode's ChatGPT login
 
 
@@ -157,8 +159,8 @@ def test_each_api_key_login_of_a_known_provider_is_relayed_and_the_others_say_wh
            "opencode off" in text
     assert "free" not in text and "egress proxy" not in text  # the free models are no route (2026-11-06)
     assert "mystery (key): not relayed; AEW does not know which variable" in text
-    assert ("openai (oauth): relayed as stored, 2 h left; AEW never refreshes it. "
-            "Log in again with your own OpenCode at your own terminal (`opencode auth login openai`).") in text
+    summary = next(line for line in text.splitlines() if "openai (oauth): relayed as stored, 2 h left" in line)
+    assert "If the login expires" in summary and RENEW in summary
     assert "xai (oauth): not relayed; of the refreshing logins, AEW serves those whose requests it has measured: " \
            "openai" in text
     assert not any(v in text for v in [*KEYS.values(), "acc", "xacc"])
@@ -207,10 +209,11 @@ def test_a_refreshing_login_is_read_on_each_request_and_never_refreshed_or_writt
     restarted.require_provider()
     assert restarted.keys == {"openai": key_row["key"]} and restarted.refreshing == {}
     db.unlink()
-    with pytest.raises(relay.Unavailable, match=r"your stored openai login is missing\. .*the Lead's next "
-                                                "request then works, with no restart") as refused:
+    with pytest.raises(relay.Unavailable, match=r"your stored openai login is missing\.") as refused:
         resolve()
     assert refused.value.cause == "missing"
+    assert RENEW in str(refused.value) and "The Lead's next request uses the new login without a restart." in str(
+        refused.value)
     assert str(tmp_path) not in str(refused.value)
     store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access-returned", time.time() + 3600), 1)])
     assert resolve()[0] == "synthetic-access-returned"
@@ -274,8 +277,7 @@ def test_an_expired_login_names_a_fresh_operator_login_and_the_next_request_uses
         resolve()
     assert str(refused.value) == (
         "AEW: your stored openai login has expired, and the contained Lead never refreshes it (that would write your "
-        "OpenCode's own login). Log in again with your own OpenCode at your own terminal "
-        "(`opencode auth login openai`). The Lead's next request uses the new login without a restart.")
+        f"OpenCode's own login). {RENEW} The Lead's next request uses the new login without a restart.")
     rewrite(db, chatgpt("synthetic-access-refreshed", time.time() + 3600))
     assert resolve()[0] == "synthetic-access-refreshed"
 
@@ -327,7 +329,7 @@ def test_a_relayed_login_close_to_expiry_is_named_at_launch_with_the_refresh_ste
         assert "synthetic" not in out.getvalue()
         return [ln for ln in out.getvalue().splitlines() if ln.startswith("aew opencode: your stored openai login")]
 
-    renew = "Log in again with your own OpenCode at your own terminal (`opencode auth login openai`)."
+    renew = RENEW
     assert warned(time.time() + 5 * 3600 + 60) == [
         "aew opencode: your stored openai login expires in 5 h (named when 24 h or less is left: "
         f"containment.lead.login_warning_h). {renew}"]
@@ -1585,7 +1587,7 @@ def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_l
     session.announce(out)
     text = out.getvalue()
     assert f"openai (oauth): not relayed; your stored login is from an earlier OpenCode's sign-in ({old})" in text
-    assert "`opencode auth login openai`" in text and "synthetic" not in text
+    assert RENEW in text and "synthetic" not in text
     monkeypatch.setenv("HOME", str(tmp_path))
     for name in ("OPENCODE_DB", "XDG_DATA_HOME"):  # the store is the one under HOME, as `contained` reads it
         monkeypatch.delenv(name, raising=False)
@@ -1593,16 +1595,16 @@ def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_l
     monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))  # the relay and plan routes are Linux's
     [row] = doctor_relay.lead_rows(SimpleNamespace(execution_policy=lambda: (None, None)))
     assert row["status"] == "FAIL" and row["detail"].startswith("default Lead openai: stored login not relayed")
-    assert "`opencode auth login openai`" in row["detail"] and "synthetic" not in row["detail"]
+    assert RENEW in row["detail"] and "synthetic" not in row["detail"]
     resolve = login.StoredLogin("openai", {"HOME": str(tmp_path)})
     with pytest.raises(relay.Unavailable) as refused:
         resolve()
-    assert refused.value.cause == "method_changed" and "`opencode auth login openai`" in str(refused.value)
+    assert refused.value.cause == "method_changed" and RENEW in str(refused.value)
     assert "synthetic" not in str(refused.value)
     profile = {"profile": "impl", "provider": "openai", "credential": "plan_login"}
     with pytest.raises(HarnessIncompatible) as failure:
         netns.check_plan_login(profile, {}, {"HOME": str(tmp_path)}, on_relay_route=True)
-    assert failure.value.details["reason"] == "plan_login_method_changed"
+    assert failure.value.details["reason"] == "plan_login_method_changed" and RENEW in failure.value.message
     con = sqlite3.connect(db)  # the operator logs in again: their OpenCode adds an active row of the pinned sign-in
     con.execute("UPDATE credential SET active = 0")
     con.execute("INSERT INTO credential VALUES ('cred_new', 'openai', 'OpenAI 2', ?, NULL, ?, 1, 2, 2)",

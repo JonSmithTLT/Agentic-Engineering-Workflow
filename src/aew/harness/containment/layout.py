@@ -62,6 +62,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -1922,9 +1923,9 @@ def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir
         writable.append(_real(git_root))
         contained.update(git_env)
     else:
-        # Pytest's cache plugin otherwise attempts to write .pytest_cache in the read-only workspace.
+        # Pytest can use its cache fixture without writing in the read-only workspace.
         contained.update({"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(cache / "pycache"),
-                          "PYTEST_ADDOPTS": "-p no:cacheprovider"})
+                          "PYTEST_ADDOPTS": "-o " + shlex.quote(f"cache_dir={cache / 'pytest'}")})
     readonly, protected = _git_metadata(ws)
     home = home if home is not None else os.path.expanduser("~")
     if net_dir:

@@ -76,7 +76,7 @@ def test_every_argument_schema_is_valid_and_closed(catalog):
 def test_ticket_draft_describes_the_implementer_cards_without_restricting_project_cards(catalog):
     schema = catalog["ticket_draft"].input_schema
     card = schema["properties"]["card"]
-    listed, default = card["description"].removeprefix("Implementer cards: ").split(". Default: ")
+    listed, default = card["description"].removeprefix("Built-in implementer cards: ").split(". Default: ")
     assert listed.split(", ") == sorted(c.id for c in roles.builtin_cards().values() if c.archetype == "implementer")
     assert default == f"{roles.default_card('implementer')}."
     assert {k: v for k, v in card.items() if k != "description"} == {"type": "string", "minLength": 1}

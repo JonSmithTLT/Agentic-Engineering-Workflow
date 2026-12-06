@@ -828,7 +828,8 @@ class LeadProviders:
             elif entry.kind != "key" and entry.integration in netns.REFRESHING_UPSTREAMS:
                 self.refreshing[entry.integration] = entry
                 self.lines.append(f"{entry.integration} ({entry.kind}): relayed as stored, {_left(entry)}; AEW never "
-                                  f"refreshes it. {PLAN_LOGIN_REMEDY.format(provider=entry.integration)} "
+                                  f"refreshes it. If the login expires, follow this recovery step. "
+                                  f"{PLAN_LOGIN_REMEDY.format(provider=entry.integration)} "
                                   "The Lead's next request uses the new login without a restart.")
             elif entry.kind != "key":
                 self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; of the refreshing logins, AEW "

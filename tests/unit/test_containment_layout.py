@@ -319,8 +319,35 @@ def test_a_reader_writes_only_scratch_and_harness_state(tmp_path, fake_bwrap):
     assert set(layout.writable) == {os.path.realpath(tmp_path / "run" / "scratch"),
                                     os.path.realpath(tmp_path / "run" / "harness")}
     assert layout.env["PYTHONDONTWRITEBYTECODE"] == "1" and "GIT_INDEX_FILE" not in layout.env
-    assert layout.env["PYTEST_ADDOPTS"] == "-p no:cacheprovider"
     assert not (tmp_path / "run" / "git").exists()
+
+
+@pytest.mark.parametrize(("role", "redirected"), [("reviewer", True), ("implementer", False)])
+def test_pytest_cache_fixture_writes_where_the_layout_allows(tmp_path, fake_bwrap, role, redirected):
+    from aew.policy.checks import allowlist_env
+
+    folder = tmp_path / "path with spaces"
+    layout = run_layout(folder, role)
+    ws = folder / "ws"
+    (ws / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    (ws / "test_cached.py").write_text(
+        'def test_uses_cache(cache):\n'
+        '    cache.set("project/value", 42)\n'
+        '    assert cache.get("project/value", 0) == 42\n',
+        encoding="utf-8",
+    )
+    before = set(ws.rglob("*"))
+    env = {**allowlist_env(layout), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    result = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q"], cwd=ws, env=env,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    if redirected:
+        expected = Path(layout.env["XDG_CACHE_HOME"]) / "pytest"
+        assert (expected / "v" / "project" / "value").read_text(encoding="utf-8") == "42"
+        assert set(ws.rglob("*")) == before
+    else:
+        assert "PYTEST_ADDOPTS" not in env
+        assert (ws / ".pytest_cache" / "v" / "project" / "value").read_text(encoding="utf-8") == "42"
 
 
 def test_a_secret_directory_is_masked_whole_and_any_other_secret_is_left_out_of_its_directory(tmp_path, fake_bwrap,

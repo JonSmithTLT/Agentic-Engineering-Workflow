@@ -285,10 +285,10 @@ _FLATTEN_IT = f"flatten it to at most {YAML_MAX_DEPTH} levels of mappings and se
 
 
 def load_yaml(text: str, *, source: str = "<yaml>", remedy: str = _FLATTEN_IT,
-              remedy_for_syntax: bool = False) -> Any:
+              syntax_remedy: str | None = None) -> Any:
     """``text`` as YAML, safely: a syntax error, or a nesting deeper than :data:`YAML_MAX_DEPTH` (reason
-    :data:`YAML_TOO_DEEP`), is a ValidationFailed, never a crash. ``remedy`` gives the caller a remedy for a depth
-    refusal, and for a syntax error when ``remedy_for_syntax`` is set. Every read in AEW passes the bound, the
+    :data:`YAML_TOO_DEEP`), is a ValidationFailed, never a crash. ``remedy`` is for a depth refusal, and
+    ``syntax_remedy`` is for a syntax error. Every read in AEW passes the bound, the
     control store's own files included: their checksums keep out damage, not a writer (a same-account process, a worker
     on Windows, or a git checkout can write them and recompute the hash), so skipping the pass would turn a deep file
     into a process killed with no error. The pass costs 28-43% of a parse, once per version of a
@@ -303,7 +303,7 @@ def load_yaml(text: str, *, source: str = "<yaml>", remedy: str = _FLATTEN_IT,
                                    limit=YAML_MAX_DEPTH, line=line)
         return yaml.load(text, Loader=_SafeLoader)  # noqa: S506 (_SafeLoader is a SafeLoader subclass)
     except yaml.YAMLError as exc:
-        hint = f"\n{remedy}" if remedy_for_syntax else ""
+        hint = f"\n{syntax_remedy}" if syntax_remedy else ""
         raise ValidationFailed(f"{source}: invalid YAML: {exc}{hint}") from exc
 
 
@@ -317,13 +317,13 @@ _FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.DOTALL)
 
 
 def parse_frontmatter(text: str, *, source: str = "<document>",
-                      remedy: str | None = None) -> tuple[dict[str, Any], str]:
+                      syntax_remedy: str | None = None) -> tuple[dict[str, Any], str]:
     text = text.replace("\r\n", "\n")
     match = _FRONTMATTER.match(text)
     if not match:
         raise ValidationFailed(f"{source}: missing YAML frontmatter")
-    meta = load_yaml(match.group(1), source=source, remedy=remedy or _FLATTEN_IT,
-                     remedy_for_syntax=remedy is not None) or {}
+    # Keep the opening delimiter's line so the parser marks refer to the file.
+    meta = load_yaml("\n" + match.group(1), source=source, syntax_remedy=syntax_remedy) or {}
     if not isinstance(meta, dict):
         raise ValidationFailed(f"{source}: frontmatter must be a mapping")
     return meta, match.group(2)

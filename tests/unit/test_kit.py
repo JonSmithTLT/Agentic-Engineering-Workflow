@@ -117,7 +117,8 @@ def test_prepare_pins_the_model_check_and_slices_and_owns_seed_identity(tmp_path
     assert engine.policy("gates")["mutating_concurrency"] == 2
     unit = engine.policy("checks")["checks"]["unit"]
     assert unit["command"] == CHECK_COMMAND.split()
-    assert unit["command"][3:5] == ["-p", "no:cacheprovider"]
+    assert unit["command"] == ["{python}", "-m", "pytest", "-q", "tests/unit"]
+    assert "python -m pytest -q tests/unit" in (tmp_path / "repo" / "README.md").read_text(encoding="utf-8")
     assert unit["caches"] == list(PYTEST_CACHES)
     identity = git(tmp_path / "repo", "log", "-1", "--format=%an <%ae>%n%cn <%ce>")
     assert identity.splitlines() == ["AEW Kit <kit@example.invalid>"] * 2

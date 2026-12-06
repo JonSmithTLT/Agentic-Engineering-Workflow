@@ -637,7 +637,7 @@ def _rules(gates_policy: dict[str, Any], post_verify: bool, post_checks: list[st
         Rule("`aew authority list` shows the authority candidates found at init. Only the operator can classify them "
              "at their terminal with `aew authority accept <candidate> --class <contracts|decisions|schemas|source|"
              "orientation>` or `aew authority reject <candidate>` (refused here). They need no Lead credential "
-             "and you keep working."),
+             "and you keep working. Ask them during the session."),
         # The one place the Lead is told its free tools (E367); a test pins them to its rules' `LEAD_FREE_TOOLS`.
         Rule("Look at the project before you describe work in it. You cannot edit files, but you can read and search "
              "them with your read, glob and grep tools."),

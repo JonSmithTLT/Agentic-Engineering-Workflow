@@ -1722,7 +1722,7 @@ data, and this module checks it against the engine's own primitive declarations.
 - `def current_inputs`: Show the current input shape without changing the historical record being read.
 - `def has_retired_argument`: *No docstring.*
 - `def needs_upgrade`: *No docstring.*
-- `def upgrade`: Strip the retired input. An unprovable intent retains its old digest and cannot continue.
+- `def upgrade`: Upgrade recognized stage contracts while preserving their recorded commitments.
 
 ## `aew.engine.status_ops`
 

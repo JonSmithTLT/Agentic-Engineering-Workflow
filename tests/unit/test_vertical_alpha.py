@@ -118,3 +118,12 @@ def test_real_receipt_lists_all_fields_and_the_existing_containment_bar():
         "workers: no label below containment minimum workdir_separation_only"]
     assert any("a -free id" in line for line in lines)
     assert "free: not ruled out (id rule only; catalog not read)" in lines
+    assert not any(line.startswith("recorded stops") for line in lines)  # a receipt from before the call log's stops
+
+
+def test_real_receipt_names_the_typed_and_shell_stops_it_recorded():
+    stops = [{"via": "typed", "code": "USAGE"}, {"via": "cli", "code": "PERMISSION_DENIED"}, {"via": "cli"}]
+    receipt = {field: "not recorded" for field in alpha.FIELDS}
+    receipt.update(kind="real", header={"platform": "linux"}, dead_end_gates={"recorded_stops": stops})
+    assert ("recorded stops (Lead call log): 3, 1 typed and 2 shell commands (by code and reason in "
+            "dead_end_gates.recorded_stop_counts)") in alpha.receipt_lines(receipt)

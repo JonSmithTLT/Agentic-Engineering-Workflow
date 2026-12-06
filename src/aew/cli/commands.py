@@ -263,8 +263,9 @@ def _register_lead(sub: argparse._SubParsersAction) -> None:
     operator_commands.register_lead_mode(lsub)
 
     q = lsub.add_parser("telemetry", help="per Lead session, from its broker's local log: typed calls and their "
-                                          "stops (by error code), defects and invalid arguments, guide reads and "
-                                          "help lookups (read-only)")
+                                          "stops (by error code and reason), defects and invalid arguments, shell "
+                                          "commands the broker relayed and their stops, guide reads and help "
+                                          "lookups (read-only)")
     _add_json(q)
     q.set_defaults(handler=_lead_telemetry)
 

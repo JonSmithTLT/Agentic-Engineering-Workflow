@@ -41,6 +41,9 @@ LOCAL_ENV_VARS = frozenset({
     "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE",
 })
 COUNTED_CONFIG = re.compile(r"GIT_CONFIG_(KEY|VALUE)_\d+\Z")
+# No console window on Windows (subprocess.CREATE_NO_WINDOW, spelled out so the module type-checks on Linux; POSIX
+# accepts 0). Every git this module starts passes it.
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 _trusted: frozenset[str] = frozenset()
 _drivers: dict[str, dict[str, Any]] = {}
@@ -73,7 +76,7 @@ def _base_files(cwd: Path, env: dict[str, str]) -> list[str]:
     files = [env.get("GIT_CONFIG_GLOBAL") or str(home / ".gitconfig"), str(xdg / "git" / "config"),
              env.get("GIT_CONFIG_SYSTEM") or "/etc/gitconfig"]
     proc = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"], cwd=cwd,
-                          capture_output=True, env=env)
+                          capture_output=True, env=env, creationflags=NO_WINDOW)
     if proc.returncode == 0:
         common, gitdir = (proc.stdout.decode("utf-8", "replace").splitlines() + ["", ""])[:2]
         files += [str(Path(common) / "config"), str(Path(gitdir) / "config.worktree"), str(Path(gitdir) / "HEAD")]
@@ -119,7 +122,7 @@ def configured_drivers(cwd: Path, env: dict[str, str] | None = None) -> list[dic
         known = sorted(set(_base_files(cwd, full)) | set(cached["files"] if cached else []))
         before = _signature(known)  # taken before reading, so a change made during the read is seen next time
         proc = subprocess.run(["git", "config", "--list", "--show-origin", "-z"], cwd=cwd, capture_output=True,
-                              env=full)
+                              env=full, creationflags=NO_WINDOW)
     except OSError:  # not a directory (yet): git itself reports it
         return []
     found: list[dict[str, str]] = []
@@ -194,7 +197,7 @@ def git(
         args = (args[0], "--no-ext-diff", "--no-textconv", *args[1:])
     with profile.phase("git"):
         proc = subprocess.run(["git", *safe_config(cwd, env), *args], cwd=cwd, env=full_env, capture_output=True,
-                              input=input)
+                              input=input, creationflags=NO_WINDOW)
     if check and proc.returncode != 0:
         raise GitError(
             f"git {' '.join(args)} failed ({proc.returncode})",
@@ -369,9 +372,6 @@ def untrusted_filters_message(found: list[dict[str, Any]], policy_file: str, *, 
 
 OBJECT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_NO_LAZY_FETCH": "1"}  # the second is honoured from git 2.44
 NO_LAZY_FETCH_FROM = (2, 44)
-# No console window on Windows (subprocess.CREATE_NO_WINDOW, spelled out so the module type-checks on Linux; POSIX
-# accepts 0).
-NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 # Bounds on object reads: a one-shot call, and each object a batch reader serves. Generous for a real repository;
 # they exist so that a stuck git fails a command instead of hanging it (PR #126, CI).
 OBJECT_TIMEOUT_S = 300.0

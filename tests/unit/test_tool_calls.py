@@ -3,6 +3,9 @@ rotated, and that it is never a reason a call fails."""
 
 from __future__ import annotations
 
+import pytest
+
+from aew import errors
 from aew.harness import tool_calls as T
 
 
@@ -132,7 +135,8 @@ def test_the_counters_read_typed_misuse_guide_reads_and_help_lookups_per_session
     counted = T.counters(T.read(tmp_path))
     a = counted["LS-a"]
     assert {k: a[k] for k in T.COUNTERS} == {"typed_calls": 4, "stopped": 1, "defects": 1, "invalid_arguments": 1,
-                                             "guide_reads": 2, "help_lookups": 1}
+                                             "guide_reads": 2, "help_lookups": 1, "cli_commands": 0,
+                                             "cli_stopped": 0}
     assert a["stopped_codes"] == {"HARNESS_LAUNCH_FAILED": 1}  # review of #593, m4: by code, to tell misuse apart
     assert a["guide_sections"] == {"steps": 1, "(list)": 1} and a["help_commands"] == {"work create": 1}
     assert (counted["LS-b"]["help_lookups"], counted["LS-b"]["help_commands"]) == (1, {"aew": 1})
@@ -190,3 +194,216 @@ def test_a_torn_line_is_skipped_and_counted_never_a_failed_read(tmp_path):
     lines, skipped = T.read_counted(tmp_path)
     assert (len(lines), skipped) == (2, 2) and T.read(tmp_path) == lines
     assert "2 line(s) that did not parse were skipped" in T.render_counters(T.counters(lines), skipped)
+
+
+# --------------------------------------------------------------------------- refusal reasons and shell commands
+
+AUTHORED = "my private rationale about T-0042"
+
+
+def test_a_typed_stop_keeps_the_refusals_reason_code_and_never_its_text():
+    """A stop is told apart from a typo by its reason code, from every place a line takes its error: the stage
+    result's stopped error, an adapter input error, and a refusal before the runner. A reason that is not one
+    code-shaped token (some refusals carry a rationale there) is a fixed token, and no message reaches the line."""
+    def refused(reason):
+        return {"code": "VALIDATION_FAILED", "message": AUTHORED, "details": {"reason": reason, "note": AUTHORED}}
+
+    for reason, kept in (("names_no_scope_module", "names_no_scope_module"), ("RECORD_MISMATCH", "RECORD_MISMATCH"),
+                         (AUTHORED, T.NOT_A_CODE), ("two words", T.NOT_A_CODE), ("x" * (T.MAX_FIELD + 1), T.NOT_A_CODE),
+                         (["a"], T.NOT_A_CODE), (None, None)):
+        stopped = T.entry(tool="resolve", arguments="{}", ingress="mcp", profile="normal",
+                          result=_result(stopped={"at": "scope.add", "boundary": "refused", "error": refused(reason)}),
+                          input_error=None, error=None, revision_before=1, duration_ms=0)
+        early = T.entry(tool="resolve", arguments="{}", ingress="mcp", profile="normal", result=None,
+                        input_error=None, error=refused(reason), revision_before=1, duration_ms=0)
+        bad = T.entry(tool="resolve", arguments="{}", ingress="mcp", profile="normal", result=None,
+                      input_error=refused(reason), error=None, revision_before=1, duration_ms=0)
+        for line in (stopped, early, bad):
+            assert (line["error_code"], line["reason"]) == ("VALIDATION_FAILED", kept), (reason, line)
+            assert AUTHORED not in str(line) and "two words" not in str(line)
+    ok = T.entry(tool="status", arguments="{}", ingress="mcp", profile="normal", result=_result(ok=True, stopped=None),
+                 input_error=None, error=None, revision_before=1, duration_ms=0)
+    assert ok["reason"] is None
+
+
+def test_a_line_with_a_reason_at_its_bound_stays_under_max_line(tmp_path):
+    huge = "t" * (4 << 20)
+    error = {"code": huge, "details": {"reason": "r" * T.MAX_FIELD, "exception": huge}}
+    result = {**_result(), "effective_operation_class": huge, "stage_intent_id": huge,
+              "stopped": {"boundary": huge, "error": {**error, "code": "DEFECT", "details": {
+                  **error["details"], "defect": huge, "cause_code": huge}}}}
+    T.record(tmp_path, tool=huge, arguments=huge, ingress=huge, profile=huge, result=result, input_error=None,
+             error=None, revision_before=1, duration_ms=1, session=huge, generation=1)
+    T.cli(tmp_path, session=huge, generation=1, command=huge, exit_status=1, error=error, duration_ms=1)
+    raw = T.path(tmp_path).read_bytes().splitlines()
+    assert all(len(line) + 1 <= T.MAX_LINE for line in raw)
+    typed, shell = T.read(tmp_path)
+    assert typed["reason"] == shell["reason"] == "r" * T.MAX_FIELD
+    assert len(shell[T.CLI_COMMAND]) == len(shell["error_code"]) == T.MAX_FIELD
+
+
+def test_a_shell_command_line_and_its_failures_never_fail_the_command(tmp_path, caplog, monkeypatch):
+    T.cli(tmp_path, session="LS-a", generation=2, command="checkpoint", exit_status=0, error=None, duration_ms=3)
+    [line] = T.read(tmp_path)
+    assert {k: line[k] for k in ("session", "generation", T.CLI_COMMAND, "ingress", "exit", "error_code", "reason",
+                                 "duration_ms")} == {
+        "session": "LS-a", "generation": 2, T.CLI_COMMAND: "checkpoint", "ingress": T.CLI, "exit": 0,
+        "error_code": None, "reason": None, "duration_ms": 3}
+    assert "tool" not in line and "lookup" not in line  # never counted as a typed call or a lookup
+    monkeypatch.setattr(T, "append", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")))
+    with caplog.at_level("WARNING", logger="aew.harness.tool_calls"):
+        T.cli(tmp_path, session=None, generation=None, command="x", exit_status=1, error=None, duration_ms=0)
+    assert "dropped a shell command" in caplog.text
+
+
+def test_the_counters_read_shell_commands_beside_typed_calls_and_lookups(tmp_path):
+    """Help lookups per shell command are computable from one session's row: its shell commands by command words,
+    and those refused or answered `ok: false`, by code and reason; its typed stops by code and reason too."""
+    def shell(command, exit_status=0, error=None):
+        T.cli(tmp_path, session="LS-a", generation=2, command=command, exit_status=exit_status, error=error,
+              duration_ms=1)
+
+    shell("checkpoint")
+    shell("checkpoint", 4, {"code": "PERMISSION_DENIED", "details": {"reason": "lead_session"}})
+    shell("work create", 2, {"code": "USAGE", "details": {}})
+    shell("integrate run", 1)  # answered ok: false, no code
+    T.lookup(tmp_path, kind=T.HELP, session="LS-a", generation=2, command="work create")
+    T.record(tmp_path, tool="resolve", arguments="{}", ingress="cli", profile="normal", result=_result(stopped={
+        "boundary": "refused", "error": {"code": "VALIDATION_FAILED", "details": {"reason": "names_no_scope_module"}}}),
+        input_error=None, error=None, revision_before=1, duration_ms=0, session="LS-a", generation=2)
+    [(name, row)] = T.counters(T.read(tmp_path)).items()
+    assert name == "LS-a"
+    assert (row["cli_commands"], row["cli_stopped"], row["typed_calls"], row["help_lookups"]) == (4, 3, 1, 1)
+    assert row["cli_command_words"] == {"checkpoint": 2, "work create": 1, "integrate run": 1}
+    assert row["cli_stopped_reasons"] == {"PERMISSION_DENIED/lead_session": 1, "USAGE": 1, "exit 1": 1}
+    assert row["stopped_codes"] == {"VALIDATION_FAILED": 1}
+    assert row["stopped_reasons"] == {"VALIDATION_FAILED/names_no_scope_module": 1}
+    text = T.render_counters({name: row})
+    assert "4 shell commands (checkpoint 2, work create 1, integrate run 1), 3 stopped" in text
+    assert "1 stopped (VALIDATION_FAILED/names_no_scope_module 1)" in text
+
+
+# --------------------------------------------------------------------------- the broker's shell command line
+
+SECRET = "planted-credential-looking-argument"  # an argument value the log must never hold
+
+
+def _broker(tmp_path, monkeypatch, behave):
+    """A broker with only what its shell-command path reads, and ``run_cli`` replaced by ``behave``, which is given the
+    command as the real parser reads it (or no command, when it does not parse)."""
+    from aew.cli.main import build_parser
+    from aew.harness import lead_broker as B
+
+    def run_cli(engine, token, argv, cwd, stdin, *, channel, parsed=None):
+        try:
+            ns = build_parser().parse_args(argv)
+        except SystemExit:
+            ns = None
+        if ns is not None and parsed is not None:
+            parsed.append(ns)
+        return behave(ns)
+
+    monkeypatch.setattr(B, "run_cli", run_cli)
+    broker = B.LeadBroker.__new__(B.LeadBroker)
+    broker.engine, broker._token = type("E", (), {"aew_root": tmp_path})(), "tok"
+    broker.session_id, broker.generation = "LS-test", 5
+    return broker
+
+
+def test_every_relayed_shell_command_is_one_line_naming_only_its_command_words(tmp_path, monkeypatch):
+    """A shell command the broker runs is one line: its words as the parser read them, its exit status, the refusal's
+    code and reason, its duration, the session and generation. A planted secret-looking argument, the refusal's
+    message and its other details never reach it."""
+    def answer(ns):
+        if ns.next_action == SECRET:
+            raise errors.PermissionDenied(f"refused {SECRET}", reason="lead_session", value=SECRET)
+        return {"result": {"ok": False} if ns.next_action == "nope" else {"ok": True}, "json": False}
+
+    broker = _broker(tmp_path, monkeypatch, answer)
+    assert broker._run_cli(["checkpoint", "--next", "fine"], str(tmp_path), "")["result"] == {"ok": True}
+    broker._run_cli(["checkpoint", "--next", "nope"], str(tmp_path), "")
+    with pytest.raises(errors.PermissionDenied):
+        broker._run_cli(["checkpoint", "--next", SECRET], str(tmp_path), SECRET)
+    lines = T.read(tmp_path)
+    assert [(x[T.CLI_COMMAND], x["exit"], x["error_code"], x["reason"]) for x in lines] == [
+        ("checkpoint", 0, None, None), ("checkpoint", 1, None, None),
+        ("checkpoint", 4, "PERMISSION_DENIED", "lead_session")]
+    assert all((x["session"], x["generation"], x["ingress"]) == ("LS-test", 5, T.CLI) and x["duration_ms"] >= 0
+               for x in lines)
+    assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+
+
+def test_a_shell_command_that_does_not_parse_or_fails_unexpectedly_is_still_a_line(tmp_path, monkeypatch):
+    def answer(ns):
+        if ns is None:
+            raise errors.UsageError(f"invalid command: {SECRET}")
+        raise RuntimeError(SECRET)
+
+    broker = _broker(tmp_path, monkeypatch, answer)
+    with pytest.raises(errors.UsageError):
+        broker._run_cli(["work", "create", "--no-such-option", SECRET], str(tmp_path), "")
+    with pytest.raises(RuntimeError):
+        broker._run_cli(["checkpoint", "--next", SECRET], str(tmp_path), "")
+    unparsed, crashed = T.read(tmp_path)
+    assert (unparsed[T.CLI_COMMAND], unparsed["exit"], unparsed["error_code"]) == ("work create", 2, "USAGE")
+    assert (crashed[T.CLI_COMMAND], crashed["exit"], crashed["error_code"]) == ("checkpoint", 1, T.BRIDGE_ERROR)
+    assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+
+
+def test_a_shell_command_with_no_command_words_is_recorded_as_aew_and_read_so_everywhere(tmp_path, monkeypatch):
+    """A command that names no sub-command is recorded as ``aew``: the counters and the kit receipt read the same
+    name off the one line, and the argument the Lead typed never reaches it."""
+    from aew.kit import receipt
+
+    def answer(ns):
+        raise errors.UsageError(f"invalid command: {SECRET}")
+
+    broker = _broker(tmp_path, monkeypatch, answer)
+    with pytest.raises(errors.UsageError):
+        broker._run_cli(["--no-such-option", SECRET], str(tmp_path), "")
+    [line] = T.read(tmp_path)
+    assert (line[T.CLI_COMMAND], line["exit"], line["error_code"]) == ("aew", 2, "USAGE")
+    assert T.counters([line])["LS-test"]["cli_command_words"] == {"aew": 1}
+    [stop] = receipt._recorded_stops(tmp_path, {}, None)
+    assert (stop["via"], stop["what"], stop["code"]) == ("cli", "aew", "USAGE")
+    assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+
+
+def test_a_command_the_real_relay_refuses_after_parsing_names_its_words_and_reason(tmp_path):
+    """Through the broker's own ``run_cli``: a command kept out of a Lead session is refused once it parses, and its
+    line names the parsed command and the refusal's reason, never the argument the Lead typed."""
+    from aew.harness import lead_broker as B
+
+    broker = B.LeadBroker.__new__(B.LeadBroker)
+    broker.engine, broker._token = type("E", (), {"aew_root": tmp_path})(), "tok"
+    broker.session_id, broker.generation = "LS-real", 1
+    with pytest.raises(errors.PermissionDenied):
+        broker._run_cli(["capability", "check", SECRET], str(tmp_path), "")
+    [line] = T.read(tmp_path)
+    assert (line[T.CLI_COMMAND], line["exit"], line["error_code"], line["reason"]) == (
+        "capability check", 4, "PERMISSION_DENIED", "lead_session")
+    assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+    parsed: list = []  # the parsed command is handed back before the refusal
+    with pytest.raises(errors.PermissionDenied):
+        B.run_cli(broker.engine, "tok", ["capability", "check", SECRET], str(tmp_path), "", channel="lead_broker",
+                  parsed=parsed)
+    assert [B.command_name(ns) for ns in parsed] == ["capability check"]
+
+
+def test_a_shell_command_refused_for_lost_authority_is_a_line_too(tmp_path, monkeypatch):
+    broker = _broker(tmp_path, monkeypatch, lambda ns: pytest.fail("a session without authority ran a command"))
+    broker._authority_lost = lambda: "a newer generation holds the seat"
+    broker.server = type("S", (), {"close": lambda self: None})()
+    with pytest.raises(errors.StaleAuthority):
+        broker.handle("lead.cli", {"argv": ["checkpoint", "--next", SECRET], "cwd": str(tmp_path), "stdin": ""})
+    [line] = T.read(tmp_path)
+    assert (line[T.CLI_COMMAND], line["exit"], line["error_code"]) == ("checkpoint", 3, "STALE_AUTHORITY")
+    assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+
+
+def test_a_shell_commands_line_that_cannot_be_written_never_changes_its_answer(tmp_path, monkeypatch, caplog):
+    broker = _broker(tmp_path, monkeypatch, lambda ns: {"result": {"ok": True}, "json": False})
+    monkeypatch.setattr(T, "cli", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")))
+    with caplog.at_level("WARNING", logger="aew.harness.lead_broker"):
+        assert broker._run_cli(["checkpoint"], str(tmp_path), "")["result"] == {"ok": True}
+    assert "telemetry line was dropped" in caplog.text

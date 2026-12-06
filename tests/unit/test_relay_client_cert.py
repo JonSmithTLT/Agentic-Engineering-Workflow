@@ -15,7 +15,7 @@ import ssl
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -60,8 +60,11 @@ class Issued:
     key: ec.EllipticCurvePrivateKey
 
 
-def issue(cn: str, issuer: Issued | None = None, *, ca: bool = False, server: bool = False,
+def issue(cn: str, issuer: Issued | None = None, *, ca: bool = False, server: bool = False, strict: bool = False,
           not_before: dt.datetime | None = None, not_after: dt.datetime | None = None) -> Issued:
+    """A certificate for ``cn``, signed by ``issuer`` (else self-signed). Without ``strict`` it carries no key
+    identifiers and no key usage, as an internal CA's may not: the client-certificate context must take those. With
+    ``strict``, it carries what a strict verifier (the default context's, from Python 3.13) requires."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -73,6 +76,16 @@ def issue(cn: str, issuer: Issued | None = None, *, ca: bool = False, server: bo
                .not_valid_before(not_before or NOW - dt.timedelta(days=1))
                .not_valid_after(not_after or NOW + dt.timedelta(days=30))
                .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True))
+    if strict:
+        builder = builder.add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+    if strict and issuer:
+        builder = builder.add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer.key.public_key()), critical=False)
+    if strict and ca:
+        builder = builder.add_extension(x509.KeyUsage(
+            digital_signature=False, content_commitment=False, key_encipherment=False, data_encipherment=False,
+            key_agreement=False, key_cert_sign=True, crl_sign=True, encipher_only=False, decipher_only=False),
+            critical=True)
     if server:
         builder = builder.add_extension(x509.SubjectAlternativeName(
             [x509.DNSName(HOST), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
@@ -120,6 +133,16 @@ def pki(tmp_path: Path) -> Pki:
     return Pki(tmp_path, ca, issue(HOST, ca, server=True), issue("aew-relay", ca), other)
 
 
+@pytest.fixture
+def strict_pki(tmp_path: Path) -> Pki:
+    """The same PKI, its certificates carrying what the default context's strict verification requires."""
+    ca = issue("AEW test CA", ca=True, strict=True)
+    other = issue("another CA", ca=True, strict=True)
+    (tmp_path / "strict").mkdir()
+    return Pki(tmp_path / "strict", ca, issue(HOST, ca, server=True, strict=True),
+               issue("aew-relay", ca, strict=True), other)
+
+
 def policy_of(found: client_cert.ClientCert, mode: str | None = None) -> dict[str, Any]:
     network: dict[str, Any] = {"client_certs": {found.provider: {"cert": found.cert, "key": found.key,
                                                                  "ca": found.ca}}}
@@ -138,16 +161,19 @@ class Seen:
 
 
 @contextmanager
-def provider(pki: Pki, *, trusts: Issued | None = None, tls12: bool = False) -> Iterator[tuple[int, Seen]]:
+def provider(pki: Pki, *, trusts: Issued | None = None, tls12: bool = False,
+             client_required: bool = True) -> Iterator[tuple[int, Seen]]:
     """A local TLS server that requires a client certificate signed by ``trusts`` (default: the test CA), and answers
-    one request 200; with ``tls12``, one that speaks TLS 1.2 at most."""
+    one request 200; with ``tls12``, one that speaks TLS 1.2 at most; without ``client_required``, one that asks for
+    no client certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     if tls12:
         context.maximum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(pki.write("server.pem", cert_pem(pki.server)), pki.write("server-key.pem",
                                                                                      key_pem(pki.server)))
-    context.verify_mode = ssl.CERT_REQUIRED
-    context.load_verify_locations(cadata=cert_pem(trusts or pki.ca).decode())
+    if client_required:
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.load_verify_locations(cadata=cert_pem(trusts or pki.ca).decode())
     listener = socket.create_server(("127.0.0.1", 0))
     listener.settimeout(TIMEOUT)
     seen = Seen()
@@ -204,9 +230,10 @@ def to_local(port: int) -> relay.Connector:
 
 
 def ask(port: int, *, tls: ssl.SSLContext | None, client: client_cert.ClientCert | None,
-        record=None) -> tuple[bytes, ProviderRelay]:
-    """One request through a relay to the provider on ``port``: what the client got, and the relay."""
-    service = ProviderRelay(Upstream(f"https://{HOST}:{port}/v1"), {}, connect=to_local(port), tls=tls,
+        record=None, host: str = HOST) -> tuple[bytes, ProviderRelay]:
+    """One request through a relay to the provider on ``port``, named ``host`` in the upstream's URL: what the client
+    got, and the relay."""
+    service = ProviderRelay(Upstream(f"https://{host}:{port}/v1"), {}, connect=to_local(port), tls=tls,
                             client=client, record=record, head_timeout=TIMEOUT, connect_timeout=TIMEOUT,
                             body_timeout=TIMEOUT)
     return through(service), service
@@ -428,6 +455,73 @@ def test_a_ca_file_swapped_at_the_same_path_is_picked_up_by_the_next_start(pki):
     with provider(pki) as (port, _):
         answer, _ = ask(port, tls=netns.relay_tls(PROVIDER, policy_of(found))[0], client=found)
     assert answer.startswith(b"HTTP/1.1 200"), answer
+
+
+# ---------------------------------------------------------------------------------------------- the default context
+
+@pytest.fixture
+def built(monkeypatch, strict_pki) -> list[ssl.SSLContext]:
+    """The relay's process-wide default context reset to unbuilt, and each default context the relay builds, which
+    trusts ``strict_pki``'s CA as well as the system's (the test CA is in no system store)."""
+    made: list[ssl.SSLContext] = []
+    real = ssl.create_default_context
+
+    def counting(*args: Any, **kwargs: Any) -> ssl.SSLContext:
+        made.append(real(*args, **kwargs))
+        made[-1].load_verify_locations(cadata=cert_pem(strict_pki.ca).decode())
+        return made[-1]
+
+    monkeypatch.setattr(relay, "_DEFAULT_TLS", None)
+    monkeypatch.setattr(relay.ssl, "create_default_context", counting)
+    return made
+
+
+def test_requests_without_a_certificate_share_one_default_context_built_once(pki, built):
+    used: list[ssl.SSLContext] = []
+    real_wrap = ssl.SSLContext.wrap_socket
+
+    def wrap(context: ssl.SSLContext, *args: Any, **kwargs: Any) -> ssl.SSLSocket:
+        if not kwargs.get("server_side"):  # the provider's own wrap is not the relay's
+            used.append(context)
+        return real_wrap(context, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ssl.SSLContext, "wrap_socket", wrap)
+        for _ in range(2):
+            with provider(pki) as (port, _):
+                ask(port, tls=None, client=None)
+    assert len(built) == 1 and len(used) == 2 and used[0] is used[1] is built[0], (built, used)
+
+
+def test_a_request_with_a_client_certificate_never_uses_the_default_context(pki, built):
+    found = pki.files()
+    tls = client_cert.context(found)
+    with provider(pki) as (port, _):
+        answer, _ = ask(port, tls=tls, client=found)
+    assert answer.startswith(b"HTTP/1.1 200"), answer
+    assert built == [] and relay._DEFAULT_TLS is None
+
+
+def test_the_default_context_serves_the_provider_and_refuses_a_wrong_name_or_an_untrusted_ca(strict_pki, built):
+    with provider(strict_pki, client_required=False) as (port, _):
+        answer, _ = ask(port, tls=None, client=None)
+    assert answer.startswith(b"HTTP/1.1 200"), answer
+    with provider(strict_pki, client_required=False) as (port, _):  # signed by a trusted CA, but not for this name
+        answer, _ = ask(port, tls=None, client=None, host="elsewhere.test")
+    assert b" 502 " in answer.split(b"\r\n")[0] and b"X-AEW-Refusal: upstream_untrusted" in answer, answer
+    assert b"Hostname mismatch" in answer, answer  # refused for the name: the CA is trusted
+    assert (b"the system's trusted CAs (read when the run starts: after changing them, start the run again)"
+            in answer), answer
+    # its own name, from a CA the context does not trust
+    untrusted = replace(strict_pki, server=issue(HOST, strict_pki.other_ca, server=True, strict=True))
+    with provider(untrusted, client_required=False) as (port, _):
+        answer, _ = ask(port, tls=None, client=None)
+    assert b" 502 " in answer.split(b"\r\n")[0] and b"X-AEW-Refusal: upstream_untrusted" in answer, answer
+    assert b"Hostname mismatch" not in answer and b"start the run again" in answer, answer
+    context = relay._tls_context()
+    assert [context] == built
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert context.minimum_version == relay.TLS_MINIMUM
 
 
 # ---------------------------------------------------------------------------------------------- refusing to start

@@ -1291,7 +1291,7 @@
           "type": "string"
         },
         "wire_version": {
-          "const": "o01-command-0.10-candidate"
+          "const": "o01-command-0.11-candidate"
         }
       },
       "required": [
@@ -4836,8 +4836,15 @@
           "type": "string"
         },
         "recovery_classification_ref": {
-          "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
-          "type": "string"
+          "oneOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "successor_lead_ref": {
           "maxLength": 128,
@@ -5977,7 +5984,7 @@
           "type": "string"
         },
         "wire_version": {
-          "const": "o01-command-0.10-candidate"
+          "const": "o01-command-0.11-candidate"
         }
       },
       "required": [
@@ -6324,9 +6331,9 @@
       "type": "object"
     }
   },
-  "$id": "urn:aew:o01:command-wire:0.10:candidate",
+  "$id": "urn:aew:o01:command-wire:0.11:candidate",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "PROPOSED successor: A-43 0.9 (adopted, unchanged) with carried actions amended only: ATTACH_LEAD and REATTACH_LEAD gain harness_ref and lead_route_ref (A-59), SET_STEERING_MODE gains harness_ref, lead_route_ref and legality_ref (A-56), and SEAT_SETUP_HELD and SMP's five reasons are added. No action is added. Do not infer authority from proof references supplied in requests.",
+  "description": "PROPOSED successor: A-62 0.10 (adopted, unchanged) with one carried action amended: REATTACH_LEAD's recovery_classification_ref becomes nullable, so a reattach can say that ADC has no classification of the transition (A-25:53). No action, reason or owner is added. Do not infer authority from proof references supplied in requests.",
   "oneOf": [
     {
       "$ref": "#/$defs/CommandSet"
@@ -6335,6 +6342,6 @@
       "$ref": "#/$defs/Receipt"
     }
   ],
-  "title": "AEW O-01 53-action successor wire v0.10 (SSC and SMP) - PROPOSED",
+  "title": "AEW O-01 53-action successor wire v0.11 (SSC-B3) - PROPOSED",
   "type": "object"
 }

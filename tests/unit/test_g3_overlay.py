@@ -20,8 +20,8 @@ from g3 import PIN, make
 
 REPO = Path(__file__).resolve().parents[2]
 A43 = REPO / "docs" / "contracts" / "A-43"
-A62 = REPO / "docs" / "contracts" / "A-62"
-# A-56's three persistence leaves, which O-01 0.10 (A-62) carries and the overlay does not yet (SMP-POSITION.md:87)
+A63 = REPO / "docs" / "contracts" / "A-63"
+# A-56's three persistence leaves, which O-01 0.11 (A-63) carries and the overlay does not yet (SMP-POSITION.md:87)
 SMP_LEAVES = ("harness_ref", "lead_route_ref", "legality_ref")
 ACTION = "SET_STEERING_MODE"
 # The pins as adopted: a change to any is a change to a sealed contract
@@ -35,8 +35,8 @@ def _a43(name: str):
     return json.loads((A43 / name).read_text(encoding="utf-8"))
 
 
-def _a62(name: str):
-    return json.loads((A62 / name).read_text(encoding="utf-8"))
+def _a63(name: str):
+    return json.loads((A63 / name).read_text(encoding="utf-8"))
 
 
 def raise_set() -> dict:
@@ -57,7 +57,7 @@ def test_the_overlay_equals_a43_apart_from_the_owner_label():
     row = O.registry()[ACTION]
     theirs = next(r for r in _a43("action-registry-0.9.json") if r["action"] == ACTION)
     assert {**row, "sole_admitting_owner": "R01"} == theirs and row["sole_admitting_owner"] == "ADC"
-    schema = _a62("o01-command-0.10.schema.json")["$defs"]
+    schema = _a63("o01-command-0.11.schema.json")["$defs"]
     target = copy.deepcopy(schema["SET_STEERING_MODETarget"])
     for leaf in SMP_LEAVES:  # the named differences, until the re-vendor retires the overlay
         del target["properties"][leaf]

@@ -42,6 +42,7 @@ import contextlib
 import functools
 import io
 import json
+import logging
 import math
 import os
 import re
@@ -62,6 +63,8 @@ from aew.harness import agentenv, bridge, broker_liveness, seat, steering_loop, 
 from aew.harness.contract import SEAT_COMMANDS
 from aew.maps.reads import TEXT_MAX
 from aew.util import read_text_input, stdin_only
+
+log = logging.getLogger(__name__)
 
 ENV_ENDPOINT = "AEW_LEAD_BROKER"
 ENV_KEY = "AEW_LEAD_BROKER_KEY"
@@ -531,7 +534,10 @@ class LeadBroker:
         if problem:
             self.superseded = problem
             self.server.close()
-            raise errors.StaleAuthority(f"this Lead session no longer holds Lead authority: {problem}")
+            refusal = errors.StaleAuthority(f"this Lead session no longer holds Lead authority: {problem}")
+            if op == "lead.cli":
+                self._cli_line(list(args["argv"]), [], refusal.exit_code, refusal, time.monotonic())
+            raise refusal
         if op == "lead.whoami":
             lead = self.engine.store.current()["lead"]
             return {"generation": lead["generation"], "session_label": lead.get("session_label")}
@@ -544,7 +550,49 @@ class LeadBroker:
                               section=section_named(section), ok=ok)
 
     def _run_cli(self, argv: list[str], cwd: str, stdin: str) -> dict[str, Any]:
-        return run_cli(self.engine, self._token, argv, cwd, stdin, channel="lead_broker")
+        """One shell command relayed by the Lead's ``aew`` (``lead.cli``), and its line in the session's telemetry
+        (``tool_calls.cli``): every command the broker receives, a refused one included. A command the client refuses
+        before relaying it never reaches here, so it has no line. The line never fails the command."""
+        started = time.monotonic()
+        parsed: list[argparse.Namespace] = []
+        exit_status: int | None = None
+        refused: BaseException | None = None
+        try:
+            answer = run_cli(self.engine, self._token, argv, cwd, stdin, channel="lead_broker", parsed=parsed)
+            try:
+                exit_status = cli_exit(answer.get("result"), parsed[0] if parsed else None)
+            except Exception as exc:  # noqa: BLE001  telemetry: the command answered; only its line loses the status
+                log.warning("a shell command's exit status was not derived: %s", type(exc).__name__)
+            return answer
+        except errors.AEWError as exc:
+            exit_status, refused = exc.exit_code, exc
+            raise
+        except Exception as exc:
+            exit_status, refused = 1, exc  # the bridge answers it as BRIDGE_ERROR, which the client exits 1 on
+            raise
+        finally:
+            self._cli_line(argv, parsed, exit_status, refused, started)
+
+    def _cli_line(self, argv: list[str], parsed: list[argparse.Namespace], exit_status: int | None,
+                  refused: BaseException | None, started: float) -> None:
+        """Write a shell command's line: its command words from the parsed command, or, when it did not parse, from
+        the leading words that name sub-commands (:func:`command_words`); the refusal's code and details, never its
+        message. Never raises: whatever fails here is logged and the line dropped."""
+        try:
+            root = getattr(self.engine, "aew_root", None)
+            if root is None:
+                return
+            words = command_name(parsed[0]) if parsed else command_words(argv)
+            error: dict[str, Any] | None = None
+            if isinstance(refused, errors.AEWError):
+                error = {"code": refused.code, "details": refused.details}
+            elif refused is not None:
+                error = {"code": tool_calls.BRIDGE_ERROR, "details": {}}
+            tool_calls.cli(root, session=self.session_id, generation=self.generation, command=words,
+                           exit_status=exit_status, error=error,
+                           duration_ms=int((time.monotonic() - started) * 1000))
+        except Exception as exc:  # noqa: BLE001  telemetry: a defect here must never change or fail the command
+            log.warning("the shell command's telemetry line was dropped: %s: %s", type(exc).__name__, exc)
 
     def _receipt_current(self) -> bool:
         if self._stop.is_set() or self.server.closed:
@@ -737,10 +785,12 @@ def _own_engine(engine: Any) -> Any:
     return Engine(Path(engine.repo_root), Path(engine.aew_root)) if isinstance(engine, Engine) else engine
 
 
-def run_cli(engine: Any, token: str, argv: list[str], cwd: str, stdin: str, *, channel: str) -> dict[str, Any]:
+def run_cli(engine: Any, token: str, argv: list[str], cwd: str, stdin: str, *, channel: str,
+            parsed: list[argparse.Namespace] | None = None) -> dict[str, Any]:
     """Run one Lead-authenticated ``aew`` command with ``token``, with every refusal a Lead session has: the relay of
     a shell command (``lead.cli``) and the typed surface's ``cli`` escape both come here. The caller serializes:
-    the process-wide cwd and stdin swap below needs it."""
+    the process-wide cwd and stdin swap below needs it. ``parsed`` is given the command as soon as it parses, before
+    any refusal, for the session's telemetry."""
     from aew.cli.main import build_parser, coordination_reads_for, recall_search_for
     from aew.engine.api import Engine
 
@@ -756,6 +806,8 @@ def run_cli(engine: Any, token: str, argv: list[str], cwd: str, stdin: str, *, c
             ns = parser.parse_args(argv)
     except SystemExit:
         raise errors.UsageError(f"invalid command: {noise.getvalue().strip()[-400:]}") from None
+    if parsed is not None:
+        parsed.append(ns)
     # The operator-only refusal first: it says why and what to do, which "run this one directly" does not (CAP-1
     # review F8: the capability register's changes take no token)
     refusal = refuses_locally(ns)
@@ -975,13 +1027,31 @@ def help_command(argv: list[str]) -> str:
     """The command a help lookup asked about (``work create`` for ``aew work create --help``): the leading words that
     are sub-commands of the live parser, past `aew`'s own `-C <dir>` and a leading `help`. Never anything else: the
     telemetry holds no text the Lead wrote."""
-    from aew.cli.main import build_parser
-
     rest = [a for a in argv if isinstance(a, str)]
     if rest[:1] == ["-C"]:
         rest = rest[2:]
     if rest[:1] == ["help"]:
         rest = rest[1:]
+    return command_words(rest)
+
+
+def cli_exit(result: Any, ns: argparse.Namespace | None) -> int:
+    """The exit status `aew` gives a relayed command's answer, as its ``main`` derives it: 1 for an answer that says
+    ``ok: false``, the command's own exit status where it has one, 0 otherwise."""
+    if isinstance(result, dict) and result.get("ok") is False:
+        return 1
+    exit_status = getattr(ns, "exit_status", None)
+    return int(exit_status(result)) if exit_status is not None else 0
+
+
+def command_words(argv: list[str]) -> str:
+    """The leading words of a command line that are sub-commands of the live parser (``work create`` for
+    ``aew work create ticket "a title"``), past `aew`'s own `-C <dir>`; never an argument's value."""
+    from aew.cli.main import build_parser
+
+    rest = [a for a in argv if isinstance(a, str)]
+    if rest[:1] == ["-C"]:
+        rest = rest[2:]
     # Every switch on, as the command walks build it: a switched command's words count too (review of #593, m2). It
     # only reads the words; nothing runs.
     parser, words = build_parser(recall_search=True, coordination_reads=True, worker_messaging=True), []

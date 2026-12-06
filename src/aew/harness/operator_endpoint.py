@@ -96,14 +96,22 @@ NO_CONSOLE = ("this operator endpoint runs in the background and cannot show a c
               "is stopping. Run `aew operator serve --dev` in another terminal, and ask again")
 
 
+_UCRED = struct.Struct("iII")  # Linux struct ucred: pid_t is signed, uid_t and gid_t are not
+
+
 def peer_uid(conn: Any) -> int | None:
     """The peer's uid on a connected AF_UNIX socket (Linux ``SO_PEERCRED``)."""
     sock = socket.socket(fileno=os.dup(conn.fileno()))
     try:
-        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))  # type: ignore[attr-defined]
+        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _UCRED.size)  # type: ignore[attr-defined]
     finally:
         sock.close()
-    return struct.unpack("3i", raw)[1]
+    return _ucred_uid(raw)
+
+
+def _ucred_uid(raw: bytes) -> int:
+    """The uid in a packed ``struct ucred``, read unsigned as the kernel's ``uid_t`` is."""
+    return int(_UCRED.unpack(raw)[1])
 
 
 def harden() -> None:

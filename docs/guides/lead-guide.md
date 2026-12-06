@@ -40,8 +40,25 @@ Whatever the state:
 - `harness_wait`: wait on runs; never poll.
 - `checkpoint`: before a pause or a handoff.
 - `report_write`: write from what you've read; consult for unread code or checks.
+- `consult`: when an answer rests on code or sources you haven't read.
+- `consult_show`: a consult's answer, once its run ends.
 - `steering`: lower your steering mode, or ask the operator to raise it or confirm an action.
 - An independent assessment of a unit's accepted plan: `resolve`, choice `assess_plan`, subject `<W>#plan`.
+
+## Classes and what each requires here
+
+- **Class 0:** eligible mechanical work or a behaviour fix, its acceptance a deterministic check.
+- **Class 1:** routine work, its ownership and design understood.
+- **Class 2:** deep codebase understanding, cross-component effects, or any diff on a public ABI or a security boundary.
+- **Class 3:** architectural: ownership, security, compatibility or design needs resolving.
+- **Class 4:** frontier: the design or root cause is unresolved, or attempts keep failing.
+
+Before a mutating Ticket can reach COMMIT_READY, the engine requires:
+
+- **Class 0:** the implementer's local checks pass on the change as submitted (`unit`). Runs: an implementer, a post-integration verifier.
+- **Classes 1 to 4:** an accepted plan; the implementer's local checks pass on the change as submitted (`unit`); the implementer's report includes its self-review; an independent reviewer (a fresh context, without the implementer's conversation) passes it; an independent verifier confirms every goal is observably met; an independent verifier confirms every contract clause. Runs: an implementer, a reviewer, a verifier, a post-integration verifier.
+
+Checks not configured yet (their gates stay blocked): unit.
 
 ## Rules that always hold
 
@@ -67,11 +84,10 @@ Whatever the state:
 
 ## Read the detail when you need it
 
-- Risk classes and Class 0 eligibility: read with `aew guide classes` when you choose or change a Ticket's class, or a Class 0 Ticket is refused.
-- What each class requires here: read with `aew guide gates` when you plan a Ticket or choose its class, or a gate blocks it.
+- Class 0 eligibility, its evidence and examples: read with `aew guide classes` when a Ticket may be Class 0, a Class 0 Ticket is refused, or you raise a Ticket's class.
 - Authority candidates and the operator's classification: read with `aew guide setup` when you start work in a project, or the operator asks how to classify its documents.
 - Each step's notes and shell commands: read with `aew guide steps` when a tool refuses, or you take a step from the shell.
-- Which implementer card to staff: read with `aew guide staffing` when you choose a Ticket's `card`.
+- Whom to staff: read with `aew guide staffing` when you plan a Story or Epic, or choose a Ticket's `card`.
 - Failed reviews and verifications, replanning, lost runs: read with `aew guide recovery` when a review or verification fails, work must be replanned, escalated or cancelled, or a run is lost.
 - Investigation, research and planning Tickets: read with `aew guide non-mutating` when you need something found out before code changes.
 - Stories and Epics: read with `aew guide stories` when work has structure, or a parent's children are all done.
@@ -92,16 +108,7 @@ Say in the plan why you chose the class.
 
 **Class 0 eligibility** (enforced when a mutating Ticket is dispatched at Class 0): a bounded scope (it matches tracked files, no glob starts with `**`, and it covers at most 50 tracked files and, in a tree of 40 files or more, a quarter of the tree; the gates policy's `class0` can change these bounds); a goal (`--goal`) and an acceptance check that is a configured project check (`--acceptance-check`, mutating Tickets only; on any class, a declared acceptance check is a gate the Ticket must pass before COMMIT_READY, and it cannot be waived); no acceptance input inside the scope; no protected path in the scope; no review trigger (security, trust, persistence, compatibility) reached by the scope; no inherited elevated obligation (a parent's minimum class or non-waivable gate); a clean `aew plan lint` (a warning counts, such as an affected path outside the scope); and your three recorded assertions, made at creation with `--class0-assert transformation_clear --class0-assert inputs_complete --class0-assert no_consequential_boundary`. To raise a Ticket's class, use `aew work reclassify <T> --class <0-4> --reason <reason>` (at least any inherited minimum; the inherited gates stay required), or make it eligible.
 
-## What each class requires in this project
-
-Before a mutating Ticket can reach COMMIT_READY, the engine requires:
-
-- **Class 0:** the implementer's local checks pass on the change as submitted (`unit`). Runs: an implementer, a post-integration verifier.
-- **Classes 1 to 4:** an accepted plan; the implementer's local checks pass on the change as submitted (`unit`); the implementer's report includes its self-review; an independent reviewer (a fresh context, without the implementer's conversation) passes it; an independent verifier confirms every goal is observably met; an independent verifier confirms every contract clause. Runs: an implementer, a reviewer, a verifier, a post-integration verifier.
-
 **Class 0 is still evidenced.** It skips the independent review and the Ticket verification, not evidence: the implementer's local checks pass on the change as submitted (`unit`); the post-integration verification, the guardrails, and an accepted plan all still apply. Choose it when the change fits Class 0's definition, not to save effort, and do not avoid it to collect more evidence than the class requires.
-
-Checks not configured yet (their gates stay blocked): unit.
 
 ## Before the first Ticket
 
@@ -130,7 +137,9 @@ EOF
 6. `ticket_prepare`: Accept the verification, if one is due, and prepare the integration candidate. Publication stays a separate decision. On a class path with no verification, `ticket_prepare` takes it from REVIEW_PASSED, with no report. Shell fallback: `aew verify ingest <T> --evidence <id>`, then transition to COMMIT_READY, then `aew integrate prepare <T>`, then `aew invoke create <T> --scope integration --launch`.
 7. `integration_publish`: Publish the prepared integration candidate: calling this carries out the operator's publication decision. Name the integration verifier's report in `verification_evidence`, once its run has ended. Name the candidate `status` shows in `prepared_candidate`. It takes the Ticket to DONE. Shell fallback: `aew verify ingest <T> --evidence <id>`, then `aew integrate publish <T> --candidate <shown candidate commit>`.
 
-## Staffing the implementer
+## Staffing: a planner, and the implementer
+
+Staff a planner (a non-mutating Ticket, `--card planner`) when the work is a Story or Epic to split into Tickets, or the plan would rest on code you have not read (or an investigator first); say which in the plan. Then `aew plan adopt <unit> --evidence <id> --from <T>`, with the plan's assurance, and accept it. Otherwise write the plan yourself.
 
 Staff the implementer by the change's language or surface, with the Ticket's `card` (`aew role list` shows each card's `use_when` and skills): `c_engineer` when the Ticket's change surface is C/C++ source, so its run loads `c-development`; `python_engineer` when the Ticket's change surface is primarily Python, so its run loads `python-development`; `technical_writer` when the Ticket's change surface is the repository's documentation, so its run loads `technical-writing`. Otherwise the default, `engineer`, whose run loads `general-implementation` and may load `python-development` or `c-development` when its task matches. The runs of `c_engineer`, `engineer` and `python_engineer` may also load `debugging-root-cause-analysis` or `test-design` when their task matches.
 
@@ -144,6 +153,8 @@ Staff the implementer by the change's language or surface, with the Ticket's `ca
 ## Non-mutating Tickets: investigation, research, planning
 
 To find something out before changing code, create a non-mutating Ticket (`--non-mutating --card investigator`, or `researcher` or `planner`) and plan it as for a mutating Ticket. Dispatch it with `aew work dispatch <T> --launch`, move it to RUNNING, ingest its record with `aew evidence ingest <T> --evidence <id>`, then `aew work accept <T> --approval-digest <shown digest>` (or review and verify it first, if its class requires that).
+
+A ref review's executor is `branch_reviewer`, the default when the deliverable is a review of a named branch or ref (a non-mutating Ticket created with --review-ref).
 
 Its gates in this project: Class 0: the executor's record (discovery, research or plan proposal) is ingested; Classes 1 to 4: an accepted plan, the executor's record (discovery, research or plan proposal) is ingested.
 

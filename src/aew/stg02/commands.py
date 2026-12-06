@@ -1,5 +1,5 @@
-"""The O-01 0.2 command carrier: the fixture HEB owner it admits ``CONTINUE_ELIGIBLE_WORK`` to (STG-02), and G3's
-consume, which admits a protected member (STG-03).
+"""The O-01 0.2 command carrier: the fixture HEB owner it admits ``CONTINUE_ELIGIBLE_WORK`` to, and G3's
+consume, which admits a protected member.
 
 Written from the adopted profile's CS-01..CS-09 and A-24 SW-04/06/07/08, with the vendored registry, refusal map and
 set-level Problem map; the sealed oracle (``03-ORACLE/command_admission.py``) is a cross-check, not the source.
@@ -9,14 +9,14 @@ set-level Problem map; the sealed oracle (``03-ORACLE/command_admission.py``) is
       2. CS-01 canonical set; CS-02 one origin class, consent_set_ref iff protected
       3. CS-03/CS-04 the key ledger, inside the write fence: a known key is a lookup, decided in the order
          read entitlement -> missing or corrupt -> changed -> expired -> the stored receipt, exactly as issued
-    member level, in request order (CS-05):
-      4. ORIGIN first, before any owner state: the current delegated grant (SW-04: issuer and status, then the
-         binding to the exact intent, then expiry). A current-successor member has no authenticated session in the
-         slice: HELD, ORIGIN_NOT_ESTABLISHED, nothing allocated (addendum 5). A protected G3 member goes by the host's
-         standing, then the member's one consume (G3-08; addendum 7, ruling 2): see ``Carrier._protected``
+    member level, in request order:
+      4. ORIGIN first, before any owner state: the current delegated grant (issuer and status, then the binding
+      to the exact intent, then expiry). A current-successor member has no authenticated session in the
+         slice: HELD, ORIGIN_NOT_ESTABLISHED, nothing allocated. A protected G3 member goes by the host's
+         standing, then the member's one consume: see ``Carrier._protected``
       5. CONTINUE_ELIGIBLE_WORK reaches an owner's state: HEB's own (the fixture world's eligibility and its
          attachment), then at most one effect. HEB's refusal is an allocated operation; a hold allocates nothing
-    6. one receipt, one result per intent in request order, stored under the key whatever the outcomes (CS-08)
+    6. one receipt, one result per intent in request order, stored under the key whatever the outcomes
 
 The continuation vector is never read here: admission checks the grant and HEB's state (C18, never C17).
 
@@ -25,9 +25,9 @@ The continuation vector is never read here: admission checks the grant and HEB's
 tool calls are out of the slice's scope). **A protected member the service consumed** is admitted with its operation
 and no effect observed: no owner here performs a protected action, and the receipt says only what happened.
 
-**The sealed oracle disagrees here by ruling.** It answers REJECTED for a member with no origin, and this route answers
-HELD (addendum 5: the profile and the wire govern; the oracle is a regression aid, not a conformance claim). It stays
-this route's cross-check on everything else.
+**The sealed oracle differs on missing origins.** It answers REJECTED for a member with no origin. This route
+answers HELD (the profile and the wire govern; the oracle is a regression aid, not a conformance claim).
+The oracle stays this route's cross-check on everything else.
 """
 
 from __future__ import annotations
@@ -81,8 +81,8 @@ class Refused(Exception):
 
 
 def refusal(action: str, cause: str, *, allocated: bool = False, held: bool = False) -> dict[str, Any]:
-    """``held``: no qualified origin route exists or answers, so the member is held under the same reason (addendum 5:
-    the reason code is one, and the origin condition decides the state). No other cause is ever held this way."""
+    """``held``: no qualified origin route exists or answers, so the member is held under the same reason (the
+    reason code is one, and the origin condition decides the state). No other cause is ever held this way."""
     if held and cause != "ORIGIN_NOT_ESTABLISHED":
         raise AssertionError(f"{action} {cause} is never held for want of an origin")
     reason = A.refusals().get(action, {}).get(cause) or SLICE_OWNER_REASONS.get(action, {}).get(cause)
@@ -97,7 +97,7 @@ class Carrier:
     def __init__(self, fixture: Fixture, ledger: Ledger,
                  policy: Callable[[], dict[str, Any] | None] | None = None) -> None:
         """``policy`` reads the project's execution policy as a launch reads it, through its pin. A carrier started
-        with no project has none, so its G3 members are held (addendum 7)."""
+        with no project has none, so its G3 members are held."""
         self.fx = fixture
         self.ledger = ledger
         self.policy = policy
@@ -132,7 +132,7 @@ class Carrier:
             t.purge(now)
         with self.ledger.transaction() as t:
             old = t.key(req["installation_ref"], recipient, req["client_request_key"])
-            if old is not None:  # a lookup (CS-04), never a dispatch
+            if old is not None:  # a lookup, never a dispatch
                 if not t.entitled(recipient):
                     raise Refused("RECONCILIATION_NOT_ENTITLED")
                 if old["receipt"] is None:
@@ -141,8 +141,8 @@ class Carrier:
                     raise Refused("CONFLICT_CHANGED_SET")
                 if W.parse_time(old["receipt"]["source_valid_until"]) <= now:
                     raise Refused("UNRESOLVED_NO_REDISPATCH")
-                return old["receipt"], True  # exactly as issued (CS-08, v0.5.4)
-            # G3's standing once for the request, before its first member, and not again after a CONSUMED (addendum 7).
+                return old["receipt"], True  # exactly as issued
+            # G3's standing once for the request, before its first member, and not again after a CONSUMED.
             # Inside the fence: a known key above is a lookup, which never needs it.
             counts = origins == {"PROTECTED_G3"} and self._g3_counts()
             members = []
@@ -172,7 +172,7 @@ class Carrier:
             return self._protected(req, i, r["sole_admitting_owner"], counts)
         if r["origin"] != "CURRENT_DELEGATED_GRANT":
             # No authenticated successor session exists in the slice: no origin, so no owner state is read and nothing
-            # is allocated (HELD_UNLESS_QUALIFIED_SUCCESSOR...; addendum 5).
+            # is allocated.
             return refusal(action, "ORIGIN_NOT_ESTABLISHED", held=True)
         e = self._delegation(req, i, now)
         if e:
@@ -182,7 +182,7 @@ class Carrier:
         return self._heb_continue(i, t)
 
     def _g3_counts(self) -> bool:
-        """G3's standing for this request (addendum 7, ruling 2). The wire has no field for why, so the route's log
+        """G3's standing for this request. The wire has no field for why, so the route's log
         says it: a held note sends the operator here. A carrier started with no project holds its G3 members."""
         if self.policy is None:
             LOG.warning("G3 does not count for this route: it was started with no --project, so no policy says its "
@@ -194,9 +194,9 @@ class Carrier:
         return found.counts
 
     def _protected(self, req: dict[str, Any], i: dict[str, Any], owner: str, counts: bool) -> dict[str, Any]:
-        """A G3-protected member (addendum 7, ruling 2; G3-08), under the request's one standing, ``counts``. A failing
+        """A G3-protected member, under the request's one standing, ``counts``. A failing
         standing and a service that does not answer are held; a service that answers and refuses the proof presented is
-        rejected (addendum 5). Nothing is allocated unless it is consumed."""
+        rejected. Nothing is allocated unless it is consumed."""
         if not counts:
             return refusal(i["action"], "ORIGIN_NOT_ESTABLISHED", held=True)  # consume is not called
         if i["origin_proof_ref"] is None:  # the schema allows it, and the wire does not: no proof to present
@@ -212,7 +212,7 @@ class Carrier:
             return refusal(i["action"], "ORIGIN_NOT_ESTABLISHED", held=True)
         if got.result == "CONSUMED":
             return {"outcome": "ADMITTED", "reason_code": None, "owner_reason": None}
-        # Each ConsumeResult by name, through the carrier's own table (addendum 7), so the reading of this module sees
+        # Each ConsumeResult by name, through the carrier's own table, so the reading of this module sees
         # every cause, and a result no one has named here is the client's to refuse.
         if got.result == "CONSENT_ISSUER_UNVERIFIED":
             return refusal(i["action"], "CONSENT_ISSUER_UNVERIFIED")
@@ -222,7 +222,7 @@ class Carrier:
             return refusal(i["action"], "CONSENT_SCOPE_MISMATCH")
         if got.result == "CONSENT_ALREADY_USED":
             return refusal(i["action"], "CONSENT_ALREADY_USED")
-        return refusal(i["action"], "ORIGIN_NOT_ESTABLISHED")  # the service answered: it has no such record (G3-08)
+        return refusal(i["action"], "ORIGIN_NOT_ESTABLISHED")  # the service answered: it has no such record
 
     def _delegation(self, req: dict[str, Any], i: dict[str, Any], now: datetime) -> str | None:
         """A-24 SW-04, in the adopted order: a current proof from the trusted issuer; bound to this exact intent,
@@ -255,8 +255,8 @@ class Carrier:
 
     @staticmethod
     def _operation_ref(req: dict[str, Any], i: dict[str, Any], owner: str) -> str:
-        """The owner issues the operation's identity: one per (key, set, member), so it is unique (CS-08). A protected
-        member's is computed before consume, which records the member against it (G3-08)."""
+        """The owner issues the operation's identity: one per (key, set, member), so it is unique. A protected
+        member's is computed before consume, which records the member against it."""
         return "op:" + hashlib.sha256(W.canonical([owner, req["client_request_key"], W.set_digest(req),
                                                    i["intent_ref"]])).hexdigest()[:32]
 
@@ -289,11 +289,11 @@ class Carrier:
                 "owner_evidence_ref": None,
                 "reason_code": m["reason_code"]}
 
-    # ------------------------------------------------------------------ the owner's own read (OP-08)
+    # ------------------------------------------------------------------ the owner's own read
 
     def owner_get(self, owner: str, operation_ref: str, recipient: str, now: datetime) -> dict[str, Any] | None:
         """HEB's observation of its own record, now. ``None`` for unknown, another recipient's, another
-        installation's, or any operation while the recipient's read entitlement is withdrawn: one answer (SW-08)."""
+        installation's, or any operation while the recipient's read entitlement is withdrawn: one answer."""
         with self.ledger.reading() as t:
             if not t.entitled(recipient):
                 return None

@@ -25,6 +25,7 @@ from aew.engine.archive_ops import Archive
 from aew.engine.assurance_ops import Assurance
 from aew.engine.base import POLICY_PINS, Kernel, TxnContext, check_policy_bytes, policy_digests_of, policy_files
 from aew.engine.configuration import CLI_ENVIRONMENT, Configuration
+from aew.engine.consult_ops import Consults
 from aew.engine.context_ops import ContextPacks
 from aew.engine.coordination_ops import Coordination
 from aew.engine.custody_ops import Custody, spawn_worker
@@ -546,12 +547,16 @@ class ProjectAdmin:
                     f"unconfigured checks {unconfigured}: gates requiring them stay blocked")
             else:
                 add("checks-configured", "PASS", "all declared checks configured")
+        except Exception as exc:  # report, never crash
+            checks_policy = None
+            add("checks-configured", "FAIL", f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
+        try:
             cap = mutating_cap(self.k.policy("gates"))
             add("mutating-concurrency", "PASS",
                 f"{cap}: up to {cap} mutating Ticket(s) hold a live workspace at once, each in its own worktree; "
                 "integration stays serialized (gates.yaml mutating_concurrency)")
-        except Exception:  # noqa: S110 (the policy checks above already reported an unreadable policy)
-            pass
+        except Exception as exc:  # report, never crash
+            add("mutating-concurrency", "FAIL", f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
         if checks_policy is not None:  # the project's CI declaration, in a guard of its own: its error is reported
             try:
                 declaration = declaration_pin["declaration"] if declaration_pin else {}
@@ -604,7 +609,7 @@ class Engine:
         # Coordination messages (F9-A): recording commits nothing; sealing joins the finalizers and the direct paths.
         self._coordination = coordination = Coordination(k, archive=archive)
         self._units = units = WorkUnits(k, hooks=hooks, guards=guards, archive=archive)
-        self._requirement_intake = RequirementIntake(k)
+        self._requirement_intake = RequirementIntake(k, archive=archive)
         self._history = history = HistoryCommands(k, units=units, archive=archive, coordination=coordination)
         self._roles = roles = Roles(k, units=units)
         self._invocations = invocations = Invocations(k, roles=roles, coordination=coordination)
@@ -624,6 +629,7 @@ class Engine:
                                                    inputs=inputs, packs=packs, dispatch=dispatch)
         self._nm = nm = NonMutating(k, units=units, roles=roles, invocations=invocations, inputs=inputs, packs=packs,
                                     gates=gates, work=work, archive=archive, dispatch=dispatch)
+        self._consults = Consults(k, units=units, roles=roles, work=work, nm=nm)  # the Lead's consult (A-58 CL-R03)
         self._hierarchy = hierarchy = Hierarchy(k, units=units, roles=roles, invocations=invocations, inputs=inputs,
                                                 gates=gates, nm=nm, archive=archive, history=history,
                                                 dispatch=dispatch)
@@ -910,6 +916,14 @@ class Engine:
     def evidence_gate_context(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
         return self._gates.evidence_gate_context(state, work_id)
 
+    def consult_start(self, *, token: str, card: str, question: str, paths: list[str] | None = None,
+                      profile: str | None = None, launch: bool = False) -> dict[str, Any]:
+        return self._consults.consult_start(token=token, card=card, question=question, paths=paths, profile=profile,
+                                            launch=launch)
+
+    def consult_show(self, *, token: str, work_id: str) -> dict[str, Any]:
+        return self._consults.consult_show(token=token, work_id=work_id)
+
     def evidence_ingest(self, *, token: str, work_id: str, evidence_id: str) -> dict[str, Any]:
         return self._nm.evidence_ingest(token=token, work_id=work_id, evidence_id=evidence_id)
 
@@ -993,7 +1007,9 @@ class Engine:
         state = self._k.store.current()
         unit = self._units.unit(state, work_id)
         if unit["kind"] != "ticket":
-            raise UsageError("plan lint applies to Tickets (their scope and acceptance)")
+            if revision is not None:
+                raise UsageError("a parent's plan lint reads its children; it takes no --revision")
+            return self._parent_lint(state, work_id)
         plans = {p["revision"]: p for p in unit.get("plans") or []}
         chosen = plans.get(revision) if revision is not None else plans.get((unit.get("plan") or {}).get("accepted"))
         if revision is not None and chosen is None:
@@ -1009,6 +1025,63 @@ class Engine:
         return {"ok": True, "work_id": work_id, "revision": chosen["revision"] if chosen else None,
                 "clean": not findings, "errors": [f for f in findings if f["severity"] == "error"],
                 "warnings": [f for f in findings if f["severity"] == "warning"]}
+
+    def _parent_lint(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
+        """A Story's or Epic's decomposition lint, warnings only: requirement coverage from the children's traces, and,
+        among the children of each one parent at or below it, open mutating Tickets whose accepted plans can name a
+        common path while no dependency orders them. Tickets under different parents are not compared. An open
+        mutating child with no accepted plan, or whose plan names no affected paths, is reported as unknown when it
+        has an open mutating sibling."""
+        from aew.engine import assurance as A
+        from aew.engine import hierarchy as H
+        from aew.knowledge.records import read_record
+
+        findings = self._requirement_intake.decomposition_findings(state, work_id)
+        fold = self._assurance.case_insensitive()
+        for parent in [work_id, *H.descendants(state, work_id)]:
+            affected: dict[str, list[str]] = {}
+            unknown: list[str] = []
+            for child in H.children(state, parent):
+                unit = state["work"][child]
+                if unit["kind"] != "ticket" or not unit.get("mutating") or unit["state"] in H.TERMINAL:
+                    continue
+                accepted = (unit.get("plan") or {}).get("accepted")
+                chosen = next((p for p in unit.get("plans") or [] if p["revision"] == accepted), None)
+                paths = list(read_record(self._k.aew_root / chosen["path"], "plan").meta.get("affected_paths") or []) \
+                    if chosen else []
+                if paths:
+                    affected[child] = paths
+                else:
+                    unknown.append(child)
+            if unknown and len(affected) + len(unknown) >= 2:
+                findings.append({"code": "LINT_SIBLING_OVERLAP_UNKNOWN", "severity": "warning",
+                                 "message": f"open Ticket(s) {unknown} under {parent} have no accepted plan naming "
+                                            "affected paths, so their overlap with siblings is unknown",
+                                 "work_ids": unknown})
+            findings += A.sibling_overlaps(affected, lambda later, earlier: self._waits_on(state, later, earlier),
+                                           fold=fold)
+        return {"ok": True, "work_id": work_id, "revision": (state["work"][work_id].get("plan") or {}).get("accepted"),
+                "clean": not findings, "errors": [], "warnings": findings}
+
+    @staticmethod
+    def _waits_on(state: dict[str, Any], later: str, earlier: str) -> bool:
+        """Whether ``later`` waits on ``earlier`` through dependency edges, its own or inherited, followed
+        transitively. An edge to a Story or Epic waits on everything below it, since it finishes only after them."""
+        from aew.engine import hierarchy as H
+
+        seen: set[str] = set()
+        queue = [later]
+        while queue:
+            for edge in H.effective_edges(state, queue.pop()):
+                if edge["id"] not in state["work"]:
+                    continue
+                for target in [edge["id"], *H.descendants(state, edge["id"])]:
+                    if target == earlier:
+                        return True
+                    if target not in seen:
+                        seen.add(target)
+                        queue.append(target)
+        return False
 
     def approval_subject(self, work_id: str, op: str, *, gate: str | None = None,
                          evidence: str | None = None, source: str | None = None) -> dict[str, Any] | None:

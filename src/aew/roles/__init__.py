@@ -1,14 +1,14 @@
-"""Role archetypes (authority classes) and the Role-card catalog (ADR-0006).
+"""Resolve role cards and their permission limits at dispatch.
 
-* **Archetypes** are built into AEW. Authority — which engine operations and
-  evidence kinds a credential may use — is enforced in code keyed by archetype
-  (``aew.engine.authority.ROLE_OPERATIONS``); the archetype YAML states it and a
-  test keeps both equal.
-* **Role cards** (built-in deck + project catalog) extend exactly one dispatchable
-  archetype. They may add purpose, advisory ``use_when`` guidance,
-  responsibilities, skills, capabilities, knowledge and outputs, or *narrow*
-  permissions. They can never widen authority; every rule below is enforced when
-  a catalog loads and again at dispatch.
+The catalog loads built-in cards and project cards from the role directories.
+Each card extends a built-in archetype and describes responsibilities, skills,
+capabilities, knowledge and outputs. The catalog validates declarations and
+permits cards to narrow the archetype's permissions. A card can never widen
+its archetype's authority. AEW enforces that at catalog load and again at
+dispatch.
+
+The engine owns the actual permission checks. The archetype definitions and
+the engine's operation table must agree on what a credential can do.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ ARCHETYPES = ("lead", "investigator", "researcher", "planner", "implementer", "r
 
 # Authority-sensitive capabilities must lie within the archetype's envelope. Ordinary
 # read/analysis capabilities come from cards; resolving them against the workbench
-# profile is the Capability Contract's job (M6).
+# profile is the Capability Contract's job.
 AUTHORITY_SENSITIVE_CAPABILITIES = frozenset({
     "source_mutation", "control_state_mutation", "integration_control", "publication",
     "verification_failure_classification", "plan_acceptance", "work_state_transition",
@@ -36,7 +36,7 @@ AUTHORITY_SENSITIVE_CAPABILITIES = frozenset({
 
 SLOT_ARCHETYPES = {"execute": {"implementer", "investigator", "researcher", "planner"},
                    "review": {"reviewer"}, "verify": {"verifier"}}
-# The archetypes that may execute a non-mutating Ticket (ADR-0008). Implementers never do.
+# The archetypes that may execute a non-mutating Ticket. Implementers never do.
 NON_MUTATING_EXECUTORS = frozenset({"investigator", "researcher", "planner"})
 
 
@@ -71,7 +71,7 @@ def archetype(name: str) -> dict[str, Any]:
 def granted_capabilities(archetype_def: dict[str, Any], card: dict[str, Any] | None) -> list[str]:
     """The capabilities a run of ``archetype_def`` with ``card`` (its content, or None) holds: the card's required and
     optional ones, then the archetype's the card does not name, each once. The one owner, which a run's contract
-    (``harness_ops``) and its pack's card section (``knowledge.context``) both take (register E368)."""
+    (``harness_ops``) and its pack's card section (``knowledge.context``) both take."""
     card = card or {}
     return list(dict.fromkeys([*(card.get("required_capabilities") or []), *(card.get("optional_capabilities") or []),
                                *(archetype_def.get("capabilities") or [])]))
@@ -97,6 +97,26 @@ def validate_card(meta: dict[str, Any], *, source: str) -> None:
             f"{source}: authority-sensitive capabilities exceed the {base_name} envelope: {escalating}")
     if meta.get("specialty") and base_name != "reviewer":
         raise ValidationFailed(f"{source}: specialty is only meaningful on reviewer cards")
+    unknown = sorted(set(_distinct_roles(meta)) - set(ARCHETYPES))
+    if unknown:
+        raise ValidationFailed(f"{source}: independence.requires_distinct_invocation_from names no archetype: "
+                               f"{unknown}; archetypes are {', '.join(ARCHETYPES)}", reason="unknown_independence_role")
+    if base_name in _distinct_roles(meta):
+        raise ValidationFailed(f"{source}: independence.requires_distinct_invocation_from names the card's own "
+                               f"archetype {base_name!r}, so every run of the card would be refused; name the roles "
+                               "whose work it judges", reason="own_independence_role")
+
+
+def _distinct_roles(meta: dict[str, Any] | None) -> list[str]:
+    return list(((meta or {}).get("independence") or {}).get("requires_distinct_invocation_from") or [])
+
+
+def distinct_from(archetype_name: str, card: dict[str, Any] | None) -> tuple[str, ...]:
+    """The archetypes whose runs on the same unit a run of ``archetype_name`` with ``card`` (its pinned content, or
+    None) may not be: the archetype's ``independence.requires_distinct_invocation_from``, then the card's, each once.
+    A card only adds to the archetype's list, so it narrows. The engine refuses a submission by such a run
+    (``EvidenceCommands._require_distinct_invocation``)."""
+    return tuple(dict.fromkeys([*_distinct_roles(archetype(archetype_name)), *_distinct_roles(card)]))
 
 
 def _read_card(text: str, *, source: str, origin: str, path: str) -> Card:

@@ -172,7 +172,7 @@ def test_manifest_adopt_keeps_the_existing_execution_pin_after_a_version_bump(pr
 
 
 @pytest.mark.parametrize(("model", "containment", "reason"), [
-    ("anthropic/test", {}, "whose requests it has measured: openai"),
+    ("anthropic/test", {}, "whose requests it has measured on opencode: openai"),
     ("openai/test", {"network": {"upstreams": {"openai": "http://127.0.0.1:9"}}}, "upstreams override"),
 ])
 def test_plan_adoption_validates_the_provider_and_override_for_a_model_prefix(monkeypatch, model, containment, reason):
@@ -232,3 +232,14 @@ def test_schema_rejects_secrets_and_unknown_fields(mutate):
     mutate(policy)
     with pytest.raises(ValidationFailed):
         validate("execution", policy, source="t")
+
+
+def test_a_plan_login_on_a_harness_with_no_plan_route_is_refused_naming_it_and_the_way_on():
+    own = {"harness": "opencode", "profiles": {"p": {"model": "openai/m", "credential": "plan_login",
+                                                     "harness": "codex"}}}
+    inherited = {"harness": "opencode", "credentials": {"openai": "plan_login"},
+                 "profiles": {"p": {"model": "openai/m", "harness": "codex"}}}
+    for policy, where in ((own, ("profiles", "p", "credential")), (inherited, ("profiles", "p", "harness"))):
+        problems = [p for p in X._plan_login_problems(policy, adoption=False) if p[0] == where]
+        assert [code for _, code, _ in problems] == [X.PLAN_PROVIDER], policy
+        assert "no plan login on codex" in problems[0][2] and "credential: api_key" in problems[0][2]

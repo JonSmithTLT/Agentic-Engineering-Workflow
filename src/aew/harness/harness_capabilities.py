@@ -88,11 +88,20 @@ CODEX: dict[str, Support] = {
 }
 
 
-def declarations() -> dict[str, Mapping[str, Support]]:
-    """Every harness's column: an adapter's own declaration, or the recorded column of a harness with no adapter."""
-    from aew.harness.opencode.adapter import OpenCodeAdapter
+# The recorded column of each harness that has no built-in adapter yet. A harness's entry goes when its adapter is
+# registered in ``aew.harness.registry.BUILTIN`` and declares its own.
+RECORDED: dict[str, Mapping[str, Support]] = {CODEX_NAME: CODEX}
 
-    return {OPENCODE: OpenCodeAdapter.harness_capabilities, CODEX_NAME: CODEX}
+
+def declarations() -> dict[str, Mapping[str, Support]]:
+    """Every harness's column: each built-in adapter's own declaration (``HarnessAdapter.harness_capabilities``), then
+    the recorded column of each harness with no built-in adapter (:data:`RECORDED`). Operator-configured adapters
+    (``AEW_HARNESS_ADAPTERS``) are not listed: the table is the shipped harnesses'."""
+    from aew.harness import registry
+
+    columns: dict[str, Mapping[str, Support]] = {
+        name: adapter.harness_capabilities for name, adapter in registry.builtin_adapters()}
+    return {**columns, **{name: column for name, column in RECORDED.items() if name not in columns}}
 
 
 def verdict(column: Mapping[str, Support], feature: str) -> str:

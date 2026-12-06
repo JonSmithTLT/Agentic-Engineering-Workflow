@@ -1,33 +1,21 @@
-"""Live run usage, ``aew/usage-live/v1``: one bounded sample shape and one meter for every OpenCode server (F25 for
+"""Live run usage, ``aew/usage-live/v1``: one bounded sample shape and one meter for every harness source (F25 for
 M4-H, slice L1; the cost and usage ledger design v0.2; Q7 v0.3.1 §16 and §9.2).
 
 Everything here is non-authoritative local telemetry. The meter measures; it never terminates, charges a cap or
 computes a guard (that is the M4-H evaluator's, F19). A sample carries R1's fields from :func:`usage.normalize`, so the
 same tokens price the same whether they come from a run's live file or an evaluator-owned session.
 
-**One poll** reads the server's own REST API, through the pinned 2.0.18 operations only (``session.list``,
-``session.active``, ``session.message.list`` with ``type=assistant`` and ``type=compaction``, ``server.info``), and
-relies on no event payload:
+**The meter and its reader.** The :class:`Meter` owns what every harness shares: the sample's shape and bounds, the
+persisted high-water state, the run's progress digest, the lock and the one writer of the live file. What a sample
+counts comes from its :class:`Reader`, the harness adapter's: one read of the harness into a private copy of the state,
+through :func:`observe_totals` (a session's reported totals) and :func:`count_call` (one model call or compaction that
+ended, as a neutral :class:`Call`). A reader that polls a server (OpenCode's, :mod:`aew.harness.opencode.meter`) reads
+it on each poll; a harness that pushes its usage feeds a :class:`PushReader`, which the meter drains on each poll.
 
-1. Every session on the server, with no filter, paged to the end in ascending order. The server is private to the run
-   or the evaluator. At most ``SESSION_PAGES`` pages and ``MAX_SESSIONS`` tracked sessions; past either the source is
-   ``truncated`` (unknown).
-2. New messages of each session whose totals moved, that is active, or whose reading is held or behind, from a saved
-   ascending cursor. A message counts once, when it becomes terminal; counting stops at the first message that is not.
-   2.0.18 answers a cursor whose anchor message is gone with an empty page, for good, and a revert deletes messages
-   (P1(a), (d)): when the totals moved but the cursor's page is empty and its anchor is gone, the meter reads the
-   session again from the start and skips what it counted already, by the last counted message's creation time.
-3. The figure, per session and per category, recomputed every poll and never accumulated:
-   ``max(high-water Session.Info totals, sum of counted messages)``. Any part of the totals on no counted message (a
-   title call, a compaction whose message has not completed yet) is priced on the pinned model only when the caller
-   proved the server pinned to it; otherwise it is a partition with no model, which never prices.
-
-The facts this rests on are probe P1's, pinned with citations in ``tests/fixtures/opencode/live-usage-2.0.18.json``.
-In short: a call's tokens appear only when it ends (its message gets ``time.completed`` and its tokens in the same
-transaction as the session's totals); title and compaction usage reach the totals through ``session.usage.recorded``
-(title usage is on no message; compaction usage is on its message too, recorded a moment later); a session's totals
-cover that session only, never its children; nothing lowers them, but a fork copies its source's finished messages
-into a new session whose totals start at zero, so a fork's copies (created before the fork) are never counted.
+**The figure**, per session and per category, is recomputed every sample and never accumulated:
+``max(high-water reported totals, sum of counted calls)``. Any part of the totals on no counted call is priced on the
+pinned model only when the caller proved the harness pinned to it; otherwise it is a partition with no model, which
+never prices.
 
 The meter's own state (cursors, high-water marks, per-model sums) is persisted at ``state_path`` and is not part of the
 contract. A restarted meter carries it forward under a new ``epoch``. A decrease of a session's totals is recorded as
@@ -41,31 +29,27 @@ import json
 import secrets
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from aew.harness import progress as P
 from aew.harness import runlog
 from aew.harness import usage as U
-from aew.harness.opencode.client import OpenCodeError, OpenCodeUnavailable
 from aew.util import atomic_write
 
 SCHEMA = "aew/usage-live/v1"
 STATE_SCHEMA = "aew/usage-live-state/v1"  # the meter's own file; not part of the contract
-HARNESS = "opencode"
 
 MAX_SAMPLE_BYTES = 4096        # §3.1: one source's sample, at its worst case (tests/unit/test_usage_live.py)
 MAX_STATE_BYTES = 512 << 10    # §2.1 (R3-n2): past this the state is not kept and the source is `truncated`
-MAX_SESSIONS = 256             # tracked sessions per server; a 257th makes the source `truncated`
-SESSION_PAGE = 50              # the pinned session.list default page
-SESSION_PAGES = 6              # at most 300 sessions listed per poll (R2 nit 1); a seventh page is `truncated`
-MESSAGE_PAGE = 200             # the pinned session.message.list maximum
-MESSAGE_PAGES = 1              # pages per message type per session per poll: the rest is read on the next poll
+MAX_SESSIONS = 256             # tracked sessions per source; a 257th makes the source `truncated`
 MAX_ID = 64                    # a session id, message id or source id the meter keeps; longer ones are not kept
 MAX_CURSOR = 512               # an opaque cursor the meter keeps; a longer one is not kept (`truncated`)
 MAX_VERSION = 32
+MAX_HARNESS = U.MAX_SOURCE - len("harness:")  # the sample's harness.name: its R1 source is "harness:<name>"
 MAX_EPOCH = 64
 MAX_COUNT = U.MAX_COUNT
 
@@ -76,6 +60,7 @@ SOURCE_KINDS = ("run", "session")
 CATEGORIES = U.CATEGORIES
 NAMED = U.NAMED
 NO_MODEL: tuple[str | None, str | None, str | None] = (None, None, None)
+ModelKey = tuple[str | None, str | None, str | None]  # (provider, model, effort)
 
 
 class MeterError(Exception):
@@ -87,15 +72,6 @@ def _iso_ms(ts: float | None = None) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
 
-def _obj(value: Any) -> Mapping[str, Any]:
-    """A response object, or an empty one: a malformed reply is read as carrying nothing, never as a crash."""
-    return value if isinstance(value, Mapping) else {}
-
-
-def _list(value: Any) -> list[Any]:
-    return value if isinstance(value, list) else []
-
-
 def _zeros() -> dict[str, int]:
     return dict.fromkeys(CATEGORIES, 0)
 
@@ -105,29 +81,11 @@ def _add(into: dict[str, int], tokens: Mapping[str, int]) -> None:
         into[cat] = min(into.get(cat, 0) + int(tokens.get(cat, 0)), U.MAX_TOKENS)
 
 
-def _number(value: Any) -> float | None:
+def number(value: Any) -> float | None:
+    """A non-negative finite number as a float, or None."""
     if isinstance(value, bool) or not isinstance(value, int | float) or value != value or value < 0:
         return None
     return float(value)
-
-
-def _model_key(ref: Any) -> tuple[str | None, str | None, str | None]:
-    """A message's ``Model.Ref`` as ``(provider, model, effort)``; OpenCode's ``default`` variant is no effort (as the
-    adapter's ``_effective`` reads it). A missing or over-long id is no model: its tokens are left to the totals."""
-    if not isinstance(ref, Mapping):
-        return NO_MODEL
-    provider = U.identifier(ref.get("providerID"), U.MAX_PROVIDER)
-    model = U.identifier(ref.get("id"), U.MAX_MODEL)
-    if provider is None or model is None:
-        return NO_MODEL
-    variant = ref.get("variant")
-    effort = None if variant in (None, "", "default") else U.identifier(variant, U.MAX_EFFORT)
-    return provider, model, effort
-
-
-def _time(message: Mapping[str, Any], field: str) -> float | None:
-    t = message.get("time")
-    return _number(t.get(field)) if isinstance(t, Mapping) else None
 
 
 def _empty_type() -> dict[str, Any]:
@@ -157,7 +115,7 @@ def _is_count(v: Any) -> bool:
 
 
 def _is_num(v: Any) -> bool:
-    return _number(v) is not None
+    return number(v) is not None
 
 
 def _is_opt_str(v: Any, limit: int) -> bool:
@@ -210,16 +168,163 @@ def _valid_state(state: Any) -> bool:
             and (state["progress"] is None or P.valid_state(state["progress"])))
 
 
+# ---------------------------------------------------------------------- what a reader hands the meter
+
+
+@dataclass(frozen=True)
+class Totals:
+    """A session's totals as its harness reports them: ``tokens`` as :func:`usage.normalize_tokens` reads them (a
+    category not reported is not a count), its cost, the session's model, and, for a fork that copies its source's
+    finished calls, the time from which its own calls start (epoch ms; copies made before it are never counted)."""
+
+    tokens: Any
+    cost: float | None = None
+    model: ModelKey = NO_MODEL
+    fork_after: float | None = None
+
+
+@dataclass(frozen=True)
+class Call:
+    """One model call (``assistant``) or compaction (``compaction``) that ended: its tokens (as :class:`Totals`
+    reads them), model, cost, creation and completion times (epoch ms), the retries it took, whether a compaction
+    completed (a failed one is no compaction), and, for a model call, what the worker did in it (the progress digest's
+    neutral record)."""
+
+    kind: str
+    tokens: Any
+    model: ModelKey = NO_MODEL
+    cost: float | None = None
+    created_ms: float | None = None
+    completed_ms: float | None = None
+    retries: int = 0
+    completed: bool = False
+    observation: P.Observation | None = None
+
+
+def tracked(state: dict[str, Any], sid: str) -> tuple[dict[str, Any] | None, bool]:
+    """The session's state, and whether it is new; ``(None, False)`` past :data:`MAX_SESSIONS` (the source is then
+    ``truncated``) or for an id the meter cannot keep."""
+    if U.identifier(sid, MAX_ID) is None:
+        state["truncated"] = True  # a session the meter cannot name cannot be tracked
+        return None, False
+    sessions: dict[str, Any] = state["sessions"]
+    s = sessions.get(sid)
+    if s is not None:
+        return s, False
+    if len(sessions) >= MAX_SESSIONS:
+        state["truncated"] = True  # the 257th session
+        return None, False
+    s = sessions[sid] = _empty_session()
+    return s, True
+
+
+def observe_totals(state: dict[str, Any], s: dict[str, Any], totals: Totals) -> bool:
+    """Raise the session's high-water marks; record a decrease (§2.4). Returns whether the totals moved up."""
+    tokens, trust = U.normalize_tokens(totals.tokens)
+    s["full"] = trust == "harness_reported"
+    hw = s["hw"]
+    down = any(tokens[c] < hw[c] for c in CATEGORIES)
+    up = any(tokens[c] > hw[c] for c in CATEGORIES)
+    if down:
+        if s["pending"]:
+            if not s["breached"]:  # one breach per persisting decrease, seen on two consecutive polls
+                state["integrity"] = min(state["integrity"] + 1, MAX_COUNT)
+                s["breached"] = True
+        else:
+            s["pending"] = True
+    else:
+        s["pending"] = s["breached"] = False
+    for c in CATEGORIES:
+        hw[c] = max(hw[c], tokens[c])
+    cost = number(totals.cost)
+    if cost is not None:
+        s["hw_cost"] = max(float(s["hw_cost"]), cost)
+    s["model"] = list(totals.model[:2]) if totals.model != NO_MODEL else None
+    if totals.fork_after is not None:
+        s["fork_after"] = float(totals.fork_after)
+    return up
+
+
+def copied(s: Mapping[str, Any], call: Call) -> bool:
+    """A call a fork copied from its source session: created before the fork was, so it is not the fork's usage."""
+    return s["fork_after"] is not None and (call.created_ms or 0.0) < float(s["fork_after"])
+
+
+def count_call(state: dict[str, Any], st: dict[str, Any], call: Call, progress: P.Tracker | None) -> None:
+    """Count one call that ended into its session's ``st`` (``s["types"][call.kind]``), and hand what the worker did
+    in it to the run's progress digest."""
+    tokens, trust = U.normalize_tokens(call.tokens)
+    st["n"] = min(st["n"] + 1, MAX_COUNT)
+    if call.kind == "assistant":
+        state["steps"] = min(state["steps"] + 1, MAX_COUNT)
+        if progress is not None and state["progress"] is not None and call.observation is not None:
+            progress.record(state["progress"], call.observation)
+        if call.retries > 0:
+            state["retries"] = min(state["retries"] + call.retries, MAX_COUNT)
+        if trust != "absent":  # a call that billed: its duration and its size (an aborted call carries none)
+            created, completed = number(call.created_ms), number(call.completed_ms)
+            if created is not None and completed is not None and completed >= created:
+                d = completed - created
+                state["d_min_ms"] = d if state["d_min_ms"] is None else min(float(state["d_min_ms"]), d)
+            for c in NAMED:
+                state["max_step"][c] = max(int(state["max_step"][c]), tokens[c])
+    elif call.completed:
+        state["compactions"] = min(state["compactions"] + 1, MAX_COUNT)
+    key = call.model
+    if key == NO_MODEL or trust == "absent":
+        return  # no model (a failed compaction) or no usage: whatever it billed is in the totals (P1(b))
+    cost = number(call.cost)
+    if cost is not None:
+        st["cost"] = float(st["cost"]) + cost
+    for entry in st["by_model"]:
+        if tuple(entry[:3]) == key:
+            _add(entry[3], tokens)
+            return
+    if len(st["by_model"]) < U.MAX_EFFECTIVE:
+        st["by_model"].append([*key, dict(tokens)])
+    else:  # a ninth model in one session: its tokens price nothing (a partition with no model)
+        for entry in st["by_model"]:
+            if tuple(entry[:3]) == NO_MODEL:
+                _add(entry[3], tokens)
+                return
+        st["by_model"][-1] = [*NO_MODEL, _merge(st["by_model"][-1][3], tokens)]
+
+
+class Reader(Protocol):
+    """What a meter reads: a harness adapter's source of usage.
+
+    ``harness`` names the harness in the sample. ``ready()`` says whether there is anything to read yet (a run's meter
+    exists before its server does). ``read(meter, state)`` reads the harness once into ``state``, a private copy of the
+    meter's state, through :func:`tracked`, :func:`observe_totals` and :func:`count_call`, sets ``meter.server_version``
+    once it is known, and returns the sessions in flight. Each request it makes takes ``meter.timeout()``, which raises
+    :class:`MeterError` once the read must stop; a failed request raises :class:`MeterError` too. A read may be dropped
+    (another commit came first), so it changes nothing but ``state`` and ``meter.server_version``. ``committed(state)``
+    is told each state the meter commits."""
+
+    @property
+    def harness(self) -> str: ...
+
+    def ready(self) -> bool: ...
+
+    def read(self, meter: Meter, state: dict[str, Any]) -> set[str]: ...
+
+    def committed(self, state: Mapping[str, Any]) -> None: ...
+
+
 class Meter:
     """One source's live usage: a run's private server (``source.kind == "run"``) or an evaluator-owned server
-    (``"session"``, its id the root session). ``poll()`` takes one sample; ``final()`` the last one."""
+    (``"session"``, its id the root session), read through its harness adapter's ``reader``. ``poll()`` takes one
+    sample; ``final()`` the last one."""
 
-    def __init__(self, client: Any, *, source: Mapping[str, str], version: str,
+    def __init__(self, reader: Reader, *, source: Mapping[str, str], version: str,
                  semantics_table: U.SemanticsTable, s_pot: int, k_assumed: int = 2,
                  state_path: Path, live_path: Path | None = None, request_timeout_s: float = 2.0,
                  clock: Callable[[], float] = time.monotonic, main_session: str | None = None,
-                 pinned_model: Mapping[str, Any] | None = None, progress: P.Tracker | None = None,
+                 pinned_model: ModelKey | None = None, progress: P.Tracker | None = None,
                  progress_path: Path | None = None) -> None:
+        if U.identifier(reader.harness, MAX_HARNESS) is None:
+            raise ValueError(f"a sample names its harness in at most {MAX_HARNESS} bytes with no whitespace, not "
+                             f"{reader.harness!r}")
         kind, sid = source.get("kind"), source.get("id")
         if kind not in SOURCE_KINDS or U.identifier(sid, MAX_ID) is None:
             raise ValueError(f"a live usage source is {{kind: run|session, id}} with an id of at most {MAX_ID} "
@@ -227,12 +332,12 @@ class Meter:
         if isinstance(s_pot, bool) or not isinstance(s_pot, int) or s_pot < 1 \
                 or isinstance(k_assumed, bool) or not isinstance(k_assumed, int) or k_assumed < 1:
             raise ValueError("s_pot and k_assumed are positive integers (the plan's A2 and A3)")
-        self.client = client  # may be bound later: a run's meter exists before its server does (L2)
+        self.reader = reader  # not ready until its harness is: a run's meter exists before its server does (L2)
         self.source = {"kind": str(kind), "id": str(sid)}
         self.version = str(version)
         self.semantics_table = semantics_table
         # ``{(provider, model): route}`` for a provider declared per route (``U.resolve_semantics``): bound once the
-        # server's catalog is read, like ``client``. Unbound, such a provider's tokens read ``unknown``.
+        # server's catalog is read, as the reader is. Unbound, such a provider's tokens read ``unknown``.
         self.routes: dict[tuple[str, str], str] = {}
         self.s_pot, self.k_assumed = s_pot, k_assumed
         self.state_path, self.live_path = Path(state_path), Path(live_path) if live_path is not None else None
@@ -241,7 +346,7 @@ class Meter:
         self.main_session = main_session
         # The model a remainder of the totals is priced on, only when preflight proved every model the server can
         # call pinned to it (M2). None: such a remainder is a partition with no model, which never prices.
-        self.pinned = _model_key(pinned_model) if pinned_model is not None else None
+        self.pinned = tuple(pinned_model) if pinned_model is not None else None
         self.server_version: str | None = None
         self.prompt_state: str | None = "unsent" if kind == "run" else None
         self.errors = 0
@@ -254,7 +359,7 @@ class Meter:
         self._ended = False
         self._gen = 0  # committed reads; a poll whose read started before another commit is dropped
         self._polls_cancelled = threading.Event()  # set by cancel_polls(): an in-flight poll stops at its next request
-        self._read_ctx = threading.local()  # this thread's read: its deadline, whether it is a cancellable poll, active
+        self._read_ctx = threading.local()  # this thread's read: its deadline, and whether it is a cancellable poll
         # The run's progress digest (steering design §2): kept inside the meter's state, so a dropped read leaves no
         # trace in it and a restarted meter carries it forward; written beside the sample by the same poll.
         self.progress = progress
@@ -302,9 +407,9 @@ class Meter:
 
     # ------------------------------------------------------------------ requests
 
-    def _timeout(self) -> float:
-        """One request's timeout: ``request_timeout_s``, cut to what is left of this read's deadline (``final()``'s
-        budget), if any. A poll's read stops at its next request once polls are cancelled."""
+    def timeout(self) -> float:
+        """One request's timeout, for the reader: ``request_timeout_s``, cut to what is left of this read's deadline
+        (``final()``'s budget), if any. A poll's read stops at its next request once polls are cancelled."""
         ctx = self._read_ctx
         if getattr(ctx, "cancellable", False) and self._polls_cancelled.is_set():
             raise MeterError("the poll was cancelled: the final sample is being taken")
@@ -321,45 +426,21 @@ class Meter:
         self._polls_cancelled.set()
 
     def _read(self, *, deadline: float | None, cancellable: bool) -> tuple[dict[str, Any], int, set[str]]:
-        """Read the server into a copy of the committed state, holding the lock only to take that copy."""
+        """Read the harness into a copy of the committed state, holding the lock only to take that copy."""
         with self._lock:
             base, gen = copy.deepcopy(self.state), self._gen
         ctx = self._read_ctx
-        ctx.deadline, ctx.cancellable, ctx.active = deadline, cancellable, set()
+        ctx.deadline, ctx.cancellable = deadline, cancellable
         try:
-            state = self._read_server(base)
-            return state, gen, set(ctx.active)
+            active = set(self.reader.read(self, base))
+            # What is changed now in the run's workspace (the progress digest), read here in the read phase and never
+            # under the lock. Not in the final sample's budgeted read: a git read has no deadline of its own, and the
+            # polls before it have read the workspace since the worker's last step.
+            if self.progress is not None and base["progress"] is not None and deadline is None:
+                self.progress.refresh_changed(base["progress"], busy=bool(active))
+            return base, gen, active
         finally:
-            ctx.deadline, ctx.cancellable, ctx.active = None, False, set()
-
-    def _get(self, path: str, params: dict[str, str] | None = None) -> Any:
-        try:
-            return self.client.get(path, params, timeout=self._timeout())
-        except (OpenCodeError, OpenCodeUnavailable) as exc:
-            raise MeterError(f"{path}: {exc}") from None
-
-    def _list_sessions(self, state: dict[str, Any]) -> list[dict[str, Any]]:
-        """Every session, oldest first (2.0.18 orders and anchors the list on ``time.updated``: a session updated while
-        the list is paged moves later, so it is met again, never skipped; duplicates are dropped by id)."""
-        out: dict[str, dict[str, Any]] = {}
-        params: dict[str, str] = {"order": "asc", "limit": str(SESSION_PAGE)}
-        for page_no in range(SESSION_PAGES):
-            page = _obj(self._get("/api/session", params))
-            data = [s for s in _list(page.get("data")) if isinstance(s, dict)]
-            for s in data:
-                sid = U.identifier(s.get("id"), MAX_ID)
-                if sid is None:
-                    state["truncated"] = True  # a session the meter cannot name cannot be tracked
-                    continue
-                out[sid] = s
-            nxt = _obj(page.get("cursor")).get("next")
-            if len(data) < SESSION_PAGE or not isinstance(nxt, str) or not nxt:
-                break
-            if page_no == SESSION_PAGES - 1:  # a full last page: the end was not reached (R2 nit 1)
-                state["truncated"] = True
-                break
-            params = {"cursor": nxt, "limit": str(SESSION_PAGE)}
-        return list(out.values())
+            ctx.deadline, ctx.cancellable = None, False
 
     # ------------------------------------------------------------------ the poll
 
@@ -367,7 +448,7 @@ class Meter:
         """One sample. A failed request or write takes no sample: the last published one is returned, and its
         ``observed_at`` ages; before any sample is published that is ``None``, never a sample made up (PR #186 m2).
         A failed request or write is counted in ``errors``, never raised (a meter never ends the run, L2)."""
-        if self._ended or self.client is None or self._polls_cancelled.is_set():
+        if self._ended or not self.reader.ready() or self._polls_cancelled.is_set():
             return self.sample
         try:
             state, gen, active = self._read(deadline=None, cancellable=True)
@@ -404,14 +485,14 @@ class Meter:
         with self._lock:
             if self._ended and self.sample is not None:
                 return self.sample
-            client, prompt_state = self.client, self.prompt_state
+            ready, prompt_state = self.reader.ready(), self.prompt_state
         self.cancel_polls()
         run_state = "server_gone"
         # None: publish the committed state, observed_at and in-flight set as they are under the commit's lock.
         state: dict[str, Any] | None = None
         observed: str | None = None
         active: set[str] | None = None
-        if client is not None:
+        if ready:
             deadline = None if budget_s is None else self.clock() + budget_s
             try:
                 state, _gen, active = self._read(deadline=deadline, cancellable=False)
@@ -426,7 +507,7 @@ class Meter:
             if self._ended and self.sample is not None:
                 return self.sample
             sample = self._publish(run_state, state=state, observed_at=observed, active=active)
-            if run_state == "final" and client is not None:
+            if run_state == "final" and ready:
                 self.last_success = self.clock()
             self._ended = True
             return sample
@@ -445,208 +526,6 @@ class Meter:
             except BaseException:
                 self.prompt_state = previous  # memory never runs ahead of the file (PR #186 m4)
                 raise
-
-    def _read_server(self, state: dict[str, Any]) -> dict[str, Any]:
-        """One read of the server into ``state`` (a private copy), outside the lock."""
-        if self.server_version is None:
-            version = _obj(self._get("/api/info")).get("version")
-            self.server_version = U.identifier(version, MAX_VERSION) or "unknown"
-        listed = self._list_sessions(state)
-        active_raw = _obj(self._get("/api/session/active")).get("data")
-        active = self._read_ctx.active = {str(k) for k in active_raw} if isinstance(active_raw, dict) else set()
-        sessions: dict[str, Any] = state["sessions"]
-        for info in listed:
-            sid = str(info["id"])
-            s = sessions.get(sid)
-            if s is None:
-                if len(sessions) >= MAX_SESSIONS:
-                    state["truncated"] = True  # the 257th session
-                    continue
-                s = sessions[sid] = _empty_session()
-                new = True
-            else:
-                new = False
-            moved = self._observe_totals(state, s, info)
-            if new or moved or sid in active or any(s["types"][t]["held"] or s["types"][t]["more"]
-                                                          for t in TYPES):
-                for kind in TYPES:
-                    if not self._read_messages(state, s, sid, kind, moved):
-                        break  # the session vanished between the list and its messages: it keeps its figure
-        # What is changed now in the run's workspace (the progress digest), read here in the read phase and never
-        # under the lock. Not in the final sample's budgeted read: a git read has no deadline of its own, and the
-        # polls before it have read the workspace since the worker's last step.
-        if self.progress is not None and state["progress"] is not None \
-                and getattr(self._read_ctx, "deadline", None) is None:
-            self.progress.refresh_changed(state["progress"], busy=bool(self._read_ctx.active))
-        return state
-
-    def _observe_totals(self, state: dict[str, Any], s: dict[str, Any], info: Mapping[str, Any]) -> bool:
-        """Raise the session's high-water marks; record a decrease (§2.4). Returns whether the totals moved up."""
-        tokens, trust = U.normalize_tokens(info.get("tokens"))
-        s["full"] = trust == "harness_reported"
-        hw = s["hw"]
-        down = any(tokens[c] < hw[c] for c in CATEGORIES)
-        up = any(tokens[c] > hw[c] for c in CATEGORIES)
-        if down:
-            if s["pending"]:
-                if not s["breached"]:  # one breach per persisting decrease, seen on two consecutive polls
-                    state["integrity"] = min(state["integrity"] + 1, MAX_COUNT)
-                    s["breached"] = True
-            else:
-                s["pending"] = True
-        else:
-            s["pending"] = s["breached"] = False
-        for c in CATEGORIES:
-            hw[c] = max(hw[c], tokens[c])
-        cost = _number(info.get("cost"))
-        if cost is not None:
-            s["hw_cost"] = max(float(s["hw_cost"]), cost)
-        model = _model_key(info.get("model"))
-        s["model"] = list(model[:2]) if model != NO_MODEL else None
-        # A fork starts with zero totals and copies of its source's finished messages, which keep their creation
-        # time: only messages created at or after the fork's own creation are its usage (P1(d); OpenCode's own stats
-        # query excludes the copies the same way).
-        if isinstance(info.get("fork"), Mapping):
-            s["fork_after"] = _time(info, "created") or 0.0
-        return up
-
-    def _read_messages(self, state: dict[str, Any], s: dict[str, Any], sid: str, kind: str, moved: bool) -> bool:
-        st = s["types"][kind]
-        pages = MESSAGE_PAGES
-        while pages > 0:
-            pages -= 1
-            params = {"type": kind, "limit": str(MESSAGE_PAGE)}
-            if st["cursor"]:
-                params["cursor"] = st["cursor"]  # the pinned operation: a cursor is never combined with order
-            else:
-                params["order"] = "asc"
-            page = self._session_get(sid, "/message", params)
-            if page is None:
-                return False  # the session vanished between the list and its messages: it keeps its figure
-            items = [m for m in _list(_obj(page).get("data")) if isinstance(m, dict)]
-            if not items and st["cursor"] and moved and not self._anchor_exists(sid, st["anchor"]):
-                # 2.0.18 answers a cursor whose anchor is gone with an empty page, for good (SessionStore.messages:
-                # `if(r.cursor&&!c)return[]`), and a revert deletes messages from its boundary on (P1(d)): read the
-                # session again from the start, skipping what was passed already (PR #186 M1).
-                if st["last_created"] is None:
-                    state["truncated"] = True  # nothing to skip by: the source cannot be re-synced
-                    return True
-                st["cursor"] = st["anchor"] = None
-                st["floor"] = st["last_created"]
-                pages += 1  # the re-read replaces the empty page
-                continue
-            if not self._count_page(state, s, sid, kind, st, items):
-                st["held"], st["more"] = True, False
-                return True
-            st["held"] = False
-            nxt = _obj(_obj(page).get("cursor")).get("next")
-            if items and isinstance(nxt, str) and nxt:
-                anchor = U.identifier(items[-1].get("id"), MAX_ID)
-                if len(nxt) > MAX_CURSOR or anchor is None:
-                    state["truncated"] = True
-                    return True
-                st["cursor"], st["anchor"] = nxt, anchor  # every message of the page is passed: read after it
-            st["more"] = len(items) >= MESSAGE_PAGE
-            if not st["more"]:
-                return True
-        return True
-
-    def _session_get(self, sid: str, rest: str, params: dict[str, str] | None = None) -> Any:
-        """A session route; None when it answers 404 (the session or message is gone)."""
-        try:
-            return self.client.get(f"/api/session/{sid}{rest}", params, timeout=self._timeout())
-        except OpenCodeError as exc:
-            if exc.status == 404:
-                return None
-            raise MeterError(f"{rest} of {sid}: {exc}") from None
-        except OpenCodeUnavailable as exc:
-            raise MeterError(f"{rest} of {sid}: {exc}") from None
-
-    def _anchor_exists(self, sid: str, anchor: str | None) -> bool:
-        """Whether the cursor's anchor message is still there (the pinned ``session.message.get``); an unknown anchor
-        is treated as gone, which only costs a re-read."""
-        return anchor is not None and self._session_get(sid, f"/message/{anchor}") is not None
-
-    def _count_page(self, state: dict[str, Any], s: dict[str, Any], sid: str, kind: str, st: dict[str, Any],
-                    items: list[dict[str, Any]]) -> bool:
-        """Count the page's terminal messages in order after the last one passed. False when counting stopped at a
-        message still in progress (the cursor and the last passed id stay before it).
-
-        Messages are skipped as passed already when they come before the last passed id on the page, or, once a
-        revert deleted that message (it should be on the page, being after the cursor's anchor, and is not), when
-        they were created at or before it: 2.0.18 orders a session's messages by position, and a revert keeps only
-        those before its boundary, so every survivor was passed. A message created in the same millisecond as the
-        deleted one and never counted is skipped too; its usage stays in the figure through the totals."""
-        last = st["last"]
-        start = 0
-        ids = [m.get("id") for m in items]
-        if last is not None and last in ids:
-            start = ids.index(last) + 1
-        elif last is not None and st["anchor"] != last and st["last_created"] is not None:
-            st["floor"] = st["last_created"]
-        floor = st["floor"]
-        for m in items[start:]:
-            created = _time(m, "created")
-            if floor is not None and (created or 0.0) <= float(floor):
-                continue  # passed before a revert deleted the last passed message
-            if not self._terminal(kind, m, sid):
-                return False
-            mid = U.identifier(m.get("id"), MAX_ID)
-            if mid is None:
-                state["truncated"] = True
-                return False
-            copied = s["fork_after"] is not None and (created or 0.0) < float(s["fork_after"])
-            if not copied:
-                self._count(state, st, kind, m)
-            st["last"], st["last_created"] = mid, created
-        return True
-
-    def _terminal(self, kind: str, m: Mapping[str, Any], sid: str) -> bool:
-        if kind == "compaction":  # Session.Message.Compaction: running | completed | failed (P1(f))
-            return m.get("status") in ("completed", "failed")
-        # R3-m1: completed, or failed, or finished while its session is idle. On 2.0.18 `finish` and `error` are only
-        # ever set together with `time.completed` (P1(a)), so `time.completed` alone decides there.
-        return (_time(m, "completed") is not None or isinstance(m.get("error"), Mapping)
-                or (m.get("finish") is not None and sid not in getattr(self._read_ctx, "active", set())))
-
-    def _count(self, state: dict[str, Any], st: dict[str, Any], kind: str, m: Mapping[str, Any]) -> None:
-        tokens, trust = U.normalize_tokens(m.get("tokens"))
-        st["n"] = min(st["n"] + 1, MAX_COUNT)
-        if kind == "assistant":
-            state["steps"] = min(state["steps"] + 1, MAX_COUNT)
-            if self.progress is not None and state["progress"] is not None:
-                self.progress.observe(state["progress"], m)
-            retry = m.get("retry")
-            attempts = retry.get("attempt") if isinstance(retry, Mapping) else None
-            if isinstance(attempts, int) and not isinstance(attempts, bool) and attempts > 0:
-                state["retries"] = min(state["retries"] + attempts, MAX_COUNT)
-            if trust != "absent":  # a call that billed: its duration and its size (an aborted call carries none)
-                created, completed = _time(m, "created"), _time(m, "completed")
-                if created is not None and completed is not None and completed >= created:
-                    d = completed - created
-                    state["d_min_ms"] = d if state["d_min_ms"] is None else min(float(state["d_min_ms"]), d)
-                for c in NAMED:
-                    state["max_step"][c] = max(int(state["max_step"][c]), tokens[c])
-        elif m.get("status") == "completed":
-            state["compactions"] = min(state["compactions"] + 1, MAX_COUNT)
-        key = _model_key(m.get("model"))
-        if key == NO_MODEL or trust == "absent":
-            return  # no model (a failed compaction) or no usage: whatever it billed is in the totals (P1(b))
-        cost = _number(m.get("cost"))
-        if cost is not None:
-            st["cost"] = float(st["cost"]) + cost
-        for entry in st["by_model"]:
-            if tuple(entry[:3]) == key:
-                _add(entry[3], tokens)
-                return
-        if len(st["by_model"]) < U.MAX_EFFECTIVE:
-            st["by_model"].append([*key, dict(tokens)])
-        else:  # a ninth model in one session: its tokens price nothing (a partition with no model)
-            for entry in st["by_model"]:
-                if tuple(entry[:3]) == NO_MODEL:
-                    _add(entry[3], tokens)
-                    return
-            st["by_model"][-1] = [*NO_MODEL, _merge(st["by_model"][-1][3], tokens)]
 
     # ------------------------------------------------------------------ the sample
 
@@ -678,6 +557,7 @@ class Meter:
         self.seq, self.sample = self.seq + 1, sample
         if new_read:
             self._gen += 1
+        self.reader.committed(state)
         self._write_progress(state, run_state, active, sample, fired)
         return sample
 
@@ -742,14 +622,14 @@ class Meter:
         version = self.server_version if self.server_version == self.version else None
         semantics = U.resolve_semantics(self.semantics_table, version, providers, self.routes)
         record = U.normalize({"tokens": total, "cost": round(cost, 9)}, None, effective, semantics,
-                             source=f"harness:{HARNESS}", truncated=bool(state.get("truncated")),
+                             source=f"harness:{self.reader.harness}", truncated=bool(state.get("truncated")),
                              tokens_by_model=[{"provider": p, "model": m, "tokens": t}
                                               for (p, m), t in partitions.items()] or None)
         d_min = state.get("d_min_ms")
         sample: dict[str, Any] = {
             "schema": SCHEMA, "source": dict(self.source),
-            "harness": {"name": HARNESS, "version": self.server_version or U.identifier(self.version, MAX_VERSION)
-                        or "unknown"},
+            "harness": {"name": self.reader.harness,
+                        "version": self.server_version or U.identifier(self.version, MAX_VERSION) or "unknown"},
             "epoch": self.epoch, "seq": seq, "observed_at": self.observed_at, "state": run_state,
             "s_pot": self.s_pot, "k_assumed": self.k_assumed,
             "sessions": len(state["sessions"]), "truncated": bool(state.get("truncated")),
@@ -772,7 +652,7 @@ class Meter:
             sample["tokens_by_model"] = None
         return sample
 
-    def _remainder_model(self, s: Mapping[str, Any]) -> tuple[str | None, str | None, str | None]:
+    def _remainder_model(self, s: Mapping[str, Any]) -> ModelKey:
         """Where a session's totals exceed its counted messages, the excess is priced on the pinned model, and only
         when the session's own model is that model (or unreported); otherwise it prices nothing (M2)."""
         if self.pinned is None or self.pinned == NO_MODEL:
@@ -780,7 +660,7 @@ class Meter:
         own = s.get("model")
         if own is not None and tuple(own) != self.pinned[:2]:
             return NO_MODEL
-        return self.pinned
+        return self.pinned  # type: ignore[return-value]
 
 
 def _merge(a: Mapping[str, int], b: Mapping[str, int]) -> dict[str, int]:
@@ -790,15 +670,112 @@ def _merge(a: Mapping[str, int], b: Mapping[str, int]) -> dict[str, int]:
     return out
 
 
-def OpenCodeMeter(client: Any, *, root_session: str, version: str, s_pot: int, state_path: Path,  # noqa: N802
-                  k_assumed: int = 2, pinned_model: Mapping[str, Any] | None = None,
-                  request_timeout_s: float = 2.0) -> Meter:
-    """The meter of an evaluator-owned OpenCode server (R, R+, the A arm's headless Lead): its source is the root
-    session, and its token semantics are the OpenCode adapter's pinned table (m6). F19 owns ``client`` and places
-    ``state_path`` in the arm host's run root."""
-    from aew.harness.opencode.adapter import OpenCodeAdapter  # the adapter will import this module (L2)
+class PushReader:
+    """A reader its adapter feeds: for a harness that pushes its usage as it goes, not a server the meter polls.
 
-    return Meter(client, source={"kind": "session", "id": root_session}, version=version,
-                 semantics_table=OpenCodeAdapter.token_semantics, s_pot=s_pot, k_assumed=k_assumed,
-                 state_path=state_path, request_timeout_s=request_timeout_s, main_session=root_session,
-                 pinned_model=pinned_model)
+    The adapter tells it, from its own event thread: ``connect(version)`` once the harness is up, ``totals(session,
+    Totals)`` whenever a session's totals are reported, ``call(session, Call)`` for each model call or compaction once
+    it has ended (never one still in progress), and ``active(sessions)`` for the sessions in flight. Each poll counts
+    the calls pushed since the state's own cursor, in the order they were pushed (so the digest's last words and
+    command are the latest), so a read the meter drops counts nothing, and the next read counts those calls again from
+    the committed state. A call the meter has committed is forgotten, and at each commit so is everything pushed for a
+    session the committed state cannot hold (past :data:`MAX_SESSIONS`, or an id it cannot keep): the source is
+    ``truncated`` already.
+
+    The cursor names this reader's epoch: a meter restarted with its persisted state and a new reader counts the new
+    reader's calls from its first, and the calls the old reader had not committed are lost to the counted sums (the
+    session's totals still cover them)."""
+
+    def __init__(self, harness: str) -> None:
+        self.harness = harness
+        self._lock = threading.Lock()
+        self._epoch = secrets.token_hex(6)
+        self._version: str | None = None
+        self._connected = False
+        self._seq = 0  # the order calls were pushed in, across sessions
+        self._totals: dict[str, Totals] = {}
+        # (session, kind): (index of the first call kept, [(push order, call), ...])
+        self._calls: dict[tuple[str, str], tuple[int, list[tuple[int, Call]]]] = {}
+        self._active: set[str] = set()
+
+    def connect(self, version: str | None) -> None:
+        with self._lock:
+            self._version, self._connected = version, True
+
+    def totals(self, session: str, totals: Totals) -> None:
+        with self._lock:
+            self._totals[session] = totals
+
+    def call(self, session: str, call: Call) -> None:
+        if call.kind not in TYPES:
+            raise ValueError(f"a call is one of {TYPES}, not {call.kind!r}")
+        with self._lock:
+            _first, calls = self._calls.setdefault((session, call.kind), (0, []))
+            self._seq += 1
+            calls.append((self._seq, call))
+
+    def active(self, sessions: Iterable[str]) -> None:
+        with self._lock:
+            self._active = set(sessions)
+
+    def ready(self) -> bool:
+        with self._lock:
+            return self._connected
+
+    def _start(self, cursor: Any) -> int:
+        """Where the state's cursor says this reader's counting resumes: past the calls it counted, or at this reader's
+        first call when the cursor is another epoch's (or none)."""
+        if isinstance(cursor, str) and cursor.startswith(self._epoch + ":"):
+            n = cursor[len(self._epoch) + 1:]
+            if n.isdigit():
+                return int(n)
+        return 0
+
+    def read(self, meter: Meter, state: dict[str, Any]) -> set[str]:
+        meter.timeout()  # a cancelled poll stops here, as a polled reader's request would
+        with self._lock:
+            version, active = self._version, set(self._active)
+            totals = dict(self._totals)
+            calls = {key: (first, list(log)) for key, (first, log) in self._calls.items()}
+        if meter.server_version is None and version is not None:
+            meter.server_version = U.identifier(version, MAX_VERSION) or "unknown"
+        pending: list[tuple[int, dict[str, Any], dict[str, Any], Call]] = []
+        for sid in sorted(set(totals) | {sid for sid, _ in calls}):
+            s, _new = tracked(state, sid)
+            if s is None:
+                continue
+            if sid in totals:
+                observe_totals(state, s, totals[sid])
+            for kind in TYPES:
+                first, log = calls.get((sid, kind), (0, []))
+                st = s["types"][kind]
+                start = max(self._start(st["cursor"]), first)
+                pending += [(seq, s, st, call) for seq, call in log[start - first:]]
+                st["cursor"] = f"{self._epoch}:{first + len(log)}"
+        for _seq, s, st, call in sorted(pending, key=lambda item: item[0]):
+            if not copied(s, call):
+                count_call(state, st, call, meter.progress)
+        return active
+
+    def committed(self, state: Mapping[str, Any]) -> None:
+        """Forget the calls the committed state has counted, and what was pushed for a session it can never hold, once
+        a read has met such a session (the state is ``truncated``). Only a committed state decides that: its sessions
+        only grow, so one it cannot hold now it never will."""
+        sessions = state.get("sessions") or {}
+        full = len(sessions) >= MAX_SESSIONS
+
+        def never(sid: str) -> bool:  # a read met it and could not track it: the source is truncated already
+            return bool(state.get("truncated")) and sid not in sessions and (full or U.identifier(sid, MAX_ID) is None)
+
+        with self._lock:
+            for sid in [sid for sid in self._totals if never(sid)]:
+                del self._totals[sid]
+            for (sid, kind), (first, log) in list(self._calls.items()):
+                s = sessions.get(sid)
+                if s is None:
+                    if never(sid):
+                        del self._calls[(sid, kind)]
+                    continue
+                done = self._start(s["types"][kind]["cursor"])
+                if done > first:
+                    self._calls[(sid, kind)] = (done, log[done - first:])

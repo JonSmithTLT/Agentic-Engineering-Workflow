@@ -1,10 +1,10 @@
-"""`aew map`: the structural codebase map (register F22.1; design v0.5 §2, §3; ADR-0015).
+"""`aew map`: the structural codebase map.
 
 A map is derived navigation context, never authority: no command here changes control
 state. ``map generate`` writes under ``.aew/local/maps/`` and is Lead-authenticated (Lead-reachable in a Lead
 session); ``map show``, ``map search`` and ``map diff`` are reads.
 
-Inside a worker's run, ``map show`` and ``map search`` go through the run's bridge (register F15.8), which answers at
+Inside a worker's run, ``map show`` and ``map search`` go through the run's bridge, which answers at
 the invocation's own base: a flag that would name another basis (``--commit``, ``--root``, ``--work``) is refused there,
 never quietly ignored.
 """
@@ -66,9 +66,9 @@ CONTEXT_READ_NARROWED = ("role card {card} narrows this invocation's operations 
 
 def _bridge_read(op: str, args: dict[str, Any]) -> Any:
     """A worker's map read through its run's bridge. A run that offers no map operation is refused with its cause and
-    what to do instead (the review of #576, m8), never only that the bridge "does not offer" it. The map reads ride
+    what to do instead, never only that the bridge "does not offer" it. The map reads ride
     ``context.read`` (``harness_ops.operations_of``), so the switch is the cause only when the invocation is offered
-    ``context.read``; otherwise its role card's restriction is (#576's quick check, q1). The bridge's own ``offered``
+    ``context.read``; otherwise its role card's restriction is. The bridge's own ``offered``
     lists its rows, never ``context.read``, so the invocation's operations come from ``whoami``, the same owner."""
     from aew.errors import PermissionDenied
     from aew.harness import bridge
@@ -186,8 +186,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     q = msub.add_parser("search", help="find a path at a commit, exact first, then a lexical search of the workspace "
                                        "when no path matches; every hit is a candidate (read-only)")
     q.add_argument("text", metavar="TEXT", help="a path, a path's last components, or text")
-    # The choices and bounds are the map reads' owner's (aew.maps.reads; #654's review, m2), as the Lead's tool
-    # takes them.
+    # The choices and bounds are the map reads' owner's (aew.maps.reads), as the Lead's tool takes them.
     q.add_argument("--kind", choices=reads.KINDS, default=reads.KINDS[0],
                    help=f"path: tracked paths only, never the lexical fallback (default: {reads.KINDS[0]})")
     q.add_argument("--limit", type=int, metavar="N",

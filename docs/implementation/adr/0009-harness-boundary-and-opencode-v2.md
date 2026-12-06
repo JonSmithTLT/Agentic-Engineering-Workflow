@@ -2506,3 +2506,145 @@ what it was given; the limits are listed below.
   `test_row_7_fails_a_reviewers_layout_that_shows_its_units_records` and neighbours) and
   `tests/integration/test_independent_reads.py` (a scripted reviewer's and verifier's real runs, and a reviewer's
   own thread read and answered through its bridge while its unit's threads are withheld).
+
+## Amendment 2026-12-05 — the ChatGPT plan login goes to OpenAI's API (the 2.2.6 sign-in)
+
+This amends the refreshing-login paragraph of the contained Lead amendment (2026-10-25), the 2026-11-11 refreshing
+relay amendment, and the 2026-11-11 worker plan-login amendment. They were measured on OpenCode 2.0.18, and the
+2026-11-07 move to 2.2.6 did not revisit them.
+
+- **What changed in OpenCode.** OpenCode 2.2.6 replaced its ChatGPT login. "Sign in with ChatGPT" is now a token
+  sharing sign-in (method `chatgpt-token-sharing`). Its token is issued for, and its requests go to,
+  `https://api.openai.com/v1`, not the ChatGPT Codex backend (its ChatGPT provider plugin,
+  `packages/core/src/plugin/provider/chatgpt.ts` at v2.2.6; the same at v2.4.5). The facts AEW relies on are pinned in
+  `tests/fixtures/opencode/chatgpt-login-2.2.6.json`.
+- **What failed.** The relay still sent the plan login to `https://chatgpt.com/backend-api/codex`. A 2.2.6 login's
+  token is refused there with 401 `rejected_by_access_enforcement` / `no_matching_rule`, so a contained Lead on a
+  ChatGPT plan reached no model (measured on the Rocky 8 VM, 2026-12-05, from the Lead's `relay-requests.jsonl`).
+  The qualification and the tests used a fake upstream at AEW's own path, so they could not show it.
+- **The upstream.** `netns.REFRESHING_UPSTREAMS["openai"]` is `https://api.openai.com/v1`. The relay's path rule is
+  unchanged in kind: a target outside `/v1/` is refused 403 before anything is connected (in place of
+  `/backend-api/codex/`). `aew doctor`'s plan-login row lists models at `/v1/models`, where the plugin defines its
+  listing (unused at 2.2.6, called at 2.4.5), with no `client_version`; a model call through the Lead is the deciding
+  check.
+- **The sign-in method.** The relay serves only a login of the pinned sign-in (`login.PLAN_METHODS`). A login of
+  another method, such as 2.0.18's `chatgpt-browser`, carries a token this upstream refuses. It is never relayed: the
+  Lead's start line says so and names `opencode auth login openai`, the relay's resolver refuses it 401 with cause
+  `method_changed` and connects nothing, and a worker's plan login is refused at launch (`plan_login_method_changed`).
+- **The rows AEW writes.** The worker's and the Lead's own synthetic login rows carry the pinned method, so the
+  OpenCode inside treats them as its ChatGPT login: its own session headers, its model list and its summary
+  compaction apply. The provider-level `baseURL` still takes every request to the relay (measured, as before). The
+  `chatgpt-account-id` header stays a header the grant alone sets; a token sharing login stores no account id, so
+  none is sent.
+- **A known limit: uncompressed bodies.** The plugin turns zstd request bodies on only when no `baseURL` is
+  configured, and AEW always configures one, so plan-login bodies go uncompressed. The plugin's comment says ChatGPT
+  sign-in rejects uncompressed bodies over about 1 MiB, so a very long session may be refused upstream. Not yet
+  measured; tracked on register E355.
+- **A version bump re-reads the plugin.** A move of the pin checks the plugin's method and base against the fixture,
+  and a new fixture names the version.
+
+## Amendment 2026-12-06 — generic readers read neutral run events; an adapter says where a message wait is offered
+
+The Registry decision above says a new adapter needs no engine change. That was not yet true: the engine's message
+delivery check read OpenCode's own step and inbox events from a run's `events.jsonl`, and the worker preamble offered
+`aew message wait` only when the harness was named `opencode`. Both now go through the adapter. Other engine
+couplings to OpenCode remain (the Lead's readiness check and its sign-in remedy, the Lead's launch and projection)
+and are removed by later amendments; until then the statement above holds only for these two readers.
+
+- **Neutral run events** (`aew.harness.run_events`). A generic reader reads three facts from a run's log: a step
+  started, a step ended (each carrying the step's id as `step`), and an input the adapter posted reached the session
+  (carrying the adapter's reference for the post as `ref`). An adapter either logs the neutral names itself or
+  declares how its own events map onto them (`HarnessAdapter.NEUTRAL_EVENTS`). The reader passes every row through
+  the merged map of the built-in adapters, so a log written before the map existed reads the same; two adapters that
+  map one event name differently are refused rather than resolved by order.
+- **Where a message wait is offered** (`HarnessAdapter.offers_message_wait`). The worker preamble asks the run's
+  adapter, which says whether its step and shell-call lifetimes are qualified on the platform; the started binary's
+  own version is still checked at use. The default is no. OpenCode's lifetime tracking and its qualification moved
+  from the neutral `wait_binding` module to `aew.harness.opencode.waits`; `wait_binding` keeps the binding record
+  and, for now, the wait's upper bound, which is OpenCode's measured one. No other adapter offers a wait yet; the
+  bound moves to the adapter before one does.
+
+## Amendment 2026-12-06 — a plan login's route is keyed by harness, and a login is relayed only for its own harness
+
+The plan-login upstream was keyed by provider alone. Two harnesses can send one provider's plan login to different
+hosts (OpenCode 2.2.6's ChatGPT sign-in goes to OpenAI's API; Codex's ChatGPT login goes to the ChatGPT backend, as
+read in the Codex 0.174 source and not yet measured), and a token sent to a host it was not issued for is refused
+upstream (401), which is how the 2026-12-05 plan-login failure showed.
+
+- **One table, by (harness, provider)** (`aew.harness.containment.routes.PLAN_ROUTES`), which replaces
+  `netns.REFRESHING_UPSTREAMS` (named in earlier sections): its OpenCode entry is
+  `PLAN_ROUTES[("opencode", provider)]`. The login kind is which table a login is read from: a key login still goes
+  to the provider's API whatever the harness (`netns.UPSTREAMS`, or the policy's override), and a plan login to its
+  harness's route; one plan sign-in method per provider is served (`opencode.login.PLAN_METHODS`), so each (harness,
+  provider) has one route. Admission, the doctor's plan row, the worker relay and the policy check read the route
+  through the run's or the profile's harness; the Lead's network through the Lead's harness. The OpenCode-only
+  qualification pack and the Lead's stored-login list read OpenCode's entry.
+- **A login is relayed only for its own harness.** A plan login read from one harness's login store is relayed only
+  for that harness's runs, on its route. A profile on another harness is refused at admission, and a relay asked to
+  carry such a login is refused before anything is sent, both with reason `login_route_mismatch`, naming
+  `credential: api_key` as the way on.
+
+## Amendment 2026-12-06 — every built-in adapter declares its operator state, binary and own variables
+
+Containment hid only OpenCode's operator state, kept only OpenCode's binary visible, and treated only `OPENCODE_`
+variables as a harness's own. Each adapter now declares them (`HarnessAdapter.operator_state`, `binary_path`,
+`ENV_PREFIXES`), and containment takes them from every built-in adapter (`registry.builtin_adapters`): every
+built-in harness's operator logins and configuration are masked from every contained run whatever its harness, every
+built-in harness's binary stays visible, and a variable with any built-in harness's prefix is never a provider
+variable. OpenCode's declarations are what was hard-coded before. The built-ins are loaded from the targets AEW
+ships, never from `AEW_HARNESS_ADAPTERS`: an entry there of a built-in's name replaces what that harness's runs launch,
+not what every run is masked from, since the operator's state for that harness is still on the host; an adapter only
+that variable names declares none of these (it is the operator's or a test's, read only for its own runs). A
+built-in that cannot be loaded refuses the layout rather than dropping its masks. The same holds for the built-ins'
+event maps and capability columns. The refusal of a mask that would hide what a run needs still words OpenCode's own
+directories; a second adapter's remedy texts come with that adapter.
+
+## Amendment 2026-12-06 — the live meter reads a harness through its adapter's reader; progress takes neutral steps
+
+The live usage meter polled OpenCode's REST API itself, named `opencode` in every sample, and handed OpenCode's
+assistant messages to the progress digest, which parsed their tool parts. The meter now owns only what every harness
+shares, and its adapter's reader fills it.
+
+- **The meter and its reader** (`aew.harness.usage_live`). The meter keeps the sample's shape and bounds, the
+  persisted high-water state, the progress digest, its lock and the live file's one writer. A reader reads its harness
+  into a private copy of the state, a session's reported totals and each call that ended, as neutral records
+  (`Totals`, `Call`), and the meter turns them into the figure as before. OpenCode keeps a polling reader
+  (`aew.harness.opencode.meter`), its poll unchanged; a harness that pushes its usage feeds a `PushReader`, which
+  counts the calls pushed since the state's own cursor, so a dropped read counts nothing twice. The sample names the
+  reader's harness: `aew/usage-live/v1`'s `harness.name` is any adapter name, no longer only `opencode`.
+- **Neutral progress steps** (`aew.harness.progress`). The digest records an observation: a model step's words and
+  its tool steps, each a `file` step (the paths it wrote or edited), a `command` step (command line, exit code,
+  output) or another. OpenCode's tool parts are read into them by `aew.harness.opencode.observations`, which holds
+  what the 2.0.18 probe measured about them; the digest's rules (a refused write touched nothing, a running command
+  has no exit) are unchanged.
+
+## Amendment 2026-12-06 — doctor's harness rows and plan-login qualification come from each adapter
+
+Doctor's `harness` row, the capability status's harness fingerprint and the policy's plan-login qualification check
+read OpenCode's binary and version pins directly. Each adapter now says them (`HarnessAdapter.title`,
+`tested_versions`, `host_check`, `plan_login_qualified`; the defaults are the adapter's name, no versions, a binary
+lookup through `binary_path`, and not qualified). Doctor shows one row per built-in harness, the default harness's
+still named `harness` and any other's `harness <name>`; the capability fingerprint is the default harness's binary as
+its adapter finds it; a plan login on a harness is held for that harness's built-in adapter's qualification (never an
+adapter `AEW_HARNESS_ADAPTERS` names; a harness with no built-in adapter is never qualified), and the refusal names
+it. A built-in that cannot load costs doctor only its own row. OpenCode's answers are what was hard-coded before. The Lead's seat kind, the kit's launch and its receipt,
+and the Lead relay's doctor rows still name OpenCode: they change with the first adapter that can hold the Lead seat.
+
+## Amendment 2026-12-06 — a check's failure excerpt is bounded by the tool-output cut each adapter declares
+
+A failing check's excerpt (`policy.checks.failure_output`) was sized as half of OpenCode's 50 KiB tool-output cut,
+read from OpenCode's source. Each adapter now declares its cut (`HarnessAdapter.tool_output_cut`: bytes and where it
+was read; the default is not measured), and the excerpt takes half of the smallest cut any built-in harness declares,
+since a worker of any of them may read it. Only built-in adapters are read: an adapter registered through the
+environment is never consulted, and a built-in that declares none is not covered by the bound until it is measured.
+When no built-in declares one, the excerpt is refused (`no_tool_output_cut`) rather than left unbounded, and a cut too
+small for the excerpt's own fields is refused too (`tool_output_cut_too_small`); a smaller cut that holds them sheds
+rows, the tail's newest lines last.
+OpenCode declares the same 50 KiB, so its excerpt is unchanged. The Lead's own result rendering
+(`surface.readable.cut_bytes`) reads the cut the Lead harness's built-in adapter declares, on first use rather than at
+import. When it declares none, `render` refuses, and the Lead's MCP transport logs that and sends the result as JSON
+alone, with no bound. Still OpenCode's until an adapter can hold the Lead seat: the Lead's text,
+the argv checks that recognise an OpenCode process (operator and dashboard autostart, capability consent), the
+ownership of the `aew opencode` command (the CLI command table, the process-kind table and the Lead broker), and two
+budgets sized under OpenCode's 50 KiB cut by hand rather than from the Lead cut (`coordination.layout`'s unseen-body
+budget and `engine.coverage`'s summary budget).

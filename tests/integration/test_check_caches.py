@@ -6,7 +6,7 @@ import pytest
 from aewflow import assign, create_planned_ticket, integrate, sample_project, to_commit_ready
 from conftest import make_git_repo
 
-from aew.errors import ValidationFailed
+from aew.errors import GitError, ValidationFailed
 from aew.policy.checks import definition_digest, validate_caches
 from aew.snapshot import fingerprint as F
 from aew.util import dump_yaml, load_yaml
@@ -251,3 +251,15 @@ def test_cache_pattern_matching_uses_the_repositories_case_setting(tmp_path):
                 validate_caches(policy, repo=repo, commit="HEAD", source="checks.yaml")
         else:
             validate_caches(policy, repo=repo, commit="HEAD", source="checks.yaml")
+
+
+def test_committing_a_workspace_with_no_head_commit_never_returns_without_one(tmp_path):
+    """A workspace whose HEAD names no commit (an unborn branch, nothing to commit) is refused with a typed error, never
+    passed on as a Ticket commit of None."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git.git("init", "-q", cwd=repo)
+    with pytest.raises(GitError) as raised:
+        integration.commit_workspace(repo, "nothing here")
+    assert raised.value.code == "GIT_ERROR" and raised.value.details["reason"] == "no_head_commit"
+    assert raised.value.details["workspace"] == str(repo)

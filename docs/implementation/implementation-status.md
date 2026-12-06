@@ -116,9 +116,9 @@ This is the status table of WC Appendix C, one section per capability: a **Statu
 
 ### A review of a named local ref (register E168, in part)
 
-**Status:** Implemented (PR 1: the pin, the `ref_review` kind and the `branch_reviewer` card; the Lead-facing read side, PR 2: not built)
+**Status:** Implemented (PR 1: the pin, the `ref_review` kind and the `branch_reviewer` card; PR 2: the Lead-facing read side, the dashboard projection not built)
 
-**Acceptance evidence / next action:** A non-mutating Ticket created with `--review-ref <ref>` (or `ticket_draft`'s `review_ref`) records the ref's full name; each dispatch pins its commit and merge-base, the executor observes that commit read-only, and the `branch_reviewer` writes a `ref_review` whose freshness is CURRENT or UNKNOWN with how the ref moved, never STALE and never gating; AEW fetches nothing (ADR-0008 and ADR-0006, amendments of 2026-11-27; `tests/unit/test_ref_review.py`, `tests/integration/test_ref_review_flow.py`). A check on a ref review runs only contained (the operator's ruling of 2026-11-27 on E168's Q1). Next: `work show`, `status` and `resume` saying the ref has moved, and the dashboard projection (E168 PR 2)
+**Acceptance evidence / next action:** A non-mutating Ticket created with `--review-ref <ref>` (or `ticket_draft`'s `review_ref`) records the ref's full name; each dispatch pins its commit and merge-base, the executor observes that commit read-only, and the `branch_reviewer` writes a `ref_review` whose freshness is CURRENT or UNKNOWN with how the ref moved, never STALE and never gating; AEW fetches nothing (ADR-0008 and ADR-0006, amendments of 2026-11-27; `tests/unit/test_ref_review.py`, `tests/integration/test_ref_review_flow.py`). A check on a ref review runs only contained (the operator's ruling of 2026-11-27 on E168's Q1). `work show` and `status <T>` show the pin and, once the ref has moved, "the ref has moved since this review" with the step that reviews the new commit, which `status` and `resume` list as a next action for an unfinished Ticket; the Lead's guide names `branch_reviewer` with its `use_when` (E168 PR 2). Next: the dashboard projection, which waits on a dashboard contract version that admits it, and the real run
 
 ### Read-only concurrency
 

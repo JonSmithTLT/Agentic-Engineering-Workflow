@@ -1,9 +1,9 @@
-"""`aew settings show`: the configuration read projection (register F46.1; the F46.1 proposal §6).
+"""`aew settings show`: the configuration read projection.
 
 A read: it renders ``Engine.configuration`` from the committed state and the files' bytes and takes no lock. With no
 document it shows the inventory (every document's state, digest and write capability); `execution` shows the execution
-policy field by field. It is the read half of `aew settings set` (proposed, register F46.2). Secrets are withheld by
-structure (the proposal's §7); `observed` reports this terminal's environment.
+policy field by field. It withholds secret values by field. The `observed` view
+reports this terminal's environment.
 """
 
 from __future__ import annotations

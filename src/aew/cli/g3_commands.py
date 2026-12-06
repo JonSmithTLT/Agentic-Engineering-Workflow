@@ -1,11 +1,11 @@
-"""`aew g3`: the G3 client's command (STG-03, G3-D; A-37 G3-02, G3-07; the Lead's rulings of 2026-10-25).
+"""`aew g3`: the G3 client's command.
 
 * `request` asks the operator to approve a protected command set in the G3 confirmer, waits for the decision, and
   submits the approved set to the O-01 route (:mod:`aew.g3client`). It is the operator's, at their own terminal:
   it refuses in a Lead session (:func:`aew.engine.custody_ops.refuse_kept_out`) before it reads anything, and
-  once CS-4 contains the Lead, ``request.sock`` is out of its reach besides. No typed tool asks for it (the steering
-  tool hides ``request_confirmation``, register E183): a Lead names the action in its reply, and the operator runs
-  this. Nothing here asks for the PIN, which is typed only in the confirmer.
+  containment also hides ``request.sock`` from the Lead. No typed tool asks for it (the steering tool hides
+  ``request_confirmation``): a Lead names the action in its reply, and the operator runs this. Nothing here asks for
+  the PIN, which is typed only in the confirmer.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def _request(a: argparse.Namespace) -> Any:
     except (UnicodeDecodeError, ValueError):
         raise ValidationFailed(f"{path} is not JSON", reason="not_a_command_set") from None
     proved = C.with_proofs(C.check_set(cset))
-    # Before the confirmer is asked: whether G3 counts here, and whether its service answers (addendum 7, ruling 2).
+    # Before the confirmer is asked: whether G3 counts here, and whether its service answers.
     # The request goes ahead either way: an approval made while G3 does not count admits nothing, and says so.
     standing = S.standing(project=False)
     answers = C.probe()
@@ -63,7 +63,7 @@ def _request(a: argparse.Namespace) -> Any:
         sys.stderr.write("aew g3: approving admits nothing; the action stays held\n")
     sys.stderr.flush()
     pending = C.request_approval(proved)
-    C.expires_at(pending)  # read first: an answer without one is refused, and nothing is said to wait for (F2)
+    C.expires_at(pending)  # read first: an answer without one is refused, and nothing is said to wait for
     sys.stderr.write(f"aew g3: waiting for the operator to approve or decline {pending['approval_ref']} in the "
                      f"confirmer (AEW approvals), until {pending['expires_at']}\n")
     sys.stderr.flush()
@@ -97,7 +97,7 @@ def _request(a: argparse.Namespace) -> Any:
            "note": C.note(receipt, S.standing(project=False), C.probe())}
     if a.json:
         return out
-    # the ref names itself (`consent:g3:...`): no label before it (the operator's G3-D trial, 2026-10-28)
+    # the ref names itself (`consent:g3:...`): no label before it
     lines = [f"approved: {out['approval_ref']}; consent set {out['consent_set_ref']}", "submitted; the receipt:"]
     lines += [f"  {r.get('intent_ref')}: {r.get('admission_state')} "
               f"{r.get('reason_code') or 'effect ' + str(r.get('effect_state'))}" for r in receipt["results"]]

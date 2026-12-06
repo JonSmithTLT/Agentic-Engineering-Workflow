@@ -19,7 +19,6 @@ import argparse
 import json
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 TIERS = ("docs", "web", "full")
@@ -210,21 +209,27 @@ def forced_by_trailer(merge_ref: str) -> bool | None:
     return any(v.strip().casefold() == "yes" for v in out.splitlines())
 
 
+def gh_read(*args: str) -> bytes:
+    """Run ``gh api`` through ``flake_register._gh_read``, which retries a read that fails transiently."""
+    helpers = str(ROOT / "tools")
+    if helpers not in sys.path:
+        sys.path.insert(0, helpers)
+    from flake_register import _gh_read
+
+    return _gh_read(*args)
+
+
 def live_labels(repo: str, pr: str) -> list[str] | None:
-    """The pull request's labels now (not the event's copy), or ``None`` if they cannot be read. One retry: a
-    transient API failure would otherwise make the run full (PR #163 review, V7-1). Up to 100 labels (V7-5)."""
+    """The pull request's labels now (not the event's copy), up to 100, or ``None`` if they cannot be read. A transient
+    API failure is retried (:func:`gh_read`), as it would otherwise make the run full."""
     if not repo or not pr:
         return None
-    for attempt in (1, 2):
-        try:
-            out = _run(["gh", "api", f"repos/{repo}/issues/{pr}/labels?per_page=100", "--jq", ".[].name"]).stdout
-        except (OSError, subprocess.CalledProcessError) as exc:
-            print(f"tier: cannot read the labels of {repo}#{pr} (attempt {attempt}): {exc}", file=sys.stderr)
-            if attempt == 1:
-                time.sleep(3)
-            continue
-        return [line.strip() for line in out.splitlines() if line.strip()]
-    return None
+    try:
+        out = gh_read(f"repos/{repo}/issues/{pr}/labels?per_page=100", "--jq", ".[].name").decode("utf-8")
+    except (OSError, ImportError, subprocess.SubprocessError) as exc:
+        print(f"tier: cannot read the labels of {repo}#{pr}: {exc}", file=sys.stderr)
+        return None
+    return [line.strip() for line in out.splitlines() if line.strip()]
 
 
 # ------------------------------------------------------------------ the command line

@@ -9,6 +9,22 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# The capture's keys, by trial (README, "Observations and proof"). ``capture.py`` reads them from here.
+CLEAR_KEYS = ("requirements", "objective", "work")
+AMBIGUOUS_KEYS = (
+    "requirements", "dependent_requirements", "independent_requirements", "dependent_before", "independent_before",
+    "independent_work_before_answer", "answer_receipt", "dependent_after_answer", "dependent_after_assessment",
+    "current_assessment", "answer_wake", "checkpoint_wakes", "dependent_work",
+)
+
+
+def missing(capture: dict[str, Any]) -> list[str]:
+    """The dotted keys a complete capture still lacks."""
+    absent = [] if isinstance((capture.get("lead") or {}).get("session"), str) else ["lead"]
+    for trial, keys in (("clear", CLEAR_KEYS), ("ambiguous", AMBIGUOUS_KEYS)):
+        absent += [f"{trial}.{key}" for key in keys if key not in (capture.get(trial) or {})]
+    return absent
+
 
 def words(value: str) -> str:
     return " ".join(re.findall(r"\w+", value.casefold()))
@@ -19,6 +35,8 @@ def score(oracle: dict[str, Any], capture: dict[str, Any]) -> dict[str, bool]:
         return {"journey_completed": False}
     if capture["status"] != "complete":
         raise ValueError("record a complete capture or a held capture with its reason")
+    if absent := missing(capture):
+        raise ValueError(f"the capture lacks {', '.join(absent)}")
     affected = oracle["affected_requirement"]
     independent = oracle["independent_requirement"]
     planted_title = oracle["dependent_title"]

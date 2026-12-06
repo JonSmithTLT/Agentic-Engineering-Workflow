@@ -7,7 +7,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 from datetime import datetime
@@ -63,15 +62,14 @@ def expect_rule(case: str, expected: str, defects: list[str]) -> list[str]:
 def github_jobs() -> list[dict]:
     endpoint = (f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
                 f"/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100")
-    result = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True, timeout=30, check=True)
-    jobs = json.loads(result.stdout)["jobs"]
+    from flake_register import _api, _gh_read
+
+    jobs = json.loads(_gh_read(endpoint))["jobs"]
     for job in jobs:
         if ", time-limit-github," not in job["name"]:
             continue
         job["step_timeout"] = hosted_step_timeout(os.environ["GITHUB_REPOSITORY"], job)
     if any(job["conclusion"] == "cancelled" and ", cancel," in job["name"] for job in jobs):
-        from flake_register import _api
-
         repo = os.environ["GITHUB_REPOSITORY"]
         run = _api(repo, f"actions/runs/{os.environ['GITHUB_RUN_ID']}")
         for job in jobs:

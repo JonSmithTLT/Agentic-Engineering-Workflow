@@ -1,0 +1,10 @@
+{
+  "source": "packages/core/src/plugin/provider/chatgpt.ts at OpenCode v2.2.6 (dc2ffcf8bf26f9e669b6aa22b95f50e12be15e06), read 2026-12-05; unchanged at v2.4.5",
+  "method_id": "chatgpt-token-sharing",
+  "token_resource": "https://api.openai.com/v1",
+  "base_url": "https://api.openai.com/v1",
+  "models_path": "/models",
+  "models_path_note": "fetchModels lists at ${resource}/models; defined but not called at v2.2.6 (refreshModels is commented out), called at v2.4.5",
+  "legacy_method_id": "chatgpt-browser",
+  "legacy_upstream_answer": {"url": "https://chatgpt.com/backend-api/codex/responses", "status": 401, "type": "rejected_by_access_enforcement", "code": "no_matching_rule", "measured": "Rocky 8 VM, 2026-12-05, a 2.2.6 ChatGPT login through AEW's relay"}
+}

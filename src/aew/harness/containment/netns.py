@@ -40,7 +40,7 @@ from typing import Any
 
 from aew.errors import AEWError, ContainmentUnavailable, HarnessIncompatible
 from aew.harness import agentenv
-from aew.harness.containment import client_cert, egress, relay
+from aew.harness.containment import client_cert, egress, relay, routes
 from aew.harness.containment.layout import ISOLATED, NET_SHIM, NETWORK_MODES, PROXY_ONLY, SHARED, Layout
 from aew.harness.opencode import login
 from aew.http_close import REFUSAL_DRAIN_S
@@ -81,11 +81,9 @@ FIRST_USE_LINE = ("AEW needs a provider key and a paid model: name the key's var
 # engine's ``require_launchable`` and the supervisor's ``_contain``), and a contained Lead with no provider relayed
 # (``lead.ContainedLead.require_provider``).
 PROVIDER_KEY_MISSING = "provider_key_missing"
-# A refreshing (OAuth) login's own upstream, by provider id, where it differs from the provider's API: OpenCode
-# 2.0.18's ChatGPT login moves openai's requests here (its `model.request` hook; read in the bundle, and the relay
-# reached through the provider-level baseURL alone, measured on the Rocky VM, 2026-10-25). The contained Lead relays
-# the stored login's access token as it is, never refreshing it (the designer's addendum 1 to the CS-4 hand-off).
-REFRESHING_UPSTREAMS = {"openai": "https://chatgpt.com/backend-api/codex"}
+# The harness whose login store ``login`` reads: a plan login read there is relayed only for that harness's runs, on
+# its route (:mod:`.routes`).
+STORE_HARNESS = "opencode"
 # The contained Lead's relays, one per provider, on loopback ports inside from here up (4100-4102 are the workers').
 LEAD_RELAY_PORT = 4111
 PROXY_NAMES = frozenset({*agentenv.PROXY_VARS, "NO_PROXY"})
@@ -125,7 +123,15 @@ def require_plan_route(profile: Mapping[str, Any], policy: Mapping[str, Any] | N
         raise HarnessIncompatible(f"{label}, but a provider upstream override is set. Remove the override "
                                   f"or set `credential: api_key` on {name}.",
                                   reason="plan_login_override")
-    if not on_relay_route or not sys.platform.startswith("linux") or provider not in REFRESHING_UPSTREAMS:
+    from aew.policy import execution
+
+    harness = execution.profile_harness(dict(policy or {}), dict(profile))
+    if harness != STORE_HARNESS:
+        raise HarnessIncompatible(f"{label}, but AEW reads plan logins from {STORE_HARNESS}'s login store only, and "
+                                  f"such a login is issued for {STORE_HARNESS}'s route, not a {harness} run's. Set "
+                                  f"`credential: api_key` on {name}.", reason=routes.MISMATCH, harness=harness)
+    if (not on_relay_route or not sys.platform.startswith("linux")
+            or routes.plan_upstream(harness, provider) is None):
         route = ("the plan login isn't served on Windows yet (E341); set `credential: api_key` "
                  f"and export {PROVIDER_KEY_ENV.get(provider, 'the provider key')}" if sys.platform == "win32" else
                  "the plan login needs the provider relay on Linux; use "
@@ -178,6 +184,9 @@ def check_plan_login(profile: Mapping[str, Any], policy: Mapping[str, Any] | Non
     if entry.kind != "oauth" or not entry.secret or entry.expires is None:
         raise HarnessIncompatible(f"{label}, but your stored {provider} login has a shape AEW doesn't read. "
                                   f"Log in again at your own terminal. {use_key}", reason="plan_login_unknown_shape")
+    if (issue := login.plan_method_issue(entry)) is not None:
+        raise HarnessIncompatible(f"{label}, but your stored {provider} login {issue}. {use_key}",
+                                  reason="plan_login_method_changed")
     remaining = entry.expires / 1000 - time.time()
     deadline = profile.get("deadline_s")
     minimum = deadline + login.EXPIRY_MARGIN_S if deadline is not None else max(
@@ -288,7 +297,7 @@ def worker_key_issue(provider: str, issue: str) -> str:
         kind = "ChatGPT" if provider == "openai" else "OAuth"
         detail = (f"the stored login is a refreshing ({kind}) login; set {PROVIDER_KEY_ENV[provider]} "
                   "where AEW starts for API-key workers")
-        if provider in REFRESHING_UPSTREAMS:
+        if routes.plan_upstream(STORE_HARNESS, provider) is not None:
             detail += (f", or set `credential: plan_login` on the profile or "
                        f"`credentials: {{{provider}: plan_login}}` to use your plan once qualified")
         return detail
@@ -520,13 +529,14 @@ class RunNetwork:
               allow: egress.Allowlist | None = None, stored: login.WorkerKey | None = None,
               plan: tuple[login.StoredLogin, login.Login] | None = None,
               record: Callable[[dict[str, Any]], None] | None = None,
-              policy_sha256: str | None = None) -> RunNetwork:
+              policy_sha256: str | None = None, harness: str) -> RunNetwork:
         """Start what ``layout``'s network needs: under ``proxy_only``, the relay (when the harness calls a provider,
         ``relay_needed``) and the egress proxy with ``allow``, the run's allowlist (``egress_policy``), when there is
         one. The caller builds that allowlist once and gives the same one to the run's self-test, so the self-test
         checks the proxy the run gets (register E143). Raises ``ContainmentUnavailable`` when the relay has no
         upstream, or a socket cannot be made. ``record`` takes each relayed request's entry (``relay.RequestLog``),
-        which names ``policy_sha256``, the sha256 of the execution policy file ``policy`` was read from."""
+        which names ``policy_sha256``, the sha256 of the execution policy file ``policy`` was read from. ``harness``
+        is the run's harness: a plan login is relayed only on its own route for it (:func:`routes.plan_route`)."""
         names = [str(n) for n in provider_env]
         secret = [n for n in names if n.upper() not in PROXY_NAMES]
         values = {n: agentenv.lookup(env, n) or "" for n in secret}
@@ -542,7 +552,7 @@ class RunNetwork:
         try:
             if plan is not None:
                 resolver, initial = plan
-                target = relay.Upstream(REFRESHING_UPSTREAMS[resolver.integration])
+                target = relay.Upstream(routes.plan_route(harness, resolver.integration, login_harness=STORE_HARNESS))
                 allowed = relay_operations(resolver.integration, policy, resolved=True)
                 fields = relay_body_fields(resolver.integration, policy)
                 token = relay.sentinel()
@@ -606,7 +616,7 @@ class RunNetwork:
         own loopback port inside from :data:`LEAD_RELAY_PORT`, with its sentinel in the provider's variable
         (:data:`PROVIDER_KEY_ENV`); a relay for each provider in ``refreshing`` (provider id -> what gives its stored
         login's credential and headers for each request, raising ``relay.Unavailable`` when it has none), to
-        :data:`REFRESHING_UPSTREAMS`, whose sentinel the session puts in the Lead's own login store
+        its plan route (:func:`routes.plan_upstream`), whose sentinel the session puts in the Lead's own login store
         (:attr:`login_sentinels`); and the egress proxy under the any-public policy (the operator's decision 3 of
         2026-10-21), which ``HTTPS_PROXY`` and ``HTTP_PROXY`` both name inside. ``provider_env``'s proxy variables are
         the relays' own route to their upstreams, as a worker's are. ``keyless`` names providers of their own id whose
@@ -618,12 +628,18 @@ class RunNetwork:
         net.lead, net.http_proxy = True, True
         if layout.network != PROXY_ONLY or not layout.net_dir:
             return net
+        from aew.harness import registry  # registry -> base -> this module
+
+        harness = registry.LEAD_HARNESS
+        # The stored logins the Lead's provider list serves (``routes.plan_providers(STORE_HARNESS)``); each is relayed
+        # only on the Lead harness's own route for it (``routes.plan_route`` refuses otherwise).
         resolvers = {p: resolve for p, resolve in (refreshing or {}).items()
-                     if p in REFRESHING_UPSTREAMS and not stored_key_override(p, policy)}
+                     if routes.plan_upstream(STORE_HARNESS, p) is not None and not stored_key_override(p, policy)}
         try:
             for i, provider in enumerate(sorted({*keys, *resolvers, *keyless})):
                 resolve = resolvers.get(provider)
-                target = relay.Upstream(REFRESHING_UPSTREAMS[provider]) if resolve else upstream(provider, policy)
+                target = (relay.Upstream(routes.plan_route(harness, provider, login_harness=STORE_HARNESS))
+                          if resolve else upstream(provider, policy))
                 allowed = relay_operations(provider, policy, resolved=resolve is not None)
                 fields = relay_body_fields(provider, policy)
                 try:

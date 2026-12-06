@@ -21,8 +21,8 @@ from aew.snapshot import fingerprint
 from aew.util import dump_yaml, utc_now
 from aew.workspace import git
 
-# Every branch AEW makes for a mutating Ticket's workspace starts with this. A ref review never names one (register
-# E168): that Ticket's change is reviewed through its own review, and its unintegrated work stays invisible to other
+# Every branch AEW makes for a mutating Ticket's workspace starts with this. A ref review never names one: that
+# Ticket's change is reviewed through its own review, and its unintegrated work stays invisible to other
 # Tickets (ADR-0008).
 BRANCH_PREFIX = "aew/"
 
@@ -95,7 +95,7 @@ def allocate_detached(
 
 
 # git's own paths below a worktree (``.git/worktrees/<name>/...``) and its files must fit the platform's limit; on
-# Windows without long paths that is 260 characters, and a deep workspaces root fails inside git (M4 spike fact 4).
+# Windows without long paths that is 260 characters, and a deep workspaces root fails inside git.
 LONG_PATH_HINTS = ("too big", "filename too long", "path too long", "name too long")
 
 
@@ -143,8 +143,8 @@ def inspect(path: str, base_commit: str | None, *, cache_patterns: tuple[tuple[s
     with index flags neutralized) or the index as staged differs from HEAD's tree, False when both are
     exactly HEAD, and None when that cannot be established (sparse or unmerged entries) — callers
     deciding on removal must treat None as dirty. ``git status`` is deliberately not used: it honours
-    assume-unchanged/skip-worktree (re-review B1). Both views are needed: working content cannot see a
-    change that exists only in the index (foundation review).
+    assume-unchanged/skip-worktree. Both views are needed: working content cannot see a
+    change that exists only in the index.
     """
     ws = Path(path)
     if not ws.exists():

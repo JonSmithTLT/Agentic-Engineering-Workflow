@@ -10,11 +10,11 @@ Invocation runs:
 * one primary agent (``aew``) whose system text states the AEW rules; the model is pinned on the
   session, on the agent, and on OpenCode's auxiliary agents (title, summary, compaction);
 * every permission rule is ``allow`` or ``deny`` (an unanswered ``ask`` blocks a V2 session forever);
-  anything not named is denied; ``subagent``, ``question`` and ``external_directory`` are always denied,
-  except the run's own private OpenCode output directories (V2 saves long tool output there and points the
-  model at it); ``read`` denies ``.env`` files (V2's own default asks; ``.env.example`` stays readable), as defence
-  in depth: where the run is contained, containment hides the project's ``.env`` files present at the launch, at any
-  depth (``layout.project_env_masks``);
+  anything not named is denied; ``subagent``, ``question``, ``external_directory``, ``execute`` and ``browser``
+  are always denied, except the run's own private OpenCode output directories (V2 saves long tool output there and
+  points the model at it); ``read`` denies ``.env`` files (V2's own default asks; ``.env.example`` stays readable),
+  as defence in depth: where the run is contained, containment hides the project's ``.env`` files present at the
+  launch, at any depth (``layout.project_env_masks``);
   ``edit`` only for implementers; web access only for cards that request documentation lookup;
   ``skill`` only for the skills the run was given (``aew.skills``: the card's ``skills:`` and ``optional_skills``
   that AEW's install ships, copied into the run's own folder, which is the config's one ``skills`` entry; that
@@ -58,7 +58,10 @@ AUXILIARY_AGENTS = ("title", "summary", "compaction")
 COMPATIBILITY_PLUGIN = "-opencode.config.compatibility"
 MUTATING_ROLES = K.WRITING_ROLES
 WEB_CAPABILITIES = frozenset({"documentation_lookup"})
-ALWAYS_DENIED = ("subagent", "question", "external_directory")
+# A worker's run never spawns agents, asks the operator, reaches outside its directories, runs OpenCode's `execute`
+# (code mode) or drives the desktop `browser`. The last two are denied by name as well as by the leading `*` deny, so
+# a release that names them in its own defaults cannot be what keeps them closed, as the Lead's rules state `browser`.
+ALWAYS_DENIED = ("subagent", "question", "external_directory", "execute", "browser")
 # The shell's permission names. 2.2.5 runs a call to `bash` as `shell` (2.2.6's input repair maps `bash` to `shell`
 # when no `bash` tool exists), so every shell rule is given under both names and a call decides the same either way.
 SHELL_ACTIONS = ("shell", "bash")
@@ -627,7 +630,8 @@ def lead_config(guide: str = "", *, contained: Mapping[str, Any] | None = None,
                 relays: Mapping[str, str] | None = None, tools: Mapping[str, Any] | None = None,
                  push_wake: bool = False, models: Mapping[str, list[str]] | None = None,
                  switches: frozenset[str] = frozenset(), skills_dir: SkillsAt | None = None,
-                 skills_planned: Mapping[str, Any] | None = None, powershell: bool = False) -> dict[str, Any]:
+                 skills_planned: Mapping[str, Any] | None = None, powershell: bool = False,
+                 model: str | None = None) -> dict[str, Any]:
     """``OPENCODE_CONFIG_CONTENT`` for the Lead's TUI. It is merged over the operator's own configuration, which the
     contained Lead does not load (STG-05 CS-4). ``tools``: the tools AEW placed in the Lead's sandbox, named in its
     system text as a worker's are (:func:`tools_text`).
@@ -648,7 +652,10 @@ def lead_config(guide: str = "", *, contained: Mapping[str, Any] | None = None,
     through one ``skills`` entry, the folder's absolute path, with :func:`lead_skill_rules` and a line of text; the
     contained Lead also has the compatibility plugin off, so only AEW's copy is a source. Without one it has no
     skills entry and no skill rule of AEW's. ``powershell``: the Lead's shell is PowerShell (a Lead on Windows, never
-    contained), told how its quoted heredoc is written (:data:`POWERSHELL`)."""
+    contained), told how its quoted heredoc is written (:data:`POWERSHELL`). ``model`` (provider/model) is the
+    Lead's model, which the pinned TUI takes no option for: it is the Lead agent's own ``model``, the one ``opencode
+    debug agents`` resolves for it (2.2.6; a top-level ``model`` alone is not), and the top-level ``model`` too, which
+    the TUI's own choice of model reads. Without one OpenCode chooses, as before."""
     messaging = contract.MESSAGING in switches
     system = lead_system(switches, push_wake=push_wake, powershell=powershell and contained is None)
     system += f"\n{lead_contained_text(contained)}" if contained is not None else ""
@@ -672,7 +679,8 @@ def lead_config(guide: str = "", *, contained: Mapping[str, Any] | None = None,
                                   **({"transport": "http"} if p in WEBSOCKET_FIRST or named.get(p) else {})},
                      **({"models": {m: {"settings": {"baseURL": url}} for m in named[p]}} if named.get(p) else {})}
                  for p, url in sorted((relays or {}).items())}
-    return {**({"providers": providers} if providers else {}), "share": "disabled", "default_agent": LEAD_AGENT,
+    return {**({"providers": providers} if providers else {}), **({"model": model} if model else {}),
+            "share": "disabled", "default_agent": LEAD_AGENT,
             **CLOSED, "experimental": {"policies": lead_provider_policies(), **CLOSED_EXPERIMENTAL},
             # The typed surface's server: spawned by OpenCode in the session's curated environment, its own
             # `environment` only the import path of this process's `aew` (E180; it holds no credential), with Code
@@ -684,5 +692,5 @@ def lead_config(guide: str = "", *, contained: Mapping[str, Any] | None = None,
                                                   "environment": lead_mcp_environment(), "codemode": False,
                                                   "pool": False}}},
             "agents": {LEAD_AGENT: {"mode": "primary", "description": "AEW Lead (acts through the Lead broker)",
-                                    "system": system, "permissions": rules}},
+                                    "system": system, "permissions": rules, **({"model": model} if model else {})}},
             "commands": {name: {**cmd, "agent": LEAD_AGENT} for name, cmd in LEAD_COMMANDS.items()}, **found}

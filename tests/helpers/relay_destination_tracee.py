@@ -21,7 +21,7 @@ def main(directory: Path, upstream: str, unused_proxy: str) -> None:
     env = {"OPENAI_API_KEY": "synthetic-destination-test", "HTTP_PROXY": unused_proxy}
     network = netns.RunNetwork.start(SimpleNamespace(network=netns.PROXY_ONLY, net_dir="net"), provider="openai",
                                      provider_env=["OPENAI_API_KEY"], policy=policy, env=env, relay_needed=True,
-                                     record=relay.RequestLog(directory / runlog.RELAY_REQUESTS))
+                                     record=relay.RequestLog(directory / runlog.RELAY_REQUESTS), harness="opencode")
     statuses = []
     with closing(network):
         authorization = f"Bearer {network.sentinels['OPENAI_API_KEY']}"

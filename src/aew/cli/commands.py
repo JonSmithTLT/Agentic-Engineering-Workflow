@@ -293,7 +293,9 @@ def _register_lead(sub: argparse._SubParsersAction) -> None:
                         "stores (`opencode auth login`)")
     p.add_argument("--print-config", action="store_true",
                    help="print the Lead projection and the environment names; start nothing")
-    p.add_argument("opencode_args", nargs=argparse.REMAINDER, help="-- further OpenCode TUI arguments")
+    p.add_argument("opencode_args", nargs=argparse.REMAINDER,
+                   help="-- the OpenCode TUI's own options, and --model PROVIDER/MODEL: the Lead's model, set in its "
+                        "configuration")
     p.set_defaults(handler=_opencode)
 
 

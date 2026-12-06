@@ -15,6 +15,7 @@ import os
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,7 @@ from aew.capability import consent
 from aew.engine.api import Engine
 from aew.harness import contract as K
 from aew.harness import operator_endpoint, runlog, steering_loop, weaker_register
-from aew.harness.containment import netns, probe
+from aew.harness.containment import netns, probe, routes
 from aew.harness.opencode import adapter as opencode_adapter
 from aew.harness.opencode import projection
 from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VERSIONS
@@ -80,15 +81,15 @@ def test_plan_worker_uses_a_synthetic_store_through_the_fake_upstream(lab, tmp_p
 
     access = "synthetic-plan-worker-access-1111"
     home = lead_session.synthetic_home(tmp_path / "operator", oauth={"openai": {
-        "type": "oauth", "methodID": "chatgpt-browser", "access": access, "refresh": "synthetic-refresh",
+        "type": "oauth", "methodID": "chatgpt-token-sharing", "access": access, "refresh": "synthetic-refresh",
         "expires": int((time.time() + 86400 * 5) * 1000), "metadata": {"accountID": "synthetic-account"},
     }})
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("OPENCODE_DB", str(home / ".local/share/opencode/opencode.db"))
     monkeypatch.setenv("AEW_OPENCODE_BIN", lab.env["AEW_OPENCODE_BIN"])
     monkeypatch.setenv("OPENAI_API_KEY", PROVIDER_SECRET)
-    fake_target = lab.provider.url.removesuffix("/v1") + "/backend-api/codex"
-    monkeypatch.setitem(netns.REFRESHING_UPSTREAMS, "openai", fake_target)
+    fake_target = lab.provider.url.removesuffix("/v1") + "/v1"
+    monkeypatch.setitem(routes.PLAN_ROUTES, ("opencode", "openai"), fake_target)
     monkeypatch.setattr(capabilities, "PLAN_LOGIN_QUALIFIED_VERSIONS", TESTED_VERSIONS)
     lab_policy = load_yaml((lab.aew_root / "policy/execution.yaml").read_text(encoding="utf-8"))
     policy = {"provider_env": ["OPENAI_API_KEY"],
@@ -115,6 +116,12 @@ def test_plan_worker_uses_a_synthetic_store_through_the_fake_upstream(lab, tmp_p
         result = worker.launch(contract, {})
         assert label["network"]["provider_key_source"] == "plan login"
         assert result["health"]["stored_credentials"] == 1
+        from aew.harness.opencode import login
+
+        # the seed is of the pinned sign-in, the only one the inside OpenCode's ChatGPT plugin serves
+        with closing(sqlite3.connect(worker.state_dir / login.STORE_REL)) as con:
+            [(method, value)] = con.execute("SELECT method_id, value FROM credential").fetchall()
+        assert method == json.loads(value)["methodID"] == login.PLAN_METHODS["openai"]
         deadline = time.monotonic() + 10
         while not lab.provider.seen and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -133,7 +140,7 @@ def test_renewing_and_relaunching_the_printed_invocation_clears_the_steering_sto
     from aew.harness.opencode import login
 
     def oauth(hours):
-        return {"type": "oauth", "methodID": "chatgpt-browser", "access": "synthetic-plan-renewal",
+        return {"type": "oauth", "methodID": "chatgpt-token-sharing", "access": "synthetic-plan-renewal",
                 "refresh": "synthetic-no-refresh", "expires": int((time.time() + hours * 3600) * 1000)}
 
     home = lead_session.synthetic_home(tmp_path / "operator", oauth={"openai": oauth(120)})
@@ -234,8 +241,9 @@ def test_the_projection_reaches_the_server_and_the_session(lab, tmp_path):
                                              scratch=os.path.realpath(hdir.parent / "scratch"))
     # then the run's copy of the skills its card (`engineer`) is offered: readable, never editable (E127)
     at = projection.skills_at(os.path.realpath(hdir), os.sep)
-    assert config["permissions"][-9:] == denied + [projection.rule("external_directory", "allow", p) for p in private] \
+    tail = denied + [projection.rule("external_directory", "allow", p) for p in private] \
         + [projection.rule("external_directory", "allow", at.pattern), projection.rule("edit", "deny", at.pattern)]
+    assert config["permissions"][-len(tail):] == tail
     assert config["skills"] == [at.folder]
     assert projection.rule("edit", "allow") in config["permissions"]  # an implementer
     assert config["plugins"] == [projection.COMPATIBILITY_PLUGIN] and config["share"] == "disabled"

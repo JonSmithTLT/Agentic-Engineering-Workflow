@@ -715,7 +715,59 @@
     },
     "ATTACH_LEADTarget": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "harness_ref": {
+                  "type": "null"
+                },
+                "lead_route_ref": {
+                  "type": "null"
+                }
+              }
+            },
+            {
+              "properties": {
+                "harness_ref": {
+                  "type": "string"
+                },
+                "lead_route_ref": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ],
       "properties": {
+        "harness_ref": {
+          "oneOf": [
+            {
+              "maxLength": 128,
+              "minLength": 3,
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lead_route_ref": {
+          "oneOf": [
+            {
+              "maxLength": 128,
+              "minLength": 3,
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "profile_binding_ref": {
           "maxLength": 128,
           "minLength": 3,
@@ -742,7 +794,9 @@
         "project_ref",
         "profile_binding_ref",
         "requested_lead_ref",
-        "seat_class"
+        "seat_class",
+        "harness_ref",
+        "lead_route_ref"
       ],
       "type": "object"
     },
@@ -1237,7 +1291,7 @@
           "type": "string"
         },
         "wire_version": {
-          "const": "o01-command-0.9-candidate"
+          "const": "o01-command-0.11-candidate"
         }
       },
       "required": [
@@ -4692,10 +4746,62 @@
     },
     "REATTACH_LEADTarget": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "harness_ref": {
+                  "type": "null"
+                },
+                "lead_route_ref": {
+                  "type": "null"
+                }
+              }
+            },
+            {
+              "properties": {
+                "harness_ref": {
+                  "type": "string"
+                },
+                "lead_route_ref": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ],
       "properties": {
         "expected_binding_epoch": {
           "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
           "type": "string"
+        },
+        "harness_ref": {
+          "oneOf": [
+            {
+              "maxLength": 128,
+              "minLength": 3,
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lead_route_ref": {
+          "oneOf": [
+            {
+              "maxLength": 128,
+              "minLength": 3,
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "predecessor_attachment_ref": {
           "maxLength": 128,
@@ -4730,8 +4836,15 @@
           "type": "string"
         },
         "recovery_classification_ref": {
-          "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
-          "type": "string"
+          "oneOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "successor_lead_ref": {
           "maxLength": 128,
@@ -4749,7 +4862,9 @@
         "predecessor_seat_version",
         "predecessor_fence_epoch",
         "expected_binding_epoch",
-        "recovery_classification_ref"
+        "recovery_classification_ref",
+        "harness_ref",
+        "lead_route_ref"
       ],
       "type": "object"
     },
@@ -5869,7 +5984,7 @@
           "type": "string"
         },
         "wire_version": {
-          "const": "o01-command-0.9-candidate"
+          "const": "o01-command-0.11-candidate"
         }
       },
       "required": [
@@ -5893,11 +6008,50 @@
             "RUN"
           ]
         },
+        "harness_ref": {
+          "oneOf": [
+            {
+              "maxLength": 128,
+              "minLength": 3,
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lead_generation_ref": {
           "maxLength": 128,
           "minLength": 3,
           "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
           "type": "string"
+        },
+        "lead_route_ref": {
+          "oneOf": [
+            {
+              "maxLength": 128,
+              "minLength": 3,
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legality_ref": {
+          "oneOf": [
+            {
+              "maxLength": 128,
+              "minLength": 3,
+              "pattern": "^[A-Za-z][A-Za-z0-9:._/-]{2,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "mission_ref": {
           "oneOf": [
@@ -5938,7 +6092,10 @@
         "mode",
         "mode_version",
         "reason_ref",
-        "mission_ref"
+        "mission_ref",
+        "harness_ref",
+        "lead_route_ref",
+        "legality_ref"
       ],
       "type": "object"
     },
@@ -6174,9 +6331,9 @@
       "type": "object"
     }
   },
-  "$id": "urn:aew:o01:command-wire:0.9:candidate",
+  "$id": "urn:aew:o01:command-wire:0.11:candidate",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "PROPOSED successor: A-39 0.8 (adopted; unchanged except the targets of CREATE_PROPOSED_WORK and SET_STEERING_MODE, and erratum E-1's three reasons for CONTINUE_ELIGIBLE_WORK) plus the eleven I-7 research, link and mission actions (STG-19 I7-PROFILE.md). Do not infer authority from proof references supplied in requests.",
+  "description": "PROPOSED successor: A-62 0.10 (adopted, unchanged) with one carried action amended: REATTACH_LEAD's recovery_classification_ref becomes nullable, so a reattach can say that ADC has no classification of the transition (A-25:53). No action, reason or owner is added. Do not infer authority from proof references supplied in requests.",
   "oneOf": [
     {
       "$ref": "#/$defs/CommandSet"
@@ -6185,6 +6342,6 @@
       "$ref": "#/$defs/Receipt"
     }
   ],
-  "title": "AEW O-01 53-action successor wire v0.9 (I-7) - PROPOSED",
+  "title": "AEW O-01 53-action successor wire v0.11 (SSC-B3) - PROPOSED",
   "type": "object"
 }

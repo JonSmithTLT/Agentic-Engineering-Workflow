@@ -12,6 +12,7 @@ The planted cases of each rule are in ``tests/unit/test_reference_control_keys.p
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 import sys
 from pathlib import Path
@@ -45,9 +46,23 @@ def _tools():
 
 C, K, W, F = _tools()
 CTX = reference_render.context()
-RECORDS = K.build(CTX).records
-CONTROL = {r.key: r for r in RECORDS if (r.fact or {})["scope"] == "control"}
-UNIT = {r.key.removeprefix("unit:"): r for r in RECORDS if (r.fact or {})["scope"] == K.UNIT}
+
+
+# Built on first use, not at import: collecting this module, as a `-k` or another file's run does,
+# parses nothing.
+@functools.cache
+def key_records():
+    return K.build(CTX).records
+
+
+@functools.cache
+def control_keys():
+    return {r.key: r for r in key_records() if (r.fact or {})["scope"] == "control"}
+
+
+@functools.cache
+def unit_keys():
+    return {r.key.removeprefix("unit:"): r for r in key_records() if (r.fact or {})["scope"] == K.UNIT}
 
 
 def test_the_control_schema_is_closed_and_refuses_a_key_it_does_not_declare():
@@ -107,9 +122,9 @@ def test_the_spelled_anchors_and_the_oracles_checking_function_exist():
 
 def test_the_control_key_records_are_the_schemas_top_level_properties_both_ways():
     schema = schemas.schema("control")
-    assert set(CONTROL) == set(schema["properties"])
-    assert {k for k, r in CONTROL.items() if r.fact["required"]} == set(schema["required"])
-    assert {k for k, r in CONTROL.items() if r.fact["v2_only"]} == set(base.V2_ONLY_KEYS)
+    assert set(control_keys()) == set(schema["properties"])
+    assert {k for k, r in control_keys().items() if r.fact["required"]} == set(schema["required"])
+    assert {k for k, r in control_keys().items() if r.fact["v2_only"]} == set(base.V2_ONLY_KEYS)
 
 
 def test_the_v2_only_flag_is_what_the_v1_rule_of_the_schema_refuses():
@@ -118,26 +133,26 @@ def test_the_v2_only_flag_is_what_the_v1_rule_of_the_schema_refuses():
     [v1_rule] = [r for r in schema["allOf"]
                  if ((r["if"].get("properties") or {}).get("schema") or {}).get("const") == base.V1]
     refused = {key for alt in v1_rule["then"]["not"]["anyOf"] for key in alt["required"]}
-    assert {k for k, r in CONTROL.items() if r.fact["v2_only"]} == refused
+    assert {k for k, r in control_keys().items() if r.fact["v2_only"]} == refused
 
 
 def test_the_unit_key_records_are_the_registrys_inventory_joined_with_the_schemas_properties_both_ways():
     registry = ticket_fields.load_registry()
     unit_def = schemas.schema("control")["$defs"]["work_unit"]
-    assert set(UNIT) == set(registry.store("control")) | set(registry.bookkeeping) | set(unit_def["properties"])
-    assert {k for k, r in UNIT.items() if r.fact["in_schema"]} == set(unit_def["properties"])
-    assert {k for k, r in UNIT.items() if r.fact["required"]} == set(unit_def["required"])
+    assert set(unit_keys()) == set(registry.store("control")) | set(registry.bookkeeping) | set(unit_def["properties"])
+    assert {k for k, r in unit_keys().items() if r.fact["in_schema"]} == set(unit_def["properties"])
+    assert {k for k, r in unit_keys().items() if r.fact["required"]} == set(unit_def["required"])
 
 
 def test_no_unit_key_is_unclassified():
     """The classification of a key is the registry's own; this is the existing meta-test's rule read off the records."""
-    assert [k for k, r in UNIT.items() if r.fact["classification"] == "unclassified"] == []
+    assert [k for k, r in unit_keys().items() if r.fact["classification"] == "unclassified"] == []
 
 
 def test_a_record_anchored_at_a_constant_names_the_key_that_constant_holds():
     """A second derivation of the anchor: import the module and read the constant."""
     seen = 0
-    for r in RECORDS:
+    for r in key_records():
         if r.symbol and r.symbol.endswith(K.CONSTANT_SUFFIX):
             assert getattr(importlib.import_module(r.module), r.symbol) == r.fact["key"], r.id
             seen += 1
@@ -147,12 +162,12 @@ def test_a_record_anchored_at_a_constant_names_the_key_that_constant_holds():
 def test_the_keys_the_records_call_initial_are_the_keys_the_initial_state_has(tmp_path):
     engine = Engine.initialize(make_git_repo(tmp_path / "repo", {"README.md": "# ck\n"}), project_id="ck")
     written = set(engine.store.read_committed())
-    assert {k for k, r in CONTROL.items() if r.fact["initial"]} == written
+    assert {k for k, r in control_keys().items() if r.fact["initial"]} == written
 
 
 def test_the_constants_named_key_that_are_not_state_keys_are_listed_and_are_not_records():
     trees = {n: s.tree for n, s in CTX.sources().items() if s.tree is not None}
     skipped = {(m, name) for value, found in K.key_constants(trees).items() if value not in
-               {r.fact["key"] for r in RECORDS} for m, name in found}
+               {r.fact["key"] for r in key_records()} for m, name in found}
     assert ("aew.engine.disposition_ops", "POLICY_KEY") in skipped, "a policy key, not a control-state key"
-    assert not any(r.symbol == "POLICY_KEY" for r in RECORDS)
+    assert not any(r.symbol == "POLICY_KEY" for r in key_records())

@@ -1274,6 +1274,7 @@ EXCUSED_SLICES: dict[str, tuple[int, str]] = {
     "writers_flow:text[:57]": (1, "an expression quoted in a reason, cut with `...`"),
     "control_keys:target.params[:1]": (1, "a position: the first parameter, `self` or `cls`"),
     "common:module.split('.')[:-1]": (1, "a position: the package of a module, its name without the last word"),
+    "reference:name.split('/')[:-1]": (1, "a position: the directories of a generated file, its path without the file"),
     "concurrency:kept[:-1]": (1, "a position: a sentence without its closing colon"),
     "modules:name.split('.')[:2]": (1, "a position: the second-level package of a module, the first two words"),
     "writers:primitive[:-1]": (1, "a position: a primitive label without its closing `?` mark"),

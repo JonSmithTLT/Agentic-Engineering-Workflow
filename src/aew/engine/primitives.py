@@ -143,6 +143,15 @@ SPECS: dict[str, PrimitiveSpec] = {s.primitive_id: s for s in (
     # The Lead's checkpoint (F15.1: the typed surface's one normal-profile mutation): a handoff note and next action,
     # in one transaction.
     PrimitiveSpec("checkpoint", MECHANICAL, (), (), (), "control_state", "append", None),
+    # The Lead's consult (A-58 CL-R03): the Ticket, its plan accepted by AEW and its card's dispatch, in one commit with
+    # run 1 when launched; its legality is `work.dispatch`'s guards, decided inside that commit on the unit it creates.
+    # The question is the Lead's own judgment, so a consult never runs unconfirmed.
+    PrimitiveSpec("consult.start", JUDGMENT_BEARING, ("consult_question",), POLICY, (),
+                  "control_state+workspace+credential", "active_attempt", "work.dispatch"),
+    # The Lead's read of a consult's answer, which commits: it takes the record in (the executor ends: `credential`,
+    # `harness_process`) and completes the consult where its gates allow.
+    PrimitiveSpec("consult.show", MECHANICAL, (), ("gates",), (), "control_state+credential+harness_process",
+                  "current_attempt_record", None),
     # A Lead report (E157): appended like a checkpoint, guarded only by its session's report limit under the lock.
     PrimitiveSpec("report.write", MECHANICAL, (), (), (), "control_state", "append", None),
     # The Lead's own steering (M4-E E2): a lowering or a request, one transaction; it never raises authority.
@@ -214,7 +223,7 @@ def commit_ops(primitive_id: str) -> frozenset[str]:
 # that dispatch's transaction and admitted by its decision (M4-E E5a; plan v3 §1). The stage journal records it in the
 # dispatch's commit, as the next step (`stage_intents.StepBinding.covers`), and it never runs as a step of its own.
 COVERED_BY_PREVIOUS: dict[str, frozenset[str]] = {
-    "dispatch.launch": frozenset({"work.assign", "work.dispatch", "invoke.create.mutating",
+    "dispatch.launch": frozenset({"work.assign", "work.dispatch", "consult.start", "invoke.create.mutating",
                                   "invoke.create.non_mutating", "invoke.create.parent"}),
 }
 
@@ -235,6 +244,8 @@ CONTROL_OP_SPECS: dict[str, tuple[ControlOpSpec, ...]] = {
     "authority.accept": (ControlOpSpec("C", "candidate file SHA"),),
     "authority.reject": (ControlOpSpec("C", "candidate file SHA"),),
     "checkpoint": (ControlOpSpec("A", "Lead's own checkpoint"),),
+    "consult.start": (ControlOpSpec("A", "consult admission and in-lock dispatch decision"),),
+    "consult.show": (ControlOpSpec("A", "the consult's current attempt and record integrity"),),
     "report.write": (ControlOpSpec("A", "Lead's session report limit"),),
     "evidence.ingest": (ControlOpSpec("A", "current running attempt and evidence integrity"),),
     "harness.launch": (ControlOpSpec("B", "current run id", request_id=True),),

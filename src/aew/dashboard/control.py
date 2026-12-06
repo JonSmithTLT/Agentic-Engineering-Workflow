@@ -1,4 +1,4 @@
-"""The dashboard server's local control channel (design note §4.2, R7).
+"""The dashboard server's local control channel.
 
 ``aew dashboard open`` and ``aew dashboard status`` reach the running ``aew dashboard serve`` process through a keyed
 ``multiprocessing.connection`` listener, the credential bridge's pattern: a random key in
@@ -92,7 +92,7 @@ class ControlServer:
     def _open(self, conn: Any, args: dict[str, Any]) -> dict[str, Any]:
         requester = str(args.get("requester") or "unknown")
         if self.console is None:
-            # The one later-open refusal for an auto-started dashboard, on Windows too (operator, 2026-11-09).
+            # The one later-open refusal for an auto-started dashboard, on Windows too.
             # Future in-process G3 approval goes here wherever doctor's g3 check counts, not in another mint route.
             raise errors.OperatorAuthorizationRequired(
                 "the dashboard server has no console to show a confirmation code on, so no new session can be "
@@ -131,8 +131,7 @@ class ControlServer:
         if self._closed.is_set():
             return
         self._closed.set()
-        # Unblock accept() so the serving thread observes the closure, never waiting forever on the wake (the
-        # 2026-10-08 CI hangs: this connect waited on a handshake nobody would answer).
+        # Unblock accept() so the serving thread observes the closure; the wake never waits forever on a handshake.
         stop_listener(self._listener, self.address, self._family, self.key, self._private_dir, serving=self._thread)
 
 

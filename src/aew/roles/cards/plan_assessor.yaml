@@ -1,7 +1,7 @@
 schema: aew/role/v1
 role: plan_assessor
 display_name: Plan Assessor
-version: 4
+version: 5
 extends: reviewer
 purpose: Independent assessment of a unit's accepted plan revision before the work it plans is dispatched (E160).
 use_when:
@@ -12,3 +12,7 @@ required_capabilities: [exact_code_search]
 restrict:
   operations: [submit.plan_assessment, context.read]
 outputs: [plan_assessment]
+# The planner run whose proposal the accepted plan was adopted from never assesses it: the engine refuses that run's
+# submission (aew.roles.distinct_from).
+independence:
+  requires_distinct_invocation_from: [planner]

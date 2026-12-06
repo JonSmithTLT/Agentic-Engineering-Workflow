@@ -38,8 +38,8 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 ## modules
 
 - `aew.doctor:_modules`: __import__ with a computed module name
-- `aew.harness.registry:load`: importlib.import_module with a computed module name
-- `aew.harness.registry:load`: importlib.util.spec_from_file_location loads code by file path or name
+- `aew.harness.registry:_load`: importlib.import_module with a computed module name
+- `aew.harness.registry:_load`: importlib.util.spec_from_file_location loads code by file path or name
 
 ## sqlite-tables
 
@@ -93,6 +93,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.capability.store:require_writable`: Path.mkdir of a path this reading cannot place: a relative path, `aew/capability`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.capability.store:write`: Path.mkdir of a path this reading cannot place: `root` is bound by `with store.locked(directory)`; `root` is bound by `with store.locked(directory, short=True)`; a relative path, `aew/capability`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.capability.store:write`: atomic_write of a path this reading cannot place: `root` is bound by `with store.locked(directory)`; `root` is bound by `with store.locked(directory, short=True)`; a relative path, `aew/capability/register.json`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
+- `aew.engine.consult_ops:Consults.consult_start`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.context_ops:ContextPacks.build_pack`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.coordination_ops:Coordination._ensure_marker`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.coordination_ops:Coordination._write`: no static call chain from any entry point's declaring function reaches this writer
@@ -108,7 +109,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.engine.lock:FileLock._open`: Path.mkdir of a path this reading cannot place: `run_dir` of `HarnessAdapter.__init__` is not passed at a call; a relative path, `aew/capability`, with no root this reading can name; a relative path, `aew/weaker-contexts`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.engine.lock:FileLock._open`: open of a path this reading cannot place: `run_dir` of `HarnessAdapter.__init__` is not passed at a call; a relative path, `aew/capability/register.lock`, with no root this reading can name; a relative path, `aew/weaker-contexts/register.lock`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.engine.migrate_ops:Migration.discard_unreachable`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
-- `aew.engine.nonmutating_ops:NonMutating.work_accept`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.engine.nonmutating_ops:NonMutating.complete_in`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.queue_ops:Queue._checkout_sync_lock`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.reports:Reports.write`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.requirement_ops:RequirementIntake.propose`: no static call chain from any entry point's declaring function reaches this writer
@@ -116,6 +117,8 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.engine.stage_intents:StageIntents._end`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.store:ControlStore._commit_unprofiled`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.store:ControlStore._remove_temp_files`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.discard_written_now`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.write_now`: write_file of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
 - `aew.engine.usage_ops:write_pricing_snapshot`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.validation_ops:Validation.establish`: shutil.rmtree of a path this reading cannot place: the attribute `layout.net_dir` is not a value this reading can follow
 - `aew.engine.work_ops:WorkUnits.propose`: no static call chain from any entry point's declaring function reaches this writer

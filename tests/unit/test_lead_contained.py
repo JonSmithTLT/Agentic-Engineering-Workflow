@@ -22,7 +22,7 @@ import pytest
 
 from aew import errors
 from aew.harness import lead_broker, procs
-from aew.harness.containment import client_cert, netns
+from aew.harness.containment import client_cert, netns, routes
 from aew.harness.opencode import lead, login, projection
 from aew.harness.opencode.capabilities import TESTED_VERSIONS
 from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
@@ -30,6 +30,7 @@ from aew.surface import lead_text
 
 KEYS = {"openai": "sk-synthetic-openai-0001", "anthropic": "sk-ant-synthetic-0002", "opencode": "synthetic-oc-0003",
         "mystery": "synthetic-mystery-0004"}
+PLAN = login.PLAN_METHODS["openai"]  # the sign-in method of the pinned OpenCode's ChatGPT login
 
 
 def store(home: Path, rows: list[tuple[str, str, int, dict[str, Any], int]], path: Path | None = None) -> Path:
@@ -95,8 +96,8 @@ def test_a_providers_row_in_a_shape_aew_does_not_know_is_its_login_unread_and_ne
     """Addendum 2, ruling 1: the operator's own OpenCode wrote the store, maybe newer than AEW's pin. A provider's
     deciding row (its active one) in a shape other than OpenCode 2.0.18's two is that provider's login, of kind
     unknown, with nothing of it read out; an older row of that provider in a known shape is never used instead."""
-    store(tmp_path, [("openai", "chatgpt-browser", 1, value, 1),  # type: ignore[list-item]
-                     ("openai", "chatgpt-browser", 0, chatgpt("synthetic-access-older", time.time() + 3600), 9)])
+    store(tmp_path, [("openai", PLAN, 1, value, 1),  # type: ignore[list-item]
+                     ("openai", PLAN, 0, chatgpt("synthetic-access-older", time.time() + 3600), 9)])
     logins, why = login.stored({"HOME": str(tmp_path)})
     assert why is None
     assert [(e.integration, e.kind, e.secret, e.expires, dict(e.metadata)) for e in logins] == [
@@ -143,7 +144,7 @@ def test_each_api_key_login_of_a_known_provider_is_relayed_and_the_others_say_wh
     refreshes it, and a refreshing login AEW has not measured says so. Names only."""
     in_two_hours = int((time.time() + 2 * 3600 + 60) * 1000)
     store(tmp_path, [*(r for r in key_rows() if r[0] != "openai"),
-                     ("openai", "chatgpt-browser", 1, {"type": "oauth", "access": "acc", "expires": in_two_hours}, 1),
+                     ("openai", PLAN, 1, {"type": "oauth", "access": "acc", "expires": in_two_hours}, 1),
                      ("xai", "browser", 1, {"type": "oauth", "access": "xacc", "expires": in_two_hours}, 1)])
     session = contained(tmp_path)
     assert session.keys == {"anthropic": KEYS["anthropic"]} and sorted(session.refreshing) == ["openai"]
@@ -164,7 +165,9 @@ def test_each_api_key_login_of_a_known_provider_is_relayed_and_the_others_say_wh
 
 
 def chatgpt(access: str, expires_s: float, account: str = "synthetic-account-0007") -> dict[str, Any]:
-    return {"type": "oauth", "methodID": "chatgpt-browser", "refresh": "synthetic-refresh-0005", "access": access,
+    """A synthetic ChatGPT login of the pinned sign-in. Its ``accountID`` exercises the relay's login headers
+    (``login.LOGIN_HEADERS``), which a real token-sharing login, storing ``{clientID, scopes}``, leaves unused."""
+    return {"type": "oauth", "methodID": PLAN, "refresh": "synthetic-refresh-0005", "access": access,
             "expires": int(expires_s * 1000), "metadata": {"accountID": account}}
 
 
@@ -176,7 +179,7 @@ def test_a_refreshing_login_is_read_on_each_request_and_never_refreshed_or_writt
     restart), and holds no value. Reading never changes the store."""
     from aew.harness.containment import relay
 
-    db = store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-access-1", time.time() + 3600), 1)])
+    db = store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access-1", time.time() + 3600), 1)])
     resolve = login.StoredLogin("openai", {"HOME": str(tmp_path)})
     before = db.read_bytes()
     assert resolve() == ("synthetic-access-1", {"chatgpt-account-id": "synthetic-account-0007"})
@@ -209,16 +212,16 @@ def test_a_refreshing_login_is_read_on_each_request_and_never_refreshed_or_writt
         resolve()
     assert refused.value.cause == "missing"
     assert str(tmp_path) not in str(refused.value)
-    store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-access-returned", time.time() + 3600), 1)])
+    store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access-returned", time.time() + 3600), 1)])
     assert resolve()[0] == "synthetic-access-returned"
 
 
 def test_the_resolver_reads_only_the_latest_tied_active_row_for_its_provider(tmp_path):
     expires = time.time() + 3600
     db = store(tmp_path, [
-        ("openai", "chatgpt-browser", 1, chatgpt("synthetic-access-old", expires), 1),
-        ("openai", "chatgpt-browser", 1, chatgpt("synthetic-access-deciding", expires), 1),
-        ("openai", "chatgpt-browser", 0, chatgpt("synthetic-access-inactive", expires), 9),
+        ("openai", PLAN, 1, chatgpt("synthetic-access-old", expires), 1),
+        ("openai", PLAN, 1, chatgpt("synthetic-access-deciding", expires), 1),
+        ("openai", PLAN, 0, chatgpt("synthetic-access-inactive", expires), 9),
         ("anthropic", "api", 1, {"type": "key", "key": "synthetic-unrelated"}, 2),
     ])
     # Selecting any other value fails while SQLite decodes the result. The resolver must fetch only the deciding row.
@@ -233,7 +236,7 @@ def test_the_resolver_reads_only_the_latest_tied_active_row_for_its_provider(tmp
 
 
 def test_the_lead_announces_it_will_not_relay_a_refreshing_login_with_an_override(tmp_path, at_a_terminal):
-    store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-access", time.time() + 3600), 1)])
+    store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access", time.time() + 3600), 1)])
     policy = {"containment": {"network": {"upstreams": {"openai": "https://override.example/backend-api/codex"}}}}
     session = contained(tmp_path, policy=policy)
     assert session.refreshing == {} and session.keys == {}
@@ -265,7 +268,7 @@ def test_the_lead_announces_it_will_not_relay_a_refreshing_login_with_an_overrid
 def test_an_expired_login_says_what_refreshes_it_and_that_the_next_request_works(tmp_path):
     from aew.harness.containment import relay
 
-    db = store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-access-1", time.time() - 1), 1)])
+    db = store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access-1", time.time() - 1), 1)])
     resolve = login.StoredLogin("openai", {"HOME": str(tmp_path)})
     with pytest.raises(relay.Unavailable) as refused:
         resolve()
@@ -287,7 +290,7 @@ def test_a_login_in_a_shape_aew_does_not_know_is_refused_and_named_at_launch_and
     unknown = (f"in a shape AEW does not know (AEW reads OpenCode {TESTED_VERSIONS[0]}'s, and never guesses at "
                "another), so the contained Lead does not use it; to serve openai with an API key instead, start "
                "`aew opencode --provider-env OPENAI_API_KEY`")
-    db = store(tmp_path, [("openai", "chatgpt-browser", 1, {"type": "oauth2", "token": "synthetic-new-shape"}, 1)])
+    db = store(tmp_path, [("openai", PLAN, 1, {"type": "oauth2", "token": "synthetic-new-shape"}, 1)])
     session = contained(tmp_path)
     assert session.refreshing == {} and session.keys == {}
     out = io.StringIO()
@@ -315,7 +318,7 @@ def test_a_relayed_login_close_to_expiry_is_named_at_launch_with_the_refresh_ste
     a login's last 5 minutes); an expired one says so, with the expiry message's step. It only warns: the login is
     relayed all the same. No token in it."""
     def warned(expires_s: float, policy: dict[str, Any] | None = None) -> list[str]:
-        db = store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-access", expires_s), 1)])
+        db = store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access", expires_s), 1)])
         session = contained(tmp_path, policy=policy)
         assert sorted(session.refreshing) == ["openai"]
         out = io.StringIO()
@@ -342,13 +345,13 @@ def test_a_fresh_login_is_what_the_relay_reads_next(tmp_path):
     """Addendum 3, ruling 2: the warning's step works because OpenCode 2.0.18 stores a fresh login as a new row,
     active over the provider's others (`Credential.create`, in the pinned bundle), and the relay reads the active
     row on its next request."""
-    db = store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-access-old", time.time() + 3600), 1)])
+    db = store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-access-old", time.time() + 3600), 1)])
     resolve = login.StoredLogin("openai", {"HOME": str(tmp_path)})
     assert resolve()[0] == "synthetic-access-old"
     con = sqlite3.connect(db)  # what Credential.create does, in one transaction
     con.execute("UPDATE credential SET active = 0 WHERE integration_id = 'openai'")
-    con.execute("INSERT INTO credential VALUES ('cred_new', 'openai', 'OpenAI 2', ?, NULL, 'chatgpt-browser', 1, 2, 2)",
-                (json.dumps(chatgpt("synthetic-access-fresh", time.time() + 240 * 3600)),))
+    con.execute("INSERT INTO credential VALUES ('cred_new', 'openai', 'OpenAI 2', ?, NULL, ?, 1, 2, 2)",
+                (json.dumps(chatgpt("synthetic-access-fresh", time.time() + 240 * 3600)), PLAN))
     con.commit()
     con.close()
     assert resolve()[0] == "synthetic-access-fresh"
@@ -395,7 +398,7 @@ def test_the_leads_own_login_row_holds_the_relays_sentinel_and_never_the_operato
     the relay's sentinel as its access token, a refresh token and account id that are placeholders, an expiry a year
     off (so the TUI never tries to refresh it), active over any other row of that provider. An AEW row of an earlier
     session whose login is gone is removed; nothing of the operator's login is written there."""
-    store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-operator-access", time.time() + 3600), 1)])
+    store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-operator-access", time.time() + 3600), 1)])
     session = contained(tmp_path)
     state = tmp_path / "state"
     own = store(tmp_path, [("openai", "api", 1, {"type": "key", "key": "sk-lead-own"}, 1),
@@ -413,7 +416,7 @@ def test_the_leads_own_login_row_holds_the_relays_sentinel_and_never_the_operato
     assert sorted(rows) == ["cred_0", "cred_aew_openai"]
     integration, active, value = rows["cred_aew_openai"]
     seeded = json.loads(value)
-    assert (integration, active, seeded["access"], seeded["methodID"]) == ("openai", 1, token, "chatgpt-browser")
+    assert (integration, active, seeded["access"], seeded["methodID"]) == ("openai", 1, token, PLAN)
     assert seeded["refresh"] == "aew-relay-no-refresh" and seeded["metadata"] == {"accountID": "aew-relay-placeholder"}
     assert seeded["expires"] / 1000 > time.time() + 300 * 86400
     assert rows["cred_0"][1] == 0  # the Lead's own earlier openai row is no longer the active one
@@ -450,7 +453,7 @@ def test_a_credential_table_not_exactly_opencodes_skips_the_seed_and_writes_noth
     extra, or one whose declared type changed, as a newer OpenCode's might be) skips the seed: an ``sqlite3.Error``,
     which the start reports as the login it could not give the Lead this session, and no row is written. With an
     extra nullable column the write itself would succeed, so the outcome is what is checked."""
-    store(tmp_path, [("openai", "chatgpt-browser", 1, chatgpt("synthetic-operator-access", time.time() + 3600), 1)])
+    store(tmp_path, [("openai", PLAN, 1, chatgpt("synthetic-operator-access", time.time() + 3600), 1)])
     session = contained(tmp_path)
     state = tmp_path / "state"
     width = len(sqlite3.connect(":memory:").execute(table).execute("SELECT * FROM credential").description)
@@ -653,7 +656,7 @@ def _stale_lead_store(db: Path) -> None:
     """The Lead's own store as a ChatGPT-login session left it: AEW's row active with that session's sentinel, and the
     Lead's own earlier openai row set inactive by it; an anthropic row of the Lead's own, untouched."""
     store(db.parent, [("openai", "api", 0, {"type": "key", "key": "sk-lead-own-openai"}, 5),
-                      ("openai", "chatgpt-browser", 1, chatgpt("aew-relay-" + "e" * 32, time.time() + 300 * 86400), 9),
+                      ("openai", PLAN, 1, chatgpt("aew-relay-" + "e" * 32, time.time() + 300 * 86400), 9),
                       ("anthropic", "api", 1, {"type": "key", "key": "sk-ant-lead-own"}, 3)], path=db)
     con = sqlite3.connect(db)
     con.execute("UPDATE credential SET id = 'cred_aew_openai' WHERE id = 'cred_1'")
@@ -787,7 +790,7 @@ def test_a_contained_lead_with_no_provider_relayed_is_refused_naming_the_rule_an
     contained(tmp_path, ["OPENAI_API_KEY"], OPENAI_API_KEY="sk-synthetic-fed").require_provider()  # fed: passes
     in_two_hours = int((time.time() + 2 * 3600 + 60) * 1000)
     store(tmp_path / "chatgpt",
-          [("openai", "chatgpt-browser", 1, {"type": "oauth", "access": "acc", "expires": in_two_hours}, 1)])
+          [("openai", PLAN, 1, {"type": "oauth", "access": "acc", "expires": in_two_hours}, 1)])
     contained(tmp_path / "chatgpt").require_provider()  # a refreshing login relayed as stored: passes
 
 
@@ -1092,6 +1095,23 @@ def test_the_lead_denies_reading_env_files_with_the_invocations_own_three_rules_
         assert rules.index(projection.rule("read", "allow")) < start
     for name, want in ((".env", "deny"), (".env.local", "deny"), (".env.example", "allow"), ("README.md", "allow")):
         assert effect(lead_rules, "read", (tmp_path / name).as_posix()) == want, name
+
+
+@pytest.mark.parametrize("card_capabilities", [[], ["documentation_lookup"]], ids=["no-web", "web"])
+@pytest.mark.parametrize("skills", [[], ["test-design"]], ids=["no-skills", "skills"])
+def test_a_worker_run_denies_execute_and_the_browser_by_name_after_every_allow(card_capabilities, skills):
+    """A worker never runs OpenCode's code-mode `execute` or the desktop `browser`, whatever its card, skills or web
+    access: each is denied by name, after every allow, so no later rule of AEW's reopens it and no harness default is
+    what keeps it closed (the Lead's rules state `browser` the same way)."""
+    at = projection.skills_at("/runs/R-INV-0001-1/opencode", "/") if skills else None
+    for role in ("implementer", "reviewer", "investigator"):
+        rules = projection.permissions(SimpleNamespace(extra={"card_capabilities": card_capabilities}, role=role),
+                                       skills, skills_dir=at)
+        for action in ("execute", "browser"):
+            named = [i for i, r in enumerate(rules) if r == projection.rule(action, "deny")]
+            assert named and effect(rules, action) == "deny", (role, action)
+            assert not [r for r in rules[named[-1]:] if r["effect"] != "deny"
+                        and fnmatch.fnmatchcase(action, r["action"])], (role, action)
 
 
 def test_the_leads_git_reads_that_write_a_file_or_run_a_program_ask_and_the_plain_reads_stay_allowed():
@@ -1546,3 +1566,66 @@ def test_a_lead_that_falls_back_with_another_provider_says_once_that_it_cannot_u
         err = capsys.readouterr().err
         assert err.count("can't use that provider this session") == 1, (mode, err)
         assert "runs NOT contained" in err
+
+
+def chatgpt_login_fixture() -> dict[str, Any]:
+    """The pinned OpenCode's ChatGPT sign-in, as its plugin's source fixes it (one fixture per pinned version)."""
+    return json.loads((Path(__file__).parents[1] / "fixtures" / "opencode" /
+                       f"chatgpt-login-{TESTED_VERSIONS[0]}.json").read_text(encoding="utf-8"))
+
+
+def test_a_plan_login_is_relayed_where_the_pinned_opencode_sends_it_and_never_to_the_codex_backend():
+    """The pinned OpenCode's ChatGPT sign-in, as its plugin's source fixes it (the fixture): the relay's upstream is the
+    base its token is issued for and its requests go to, and the method the relay serves is that sign-in's. The ChatGPT
+    Codex backend answers that token 401 (measured), so a plan login sent there never reaches a model."""
+    fixture = chatgpt_login_fixture()
+    assert routes.PLAN_ROUTES[("opencode", "openai")] == fixture["base_url"] == fixture["token_resource"]
+    assert login.PLAN_METHODS["openai"] == fixture["method_id"]
+    assert not routes.PLAN_ROUTES[("opencode", "openai")].startswith("https://chatgpt.com/")
+
+
+def test_a_chatgpt_login_from_an_earlier_opencode_is_never_relayed_and_says_to_log_in_again(tmp_path, at_a_terminal,
+                                                                                           monkeypatch):
+    """A stored ChatGPT login of a sign-in the pinned OpenCode no longer makes (2.0.18's) carries a token the relay's
+    upstream refuses: the Lead's start line and `aew doctor`'s Lead row say it is not relayed and what to do, the
+    relay's resolver refuses it before anything is connected (cause ``method_changed``), and a worker's plan login is
+    refused at launch. Once the operator logs in again, the resolver's next read grants the new login, with no
+    restart. Names only; no value."""
+    from aew.errors import HarnessIncompatible
+    from aew.harness import doctor_relay
+    from aew.harness.containment import relay
+
+    old = chatgpt_login_fixture()["legacy_method_id"]
+    legacy = {**chatgpt("synthetic-access-legacy", time.time() + 3600), "methodID": old}
+    db = store(tmp_path, [("openai", old, 1, legacy, 1)])
+    session = contained(tmp_path)
+    assert session.refreshing == {}
+    out = io.StringIO()
+    session.announce(out)
+    text = out.getvalue()
+    assert f"openai (oauth): not relayed; your stored login is from an earlier OpenCode's sign-in ({old})" in text
+    assert "`opencode auth login openai`" in text and "synthetic" not in text
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("OPENCODE_DB", "XDG_DATA_HOME"):  # the store is the one under HOME, as `contained` reads it
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(lead, "contained_here", lambda: True)
+    monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))  # the relay and plan routes are Linux's
+    [row] = doctor_relay.lead_rows(SimpleNamespace(execution_policy=lambda: (None, None)))
+    assert row["status"] == "FAIL" and row["detail"].startswith("default Lead openai: stored login not relayed")
+    assert "`opencode auth login openai`" in row["detail"] and "synthetic" not in row["detail"]
+    resolve = login.StoredLogin("openai", {"HOME": str(tmp_path)})
+    with pytest.raises(relay.Unavailable) as refused:
+        resolve()
+    assert refused.value.cause == "method_changed" and "`opencode auth login openai`" in str(refused.value)
+    assert "synthetic" not in str(refused.value)
+    profile = {"profile": "impl", "provider": "openai", "credential": "plan_login"}
+    with pytest.raises(HarnessIncompatible) as failure:
+        netns.check_plan_login(profile, {}, {"HOME": str(tmp_path)}, on_relay_route=True)
+    assert failure.value.details["reason"] == "plan_login_method_changed"
+    con = sqlite3.connect(db)  # the operator logs in again: their OpenCode adds an active row of the pinned sign-in
+    con.execute("UPDATE credential SET active = 0")
+    con.execute("INSERT INTO credential VALUES ('cred_new', 'openai', 'OpenAI 2', ?, NULL, ?, 1, 2, 2)",
+                (json.dumps(chatgpt("synthetic-access-fresh", time.time() + 3600)), PLAN))
+    con.commit()
+    con.close()
+    assert resolve()[0] == "synthetic-access-fresh"

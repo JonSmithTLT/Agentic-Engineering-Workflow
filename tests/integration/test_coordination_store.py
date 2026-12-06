@@ -869,8 +869,10 @@ def test_with_messaging_off_the_engine_records_nothing(tmp_path, setting):
 # messaging. The operational digest below is therefore a project's with no table.
 INIT_POLICY_SHA256 = {
     "policy/checks.yaml": "f06632f61b021fe69f372d08cb2385c96b3b6954454cea72fa31e37c57e7bbe2",
-    # mutating_concurrency: 2, the default since register F10 (ADR-0003's amendment of 2026-11-07)
-    "policy/gates.yaml": "1ebcc3ae1a30b879d7ec4b8d920db7a9f6e82c6f1b3feec245afddcb5e7111c7",
+    # mutating_concurrency: 2, the default since register F10 (ADR-0003's amendment of 2026-11-07); and a consult's
+    # own gate path, `consult_path` (A-58 CL-R03; the digest before it was
+    # 1ebcc3ae1a30b879d7ec4b8d920db7a9f6e82c6f1b3feec245afddcb5e7111c7)
+    "policy/gates.yaml": "b22061d6a1819e9202e118f24062a2a2e54c3a7f5eaa5e6cabc9b1f2bed532d4",
     "policy/guardrails.yaml": "7d48716add96baf7d0e509c0eca70701c2ea0332a839dd7435c1d773b1f8bcf0",
 }
 # The frozen fixture precedes E183's steering-comment changes. The shipped template includes E183, MS5b and history
@@ -887,8 +889,9 @@ INIT_EXECUTION_PARSED = {"schema": "aew/execution/v1", "configured": False, "har
                          "notify": {"command": ["aew", "notify", "desktop"]}, "maps": {"pack_slices": "structural",
                                                                                      "reads": "structural"}}
 INIT_POLICY_DIGESTS = {
-    # gates.yaml's cap, and maps.pack_slices, legality-affecting, on for a new project (ADR-0015, amended 2026-11-11)
-    "legality_digest": "sha256:44effcd55a0b3ed573217ea37eb7151dad57e8f3f90043cf8efccfd389900c13",
+    # gates.yaml's cap, and maps.pack_slices, legality-affecting, on for a new project (ADR-0015, amended 2026-11-11);
+    # and gates.yaml's `consult_path` (A-58 CL-R03; the digest before it was sha256:44effcd5...)
+    "legality_digest": "sha256:694c60c5fb4a2849dc5131e1e9aa5b6e77aa6b407dc9a94c5e414c41e9834bc4",
     # moved by the template's standing crawl mode and notifier, both operational (register E228's third PR), and by
     # maps.reads, operational, on for a new project (register F15.8)
     "operational_digest": "sha256:9715d986f159282b61e6ef8b6732522bbec2a09242b6d436418e61aed80a63ee",

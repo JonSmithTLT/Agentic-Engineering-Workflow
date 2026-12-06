@@ -19,8 +19,8 @@ MANIFEST = "project.yaml"
 
 DEFAULT_GATES: dict[str, Any] = {
     "schema": "aew/gates/v1",
-    # Two mutating Tickets at once by default (register F10; HEB-06.c): each works in its own worktree and integrates
-    # through the serialized queue, and the launch conflict check (E151) holds a pair whose scopes overlap.
+    # Two mutating Tickets at once by default: each works in its own worktree and integrates
+    # through the serialized queue, and the launch conflict check holds a pair whose scopes overlap.
     "mutating_concurrency": 2,
     "local_checks": ["unit"],
     "risk_paths": {
@@ -36,8 +36,8 @@ DEFAULT_GATES: dict[str, Any] = {
     },
     "post_integration": {"verification": True, "checks": ["unit"]},
     "waivable_gates": [],
-    # Non-mutating (evidence-only) Tickets: the executor's record, accepted by the Lead, is the output
-    # (ADR-0008). Review/verification gates apply when a project adds them or an ancestor mandates them.
+    # Non-mutating (evidence-only) Tickets: the executor's record, accepted by the Lead, is the output.
+    # Review/verification gates apply when a project adds them or an ancestor mandates them.
     "non_mutating_paths": {
         "0": ["execute_record"],
         "1": ["accepted_plan", "execute_record"],
@@ -45,7 +45,10 @@ DEFAULT_GATES: dict[str, Any] = {
         "3": ["accepted_plan", "execute_record"],
         "4": ["accepted_plan", "execute_record"],
     },
-    # Story/Epic closeout (ADR-0007): children complete does not prove parent acceptance (WC §7.2, §8).
+    # A consult (the Lead's typed `consult`, A-58 CL-R03): its own path, whatever its class. The executor's record is
+    # the gate that takes it in; no plan assessment, review or verification. The operator may add gates here.
+    "consult_path": ["execute_record"],
+    # Story/Epic closeout: children complete does not prove parent acceptance (WC §7.2, §8).
     "parent_paths": {
         "0": ["children_complete"],
         "1": ["accepted_plan", "children_complete", "review_r1", "verification_goal_backwards",

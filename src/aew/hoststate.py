@@ -1,8 +1,8 @@
 """AEW's per-host state, per operator account: one directory outside every project and every sandbox's writable binds.
 
 ``$XDG_DATA_HOME/aew`` (by default ``~/.local/share/aew``), or ``%LOCALAPPDATA%\\aew`` on Windows. It holds the
-capability register (``capability/``, STG-15) and the register of weaker contexts (``weaker-contexts/``, G3 addendum 7,
-ruling 2). Each keeps its own test override; this module owns only where the directory is.
+capability register (``capability/``) and the register of weaker contexts (``weaker-contexts/``). Each keeps its
+own test override; this module owns only where the directory is.
 """
 
 from __future__ import annotations

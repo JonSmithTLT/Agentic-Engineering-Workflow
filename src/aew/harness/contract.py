@@ -50,6 +50,7 @@ ADAPTER_REASON_CODES = frozenset({PROVIDER_AUTH_FAILED})  # what an adapter repo
 PLAN_LOGIN_FAILURES = {
     "plan_login_expired": "expired",
     "plan_login_kind_changed": "changed to an API key",
+    "plan_login_method_changed": "is from a sign-in the pinned OpenCode no longer uses",
     "plan_login_unknown_shape": "has a shape AEW doesn't read",
     "plan_login_missing": "is missing",
     "plan_login_unreadable": "could not be read",
@@ -210,6 +211,26 @@ REDACTION_FORMS: dict[str, RedactionForm] = {
 }
 LONG_TOKEN = re.compile(REDACTION_FORMS["long_token"].pattern)
 
+# Key-shaped text an adapter redacts from every provider message it keeps: an `sk-` key (masked or not), a bearer
+# token, a masked run of asterisks with whatever surrounds it, any strict provider-key shape, and a long token that
+# mixes upper case, lower case and digits, as a random key does. Model ids, git shas, UUIDs, request ids and paths are
+# one case or carry no digit, and stay: they are what an operator diagnoses a non-credential error from. Every form
+# comes from the credential shapes above. The broader forms run first (each with its own scoped flag), then the
+# long-token form, then the strict patterns on that output: a later pass only replaces more text, so the redaction
+# never narrows.
+KEY_SHAPED = re.compile("|".join(f.pattern for f in REDACTION_FORMS.values() if f.applies is None))
+STRICT_SHAPED = re.compile("|".join(CREDENTIAL_PATTERNS))
+_LONG_TOKEN_APPLIES = REDACTION_FORMS["long_token"].applies or (lambda _token: True)
+
+
+def redact_key_shaped(text: str) -> str:
+    """``text`` with every key-shaped run replaced by ``<redacted>`` (the forms above, broadest first)."""
+
+    def mixed(m: re.Match[str]) -> str:
+        return "<redacted>" if _LONG_TOKEN_APPLIES(m.group(0)) else m.group(0)
+
+    return STRICT_SHAPED.sub("<redacted>", LONG_TOKEN.sub(mixed, KEY_SHAPED.sub("<redacted>", text)))
+
 
 def run_id(inv_id: str, n: int) -> str:
     return f"R-{inv_id}-{n}"
@@ -269,6 +290,10 @@ CREATE_TICKET = fields_block("aew work create ticket --class <0-4>", {
 # ``out_of_scope`` and ``changed_now`` as ``unknown``.
 SCOPE_PATHS = "scope_paths"
 WORKSPACE_BASE = "workspace_base"
+# The key in a launch contract's ``extra`` that marks the run of a Lead's consult (A-58 CL-R03), true or absent: its
+# answer reaches the Lead only through the framed read, so its digest keeps no ``last_message`` and its poll raises no
+# ``test_failed`` (a failing test is likely what the consult was asked about).
+CONSULT = "consult"
 
 # The key in a launch contract's ``extra`` for the commands of the tools AEW brings that the run has no copy of, set
 # once its context is contained (``capability.ops.unavailable``) and named in its system text, as its missing skills

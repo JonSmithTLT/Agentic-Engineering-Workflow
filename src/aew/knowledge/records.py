@@ -138,7 +138,7 @@ def decision_record(
         "resulting_transition": resulting_transition,
         "reason": reason,
     }
-    if reclassification is not None:  # from_class, to_class, effective_minimum_at_decision (M4-A)
+    if reclassification is not None:  # from_class, to_class, effective_minimum_at_decision
         meta["reclassification"] = reclassification
     validate("decision", meta, source=decision_id)
     return Record(meta, body)

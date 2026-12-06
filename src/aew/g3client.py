@@ -1,17 +1,16 @@
-"""The G3 client: asks the operator to approve a protected command set, then submits the approved set (A-37 G3-02,
-G3-07; STG-03, G3-D; the Lead's rulings of 2026-10-25).
+"""The G3 client: asks the operator to approve a protected command set, then submits the approved set.
 
     1. the set, a complete O-01 0.2 CommandSet, is checked: every member a protected action, no member with an
        ``origin_proof_ref`` and no ``consent_set_ref`` yet (the client makes both), and nothing else wrong with it;
-    2. each member gets a fresh proof from a cryptographically secure source (G3-02), and the set its O-01 schema check;
+    2. each member gets a fresh proof from a cryptographically secure source, and the set its O-01 schema check;
     3. ``POST /g3/v1/approval-requests`` on ``request.sock``: the operator approves or declines in the confirmer;
     4. ``GET /g3/v1/approval-requests/{approval_ref}`` until a decision, no longer than the approval lives;
     5. the record's ``set_digest`` is checked against the SW-02 digest of the set to be submitted (the G3-07
        invariant), and only then is the set submitted unchanged, with ``consent_set_ref`` set, to the O-01 route.
 
-It also holds an owner's call on the same socket, :func:`consume` (G3-08), and the probe that consumes nothing.
+It also holds an owner's call on the same socket, :func:`consume`, and the probe that consumes nothing.
 
-It never asks for, receives or stores the PIN (G3-05). The bearer token for the O-01 route is read from a file, sent
+It never asks for, receives or stores the PIN. The bearer token for the O-01 route is read from a file, sent
 in one header, and never printed, logged or put in an error. The G3 service and the O-01 route are both on this host:
 ``request.sock`` is a Unix filesystem socket, and the route must be on the loopback address.
 
@@ -55,11 +54,11 @@ TIMEOUT_S = 30  # the service's own request timeout
 EXPIRY_CEILING_S = 10 * 60  # G3-02: an approval lives at most 10 minutes (a tripwire the deployment may only shorten)
 GRACE_S = 5  # past expires_at, the service answers EXPIRED; the wait ends here at the latest
 POLL_S = 1.0
-# A-44 BOY-14: how old a live client's last completed read may be before its approval reads unknown. A working client
-# completes a read at least once per request timeout and poll; one more poll is the margin for the write after a slow
-# read. A snapshot of these constants, so it moves when they move.
+# How old a live client's last completed read may be before its approval reads unknown (A-44 BOY-14). A working
+# client completes a read at least once per request timeout and poll; one more poll is the margin for the write after
+# a slow read. A snapshot of these constants, so it moves when they move.
 STALE_READ_S = TIMEOUT_S + 2 * POLL_S
-PROOF_BYTES = 16  # "proof:" and 32 lowercase hex characters, the wire's shortest (G3-02)
+PROOF_BYTES = 16  # "proof:" and 32 lowercase hex characters, the wire's shortest
 PROTECTED = "PROTECTED_G3"
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 COMMAND_SETS = "/o01/v0/command-sets"
@@ -127,7 +126,7 @@ def with_proofs(cset: dict[str, Any], token: Callable[[int], str] = secrets.toke
 
 def approved_set(cset: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
     """Step 5's set: unchanged, with the record's ``consent_set_ref``; refused, and never submitted, when the record's
-    ``set_digest`` is not the SW-02 digest of that set (G3-07)."""
+    ``set_digest`` is not the SW-02 digest of that set."""
     out = copy.deepcopy(cset)
     out["consent_set_ref"] = record.get("consent_set_ref")
     if record.get("set_digest") != W.set_digest(out):
@@ -202,7 +201,7 @@ def request_approval(cset: dict[str, Any], sock_path: str | None = None) -> dict
 
 def expires_at(pending: dict[str, Any]) -> datetime:
     """The pending approval's ``expires_at``; an answer without a readable one, or with a time that names no UTC
-    offset, is not G3's (#286 quick check, QC2)."""
+    offset, is not G3's."""
     try:
         when = W.parse_time(pending["expires_at"])
     except (KeyError, AttributeError, TypeError, ValueError):  # absent, not a string, or no time
@@ -222,13 +221,13 @@ def await_decision(pending: dict[str, Any], sock_path: str | None = None, *,
     of the service refuses; the wait ends with the approval's own life, ``expires_at`` and a grace, and never later
     than G3-02's ceiling. The life left is read once from ``now`` (the service's clock); the wait is measured on
     ``clock``, which no clock step moves, and each read of the service's answer is bounded by the time left: an
-    answer sent in pieces can hold the wait longer, by its own length (#286 review F2; its quick check, QC1).
+    answer sent in pieces can hold the wait longer, by its own length.
 
     With ``keep_reading`` (``aew g3 request``'s wait, A-44 BOY-05.a), while the service does not answer, or answers
     503, the client keeps reading until that end, and ``say`` is told once that it is not answering, until when the
     client keeps trying, and that Ctrl+C stops it. Without it, either ends the wait at once, as the operator
-    endpoint's G3 path holds on it (the designer's ruling 1 on G3-C). Each read's result goes to ``on_read``
-    (:data:`aew.g3records.READ_STATES`), which writes the approval's record."""
+    endpoint's G3 path needs. Each read's result goes to ``on_read`` (:data:`aew.g3records.READ_STATES`), which
+    writes the approval's record."""
     from aew import g3records as R
 
     ref = pending["approval_ref"]
@@ -300,7 +299,7 @@ def o01_target(url: str) -> tuple[str, int]:
         port = u.port
     except ValueError:
         port = None
-    if not port:  # none, empty or 0: never a default the operator did not name (#286 review F5)
+    if not port:  # none, empty or 0: never a default the operator did not name
         raise UsageError(f"--o01 must name the O-01 route's port, http://127.0.0.1:<port>; got {url!r}",
                          reason="o01_not_loopback")
     return u.hostname or "127.0.0.1", port
@@ -321,7 +320,7 @@ def read_token(path: str) -> str:
 
 
 # A set under a client_request_key that has a receipt is that receipt or a conflict, and `aew g3 request` makes new
-# proofs each time, so a new request of the set needs a new key (CS-08: "a new key and ... a new consent").
+# proofs each time, so a new request of the set needs a new key ("a new key and... a new consent").
 _NEW_KEY = "with a new client_request_key in the set file"
 _UNUSED = f"the approval is unused: request it again {_NEW_KEY}"
 # The route consumes a protected member as it admits it, so one that gave no receipt may have used it.
@@ -339,7 +338,7 @@ _AS_IT_STANDS = ("the approval is unused, and the set is refused as it stands, s
 def submit(cset: dict[str, Any], url: str, token: str) -> dict[str, Any]:
     """Step 5: ``POST /o01/v0/command-sets``, and its receipt (202). Every answer's text is built here, so the token
     reaches the request's one header and nothing else. Each read waits longer than the route can take over a stalled
-    service, one bound per member and one for the rest, so a held receipt reaches the operator (G3-11)."""
+    service, one bound per member and one for the rest, so a held receipt reaches the operator."""
     host, port = o01_target(url)
     conn = http.client.HTTPConnection(host, port, timeout=TIMEOUT_S * (len(cset.get("intents") or []) + 1))
     try:
@@ -388,7 +387,7 @@ def submit(cset: dict[str, Any], url: str, token: str) -> dict[str, Any]:
                            o01_code=code, status=status)
 
 
-# True for every owner that holds on a None (the review of G3-C's owner side, m2): each adds what only its own route
+# True for every owner that holds on a None: each adds what only its own route
 # needs, as the O-01 carrier does with HELD_ON_THE_ROUTE, and the operator endpoint with the command that asks again.
 _HELD_WAY_ON = "This action is not admitted. Request it again once this is fixed, with a new approval"
 HELD_ON_THE_ROUTE = f"On this route, request it {_NEW_KEY}"
@@ -398,7 +397,7 @@ HELD_ON_THE_ROUTE = f"On this route, request it {_NEW_KEY}"
 class Consumed:
     """What an owner's one consume call found: ``result``, the service's ``ConsumeResult``, or None when it gave none
     (``held_why``: no answer, a ``503``, a ``403``, a ``400``, or an answer that is not one). An owner holds the action
-    for a None, allocates nothing and falls back to no other origin (G3-11; addendum 7, ruling 2).
+    for a None, allocates nothing and falls back to no other origin.
 
     A None after the request went out may follow a member the service did use, its reply lost. ``held_why`` gives the
     way on either way: a new request, which always has a new approval. Only ``result == "CONSUMED"`` admits: the object
@@ -410,7 +409,7 @@ class Consumed:
 
 def consume(*, consent_set_ref: str, set_digest: str, recipient_ref: str, installation_ref: str, intent_ref: str,
             origin_proof_ref: str, owner: str, operation_ref: str, sock_path: str | None = None) -> Consumed:
-    """An owner's ``POST /g3/v1/consume`` at allocation (G3-08), with the SW-02 digest of the set it received and the
+    """An owner's ``POST /g3/v1/consume`` at allocation, with the SW-02 digest of the set it received and the
     member's own proof. ``CONSUMED`` records the member as used, against ``(owner, operation_ref)``, so an owner makes
     this call once per member. A reply lost after that fails closed: the next call is refused, ``CONSENT_ALREADY_USED``
     while the consent is current. Each read of the service's answer is bounded by ``TIMEOUT_S``: an answer sent in
@@ -425,7 +424,7 @@ def consume(*, consent_set_ref: str, set_digest: str, recipient_ref: str, instal
     if status != 200:
         refused = _g3_refusal(status, reply)
         return Consumed(None, f"{getattr(refused, 'message', str(refused))}. {_HELD_WAY_ON}")
-    # The wire's whole answer (G3-13: CONSUMED alone is G3 origin), so a body that merely says the word is none.
+    # The wire's whole answer (CONSUMED alone is G3 origin), so a body that merely says the word is none.
     answer = reply if isinstance(reply, dict) else {}
     result = answer.get("result")
     if (result not in CONSUME_RESULTS or answer.get("wire_version") != G3_WIRE
@@ -435,7 +434,7 @@ def consume(*, consent_set_ref: str, set_digest: str, recipient_ref: str, instal
 
 
 def probe(sock_path: str | None = None) -> str | None:
-    """The probe that consumes nothing (addendum 7, ruling 2): a read of an approval request no one made, on
+    """The probe that consumes nothing: a read of an approval request no one made, on
     ``request.sock``. None when the G3 service answers; otherwise why not, in the client's own words."""
     try:
         status, body = _g3(sock_path, "GET", "/g3/v1/approval-requests/" + PROBE_REF, timeout=PROBE_TIMEOUT_S)
@@ -450,7 +449,7 @@ def probe(sock_path: str | None = None) -> str | None:
 def _held(standing: Any, answers: str | None) -> str:
     """Why a member was held for want of an origin, as the client finds it: what failed on this host, else that the
     service did not answer the probe (``answers``), else the route's log, the client being bound to no project and the
-    wire having no field for why (addendum 7)."""
+    wire having no field for why."""
     if not standing.counts:
         return f"{standing.reason}. Fix: {standing.fix}"
     if answers is not None:
@@ -460,8 +459,8 @@ def _held(standing: Any, answers: str | None) -> str:
             "service said")
 
 
-# What the operator is told of a member the owner did not admit, by its admission state and reason (addendum 7: the
-# notes are keyed on both). Each takes the host's standing, as the client found it after the submission, and the probe's
+# What the operator is told of a member the owner did not admit, by its admission state and reason (the notes are
+# keyed on both). Each takes the host's standing, as the client found it after the submission, and the probe's
 # answer then (None when the service answered).
 AGAIN = f"Nothing was admitted, and this approval is not used again: request the action again {_NEW_KEY}"
 SOME_ADMITTED = ("Requesting the whole set again would admit the admitted members a second time: request only the "

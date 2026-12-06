@@ -20,6 +20,7 @@ from aew.engine.api import Engine
 from aew.engine.authority import token_id_of
 from aew.errors import IllegalTransition
 from aew.harness import bridge, contract, procs, runlog, worker_messages
+from aew.harness import run_events as RE
 from aew.harness.opencode.adapter import OpenCodeAdapter
 from aew.harness.opencode.client import OpenCodeError, OpenCodeUnavailable
 from aew.harness.supervisor import Supervisor
@@ -253,8 +254,30 @@ def test_a_successor_omits_received_and_answered_messages_and_records_only_its_c
     assert all("DELIVERED" in facts(w)[index] for index in (0, 3))
 
 
+# A run's step and delivery events, in an adapter's own names (OpenCode's) or in the neutral names any adapter may log
+# (``aew.harness.run_events``): the engine reads both the same.
+VOCABULARIES = {
+    "opencode": {
+        "started": "opencode.session.step.started",
+        "ended": "opencode.session.step.ended",
+        "delivered": "opencode.session.inbox.delivered",
+        "step": "assistantMessageID",
+        "ref": "inboxID",
+    },
+    "neutral": {
+        "started": RE.STEP_STARTED,
+        "ended": RE.STEP_ENDED,
+        "delivered": RE.INPUT_DELIVERED,
+        "step": RE.STEP,
+        "ref": RE.REF,
+    },
+}
+
+
+@pytest.mark.parametrize("vocabulary", sorted(VOCABULARIES))
 @pytest.mark.parametrize("step", ["same_second", "wrong_id", "paired"])
-def test_a_wait_delivery_needs_its_own_later_completed_step_to_leave_failed_turn(worker, step):
+def test_a_wait_delivery_needs_its_own_later_completed_step_to_leave_failed_turn(worker, step, vocabulary):
+    v = VOCABULARIES[vocabulary]
     w, keys = worker
     _, _, run = transport(worker)
     mid = w.send()["message"]["id"]
@@ -265,17 +288,17 @@ def test_a_wait_delivery_needs_its_own_later_completed_step_to_leave_failed_turn
     event = runlog.EventLog(directory / "events.jsonl")
     second = receipt["at"][:19] + ".900000Z"
     later = "2100-01-01T00:00:00Z"
-    event({"event": "opencode.session.step.started", "assistantMessageID": "own", "at": receipt["at"]})
-    event({"event": "opencode.session.step.started", "assistantMessageID": "next",
-           "at": second if step == "same_second" else later})
-    event({"event": "opencode.session.step.ended", "assistantMessageID": "own" if step == "wrong_id" else "next",
-           "at": later})
+    event({"event": v["started"], v["step"]: "own", "at": receipt["at"]})
+    event({"event": v["started"], v["step"]: "next", "at": second if step == "same_second" else later})
+    event({"event": v["ended"], v["step"]: "own" if step == "wrong_id" else "next", "at": later})
     successor = w.lead("harness_launch", invocation=w.inv, replace=True)["run"]
     context = w.e.harness_contract(w.e.store.read(), w.inv, successor)
     assert context.continuation["message_categories"] == {mid: "unresolved" if step == "paired" else "failed_turn"}
 
 
-def test_c5_refuses_failed_turn_after_a_later_step_and_reports_an_absent_log(worker):
+@pytest.mark.parametrize("vocabulary", sorted(VOCABULARIES))
+def test_c5_refuses_failed_turn_after_a_later_step_and_reports_an_absent_log(worker, vocabulary):
+    v = VOCABULARIES[vocabulary]
     w, _ = worker
     delivery, session, run = transport(worker)
     mid = w.send()["message"]["id"]
@@ -287,7 +310,7 @@ def test_c5_refuses_failed_turn_after_a_later_step_and_reports_an_absent_log(wor
     directory.mkdir(parents=True, exist_ok=True)
     log = directory / "events.jsonl"
     event = runlog.EventLog(log)
-    event({"event": "opencode.session.step.ended", "at": receipt["at"][:19] + ".900000Z"})
+    event({"event": v["ended"], "at": receipt["at"][:19] + ".900000Z"})
     successor = w.lead("harness_launch", invocation=w.inv, replace=True)["run"]
     launched = runlog.run_dir(w.e.aew_root, successor)
     launched.mkdir(parents=True, exist_ok=True)
@@ -297,8 +320,8 @@ def test_c5_refuses_failed_turn_after_a_later_step_and_reports_an_absent_log(wor
     runlog.write_record(launched, {"contract": context.to_record()})
     assert coordination_violations(w.root, state, state) == []
 
-    event({"event": "opencode.session.inbox.delivered", "inboxID": receipt["transport_ref"], "at": receipt["at"]})
-    event({"event": "opencode.session.step.ended", "at": receipt["at"]})
+    event({"event": v["delivered"], v["ref"]: receipt["transport_ref"], "at": receipt["at"]})
+    event({"event": v["ended"], "at": receipt["at"]})
     assert any("follows a completed worker step" in p for p in coordination_violations(w.root, state, state))
 
     log.unlink()

@@ -31,9 +31,9 @@ def emit(result: Any, *, as_json: bool) -> None:
 
 def build_parser(recall_search: bool = False, coordination_reads: bool = False,
                  worker_messaging: bool = False) -> argparse.ArgumentParser:
-    """The ``aew`` parser. ``recall_search`` registers `history search` (register F21, Arm B), which exists only while
+    """The ``aew`` parser. ``recall_search`` registers `history search`, which exists only while
     the project's adopted execution policy switches it on (``recall_search_for``); ``coordination_reads`` registers
-    `aew message` (F9-A), which exists only while messaging is on or a thread exists (``coordination_reads_for``).
+    `aew message`, which exists only while messaging is on or a thread exists (``coordination_reads_for``).
     Every walk of the command set that classifies commands builds it with both flags on, so each command is classified
     even though it is usually absent."""
     from aew.cli import commands
@@ -84,8 +84,8 @@ def recall_search_for(argv: list[str], *, aew_root: Path | None = None) -> bool:
 
 
 def coordination_reads_for(argv: list[str], *, aew_root: Path | None = None) -> bool:
-    """Whether the parser for ``argv`` registers `aew message` (F9-A plan D-24, D-31): only for a `message` command
-    (others pay nothing), never inside a worker's run (``AEW_AGENT_ENDPOINT`` set: D-21, no worker is offered reads of
+    """Whether the parser for ``argv`` registers `aew message`: only for a `message` command
+    (others pay nothing), never inside a worker's run (``AEW_AGENT_ENDPOINT`` set: no worker is offered reads of
     other threads), and only when the project (``-C`` applied, else the working directory, or ``aew_root``) has the
     switch on or holds a thread. No project found, or anything unreadable, is off."""
     if os.environ.get("AEW_AGENT_ENDPOINT"):
@@ -128,7 +128,7 @@ def _utf8_streams() -> None:
 
 
 def _run(args: argparse.Namespace, argv: list[str], handler: Handler) -> tuple[Any, bool]:
-    """Run a command here, or, inside a Lead session, through the session's Lead bridge (ADR-0009)."""
+    """Run a command here, or, inside a Lead session, through the session's Lead bridge."""
     if os.environ.get("AEW_LEAD_BROKER"):
         from aew.errors import UsageError
         from aew.harness import lead_broker
@@ -144,9 +144,9 @@ def _run(args: argparse.Namespace, argv: list[str], handler: Handler) -> tuple[A
             return reply["result"], reply["json"]
     from aew.engine import dispatch
 
-    credentials.before(args)  # a credential this command issues must have somewhere safe to go (ADR-0009)
+    credentials.before(args)  # a credential this command issues must have somewhere safe to go
     try:
-        with dispatch.channel(dispatch.CLI):  # recorded with any dispatch decision this command makes (M4-A)
+        with dispatch.channel(dispatch.CLI):  # recorded with any dispatch decision this command makes
             return credentials.deliver(handler(args), args), getattr(args, "json", False)
     finally:
         lead_credential.take_prompted()  # what the operator typed at the prompt was for this command only
@@ -169,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 def _main(argv: list[str]) -> int:
     from aew import process_kind
 
-    # Before anything can open the store (STG-05 CB-09). Scoped, since tests call `main` in-process.
+    # Before anything can open the store. Scoped, since tests call `main` in-process.
     with process_kind.declared_as(process_kind.cli_entry_point(argv, os.environ)):
         entry_point = process_kind.declared()
         code = _run_main(argv)
@@ -194,7 +194,7 @@ def _run_main(argv: list[str]) -> int:
                           worker_messaging=bool(os.environ.get("AEW_AGENT_ENDPOINT"))
                           and os.environ.get("AEW_MESSAGING") == "enabled")
     try:
-        argv = fields.expand(argv, parser)  # authored values arrive as data, never as shell text (B1)
+        argv = fields.expand(argv, parser)  # authored values arrive as data, never as shell text
     except AEWError as exc:
         sys.stderr.write(json.dumps({"ok": False, "error": exc.to_dict()}, indent=2, default=str) + "\n")
         return exc.exit_code
@@ -210,14 +210,14 @@ def _run_main(argv: list[str]) -> int:
         parser.print_help()
         return 2
     try:
-        if getattr(args, "token", None) is not None:  # refused before anything runs (CS-4 addendum 12, ruling 2)
+        if getattr(args, "token", None) is not None:  # refused before anything runs
             raise lead_credential.token_value_refusal(lead_session=bool(os.environ.get("AEW_LEAD_BROKER")))
         relayed = _relayed_read(args, argv)
         if relayed is not None:
             return relayed
         result, as_json = _run(args, argv, handler)
     except AEWError as exc:
-        # A refusal that moved the revision by recording itself (an anomaly, M4-E E5b) says so beside the error.
+        # A refusal that moved the revision by recording itself as an anomaly says so beside the error.
         recorded = {"recorded": exc.recorded} if exc.recorded else {}
         sys.stderr.write(json.dumps({"ok": False, "error": exc.to_dict(), **recorded}, indent=2, default=str) + "\n")
         return exc.exit_code
@@ -242,8 +242,8 @@ def _run_main(argv: list[str]) -> int:
 
 
 def _relayed_read(args: argparse.Namespace, argv: list[str]) -> int | None:
-    """Inside the contained Lead, a read its broker runs on the host (STG-05 CS-4 addendum 4: what it reads is under
-    the masked `.aew/local`): what it printed there, as it printed it, and its exit status. ``None`` otherwise."""
+    """Inside the contained Lead, a read its broker runs on the host (what it reads is under the masked
+    `.aew/local`): what it printed there, as it printed it, and its exit status. ``None`` otherwise."""
     if not os.environ.get("AEW_LEAD_BROKER"):
         return None
     from aew.harness import lead_broker
@@ -253,7 +253,7 @@ def _relayed_read(args: argparse.Namespace, argv: list[str]) -> int | None:
     if lead_broker.command_path(args) == frozenset({"history", "search"}):
         from aew.engine import recall
 
-        recall.refuse_in_invocations()  # the host's process can't see this one's markers: refused here (E185)
+        recall.refuse_in_invocations()  # the host's process can't see this one's markers: refused here
     reply = lead_broker.relay_read(argv)
     sys.stdout.write(reply["stdout"])
     sys.stderr.write(reply["stderr"])
@@ -261,8 +261,8 @@ def _relayed_read(args: argparse.Namespace, argv: list[str]) -> int | None:
 
 
 def _contained_refusal(exc: OSError) -> AEWError | None:
-    """In the contained Lead's sandbox (STG-05 CS-4, outcome 7), a write that met its read-only `.aew/` or git metadata,
-    or a mask in its project (addendum 7: an operator secret masked there, read-only), is refused by design, and says so
+    """In the contained Lead's sandbox, a write that met its read-only `.aew/` or git metadata,
+    or a mask in its project (an operator secret masked there, read-only), is refused by design, and says so
     instead of a traceback. A mask is recognised by its path, from the masks the layout hands the sandbox
     (``process_kind.LEAD_MASKS_ENV``), not by the error: a file mask gives EROFS or EACCES, by how the file is opened.
     The variables that mark the sandbox shape this message only: the kernel refused the write."""

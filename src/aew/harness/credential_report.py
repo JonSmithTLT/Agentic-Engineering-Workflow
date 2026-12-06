@@ -12,7 +12,7 @@ from typing import Any, TypeGuard
 from aew.engine.configuration import model_id_problem
 from aew.errors import AEWError
 from aew.harness import defects, relay_status, runlog
-from aew.harness.containment import client_cert, netns, relay
+from aew.harness.containment import client_cert, netns, relay, routes
 from aew.policy import execution
 
 _RECENT_FAILURES = 5
@@ -73,9 +73,12 @@ def configured(policy: dict[str, Any] | None) -> dict[str, Any]:
         if _safe(provider) and not model_id_problem(provider) and _safe(name):
             credential = execution.profile_credential(policy, profile, provider)
             try:
-                target = (relay.Upstream(netns.REFRESHING_UPSTREAMS[provider]) if credential == execution.PLAN_LOGIN
-                          else netns.upstream(provider, policy))
-                address = _destination(f"{target.host}:{target.port}")
+                if credential == execution.PLAN_LOGIN:
+                    route = routes.plan_upstream(execution.profile_harness(policy, profile), provider)
+                    target = relay.Upstream(route) if route else None
+                else:
+                    target = netns.upstream(provider, policy)
+                address = _destination(f"{target.host}:{target.port}") if target else "unknown"
             except (AEWError, KeyError, ValueError):
                 address = "unknown"
             profiles.append({"profile": name, "provider": provider, "credential": credential,

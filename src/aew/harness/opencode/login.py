@@ -56,6 +56,11 @@ REFRESH_COMMAND = "opencode auth list"
 # What the operator runs when a relayed login has expired: the expiry message and the launch's warning both give it.
 REFRESH_STEP = (f"`{REFRESH_COMMAND}` at your own terminal: your OpenCode refreshes it there, and the Lead's next "
                 "request then works, with no restart")
+# The sign-in method of the plan login the pinned OpenCode makes and uses, by provider id: OpenCode 2.2.6's "Sign in
+# with ChatGPT" (token sharing; its ChatGPT provider plugin, packages/core/src/plugin/provider/chatgpt.ts at v2.2.6,
+# the same at v2.4.5). That plugin serves only a login of this method; a 2.0.18 `chatgpt-browser` login's token is
+# for the ChatGPT Codex backend, not for the upstream the relay now sends to (``routes.PLAN_ROUTES``).
+PLAN_METHODS = {"openai": "chatgpt-token-sharing"}
 # Headers a refreshing login's requests carry from its stored metadata, which the relay sets so that the operator's
 # values never go inside: header -> metadata key. OpenCode 2.0.18's ChatGPT login sends its account id (measured).
 LOGIN_HEADERS = {"openai": {"chatgpt-account-id": "accountID"}}
@@ -338,6 +343,17 @@ def unknown_remedy(provider: str) -> str:
                if variable and provider not in netns.CATALOG_ADDRESSED else ""))
 
 
+def plan_method_issue(entry: Login) -> str | None:
+    """Why ``entry``, a refreshing login, cannot be relayed (its sign-in method is not :data:`PLAN_METHODS`'s, so its
+    token is not one the relay's upstream takes), with what to do; ``None`` when it can be."""
+    wanted = PLAN_METHODS.get(entry.integration)
+    if wanted is None or entry.method == wanted:
+        return None
+    return (f"is from an earlier OpenCode's sign-in ({entry.method or 'no method'}), which OpenCode "
+            f"{', '.join(capabilities.TESTED_VERSIONS)} no longer uses and whose token the provider refuses. Log in "
+            f"again with ChatGPT at your own terminal (`opencode auth login {entry.integration}`)")
+
+
 class StoredLogin:
     """Resolve one provider's deciding login on each request, read-only and without refreshing it."""
 
@@ -391,6 +407,9 @@ class StoredLogin:
         if entry.kind != "oauth":
             raise relay.Unavailable(f"{label} is now an API key, which this Lead session's relay was not set up for. "
                                     "Restart `aew opencode` to use it.", cause="kind_changed")
+        if (issue := plan_method_issue(entry)) is not None:
+            raise relay.Unavailable(f"{label} {issue}; the Lead's next request then works, with no restart.",
+                                    cause="method_changed")
         if entry.expires is None or entry.expires <= (time.time() + EXPIRY_MARGIN_S) * 1000:
             raise relay.Unavailable(f"{label} has expired, and the contained Lead never refreshes it "
                                     f"(that would write your OpenCode's own login). Run {REFRESH_STEP}.",

@@ -1704,7 +1704,10 @@ CORE_ONLY_READERS = ("tools/register.py", "tools/ci/tier.py", "tools/dashboard/i
                      # the build board's check: only tests/unit/test_systems.py runs it (the systems generator)
                      "tools/systems.py",
                      # the launch census's helper: only tests/unit/test_launch_census.py imports it (E112)
-                     "tests/helpers/launch_census.py")
+                     "tests/helpers/launch_census.py",
+                     # the tracker-id count: tests/unit/test_tracker_ids.py and the `static` job, which runs in every
+                     # tier, are its only runners (it reads src/ and the published contracts' names)
+                     "tools/ci/tracker_ids.py")
 # Rooted expressions without a literal base that do not read the repository widely (PR #163 review, V7-3), by file
 # and source text. Each needs its reason; anything new of this shape fails the guard until it is listed or rewritten.
 _CONTRACT = "ROOT / CT.CONTRACT_REL"  # the dashboard contract: its literal path is in src/aew/dashboard/contract.py,
@@ -2734,31 +2737,35 @@ def test_the_labels_unread_is_full(tmp_path, monkeypatch):
     assert "tier=full\n" in out.read_text(encoding="utf-8")
 
 
-def test_an_unreadable_label_in_the_recompute_says_so_and_is_retried_once(tmp_path, monkeypatch, capsys):
-    """PR #163 review, V7-1 and V7-5: a gh api failure is not a `full-ci` label. The call is retried once, reads up to
-    100 labels, and when it still fails the recompute says the flag could not be read."""
+def test_an_unreadable_label_in_the_recompute_says_so_and_a_transient_failure_is_retried(tmp_path, monkeypatch,
+                                                                                          capsys):
+    """A gh api failure is not a `full-ci` label. A transient failure is retried through flake_register's reader, up
+    to 100 labels are read, and when the read still fails the recompute says the flag could not be read."""
     import subprocess
 
-    calls: list[list[str]] = []
-
-    def failing(cmd: list[str]):
-        calls.append(cmd)
-        raise subprocess.CalledProcessError(1, cmd)
-
+    import flake_register
     from sleep_patch import patch_sleep
 
-    monkeypatch.setattr(tier, "_run", failing)
-    patch_sleep(monkeypatch, tier)
-    assert tier.live_labels("o/r", "7") is None
-    assert len(calls) == 2 and calls[0][2] == "repos/o/r/issues/7/labels?per_page=100"
+    calls: list[list[str]] = []
+    answers: list[Exception | bytes] = []
 
-    def flaky(cmd: list[str]):
+    def run(cmd: list[str], **_kwargs):
         calls.append(cmd)
-        if len(calls) == 3:
-            raise subprocess.CalledProcessError(1, cmd)
-        return subprocess.CompletedProcess(cmd, 0, stdout="full-ci\nbug\n")
+        answer = answers[len(calls) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return subprocess.CompletedProcess(cmd, 0, answer, b"")
 
-    monkeypatch.setattr(tier, "_run", flaky)
+    monkeypatch.setattr(flake_register.subprocess, "run", run)
+    patch_sleep(monkeypatch, flake_register)
+    unavailable = subprocess.CalledProcessError(1, ["gh"], b"", b"gh: HTTP 502\n")
+    answers[:] = [unavailable] * flake_register.GH_ATTEMPTS
+    assert tier.live_labels("o/r", "7") is None
+    assert len(calls) == flake_register.GH_ATTEMPTS
+    assert calls[0][:4] == ["gh", "api", "repos/o/r/issues/7/labels?per_page=100", "--jq"]
+
+    calls.clear()
+    answers[:] = [unavailable, b"full-ci\nbug\n"]
     assert tier.live_labels("o/r", "7") == ["full-ci", "bug"]  # the retry succeeded
 
     changed = tmp_path / "changed.txt"

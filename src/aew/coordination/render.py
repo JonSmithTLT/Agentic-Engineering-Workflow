@@ -1,4 +1,4 @@
-"""Fixed worker-facing message framing (F9-A D-23); coordination never revises a launch contract."""
+"""Fixed worker-facing message framing; coordination never revises a launch contract."""
 
 from __future__ import annotations
 

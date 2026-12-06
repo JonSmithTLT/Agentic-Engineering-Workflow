@@ -18,6 +18,10 @@ from aew.harness.models import ModelIdentity
 
 ENV = "AEW_HARNESS_ADAPTERS"
 BUILTIN = {"opencode": "aew.harness.opencode.adapter:OpenCodeAdapter"}
+# The harness the Lead runs on (``aew opencode``): read by the Lead projection's refusal and the Lead's network (the
+# route its plan logins are relayed on). The Lead's command, its projection (``engine.api``) and its launcher still
+# name ``aew.harness.opencode.lead`` directly.
+LEAD_HARNESS = "opencode"
 
 
 def specs() -> dict[str, str]:
@@ -33,6 +37,25 @@ def load(name: str) -> type[HarnessAdapter]:
     target = specs().get(name)
     if target is None:
         raise HarnessIncompatible(f"no harness adapter named {name!r}", known=sorted(specs()))
+    return _load(name, target)
+
+
+def builtin_adapters() -> list[tuple[str, type[HarnessAdapter]]]:
+    """Every built-in adapter, by name, loaded from the target AEW ships (:data:`BUILTIN`), never from ``ENV``. An
+    ``ENV`` entry of a built-in's name replaces the adapter a run of that name launches; it never replaces what the
+    built-in declares to every run (its operator-state masks, its own variables, its event map, its capabilities),
+    because the operator's state for that harness is still on the host. An adapter only ``ENV`` names declares none of
+    these: it is the operator's or a test's, and is read only for its own runs. Raises ``HarnessIncompatible`` when a
+    built-in cannot be loaded, so nothing a built-in declares is ever silently left out."""
+    return [(name, _load(name, BUILTIN[name])) for name in sorted(BUILTIN)]
+
+
+def load_builtin(name: str) -> type[HarnessAdapter]:
+    """One built-in adapter, from the target AEW ships, never from ``ENV`` (as :func:`builtin_adapters` reads them)."""
+    return _load(name, BUILTIN[name])
+
+
+def _load(name: str, target: str) -> type[HarnessAdapter]:
     where, _, cls_name = target.rpartition(":")
     try:
         if where.endswith(".py"):

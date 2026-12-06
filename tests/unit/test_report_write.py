@@ -144,7 +144,7 @@ def test_resume_bounds_recent_titles_without_reading_report_files_or_duplicating
         assert [item["id"] for item in summary["items"]] == newest[:len(summary["items"])]
         assert all(item["title"] == title for item in summary["items"])
         assert len(json.dumps(summary).encode("ascii")) <= reports.SUMMARY_BYTES
-        assert len(readable.render(resumed).encode("utf-8")) < readable.CUT_BYTES
+        assert len(readable.render(resumed).encode("utf-8")) < readable.cut_bytes()
     assert engine.report_show(older)["body"] == BODY
 
 

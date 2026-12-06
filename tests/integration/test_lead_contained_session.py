@@ -33,6 +33,7 @@ from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VE
 # Every Lead's provider deny, written out: the designer's ruling of 2026-11-06 (both of OpenCode's own providers)
 DENY = [{"action": "provider.use", "resource": "opencode", "effect": "deny"},
         {"action": "provider.use", "resource": "opencode-go", "effect": "deny"}]
+LEAD_MODEL = "anthropic/lead-model"  # `aew opencode -- --model`: in the Lead's configuration, never the TUI's argv
 
 pytestmark = [pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
                                  reason="the Lead is contained on Linux (bubblewrap); Windows runs it labelled not "
@@ -60,9 +61,9 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
             {"do": "aew", "args": ["lead", "handoff", "offer", ]},
             {"do": "aew", "args": ["resume", "--json"]},
             {"do": "read", "path": str(home / ".local/share/opencode/opencode.db")}]))
-        done = at_the_terminal(lab, home, extra={"XDG_RUNTIME_DIR": str(tmp_path / "operator-runtime"),
-                                                 "XDG_CURRENT_DESKTOP": "operator-desktop",
-                                                 "XDG_DATA_DIRS": str(tmp_path / "operator-data-dirs")})
+        operator = {"XDG_RUNTIME_DIR": str(tmp_path / "operator-runtime"), "XDG_CURRENT_DESKTOP": "operator-desktop",
+                    "XDG_DATA_DIRS": str(tmp_path / "operator-data-dirs")}
+        done = at_the_terminal(lab, home, "--", "--model", LEAD_MODEL, extra=operator)
         assert done["code"] == 0, done["stderr"][-3000:]
         out = done["result"]
         transcript = (tui / "tui.jsonl").read_text() if (tui / "tui.jsonl").exists() else ""
@@ -111,7 +112,7 @@ def test_the_contained_lead_acts_through_its_broker_from_its_sandbox_on_its_rela
         at = lead.lead_skills_at(lab, start.name)
         assert config == projection.lead_config(guide_of(lab), contained=label, relays=relays,
                                                 tools=capability.placed(label, contained=True), push_wake=True,
-                                                skills_dir=at, skills_planned=label["skills"])
+                                                skills_dir=at, skills_planned=label["skills"], model=LEAD_MODEL)
         assert config["experimental"]["policies"] == DENY  # OpenCode's own providers off (2026-11-06)
         assert wake_queue.HEADER in config["agents"][projection.LEAD_AGENT]["system"]  # no key names it: it is on
         assert "your OpenCode configuration is not loaded in the contained Lead; its MCP servers are left out: docs" \
@@ -278,8 +279,9 @@ def test_every_provider_in_the_stored_login_has_its_own_relay_and_the_sandbox_ho
 
 
 def chatgpt(access: str, expires_s: float) -> dict[str, Any]:
-    """A synthetic ChatGPT login's stored value (OpenCode 2.0.18's shape)."""
-    return {"type": "oauth", "methodID": "chatgpt-browser", "refresh": "synthetic-refresh-0005", "access": access,
+    """A synthetic ChatGPT login's stored value, of the pinned sign-in. Its ``accountID`` exercises the relay's login
+    headers (``login.LOGIN_HEADERS``), which a real token-sharing login (``{clientID, scopes}``) leaves unused."""
+    return {"type": "oauth", "methodID": "chatgpt-token-sharing", "refresh": "synthetic-refresh-0005", "access": access,
             "expires": int(expires_s * 1000), "metadata": {"accountID": "synthetic-account-0007"}}
 
 
@@ -290,7 +292,7 @@ def test_the_chatgpt_login_is_relayed_as_stored_and_an_expired_one_says_what_ref
     refreshes the login (the test writes the operator's row, as it would), and the next request, in the same session,
     reaches the upstream with the new access token and the stored account id; so does the one after the next
     refresh, read again. AEW wrote nothing of the operator's, and nothing of the operator's login is inside."""
-    up = Upstream(path="/backend-api/codex")
+    up = Upstream(path="/v1")
     try:
         lab, tui = make_lab(tmp_path)
         try:
@@ -329,7 +331,7 @@ def test_the_chatgpt_login_is_relayed_as_stored_and_an_expired_one_says_what_ref
             assert body.startswith("AEW: your stored openai login has expired") and "`opencode auth list`" in body
             assert "the Lead's next request then works, with no restart" in body
             assert [r["openai"][0] for r in inside["later"]] == [200, 200], inside["later"]
-            assert up.seen == [("/backend-api/codex/responses", f"Bearer synthetic-access-fresh-{n}") for n in (1, 2)]
+            assert up.seen == [("/v1/responses", f"Bearer synthetic-access-fresh-{n}") for n in (1, 2)]
             assert up.accounts == ["synthetic-account-0007"] * 2
             [row] = inside["logins"]
             assert row["integration"] == "openai" and row["access"].startswith("aew-relay-"), row
@@ -354,7 +356,7 @@ def test_an_api_key_session_after_a_chatgpt_login_session_sends_its_own_key_and_
     requests, by route, login kind, swap outcome and upstream status, and never a credential."""
     from aew.harness import runlog
 
-    login_up, key_up = Upstream(path="/backend-api/codex"), Upstream(path="/v1")
+    login_up, key_up = Upstream(path="/v1"), Upstream(path="/v1")
     try:
         lab, tui = make_lab(tmp_path)
         try:
@@ -366,7 +368,7 @@ def test_an_api_key_session_after_a_chatgpt_login_session_sends_its_own_key_and_
             assert first["code"] == 0, first["stderr"][-3000:]
             [row] = json.loads((tui / "inside.json").read_text())["logins"]
             assert row["access"].startswith("aew-relay-")  # the first session's own row, with its sentinel
-            assert login_up.seen == [("/backend-api/codex/responses", "Bearer synthetic-access-first")]
+            assert login_up.seen == [("/v1/responses", "Bearer synthetic-access-first")]
 
             (tui / "variables.json").write_text('{"openai": "OPENAI_API_KEY"}')
             second = at_the_terminal(lab, home, "--provider-env", "OPENAI_API_KEY", key_upstream=key_up.url)

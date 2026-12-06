@@ -25,11 +25,13 @@ from aew.workspace import git
 
 if TYPE_CHECKING:
     from aew.engine.base import Kernel
+    from aew.engine.ports import ArchivePort
 
 
 class RequirementIntake:
-    def __init__(self, kernel: Kernel) -> None:
+    def __init__(self, kernel: Kernel, *, archive: ArchivePort | None = None) -> None:
         self.k = kernel
+        self.archive = archive  # the finished Tickets' records, which only ``coverage`` reads
 
     def offered(self) -> bool:
         """The staged surface is only offered from an adopted gate policy that can still be read."""
@@ -90,7 +92,95 @@ class RequirementIntake:
                 "requirements": self.items(pointer) if pointer else [],
                 "brief": self.read_pinned(pointer["brief"], pointer["brief_sha256"]).decode() if pointer else None,
                 "questions": questions, "trace": trace, "blocking_questions": blockers,
-                "approval": intake.get("approval"), "verification": self.verification(state, work_id, unit)}
+                "approval": intake.get("approval"), "verification": self.verification(state, work_id, unit),
+                "coverage": self.coverage(state, objective) if pointer else None}
+
+    def coverage(self, state: dict[str, Any], objective: str) -> dict[str, Any]:
+        """Which Ticket services each current requirement, read from the Tickets' own traces.
+
+        A Ticket services the requirements its trace names only while that trace is current (the test dispatch uses),
+        and never once CANCELLED. Per requirement, the strongest servicing Ticket gives its status: ``verified`` (a
+        DONE Ticket with an accepted passing verification claim for it), ``delivered`` (a DONE Ticket without one),
+        ``in_progress`` (an open Ticket), ``stale`` (only traces that are no longer current name it) or
+        ``unserviced``; ``unserviced`` lists the last two, since neither is serviced. Currency is the whole trace's,
+        so changing one requirement's text leaves every requirement on that Ticket's trace ``stale`` there; a finished
+        Ticket cannot be traced again, so a new Ticket carries them back. The Lead's own labels and titles play no
+        part. Reading this changes no gate or dispatch.
+        """
+        if self.archive is None:
+            raise TypeError("coverage reads finished Tickets, so RequirementIntake needs the archive")
+        draft = state["work"][objective]["requirements_intake"]["draft"]
+        items = self.items(draft)
+        rows: dict[str, list[dict[str, Any]]] = {item["id"]: [] for item in items}
+        untraced: list[str] = []
+        stale: list[str] = []
+        hot = [objective, *hierarchy.descendants(state, objective)]
+        units = [(work_id, state["work"][work_id]) for work_id in hot]
+        parents = list(hot)
+        while parents:
+            for work_id, unit in self.archive.archived_children(state, parents.pop()):
+                units.append((work_id, unit))
+                if unit["kind"] != "ticket":
+                    parents.append(work_id)
+        for work_id, unit in sorted(units, key=lambda pair: pair[0]):
+            if unit["kind"] != "ticket" or unit["state"] == "CANCELLED":
+                continue
+            trace = unit.get("requirement_trace")
+            if trace is None:
+                if unit["state"] not in hierarchy.TERMINAL:
+                    untraced.append(work_id)
+                continue
+            current = self.current_trace(unit, objective, trace, draft)
+            if not current and unit["state"] not in hierarchy.TERMINAL:
+                stale.append(work_id)
+            passing: dict[str, list[dict[str, Any]]] = {}
+            if current and unit["state"] == "DONE":
+                proof = self._verification(work_id, unit, self._scope(state, objective, unit))
+                if proof is not None:
+                    passing = {identifier: [claim for claim in claims if claim["result"] == "pass"]
+                               for identifier, claims in proof["accepted_claims"].items()}
+            for identifier in trace["requirements"]:
+                if identifier not in rows:
+                    continue
+                status = ("stale" if not current else "in_progress" if unit["state"] != "DONE"
+                          else "verified" if passing.get(identifier) else "delivered")
+                rows[identifier].append({"work_id": work_id, "state": unit["state"], "status": status})
+        order = ("verified", "delivered", "in_progress", "stale")
+        requirements_out = []
+        for item in items:
+            tickets = rows[item["id"]]
+            found = {ticket["status"] for ticket in tickets}
+            status = next((name for name in order if name in found), "unserviced")
+            requirements_out.append({"id": item["id"], "status": status, "tickets": tickets})
+        return {"baseline": draft["digest"], "version": draft["version"], "requirements": requirements_out,
+                "unserviced": [row["id"] for row in requirements_out if row["status"] in {"stale", "unserviced"}],
+                "untraced_tickets": untraced, "stale_tickets": stale}
+
+    def decomposition_findings(self, state: dict[str, Any], parent: str) -> list[dict[str, Any]]:
+        """Plan-lint warnings for a parent from its objective's coverage: requirements no Ticket services, ``stale``
+        ones included (on the objective only), and open Tickets below ``parent`` with no trace or a stale one. Empty
+        without an intake."""
+        objective = self.objective(state, parent)
+        if (state["work"][objective].get("requirements_intake") or {}).get("draft") is None:
+            return []
+        coverage = self.coverage(state, objective)
+        below = set(hierarchy.descendants(state, parent))
+        out: list[dict[str, Any]] = []
+        if parent == objective:
+            missing = coverage["unserviced"]
+            if missing:
+                out.append({"code": "LINT_REQUIREMENT_UNCOVERED", "severity": "warning",
+                            "message": f"no Ticket's current trace names {missing}", "requirements": missing})
+        untraced = [work_id for work_id in coverage["untraced_tickets"] if work_id in below]
+        if untraced:
+            out.append({"code": "LINT_CHILD_UNTRACED", "severity": "warning",
+                        "message": f"open Ticket(s) {untraced} trace no requirement", "work_ids": untraced})
+        stale = [work_id for work_id in coverage["stale_tickets"] if work_id in below]
+        if stale:
+            out.append({"code": "LINT_CHILD_TRACE_STALE", "severity": "warning",
+                        "message": f"open Ticket(s) {stale} have a trace that is no longer current",
+                        "work_ids": stale})
+        return out
 
     def current_trace(
         self, unit: dict[str, Any], objective: str, trace: dict[str, Any], draft: dict[str, Any],
@@ -112,10 +202,12 @@ class RequirementIntake:
     def scoped_inputs(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         """Only this Ticket's current inputs. A parent never acquires its child traces here."""
         unit = state["work"][work_id]
-        trace = unit.get("requirement_trace")
-        if unit["kind"] != "ticket" or trace is None:
+        if unit["kind"] != "ticket" or unit.get("requirement_trace") is None:
             return None
-        objective = self.objective(state, work_id)
+        return self._scope(state, self.objective(state, work_id), unit)
+
+    def _scope(self, state: dict[str, Any], objective: str, unit: dict[str, Any]) -> dict[str, Any] | None:
+        trace = unit["requirement_trace"]
         intake = state["work"][objective].get("requirements_intake") or {}
         draft = intake.get("draft")
         if draft is None or not self.current_trace(unit, objective, trace, draft):
@@ -147,7 +239,11 @@ class RequirementIntake:
         return scope
 
     def verification(self, state: dict[str, Any], work_id: str, unit: dict[str, Any]) -> dict[str, Any] | None:
-        scope = self.scoped_inputs(state, work_id)
+        return self._verification(work_id, unit, self.scoped_inputs(state, work_id))
+
+    def _verification(
+        self, work_id: str, unit: dict[str, Any], scope: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
         if scope is None or not unit["mutating"]:
             return None
         rows: dict[str, list[dict[str, Any]]] = {item["id"]: [] for item in scope["requirements"]}

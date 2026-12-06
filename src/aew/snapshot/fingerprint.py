@@ -19,7 +19,7 @@ captured (gitlinks record the submodule commit); Git LFS files contribute their
 pointer; content that differs only by line endings normalized by git's filters
 hashes identically (it would also commit identically).
 
-A fingerprint is a read (STG-05 D-CS2-1; ADR-0002 amendment of 2026-10-23). In a non-writer process (a worker's
+A fingerprint is a read. In a non-writer process (a worker's
 ``aew``, the dashboard's server: :mod:`aew.process_kind`) nothing here writes an object: the temporary index is filled
 with blob ids hashed and never stored (``update-index --info-only``, from the statuses ``git add -A`` itself acts on),
 and every tree id is hashed in Python from the index entries (:func:`_tree_id`) instead of written by ``write-tree``.
@@ -28,9 +28,8 @@ where writing it would add loose objects nobody asked for; there is nothing priv
 writer keeps storing what it hashes (``git add -A``, ``write-tree``), with the same values: the reviewer's and
 verifier's packs diff the base against the snapshot's tree, and a mutated workspace's refusal names the paths
 between two snapshots, both read from the store (``engine.context_ops``, ``evidence_ops._paths_between``).
-``working_diff`` was removed (2026-11-11, no caller; packs diff the snapshot tree).
 
-Index flags (review 2026-09-26 M3; ADR-0002 amendment). The temporary index
+Index flags. The temporary index
 starts as a copy of the real one (for its stat cache), so flags that make Git
 *skip reading* the working copy are neutralized there — never in the user's
 real index: assume-unchanged bits are cleared, and core.ignoreStat,
@@ -80,7 +79,7 @@ READ_ALL_CONTENT = {
 
 
 def _stores_objects() -> bool:
-    """Whether this process stores the objects a fingerprint hashes (D-CS2-1): a store writer does, as before; a
+    """Whether this process stores the objects a fingerprint hashes: a store writer does, as before; a
     non-writer never writes the repository's object store. The process's declared kind is behaviour, not the
     boundary (:mod:`aew.process_kind`): in a reader's sandbox the store is read-only whatever a process declares."""
     from aew import process_kind
@@ -142,7 +141,7 @@ def _working_index(workspace: Path, *, skip_aew: bool = False, stores: bool | No
                    include_ignored: list[str] | None = None) -> Iterator[_Index]:
     """A throwaway index holding the complete working state (tracked + untracked-not-ignored). With ``skip_aew``,
     ``.aew/``'s working files are not read at all (the caller removes ``.aew/`` from the tree anyway): in the
-    authoritative checkout it can hold thousands of uncommitted records (ADR-0011 investigation §8.1). Its blobs are
+    authoritative checkout it can hold thousands of uncommitted records (ADR-0011). Its blobs are
     stored (``git add -A``) when ``stores`` (default: :func:`_stores_objects`), and otherwise only hashed
     (:func:`_stage`)."""
     stores = _stores_objects() if stores is None else stores
@@ -175,7 +174,7 @@ def _working_index(workspace: Path, *, skip_aew: bool = False, stores: bool | No
 
 
 def _stage(workspace: Path, env: dict[str, str], spec: list[str], caches: list[str]) -> None:
-    """What ``git add -A <spec>`` does to the index in ``env``, writing no object (D-CS2-1). The tracked paths come with
+    """What ``git add -A <spec>`` does to the index in ``env``, writing no object. The tracked paths come with
     the statuses ``add -A`` acts on (``diff-files``, which reports a file replaced by a directory, or a directory's
     files replaced by a file, as deleted): a deleted one is removed first, so no path added after it conflicts with an
     entry, and any other (modified, type-changed, unmerged) re-added. Then every untracked path that is not ignored is
@@ -277,7 +276,7 @@ def working_tree_id(workspace: Path, *, cache_patterns: tuple[tuple[str, ...], .
 
     Tracked plus untracked-not-ignored files — nothing excluded, ``.aew/`` included — built in the
     same flag-neutralized temporary index as the fingerprint, so an assume-unchanged edit cannot
-    hide (re-review B1). Compared with ``HEAD^{tree}`` it answers "does this workspace hold anything
+    hide. Compared with ``HEAD^{tree}`` it answers "does this workspace hold anything
     beyond its HEAD commit?". Raises :class:`IntegrityError` for sparse (skip-worktree) entries,
     whose content is absent and so cannot be compared; callers must treat that as "unknown".
     """
@@ -335,7 +334,7 @@ def _entries(workspace: Path, env: dict[str, str], *, intent_to_add: bool = Fals
 
 def _intent_to_add(workspace: Path, env: dict[str, str]) -> set[bytes]:
     """The intent-to-add entries of the index in ``env``: what a diff against the empty tree lists, minus what it lists
-    once they are invisible (git >= 2.17; CS-2 plan, measured 2026-10-23)."""
+    once they are invisible (Git 2.17 and later)."""
     empty = _hash(_object_format(workspace), b"tree", b"")
 
     def listed(*flags: str) -> set[bytes]:
@@ -347,7 +346,7 @@ def _intent_to_add(workspace: Path, env: dict[str, str]) -> set[bytes]:
 
 
 def _tree_id(workspace: Path, env: dict[str, str], *, intent_to_add: bool = False) -> str:
-    """The id ``git write-tree`` would give the index in ``env``, hashed here and stored nowhere (D-CS2-1). Git's tree
+    """The id ``git write-tree`` would give the index in ``env``, hashed here and stored nowhere. Git's tree
     format: an entry is ``<mode> <name>\\0<raw id>``, a tree's mode ``40000``, and entries sort by name with a
     directory's compared as its name plus ``/`` (so files ``a-b`` and ``a.txt`` come before directory ``a``). A
     directory left with no entry is left out, as ``write-tree`` leaves it out."""
@@ -417,7 +416,7 @@ def index_only_paths(workspace: Path, *, cache_patterns: tuple[tuple[str, ...], 
     """Paths whose staged index entry matches neither HEAD nor the working copy.
 
     That staged content exists nowhere else: ``git add`` of the working state would overwrite it and
-    removing the worktree would drop it. Compared entry by entry: the trees are hashed, not stored (D-CS2-1).
+    removing the worktree would drop it. Compared entry by entry: the trees are hashed, not stored.
     """
     workspace = workspace.resolve()
     with _staged_index(workspace) as idx:
@@ -463,7 +462,7 @@ def changed_paths(workspace: Path, base: str, *, stores: bool | None = None,
 def workspace_paths(workspace: Path, base: str, *, stores: bool | None = None,
                     cache_patterns: tuple[tuple[str, ...], ...] = (),
                     include_ignored: list[str] | None = None) -> dict[str, list[str]]:
-    """What a workspace holds beyond ``base``, for a worker who inherits it (register F36, the recovery section):
+    """What a workspace holds beyond ``base``, for a worker who inherits it (the pack's recovery section):
     ``changed`` is :func:`changed_paths`; ``staged`` the paths whose entry in the workspace's own index differs from
     ``base``; ``deleted`` the changed or staged paths with no file there now (removed, or the old name of a move);
     ``untracked`` the changed paths that neither that index nor ``base`` holds. The index is read from a copy, as

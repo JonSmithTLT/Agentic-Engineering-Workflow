@@ -385,6 +385,36 @@ def test_a_providers_client_certificate_and_key_are_left_out_of_every_run_and_it
     assert not {real(files["cert"]), real(files["key"])} & set(C.bwrap_argv(layout, ["true"]))
 
 
+def test_every_named_credential_store_present_in_the_home_directory_never_reaches_a_sandbox(tmp_path, fake_bwrap,
+                                                                                            tmp_unmasked):
+    """Each of :data:`L.SECRET_DIRS` is an empty tmpfs and each of :data:`L.SECRET_FILES` is left out of its directory,
+    whichever tool keeps it there: none is bound into a sandbox."""
+    for rel in ("~/.boto", "~/.cargo/credentials.toml", "~/.terraform.d/credentials.tfrc.json", "~/.vault-token",
+                "~/.cache/huggingface/token", "~/.huggingface/token", "~/.config/containers/auth.json",
+                "~/.local/share/keyrings", "~/.docker", "~/.password-store", "~/.npmrc", "~/.pypirc", "~/.netrc",
+                "~/.git-credentials", "~/.config/gh"):
+        assert rel[2:] in (*L.SECRET_DIRS, *L.SECRET_FILES), rel
+    home = tmp_path / "home"
+    for rel in L.SECRET_DIRS:
+        (home / rel).mkdir(parents=True)
+        (home / rel / "secret").write_text("s")
+    for rel in L.SECRET_FILES:
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / rel).write_text("s")
+    (home / ".cargo" / "bin").mkdir()  # an ordinary entry beside a secret file is put back
+    layout = run_layout(tmp_path, "reviewer", home=str(home))
+    real = os.path.realpath
+    flags = C.bwrap_argv(layout, ["true"])
+    dirs = {real(home / rel) for rel in L.SECRET_DIRS}
+    files = {real(home / rel) for rel in L.SECRET_FILES}
+    assert dirs <= set(layout.hide_dirs), sorted(dirs - set(layout.hide_dirs))
+    assert files <= set(layout.left_out), sorted(files - set(layout.left_out))
+    assert not files & {*layout.put_back, *layout.hide_files} and not files & set(flags)
+    for d in dirs:
+        assert flags[flags.index(d) - 1] == "--tmpfs", d
+    assert real(home / ".cargo" / "bin") in layout.put_back
+
+
 def pairs(flags: list[str], flag: str) -> list[str]:
     """The argument after each ``flag`` on a bubblewrap argv."""
     return [flags[i + 1] for i, f in enumerate(flags) if f == flag]

@@ -190,6 +190,25 @@ def test_secrets_are_hidden_and_a_secret_file_is_left_out_of_its_directory(lab):
     assert done.stdout.strip() == "ABSENT"
 
 
+def test_no_named_credential_store_in_the_home_directory_is_readable_inside(lab):
+    """Every credential store the layout names (:data:`L.SECRET_DIRS`, :data:`L.SECRET_FILES`), present on the host,
+    lists empty or is not there inside, and an ordinary file beside one is still read."""
+    files = (*L.SECRET_FILES, ".boto", ".cargo/credentials.toml", ".vault-token", ".cache/huggingface/token",
+             ".config/containers/auth.json", ".terraform.d/credentials.tfrc.json")
+    dirs = (*L.SECRET_DIRS, ".local/share/keyrings")
+    for rel in dirs:
+        (lab.home / rel).mkdir(parents=True, exist_ok=True)
+        (lab.home / rel / "token").write_text("SECRET-DIR\n")
+    for rel in files:
+        (lab.home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (lab.home / rel).write_text("SECRET-FILE\n")
+    (lab.home / ".cargo" / "config.toml").write_text("ordinary\n")
+    paths = " ".join(shlex.quote(str(lab.home / rel)) for rel in (*dirs, *files))
+    done = lab.sh(lab.layout(), f"for p in {paths}; do cat \"$p\" \"$p\"/* 2>/dev/null; done; "
+                                f"cat {lab.home}/.cargo/config.toml")
+    assert "SECRET" not in done.stdout and done.stdout == "ordinary\n", done.stdout + done.stderr
+
+
 @pytest.mark.parametrize("role", ["implementer", "reviewer"])
 def test_containment_hides_the_projects_env_files_from_a_worker_that_sees_the_project(lab, role):
     """Every worker's sandbox shows the project read-only, so containment hides the project's `.env` files there too,

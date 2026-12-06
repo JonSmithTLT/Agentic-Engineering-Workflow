@@ -44,8 +44,9 @@
   `/runs/{execution_id}` were selected with it, and the 2026-11-06 hold on that extension is lifted. Each
   content hold (A-53 CRD-04) lifts only when its read is built, served and passes its conformance cases. D1 indexes the
   24 new routes as `D01-0.3.5/GET …`.
-- **Still with the designer or the operator** (§7): the unsigned drafts in §7, the dashboard's write door, and the
-  instruction record's adoption, which waits on the designer's adoption ask (its question 1 is answered, §9.1).
+- **Adopted on 2026-12-06: A-66, the instruction record** (IR revision 2; the operator's adoption of 2026-12-06 (A-66), "Adopt as stated"; design
+  stage STG-39). Its adoption ask is done; the Lead's publication PR puts it in `docs/contracts/` (§8).
+- **Still with the designer or the operator** (§7): the unsigned drafts in §7 and the dashboard's write door.
 
 ## History
 
@@ -138,8 +139,8 @@ no register row yet (the Lead's register PR, §6).
 | **E382** REATTACH_LEAD | 10 | **AFTER** E381 and the reopen reads | answers R1, R9b, R9d; A-59; A-63; the operator's record of 2026-12-05 on V2's reaffirm (not in the repo; note owed) |
 | **E383** APPROVE_INTEGRATION | 7 | **AFTER** STG-26's qualified record, HAS-B3's fence owners (the ADC grant store, ATTACH's generation), CNI in the enum (with A3), AEV's TB01, the `packages` and `assurance` reads, and STG-37 | answers R2, R3, R4; WD A12 |
 | **E390** DECIDE_WORK_PROPOSAL | 5 | **AFTER** A3 vendors the pinned g3-0.6.2 bytes (WIS), and in step with F8's cut-over (A-60). Step 5 is unchanged before the cut-over (A-60 PLA-13.g): the Ticket-plan decision of 2026-12-06 changes practice for Ticket plans, not the oracle or the gate, and the scoping of `aew operator confirm plan` to Story and Epic plans is carried by that UAT fix on main, not by this track. F8's cut-over joins V1's critical path (the operator's answer of 2026-12-06 (option a), §9.1) | answers R4, R5, R7; A-60; the Ticket-plan decision of 2026-12-06 |
-| **E391** CREATE_PROPOSED_WORK | 4 | **AFTER** the successor origin, the instruction record's adoption (the designer's ask), then the OI record and `aew instruct` admitted under F-a′ (F8 §1's first piece); the capture verification (IR-08) is a separate F8 piece, run in parallel; it gates only records on the local-chat channel and is not on E391's path | answer R6; WD A3, A4, A7 |
-| **The instruction record** and `aew instruct` (F8's first piece) | 4 | **ROW OWED.** Admitted under F-a′; the capture verification (IR-08) is a separate F8 piece, run in parallel; it gates only records on the local-chat channel and is not on E391's path; its question 1 is answered (the operator's answers of 2026-12-06, §9.1), and its adoption waits on the designer's adoption ask | answer R6 (notes on E391 and F8); the operator's decisions of 2026-12-05 on admission through the local channel and on single use |
+| **E391** CREATE_PROPOSED_WORK | 4 | **AFTER** the successor origin and F8 §1's build (the OI record and `aew instruct` under F-a′, from IR-01 to IR-04 and IR-09); the instruction record's adoption is done (the operator's adoption of 2026-12-06 (A-66)); the capture verification (IR-08) is a separate F8 piece, run in parallel; it gates only records on the local-chat channel and is not on E391's path | answer R6; WD A3, A4, A7; A-66 |
+| **The instruction record** and `aew instruct` (F8's first piece) | 4 | **ROW OWED** (the Lead's register PR). Adopted (the operator's adoption of 2026-12-06 (A-66); STG-39); built as F8 §1's build (the OI record and `aew instruct` under F-a′, from IR-01 to IR-04 and IR-09); the capture verification (IR-08) is a separate F8 piece, run in parallel; it gates only records on the local-chat channel and is not on E391's path; its question 1 is answered (the operator's answers of 2026-12-06, §9.1) | A-66; answer R6 (notes on E391 and F8); the operator's decisions of 2026-12-05 on admission through the local channel and on single use |
 | **E392** DELEGATE_NEW_WORKER (+ CONTINUE_ELIGIBLE_WORK's real owner) | 6 | **AFTER** the successor origin (WD A4), the ADC grant store and delegated issuer, STG-26 with HAS-B5, and A-52 RHC's row | answer R2; WD A13 |
 | **STG-26** the host assessor | 6, 7 | Designed and sized: four PRs (A-61, "First build cut"), plus the operator's root acts on the operator's Rocky 8 VM. Outside wave 1; it may start on `feature/post-uat` (the operator's answers of 2026-12-06, §9.1). PR 2's brief names the sudoers drop-in (HAS-B7, §9.1) as a precondition of the operator's root acts | A-61 |
 | **A-64's product PR** (the read-only Lead base) | 6, 7 | **ROW OWED** (with LBS-B1 to LBS-B3); it may start on `feature/post-uat` (the operator's answers of 2026-12-06, §9.1) | A-64, briefed from LBS-07 |
@@ -345,7 +346,7 @@ it. The lift is the end of the UAT's second part, in the operator's words (§9.1
  STG-26 PR1 -> PR2 (+ the operator's root acts on the qualified host) -> PR3 -> PR4 (+ LBS-03's cases)
  [A-64 product PR]   C1a/C2 + STG-26 PR2 -> [E1, after V-01]
  [successor origin (WD A4)] -> [F31 + E381 ATTACH] -> [SSC build] -> [E382 REATTACH + reaffirm]  => steps 3, 10
- [adoption ask] -> [OI record + aew instruct, under F-a′] -> [E391]                               => step 4
+ [A-66 adopted (done)] -> [F8 §1: OI record + aew instruct, under F-a′] -> [E391]                => step 4
  [capture verification (IR-08)]: a parallel F8 piece for local-chat records, off E391's path
  [enum bytes + A3] + [F8 cut-over (A-60)] -> [E390]                                               => step 5
  [enum bytes + A3] -> [E2] (held RESOURCE_WRITER_NOT_QUALIFIED until E98)
@@ -368,9 +369,9 @@ chains after item 2; item 6 waits on 3 and 5:
    operator's Rocky 8 VM, A-64's product PR, and STG-37's publication and re-vendor may start now on
    `feature/post-uat` (§9.1), in parallel;
 3. the successor origin (WD A4), then F31 + ATTACH (step 3);
-4. the instruction record's adoption (the designer's ask; its question 1 answered, §9.1), then the OI record and
-   `aew instruct` admitted under F-a′ (F8 §1's first piece), then E391 (step 4); the capture verification (IR-08) runs
-   in parallel, off this path; E390 (step 5) at F8's cut-over, so V1 green waits on F8 (§9.1);
+4. the instruction record is adopted (A-66, done); F8 §1's build (the OI record and `aew instruct` under F-a′,
+   from IR-01 to IR-04 and IR-09), then E391 (step 4); the capture verification (IR-08) runs in parallel, off this
+   path; E390 (step 5) at F8's cut-over, so V1 green waits on F8 (§9.1);
 5. the ADC grant store and delegated issuer, and STG-26's qualified result with HAS-B5, then E392 (step 6);
 6. STG-37's reads and HAS-B3's fence owners (the grant store, ATTACH's generation), then E383 (step 7) and the step-8
    reads: V1 green, with item 4's E390 at F8's cut-over;
@@ -441,7 +442,8 @@ These are the approved eight. Then F3 (after F1) and A2 (additive until the lift
    - **Done already:** the wave-1 list, E181's lift, the freeze exception (#683); C4 and E329 (#634).
    - **Its neighbour, the Lead's register PR for the 2026-12-01 and 2026-12-05 answers:** rows for STG-37, the
      follow-on rows A-65 names (O-02's move to 0.3.5, the IF-13 run-record format, G3 starter roles, SSC's owner note), the
-     instruction record and `aew instruct`, its capture verification, the SSC build, ADC's transition classifier, A-64's
+     instruction record and `aew instruct` (A-66; its design stage STG-39), its capture verification, the local-channel
+     confirmation (F-c), the SSC build, ADC's transition classifier, A-64's
      product PR and LBS-B1 to LBS-B3, and I5-08's `source.owner` question; notes for the 2026-12-05 adoptions and the
      ten 2026-12-01 operator records the adopted positions name; E382's case list; closing or narrowing decisions-due
      E381 and STG-26; SYS-46's register list; the instruction record's local-channel confirmation build; the
@@ -499,7 +501,7 @@ The designer's records rule; this table only points. "Waits on the designer" ite
 | 10 | Steering's on-switch and lapse | WD A6 | Answered | B1a, B2, C1a |
 | 11 | Confirmations | WD A13 | Answered; whether A-52 RHC releases step 6a is checked in E392's brief | E393, E392, A2 |
 | - | O-01's next revision (`HEB_ALREADY_FENCED`'s meaning, the seat-target items) | A-62 (O-01 0.10: the two seat leaves, `SEAT_SETUP_HELD`, and `HEB_ALREADY_FENCED`'s meaning in its notes), kept by A-63; A-59 SSC-05 | Answered; nothing is owed | the SSC build, E382 |
-| - | The instruction record's adoption | answer R6; the operator's decisions of 2026-12-05 | Decided in part on 2026-12-05: `aew instruct` is the channel while capture is unverified, and a record is single use. Its question 1 is answered (the operator's answers of 2026-12-06, §9.1); its adoption waits on the designer's adoption ask. Its capture verification (IR-08) is a Lead or builder task, not design: a parallel F8 piece that gates only records on the local-chat channel, not E391 | E391 |
+| - | The instruction record's adoption | A-66; answer R6; the operator's decisions of 2026-12-05 | Done: the operator's adoption of 2026-12-06 (A-66), IR revision 2, design stage STG-39. `aew instruct` is the channel while capture is unverified, and a record is single use; its question 1 is answered (the operator's answers of 2026-12-06, §9.1). Its capture verification (IR-08) is a Lead or builder task, not design: a parallel F8 piece that gates only records on the local-chat channel, not E391 | E391 |
 | - | Unsigned drafts: whether a continue may relaunch (E400); MCP instructions in the Lead's pool (E367); policy-bounded Lead waivers after F8's cut-over | - | **Wait on the designer** and the operator | later |
 | - | Index rows for I-7's protected types (I7-R06) | - | The operator's question: the draft is done, and its questions 1 and 2 are the operator's, each with a recommendation | later |
 | - | The qualified host's sudo credential cache (A-61 HAS-B7) | the operator's answers of 2026-12-06 | Answered: (b), no cache (§9.1) | STG-26 PR 2's precondition only |
@@ -516,10 +518,10 @@ register PR.
 |---|---|---|---|
 | Slice 1 (WD §C) | 4 | S-M each | each closes its row, edits the burn-down, cites a vertical run at its head |
 | Successor origin (WD A4) | 1 | M | `test_a_successor_member_needs_the_brokers_authenticated_session_never_a_body_field` |
-| The instruction record + `aew instruct` under F-a′ (row owed) | 1 | M | the consumed-record case refused `ORIGIN_SOURCE_MISSING` |
-| The capture verification (IR-08): a parallel F8 verification task, off E391's path (row owed) | 1 | - | a local-chat record is admitted only after it passes |
-| The local-channel confirmation (F-c), the channel the 2026-12-05 decision gives `aew instruct` (row owed) | 1 | M | `aew instruct` confirmed through the local-channel check; a plain `yes` at the terminal until then |
-| E391 CREATE_PROPOSED_WORK | 1-2 | M | step 4 reaches WIS; the cases in IR-09 (once the instruction record is adopted) |
+| The instruction record + `aew instruct` under F-a′ (F8 §1's build, IR-01 to IR-04 and IR-09; register row owed by the Lead) | 1 | M | the consumed-record case refused `ORIGIN_SOURCE_MISSING` |
+| The capture verification (IR-08): a parallel F8 verification task, off E391's path (register row owed by the Lead) | 1 | - | a local-chat record is admitted only after it passes |
+| The local-channel confirmation (F-c, IR-04.c), the channel the 2026-12-05 decision gives `aew instruct` (register row owed by the Lead) | 1 | M | `aew instruct` confirmed through the local-channel check; a plain `yes` at the terminal until then |
+| E391 CREATE_PROPOSED_WORK | 1-2 | M | step 4 reaches WIS; the cases in IR-09 |
 | E390 DECIDE_WORK_PROPOSAL, after the enum bytes and with F8's cut-over | 1 | M | step 5 follows the unit's tier (no PIN below Class 3; a PIN at Class 3-4); the oracle takes step 5's protection from the class; the plan-accept shell call goes |
 | ADC grant store + delegated issuer | 2-3 | L | `test_a_delegated_member_with_a_grant_for_another_intent_is_refused` |
 | CONTINUE_ELIGIBLE_WORK real HEB + E392 | 2 | M-L | step 6 lands; maps include `SEAT_SETUP_HELD` |
@@ -534,6 +536,7 @@ register PR.
 | AEV readiness with TB01 + CNI packages | 2-3 | L | W09's prerequisites |
 | E383 APPROVE_INTEGRATION | 1-2 | L | step 7 lands; V1 strict green |
 | G3 enum (g3-0.6.2), in A3's reinstall | 1 | S | `test_g3_consumes_for_wis_cni_r01` |
+| The Lead's publication PR for A-66 (the instruction record), beside A-65's | 1 | S | the Lead opens it, outside #632 |
 | STG-37 step 1: A-65's publication (its three wire files, `MANIFEST.json` and the README, by the design record's publication tool, as #687 and #693 were, its `--check` run named in the PR) | 1 | S | the Lead opens it, outside #632 |
 | STG-37: the 0.3.5 re-vendor into `aew.stg02.adopted`, and STG-02's single `D01_VERSION` (`stg02/wire.py:27`) split into a version set | 1 | M | 0.3.4 and 0.3.5 bodies each validate at their own version; `capability/status.py`'s `D01_SCHEMA` (`:40`) reads the set, never a second constant. **Design choice not in the records:** whether the producer serves both versions during the move, or only 0.3.5 |
 | STG-37: the 24 new reads, and A-22's capabilities-and-runs extension selected with them | about 6-8, grouped by owner | M each | each read built, served and passing its conformance cases, which lifts its A-53 CRD-04 hold; W09's reads first |
@@ -577,8 +580,8 @@ as adopted, F8's cut-over joins V1's critical path. Step 5 and the oracle are un
   names that drop-in as a precondition of the operator's root acts; PR 2 is no longer blocked on HAS-B7.
 - **The instruction record's question 1**, as recommended: (b). A redraft in the same Lead generation, of an open root
   proposal that has not been accepted, carries the consumed record forward, and the old proposal closes `SUPERSEDED`.
-  One record still backs at most one root. E391's cases are the cases in IR-09 (once the instruction record is
-  adopted). E391 waits on the record's adoption (the designer's ask), then the OI record and `aew instruct` under F-a′;
+  One record still backs at most one root. E391's cases are the cases in IR-09. The record
+  is adopted (the operator's adoption of 2026-12-06 (A-66)); E391 waits on F8 §1's build (the OI record and `aew instruct` under F-a′, from IR-01 to IR-04 and IR-09);
   the capture verification (IR-08) is a separate F8 piece, run in parallel; it gates only records on the local-chat channel and is not on E391's path.
 - **The systems board's limit:** "drop the limit for feature/post-uat. when that branch merges the uat will be done and
   thus we will have signed off on almost half of current systems". The board's `wip_limit` does not apply on

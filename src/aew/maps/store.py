@@ -4,7 +4,9 @@ This module owns writes of structural artifacts under ``local/maps/`` (design §
 family) and the registry with its log (``map.registry.*``). The Lead's synchronous ``aew map`` commands and
 ``aew init``'s first map call it today; F22.2's ``map_service`` will call the same functions under its own
 principal (ADR-0015 reconciles §3.2: adoption goes through this closed path, and the principal in front of
-it is what F22.2 adds). The experimental Python index has its own transactional store under ``semantic/``.
+it is what F22.2 adds). It also owns every write of the python-ast index (``map.index.*``, ``index/``):
+``aew init`` (the operator), ``aew map generate`` (the Lead) and a Lead's dispatch (the dispatching Lead) build it
+through :func:`index_writer`, each behind its own ``authorize`` re-check.
 
 * **Placement.** ``.aew/local/`` is git-ignored, rebuildable data (KC §5.3, ``AEW_GITIGNORE``): a committed artifact
   would change the very path listing it describes. Deleting ``local/maps/`` means "no selection", which is safe
@@ -27,8 +29,9 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -407,3 +410,130 @@ def _append_log(aew_root: Path, line: dict[str, Any]) -> None:
         fh.flush()
         os.fsync(fh.fileno())
     fsync_dir(path.parent)
+
+
+# ------------------------------------------------------------------------------------------- the refresh-failure record
+
+
+def remember_refresh_failure(aew_root: Path, rel: str, record: dict[str, Any]) -> None:
+    """Write the last failed refresh at dispatch (``service.REFRESH_FAILED_REL``). A record that can't be written only
+    means the next dispatch tries again."""
+    path = aew_root / rel
+    with contextlib.suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, json.dumps(record, sort_keys=True) + "\n")
+
+
+def forget_refresh_failure(aew_root: Path, rel: str) -> None:
+    """Remove the failed-refresh record, after a refresh that succeeded."""
+    with contextlib.suppress(OSError):
+        (aew_root / rel).unlink(missing_ok=True)
+
+
+# --------------------------------------------------------------------------------------- the syntax index (map.index.*)
+
+# The python-ast profile's index (ADR-0015, D3 as amended): derived, rebuildable navigation data in one SQLite
+# file. A unit is one blob's parsed facts, keyed by extractor and blob; a snapshot is one commit's membership and root,
+# published with its members in one transaction. Deleting the file means no index.
+INDEX_REL = f"{MAPS_REL}/index"
+PYTHON_INDEX_REL = f"{INDEX_REL}/python-ast.sqlite3"
+INDEX_SCHEMA = """
+CREATE TABLE IF NOT EXISTS unit (
+    extractor TEXT, blob TEXT, digest TEXT NOT NULL, facts BLOB NOT NULL, problem TEXT,
+    PRIMARY KEY (extractor, blob)
+);
+CREATE TABLE IF NOT EXISTS definition (
+    extractor TEXT, blob TEXT, name TEXT NOT NULL, qualified TEXT NOT NULL, scope TEXT NOT NULL,
+    kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS definition_blob ON definition (extractor, blob);
+CREATE INDEX IF NOT EXISTS definition_name ON definition (extractor, name);
+CREATE INDEX IF NOT EXISTS definition_qualified ON definition (extractor, qualified);
+CREATE TABLE IF NOT EXISTS snapshot (
+    extractor TEXT, revision TEXT, tree TEXT NOT NULL, digest TEXT NOT NULL, root BLOB NOT NULL, build TEXT NOT NULL,
+    PRIMARY KEY (extractor, revision)
+);
+CREATE TABLE IF NOT EXISTS member (
+    extractor TEXT, revision TEXT, path TEXT, blob TEXT NOT NULL, problem TEXT,
+    PRIMARY KEY (extractor, revision, path)
+);
+CREATE INDEX IF NOT EXISTS member_blob ON member (extractor, revision, blob);
+"""
+_SNAPSHOT = "SELECT digest, root FROM snapshot WHERE extractor = ? AND revision = ?"
+
+
+class IndexWriter:
+    """The index's one write connection (:func:`index_writer`). Units are added as they are parsed and kept by
+    :meth:`commit` (or when the writer closes, whatever stopped the build); a snapshot and its members publish
+    together, after the caller's ``authorize``, or not at all."""
+
+    def __init__(self, db: sqlite3.Connection) -> None:
+        self._db = db
+
+    def snapshot(self, key: str, revision: str) -> tuple[str, bytes] | None:
+        """The published snapshot of ``revision`` by this extractor: ``(digest, root)``, or None."""
+        row = self._db.execute(_SNAPSHOT, (key, revision)).fetchone()
+        return None if row is None else (str(row[0]), row[1])
+
+    def unit(self, key: str, blob: str) -> tuple[str, str | None] | None:
+        """A stored unit's ``(digest, problem)``, or None when the blob has not been parsed by this extractor."""
+        row = self._db.execute("SELECT digest, problem FROM unit WHERE extractor = ? AND blob = ?",
+                               (key, blob)).fetchone()
+        return None if row is None else (str(row[0]), row[1])
+
+    def add_unit(self, key: str, blob: str, digest: str, facts: bytes, problem: str | None,
+                 definitions: list[tuple[Any, ...]]) -> None:
+        """Store one parsed unit with its definitions. A unit another build stored meanwhile is kept as it is. A unit
+        that fails half-written takes the uncommitted batch with it, so no unit is ever kept without its definitions."""
+        try:
+            added = self._db.execute("INSERT OR IGNORE INTO unit VALUES (?, ?, ?, ?, ?)",
+                                     (key, blob, digest, facts, problem))
+            if added.rowcount:
+                self._db.executemany("INSERT INTO definition VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                     [(key, blob, *row) for row in definitions])
+        except BaseException:
+            self._db.rollback()
+            raise
+
+    def commit(self) -> None:
+        """Keep the units added so far: keyed by extractor and blob, they are reusable whatever the build does next."""
+        if self._db.in_transaction:
+            self._db.commit()
+
+    def publish(self, key: str, revision: str, tree: str, digest: str, root: bytes,
+                members: list[tuple[str, str, str | None]], *, authorize: Callable[[], object] | None,
+                build: Callable[[], dict[str, Any]]) -> tuple[str, bytes] | None:
+        """Publish ``revision``'s snapshot and its ``(path, blob, problem)`` members in one transaction, with
+        ``authorize`` called inside it before the snapshot is written (it raises to refuse, and then nothing is
+        published) and ``build()`` the record stored beside the root. Returns None when published, or the snapshot
+        another build published for ``revision`` meanwhile, which stands."""
+        self.commit()
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            existing = self.snapshot(key, revision)
+            if existing is not None:
+                return existing
+            self._db.executemany("INSERT INTO member VALUES (?, ?, ?, ?, ?)",
+                                 [(key, revision, path, blob, problem) for path, blob, problem in members])
+            if authorize is not None:
+                authorize()
+            self._db.execute("INSERT INTO snapshot VALUES (?, ?, ?, ?, ?, ?)",
+                             (key, revision, tree, digest, root, json.dumps(build(), sort_keys=True)))
+        return None
+
+
+@contextlib.contextmanager
+def index_writer(aew_root: Path, *, lock_wait_s: float) -> Iterator[IndexWriter]:
+    """The only way anything writes ``PYTHON_INDEX_REL``: its directory, its schema and its rows. ``lock_wait_s`` bounds
+    the wait for another writer's transaction. Units added and not yet committed are kept when the writer closes, so a
+    build stopped by its time budget leaves them for the next one."""
+    path = aew_root / PYTHON_INDEX_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(path, timeout=lock_wait_s)) as db:
+        db.execute("PRAGMA trusted_schema = OFF")
+        db.executescript(INDEX_SCHEMA)
+        writer = IndexWriter(db)
+        try:
+            yield writer
+        finally:
+            writer.commit()

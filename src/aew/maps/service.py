@@ -34,7 +34,7 @@ from aew.errors import (
 from aew.maps import EVIDENCE_CLASS, gitobjects, query, rules, store, structural
 from aew.maps import freshness as F
 from aew.maps.canonical import seal
-from aew.util import atomic_write, utc_now
+from aew.util import utc_now
 
 ENVELOPE = query.ENVELOPE
 
@@ -255,16 +255,12 @@ def _failed_before(aew_root: Path, base: str, generator: dict[str, Any]) -> dict
 
 
 def _remember_failure(aew_root: Path, base: str, generator: dict[str, Any], failed: str, seconds: float) -> None:
-    path = aew_root / REFRESH_FAILED_REL
-    with contextlib.suppress(OSError):  # a record that can't be written only means the next dispatch tries again
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, json.dumps({"base": base, "generator": generator, "failed": failed, "seconds": seconds,
-                                       "at": utc_now()}, sort_keys=True) + "\n")
+    store.remember_refresh_failure(aew_root, REFRESH_FAILED_REL, {
+        "base": base, "generator": generator, "failed": failed, "seconds": seconds, "at": utc_now()})
 
 
 def forget_failure(aew_root: Path) -> None:
-    with contextlib.suppress(OSError):
-        (aew_root / REFRESH_FAILED_REL).unlink(missing_ok=True)
+    store.forget_refresh_failure(aew_root, REFRESH_FAILED_REL)
 
 
 def refresh_at_dispatch(aew_root: Path, repo_root: Path, base: str, *, actor: dict[str, Any], select: bool,

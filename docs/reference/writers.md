@@ -508,11 +508,15 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `local/maps`, named by `aew.maps.store:MAPS_REL`
   - `aew.engine.lock:FileLock._join_queue` (direct: Path.mkdir)
   - `aew.engine.lock:FileLock._open` (direct: Path.mkdir)
-  - `aew.maps.service:_remember_failure` (direct: Path.mkdir)
   - `aew.maps.store:_append_log` (direct: Path.mkdir)
+  - `aew.maps.store:remember_refresh_failure` (direct: Path.mkdir)
+- `local/maps/index`, named by `aew.maps.store:INDEX_REL`
+  - `aew.maps.store:index_writer` (direct: Path.mkdir)
+- `local/maps/index/python-ast.sqlite3`, named by `aew.maps.python_index:REL`, `aew.maps.store:PYTHON_INDEX_REL`
+  - `aew.maps.store:index_writer` (direct: sqlite3.connect)
 - `local/maps/refresh-failed.json`, named by `aew.maps.service:REFRESH_FAILED_REL`
-  - `aew.maps.service:_remember_failure` (direct: atomic_write)
-  - `aew.maps.service:forget_failure` (direct: Path.unlink)
+  - `aew.maps.store:forget_refresh_failure` (direct: Path.unlink)
+  - `aew.maps.store:remember_refresh_failure` (direct: atomic_write)
 - `local/maps/registry-log.jsonl`, named by `aew.maps.store:LOG_REL`
   - `aew.maps.store:_append_log` (direct: open)
 - `local/maps/registry.json`, named by `aew.maps.store:REGISTRY_REL`
@@ -521,10 +525,6 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.lock:FileLock._open` (direct: open)
 - `local/maps/registry.lock.queue`
   - `aew.engine.lock:FileLock._join_queue` (direct: open)
-- `local/maps/semantic`
-  - `aew.maps.python_index:build` (direct: Path.mkdir)
-- `local/maps/semantic/python-ast.sqlite3`, named by `aew.maps.python_index:REL`
-  - `aew.maps.python_index:build` (direct: sqlite3.connect)
 - `local/maps/structural`, named by `aew.maps.store:STRUCTURAL_REL`
   - `aew.maps.store:write_artifact` (direct: Path.mkdir)
 - `local/maps/structural/{}.json`

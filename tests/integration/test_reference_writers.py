@@ -380,6 +380,28 @@ def test_the_store_transaction_writers_are_exactly_the_session_write_sites():
     assert placed | unplaced == stage and stage
 
 
+# ------------------------------------------------------------------------------------ the closed writer of local/maps
+
+# The registry's FileLock makes its own lock files (and their directory) under local/maps: a lock, not map data.
+MAPS_LOCK_WRITES = {"local/maps", "local/maps/registry.lock", "local/maps/registry.lock.queue"}
+
+
+def test_every_write_under_local_maps_is_the_map_stores_and_nothing_writes_the_old_index_path():
+    """ADR-0015 D3, as amended for `map.index.*`: `aew.maps.store` is the only writer under `local/maps/`, the
+    python-ast index and the failed-refresh record included; the registry's lock is the one other writer, of its own
+    lock files. The index lives under `index/`, and nothing writes the `semantic/` path it had before."""
+    writers = {(key, w.module, w.symbol) for key, ws in writer_analysis().writers.items() for w in ws
+               if key == "local/maps" or key.startswith("local/maps/")}
+    outside = {(key, m, s) for key, m, s in writers
+               if m != "aew.maps.store" and not (m == "aew.engine.lock" and key in MAPS_LOCK_WRITES)}
+    assert outside == set(), "a write under local/maps/ outside aew.maps.store"
+    assert {key for key, m, _s in writers if m == "aew.maps.store"} >= {
+        "local/maps/index/python-ast.sqlite3", "local/maps/refresh-failed.json", "local/maps/registry.json"}
+    assert not any(key.startswith("local/maps/semantic") for key, _m, _s in writers)
+    unplaced = {(m, s, p) for (m, s, p) in writer_analysis().unresolved if m.startswith("aew.maps.")}
+    assert unplaced == set(), "a map-module write the reading could not place"
+
+
 # ------------------------------------------------------------------------------------------------ a planted writer
 
 PLANT = ("from aew.util import atomic_write\n\n\ndef planted(aew_root):\n"

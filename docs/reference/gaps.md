@@ -50,6 +50,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.harness.opencode.adapter`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
 - `aew.harness.opencode.lead`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
 - `aew.harness.opencode.login`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
+- `aew.maps.python_index`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
 
 ## states
 

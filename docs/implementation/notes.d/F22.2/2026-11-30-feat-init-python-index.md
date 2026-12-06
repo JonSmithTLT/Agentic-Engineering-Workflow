@@ -3,7 +3,7 @@ project. Init writes and pins the profile in `.aew/policy/execution.yaml`, then 
 stubs at the authoritative commit. On an existing project, adopt `maps.symbols: python-ast` with
 `maps.reads: structural`, then have the Lead run `aew map generate`.
 
-The index is derived data in `.aew/local/maps/semantic/python-ast.sqlite3`. A transaction publishes a sealed
+The index is derived data in `.aew/local/maps/index/python-ast.sqlite3`. A transaction publishes a sealed
 snapshot of the commit and its path membership. Facts are reused by blob and extractor identity.
 The build records elapsed time, paths covered, blobs parsed or reused, bytes read, and omitted inputs outside the
 sealed facts. A failed initial build leaves project setup usable.

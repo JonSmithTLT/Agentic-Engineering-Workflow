@@ -648,7 +648,7 @@ def _rules(gates_policy: dict[str, Any], post_verify: bool, post_checks: list[st
              f"their own terminal, `{OD.command(OD.PLAN, '<T>')}` or `{OD.command(OD.PUBLISH, '<T>')}`. Nothing you "
              "pass counts."),
         Rule("Which documents govern the work is the operator's decision, made at their own terminal: `aew authority "
-             "list` shows the candidates `aew init` found; accepting or rejecting one is refused in your session. The "
+             "list` shows the authority candidates `aew init` found; accepting or rejecting one is refused here. The "
              "operator needs no Lead credential for it, and your seat stays yours, so you can ask them during the "
              "session."),
         # The one place the Lead is told its free tools (E367); a test pins them to its rules' `LEAD_FREE_TOOLS`.

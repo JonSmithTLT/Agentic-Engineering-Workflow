@@ -28,5 +28,5 @@ runnable forms sit in the guide's sections, `status` and `resume` attached shell
   exits walk over every state). The steering allowance covers the system text's own lines only. Planted controls: a
   bare command, a nonexistent subcommand, a complete one, a bare steering command outside the system text.
 
-**Measured with the pool gate's own render:** the core is 5 B smaller, messaging on (10,603 -> 10,598 B) and off
-(10,383 -> 10,378 B); the system, join and MCP bytes are unchanged.
+**Measured with the pool gate's own render:** the core is 6 B smaller, messaging on (10,603 -> 10,597 B) and off
+(10,383 -> 10,377 B); the system, join and MCP bytes are unchanged.

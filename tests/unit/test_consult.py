@@ -182,3 +182,21 @@ def test_a_consults_digest_keeps_no_last_message_and_raises_no_test_failed():
         tracker.observe(state, said)
         assert (state["last_message"] is None) is consult
         assert (K.TEST_FAILED in tracker.detected) is not consult
+
+
+def test_a_cleanup_that_cannot_remove_a_file_never_hides_the_refusal(project, monkeypatch):
+    """The refused consult's own refusal reaches the Lead even when its files cannot be removed (a file held open), and
+    the next creation at that id still succeeds."""
+    real = Path.unlink
+
+    def held(self, missing_ok=False):
+        if self.name in ("ticket.md", "plan-v1.md"):
+            raise PermissionError(f"{self} is held open")
+        return real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", held)
+    with pytest.raises(UsageError):
+        start(project, profile="no-such-profile")
+    monkeypatch.setattr(Path, "unlink", real)
+    wid = create_unit(project, "ticket", "An investigation", cls=1, extra=("--non-mutating", "--goal", "g"))
+    assert wid == "T-0001"

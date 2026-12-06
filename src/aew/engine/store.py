@@ -345,15 +345,19 @@ class Session:
         became durable and then failed after its commit point keeps its files."""
         if not self._written_now or self.committed_revision is not None:
             return
-        if self._store._load()["revision"] != self.revision:
+        try:
+            moved = self._store._load()["revision"] != self.revision
+        except (AEWError, OSError):
+            return  # never replace the refusal in flight: what stays is replaced by the next creation at that id
+        if moved:
             return
         for path in self._written_now:
             target = self._store._abs(path)
-            target.unlink(missing_ok=True)
             try:
+                target.unlink(missing_ok=True)
                 target.parent.rmdir()  # only when empty: the unit's directory this transaction made
             except OSError:
-                pass
+                pass  # a file held open, or a directory not empty: the next creation at that id replaces it
         self._written_now = []
 
     def prewritten(self, path: str, sha256: str) -> None:

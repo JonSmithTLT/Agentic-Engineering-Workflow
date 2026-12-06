@@ -202,11 +202,16 @@ def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tupl
         (("credentials", provider), provider, str(policy.get("harness") or DEFAULT_HARNESS))
         for provider, value in (policy.get("credentials") or {}).items() if value == PLAN_LOGIN
     ]
+    policy_harness = str(policy.get("harness") or DEFAULT_HARNESS)
     for name, profile in policy["profiles"].items():
+        inferred, sep, _ = profile["model"].partition("/")
+        provider = profile.get("provider") or (inferred if sep else "")
+        harness = profile_harness(policy, profile)
         if profile.get("credential") == PLAN_LOGIN:
-            inferred, sep, _ = profile["model"].partition("/")
-            providers.append((("profiles", name, "credential"), profile.get("provider") or (inferred if sep else ""),
-                              profile_harness(policy, profile)))
+            providers.append((("profiles", name, "credential"), provider, harness))
+        elif profile_credential(policy, profile, provider) == PLAN_LOGIN and harness != policy_harness:
+            # It inherits the plan from `credentials:`, on a harness other than the policy's.
+            providers.append((("profiles", name, "harness"), provider, harness))
     if not providers:
         return []
 
@@ -217,9 +222,9 @@ def _plan_login_problems(policy: dict[str, Any], *, adoption: bool) -> list[tupl
     for where, provider, harness in sorted(providers):
         served = routes.plan_providers(harness)
         if provider not in served:
-            measured = ", ".join(sorted(served))
-            problems.append((where, PLAN_PROVIDER,
-                             f"AEW serves the plan logins whose requests it has measured: {measured}"))
+            measured = (f"AEW serves the plan logins whose requests it has measured on {harness}: "
+                        f"{', '.join(sorted(served))}" if served else f"AEW serves no plan login on {harness}")
+            problems.append((where, PLAN_PROVIDER, f"{measured}; use `credential: api_key` for {provider}"))
         elif netns.stored_key_override(provider, policy):
             problems.append((where, PLAN_OVERRIDE,
                              f"plan_login for {provider} cannot be used with a containment.network.upstreams override"))

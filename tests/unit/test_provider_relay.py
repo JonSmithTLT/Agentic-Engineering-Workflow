@@ -2437,3 +2437,18 @@ def test_the_certificate_routes_request_carries_no_key_and_still_goes():
 
 
 CREDENTIAL_NAMES = relay.CREDENTIAL_HEADERS
+
+
+def test_the_leads_network_refuses_a_stored_plan_login_of_another_harness_and_starts_no_relay(monkeypatch):
+    from aew.errors import ContainmentUnavailable
+    from aew.harness import registry
+
+    started = []
+    monkeypatch.setattr(registry, "LEAD_HARNESS", "codex")
+    monkeypatch.setattr(netns, "listen", lambda _: None)
+    monkeypatch.setattr(relay, "ProviderRelay", lambda *a, **k: started.append(a))
+    layout = SimpleNamespace(network=netns.PROXY_ONLY, net_dir="unused")
+    with pytest.raises(ContainmentUnavailable) as caught:
+        netns.RunNetwork.start_lead(layout, keys={}, provider_env=[], policy={}, env={},
+                                    refreshing={"openai": lambda: ("synthetic-access", {})})
+    assert caught.value.details["reason"] == routes.MISMATCH and started == []

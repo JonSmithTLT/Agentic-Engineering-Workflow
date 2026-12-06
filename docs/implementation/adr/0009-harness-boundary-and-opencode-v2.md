@@ -2567,13 +2567,19 @@ and are removed by later amendments; until then the statement above holds only f
 ## Amendment 2026-12-06 — a plan login's route is keyed by harness, and a login is relayed only for its own harness
 
 The plan-login upstream was keyed by provider alone. Two harnesses can send one provider's plan login to different
-hosts (OpenCode 2.2.6's ChatGPT sign-in goes to OpenAI's API; Codex's ChatGPT login goes to the ChatGPT backend), and
+hosts (OpenCode 2.2.6's ChatGPT sign-in goes to OpenAI's API; Codex's ChatGPT login goes to the ChatGPT backend, as
+read in the Codex 0.174 source and not yet measured), and
 a token sent to a host it was not issued for is refused upstream (401), which is how the 2026-12-05 plan-login failure
 showed.
 
-- **One table, by (harness, provider)** (`aew.harness.containment.routes.PLAN_ROUTES`). A key login still goes to the
-  provider's API whatever the harness. Every consumer of a plan route (admission, the worker and Lead relays, the
-  credentials report, the qualification pack) reads it through the run's harness.
+- **One table, by (harness, provider)** (`aew.harness.containment.routes.PLAN_ROUTES`), which replaces
+  `netns.REFRESHING_UPSTREAMS` (named in earlier sections): its OpenCode entry is
+  `PLAN_ROUTES[("opencode", provider)]`. The login kind is which table a login is read from: a key login still goes
+  to the provider's API whatever the harness (`netns.UPSTREAMS`, or the policy's override), and a plan login to its
+  harness's route; one plan sign-in method per provider is served (`opencode.login.PLAN_METHODS`), so each (harness,
+  provider) has one route. Admission, the doctor's plan row, the worker relay and the policy check read the route
+  through the run's or the profile's harness; the Lead's network through the Lead's harness. The OpenCode-only
+  qualification pack and the Lead's stored-login list read OpenCode's entry.
 - **A login is relayed only for its own harness.** A plan login read from one harness's login store is relayed only
   for that harness's runs, on its route. A profile on another harness is refused at admission, and a relay asked to
   carry such a login is refused before anything is sent, both with reason `login_route_mismatch`, naming

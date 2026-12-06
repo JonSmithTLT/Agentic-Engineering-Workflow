@@ -272,7 +272,7 @@ class Invocations:
                                               stored=stored is not None)
         if missing is not None:
             message = netns.provider_key_message(str(provider), missing, stored_detail=unavailable)
-            if profile.get("rule") == "lead:model" and routes.plan_upstream(registry.LEAD_HARNESS, provider):
+            if profile.get("rule") == "lead:model" and routes.plan_upstream(str(profile.get("harness")), provider):
                 message += ". To use a plan login, dispatch with `--profile <a plan_login profile>`."
             raise HarnessIncompatible(message,
                                       reason=netns.PROVIDER_KEY_MISSING, variable=missing)

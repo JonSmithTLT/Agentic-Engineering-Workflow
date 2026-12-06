@@ -123,7 +123,9 @@ def require_plan_route(profile: Mapping[str, Any], policy: Mapping[str, Any] | N
         raise HarnessIncompatible(f"{label}, but a provider upstream override is set. Remove the override "
                                   f"or set `credential: api_key` on {name}.",
                                   reason="plan_login_override")
-    harness = str(profile.get("harness") or STORE_HARNESS)
+    from aew.policy import execution
+
+    harness = execution.profile_harness(dict(policy or {}), dict(profile))
     if harness != STORE_HARNESS:
         raise HarnessIncompatible(f"{label}, but AEW reads plan logins from {STORE_HARNESS}'s login store only, and "
                                   f"such a login is issued for {STORE_HARNESS}'s route, not a {harness} run's. Set "
@@ -629,8 +631,10 @@ class RunNetwork:
         from aew.harness import registry  # registry -> base -> this module
 
         harness = registry.LEAD_HARNESS
+        # The stored logins the Lead's provider list serves (``routes.plan_providers(STORE_HARNESS)``); each is relayed
+        # only on the Lead harness's own route for it (``routes.plan_route`` refuses otherwise).
         resolvers = {p: resolve for p, resolve in (refreshing or {}).items()
-                     if routes.plan_upstream(harness, p) is not None and not stored_key_override(p, policy)}
+                     if routes.plan_upstream(STORE_HARNESS, p) is not None and not stored_key_override(p, policy)}
         try:
             for i, provider in enumerate(sorted({*keys, *resolvers, *keyless})):
                 resolve = resolvers.get(provider)

@@ -23,8 +23,8 @@ MISMATCH = "login_route_mismatch"
 # `resource` and `baseURL`, packages/core/src/plugin/provider/chatgpt.ts at v2.2.6, the same at v2.4.5); the ChatGPT
 # Codex backend that 2.0.18's login used rejects that token 401 (`rejected_by_access_enforcement`, measured on the
 # Rocky VM, 2026-12-05). The provider-level baseURL alone takes the login's requests to the relay. The contained Lead
-# relays the stored login's access token as it is, never refreshing it (the designer's addendum 1 to the CS-4
-# hand-off).
+# relays the stored login's access token as it is, never refreshing it (ADR-0009, "the ChatGPT plan login goes to
+# OpenAI's API").
 PLAN_ROUTES: dict[tuple[str, str], str] = {("opencode", "openai"): "https://api.openai.com/v1"}
 
 
@@ -50,6 +50,6 @@ def plan_route(harness: str, provider: str | None, *, login_harness: str) -> str
     else:
         return route
     raise ContainmentUnavailable(
-        f"a {provider} plan login would be relayed for a {harness} run, but {why}; nothing was sent. Use an API key "
-        f"for this run (`credential: api_key`), or a plan login of {harness}'s own once AEW serves it",
+        f"a plan login for {provider} would be relayed for a {harness} run, but {why}; nothing was sent. Use an API "
+        f"key for this run (`credential: api_key`), or a plan login of {harness}'s own once AEW serves it",
         reason=MISMATCH, harness=harness, provider=provider, login_harness=login_harness)

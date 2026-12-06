@@ -26,7 +26,7 @@ from . import model
 from .core import FAIL, PASS, Context, Outcome, network_state
 
 # Where the pinned OpenCode sends its plan login.
-PATH = relay.Upstream(str(routes.plan_upstream("opencode", "openai"))).path
+PATH = relay.Upstream(routes.PLAN_ROUTES[(netns.STORE_HARNESS, "openai")]).path
 ACCESS = "synthetic-qualify-plan-access"
 ACCOUNT = "synthetic-qualify-plan-account"
 FACT = "login.worker_plan_route"

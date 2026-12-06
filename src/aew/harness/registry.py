@@ -18,8 +18,9 @@ from aew.harness.models import ModelIdentity
 
 ENV = "AEW_HARNESS_ADAPTERS"
 BUILTIN = {"opencode": "aew.harness.opencode.adapter:OpenCodeAdapter"}
-# The harness the Lead runs on (``aew opencode``). Only the Lead projection's refusal reads it so far: the Lead's
-# command, its projection (``engine.api``) and its launcher still name ``aew.harness.opencode.lead`` directly.
+# The harness the Lead runs on (``aew opencode``): read by the Lead projection's refusal and the Lead's network (the
+# route its plan logins are relayed on). The Lead's command, its projection (``engine.api``) and its launcher still
+# name ``aew.harness.opencode.lead`` directly.
 LEAD_HARNESS = "opencode"
 
 

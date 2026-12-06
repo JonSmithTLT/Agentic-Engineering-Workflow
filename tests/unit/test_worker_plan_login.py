@@ -399,3 +399,20 @@ def test_a_plan_login_on_another_harness_is_refused_at_admission_and_at_the_rela
         netns.RunNetwork.start(layout, harness="codex", provider="openai", provider_env=["OPENAI_API_KEY"],
                                policy={}, env=store, relay_needed=True, plan=plan)
     assert caught.value.details["reason"] == routes.MISMATCH and started == []
+
+
+def test_doctor_refuses_a_plan_profile_on_another_harness_as_its_launch_would(store, tmp_path, monkeypatch):
+    put(store, oauth())
+    other = tmp_path / "other_harness.py"  # a relayed harness that is not the login store's
+    other.write_text("from aew.harness.opencode.adapter import OpenCodeAdapter\n"
+                     "class Other(OpenCodeAdapter):\n    name = 'codex'\n")
+    monkeypatch.setenv("AEW_HARNESS_ADAPTERS", f"codex={other}:Other")
+    monkeypatch.setattr(netns, "sys", SimpleNamespace(platform="linux"))
+    for name in ("HOME", "OPENCODE_DB"):
+        monkeypatch.setenv(name, store[name])
+    policy = {"profiles": {"impl": {"provider": "openai", "model": "synthetic-model", "credential": "plan_login"}},
+              "harness": "codex", "provider_env": ["OPENAI_API_KEY"], "containment": {"mode": "allow_weaker"}}
+    rows = {row["check"]: row for row in readiness.readiness_checks(policy)}
+    assert rows["provider-key"]["status"] == "FAIL"
+    detail = rows["provider-key"]["detail"]
+    assert "not a codex run's" in detail and "credential: api_key" in detail

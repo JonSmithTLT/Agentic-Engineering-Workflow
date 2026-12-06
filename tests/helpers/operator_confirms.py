@@ -73,6 +73,11 @@ def standing_by(root: Path, steps: list[dict[str, Any]], alive: Callable[[], boo
 
 
 def _validated(root: Path, work_id: str) -> bool:
-    """Whether ``work_id``'s integration candidate has been validated, so its publish view is the one it publishes."""
-    unit = (Engine.discover(root).store.current().get("work") or {}).get(work_id) or {}
+    """Whether ``work_id``'s candidate is as it will publish, so its publish view is the one the publish binds: it has
+    been validated, or the policy asks no post-integration validation (the publish guard's own early return)."""
+    engine = Engine.discover(root)
+    post = engine.policy("gates")["post_integration"]
+    if not post["verification"] and not post["checks"]:
+        return True
+    unit = (engine.store.current().get("work") or {}).get(work_id) or {}
     return (unit.get("integration") or {}).get("status") == "validated"

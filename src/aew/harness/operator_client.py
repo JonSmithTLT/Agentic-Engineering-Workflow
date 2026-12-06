@@ -384,10 +384,13 @@ def confirmation_lines(bound: dict[str, Any]) -> list[str]:
     lines = [f"  ticket              : {bound['work_id']}" + (f" ({bound['title']})" if bound.get("title") else "")]
     if bound["decision"] == "plan":
         return [*lines, f"  plan                : .aew/{s['path']}", f"  plan SHA-256        : {s['sha256']}"]
+    totals = bound.get("view_totals") or {}
     return [*lines, f"  candidate commit    : {s['candidate']}", f"  over base           : {s['base']}",
+            f"  publish view        : {totals.get('text') or 'not shown'} (what lands, every path and flag, the "
+            "check results: on the operator endpoint's console, above)",
             f"  publish view digest : {s.get('view') or 'none'} (bound to this confirmation; nothing to type)",
-            "  the publish view (what lands, every path, the check results) is shown on the operator endpoint's "
-            "console"]
+            f"  to read it again    : `{totals.get('command') or 'aew operator view publish'}` (a read; it confirms "
+            "nothing)"]
 
 
 def confirmation_prompt(shown: dict[str, Any], requester: str) -> str:

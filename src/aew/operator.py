@@ -62,14 +62,14 @@ def challenge(code: str, text: str | list[str], *, requested_by: str | None = No
     that releases no credential: it names what changes, in place of the credential's destination. ``warning`` replaces
     :data:`RELAY_WARNING` for a prompt that asks no code (:data:`PLAIN_WARNING`). Pass preview lines separately when a
     field within a line can itself contain a newline. ``view`` is a publish view (:mod:`aew.workspace.safe_diff`),
-    already escaped: shown after the text as it is, so its escapes read as its digest binds them; a line of it that is
-    not safe as it stands is escaped like the text."""
+    already escaped: shown before the text as it is, so its escapes read as its digest binds them and the text (with
+    its totals) stays beside the code; a line of it that is not safe as it stands is escaped like the text."""
     from aew.harness.desktop_notifier import clean
     from aew.workspace.safe_diff import safe_line
 
     lines = text.split("\n") if isinstance(text, str) else text
-    body = "\n".join([*(clean(line, escape="visible") for line in lines),
-                      *(line if safe_line(line) else clean(line, escape="visible") for line in view or [])])
+    body = "\n".join([*(line if safe_line(line) else clean(line, escape="visible") for line in view or []),
+                      *(clean(line, escape="visible") for line in lines)])
     who = render_requester(requested_by)
     if requester_reported:
         who += " (as reported by the requester; the code below is the authorization)"

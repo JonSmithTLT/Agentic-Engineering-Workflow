@@ -108,36 +108,42 @@ The safe rendering of what a commit changes against its base, and the publish vi
 The view is what the operator reads before confirming a publish, so everything in it is data and nothing in it can act
 on the terminal that shows it:
 
-* **What is compared.** ``git diff --text --no-renames`` between the base and the commit, with the comparison's
-  settings named on the command line (algorithm, context, prefixes, no external diff, no textconv, no colour), so a
-  repository's configuration cannot change what is shown. A rename is shown as the deletion of one path and the
-  addition of another. Paths, modes and object ids are read from ``--raw -z``, never from the patch's headers.
-* **Escaping.** Every path and every content line is escaped with :func:`aew.maps.canonical.render_bytes`: each control,
-  format and line- or paragraph-separator character (ANSI escapes, other {id} and {id} controls, bidi controls, zero-width
-  characters) and each invalid UTF-8 byte becomes ``\xNN``, and a backslash becomes ``\\``. The escaping is
-  injective, so two different inputs never render alike.
-* **Flags.** A line that starts with :data:`FLAG` is AEW's, never content: every content line is shown after
-  :data:`CONTENT`, and every path after its status letter. Flagged: an added, deleted or type-changed path; a mode
-  change; an executable file; a symlink and its target; a gitlink (a submodule commit); a binary file (shown as text,
-  escaped); a control, bidi, zero-width or other format character in content or in a path; an invalid UTF-8 byte; and
-  a possible confusable: any non-ASCII character in a path, and in content any word that mixes ASCII letters with
-  non-ASCII letters. The confusable rule is this module's own, stated here: it flags by script mixing and code point,
-  and holds no table of look-alike characters.
-* **Bounds.** The list of paths is never cut. Content is bounded by :data:`MAX_BODY_LINES` and :data:`MAX_LINE_CHARS`;
-  anything past a bound is replaced by a flagged line that says how much is not shown and how to read it, and the
-  view's digest binds the full, unbounded rendering as well as what is shown, so a change to a byte that is not shown
-  still changes the digest.
+* **What is compared.** Three reads of the exact commits, through :func:`aew.workspace.git.object_git` (replace refs
+  off, no lazy fetch, a timeout), each naming its settings so a repository's configuration cannot change what is shown:
+  ``--raw -z`` gives the paths, modes and object ids, ``--numstat -z`` which paths are binary (both with
+  :data:`BASE_ARGS` only), and ``--text --patch`` the content (with :data:`PATCH_ARGS` as well). Renames are not
+  detected: a rename is the deletion of one path and the addition of another. A type change (a file becoming a symlink
+  or a gitlink) is one path in ``--raw`` and two sections of the patch, which this module shows under that one path.
+* **Escaping** (:func:`escape`). Each control, format and line- or paragraph-separator character (ANSI escapes, other
+  {id} and {id} controls, bidi controls, zero-width characters), each Default_Ignorable_Code_Point
+  (:data:`IGNORABLE_RANGES`: fillers, variation selectors, U+034F) and each invalid UTF-8 byte becomes ``\xNN`` per
+  byte; a tab becomes ``\t`` and a backslash ``\\``. The escaping is injective, so two different inputs never
+  render alike.
+* **Lines.** A line that starts with :data:`FLAG` is AEW's, never content. Every content line follows :data:`CONTENT`,
+  every path its status letter, and a line longer than :data:`WRAP_WIDTH` characters continues on lines that start with
+  :data:`CONTINUED`, so on a terminal at least 80 columns wide no content can start a row.
+* **Flags.** An added, deleted or type-changed path; a mode change; an executable file; a symlink and its target; a
+  gitlink (a submodule commit); a binary file (shown as text, escaped); and in a path or a content line, a control,
+  bidi, zero-width, default-ignorable or other format character, an invalid UTF-8 byte, and any other non-ASCII
+  character (a possible confusable or invisible one), with up to :data:`MAX_LISTED` of its code points. Every flag is
+  also listed, with its path and patch line, in the view's flags section, which no bound cuts.
+* **Bounds.** Paths and flags are never cut. Content is bounded by :data:`MAX_BODY_LINES` and :data:`MAX_LINE_CHARS`,
+  spent per file so that every file shows at least its first :data:`FILE_FLOOR` lines whatever the order; what a bound
+  leaves out is named on a flagged line with the command that prints the whole view, and the view's digest binds the
+  full, unbounded rendering as well as what is shown. A change larger than :data:`MAX_DIFF_BYTES` is refused, with the
+  next step.
 * **Digest.** The SHA-256 of the view's canonical JSON: its schema, the lines shown, and the SHA-256 of each member's
   full rendering. It is stable for the same input and changes with any byte of it.
 ```
 
 - `def escape`: Repository bytes as one safe line (the module's escaping).
+- `class File`: One changed path: its status, its escaped name, its notes (flags on the path), and its content lines, each escaped with its own flags.
 - `class Member`: One commit that lands, against its base: the candidate of a publish, or one member of a batch.
 - `def render`: ``member``'s commit against its base, rendered safely and in full (the module's rules).
-- `class Rendered`: One member's full rendering: the lines of its paths, and of its content (unbounded), and its flag count.
+- `class Rendered`: One member's full rendering, unbounded.
 - `def safe_line`: Whether ``line`` can go to a terminal as it is: it holds no character this module would escape.
-- `class View`: The publish view as shown: its lines, its digest, and what it holds.
-- `def view`: The publish view of ``rendered`` (one member, or each member of a batch): every path, the check results (``checks``, escaped), the slot for AEW's change summary (``summary``, escaped; none yet for a publish), and each member's content within the bounds. Pure.
+- `class View`: The publish view as shown: its lines, its digest, and its totals.
+- `def view`: The publish view of ``rendered`` (one member, or each member of a batch): every path and every flag, the check results (``checks``, escaped), the slot for AEW's change summary (``summary``, escaped; none yet for a publish), and each member's content within the bounds (``None``: unbounded), a cut naming ``full_command``. Pure.
 
 ## `aew.workspace.worktrees`
 

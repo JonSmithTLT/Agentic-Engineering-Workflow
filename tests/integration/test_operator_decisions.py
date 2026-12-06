@@ -338,12 +338,38 @@ def test_the_publish_confirmation_shows_what_lands_every_path_and_the_check_resu
     digest, lines = expected["subject"]["view"], expected["view"]
     assert out["subject"]["view"] == digest and out["subject"]["candidate"] == integ["candidate"]
     for line in ("  M  calc/core.py", "  A  tests/test_subtract.py", "  | +def subtract(a, b):", "checks:",
-                 "  | integration: validated", f"over base {integ['base']}"):
+                 "  | integration status: validated", f"over base {integ['base']}",
+                 '  | coverage (project text): "'):
         assert line in shown, line
     assert "\n".join(lines) in shown  # the whole view, as it is bound
+    # Beside the code, after the view: its totals, its digest and the command that shows it again.
+    tail = shown[shown.index("\n".join(lines)) + len("\n".join(lines)):]
+    assert tail.index(expected["view_totals"]["text"]) < tail.index(digest) < tail.index(console.code())
+    assert f"aew operator view publish {wid}" in tail
     asked = "".join(prompts)
     assert digest in asked and "def subtract" not in asked
     assert [c["subject"]["view"] for c in OD.standing(project.root / ".aew")] == [digest]
+
+
+def test_the_operator_reads_the_same_view_and_digest_with_aew_operator_view_and_a_lead_session_cannot(tmp_path):
+    """`aew operator view publish` prints, read-only, the view a confirmation binds and its digest (uncut with
+    --full, the digest unchanged); with no candidate it says there is none yet; a Lead session's broker refuses it."""
+    project = sample_project(tmp_path)
+    wid, _ = to_commit_ready(project, tmp_path)
+    before = run_aew("-C", str(project.root), "operator", "view", "publish", wid)
+    assert before.returncode == 0 and "no publish view yet" in before.stdout, before.stderr
+    prepare_and_validate(project, wid)
+    expected = Engine.discover(project.root).operator_confirmation_preview("publish", wid)
+    rev = project.rev()
+    res = run_aew("-C", str(project.root), "operator", "view", "publish", wid)
+    assert res.returncode == 0, res.stderr
+    assert "\n".join(expected["view"]) in res.stdout and expected["subject"]["view"] in res.stdout
+    full = run_aew("-C", str(project.root), "operator", "view", "publish", wid, "--full", "--json").json
+    assert full["digest"] == expected["subject"]["view"] and full["full"] is True
+    assert "  | +def subtract(a, b):" in full["lines"]
+    assert project.rev() == rev and not OD.standing(project.root / ".aew")  # a read: nothing recorded
+    refusal = lead_broker.refuses_locally(build_parser().parse_args(["operator", "view", "publish", wid]))
+    assert refusal and "`aew operator view`" in refusal and "cannot run it" in refusal
 
 
 def test_a_publish_confirmation_is_refused_once_its_view_changes_though_the_candidate_has_not(tmp_path):

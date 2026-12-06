@@ -125,29 +125,57 @@ def _binds(decision: str, bound: dict[str, Any]) -> str:
     return str(bound["sha256"] if decision == PLAN else bound["candidate"])
 
 
-def publish_view(k: Kernel, state: dict[str, Any], work_id: str) -> safe_diff.View:
+def view_command(work_id: str, *, full: bool = False) -> str:
+    """The operator's read-only command that prints a publish's view: the one owner of its words."""
+    return f"aew operator view publish {work_id}" + (" --full" if full else "")
+
+
+def publish_view(k: Kernel, state: dict[str, Any], work_id: str, *, full: bool = False) -> safe_diff.View:
     """The view the operator reads before confirming the publish of ``work_id``'s candidate: what lands (the candidate
-    commit against its base, rendered from the commit, so a path the fingerprint excludes is still shown), every path,
-    and the check results (:mod:`aew.workspace.safe_diff`). A batch would add one member per commit that lands; a
-    publish has one."""
+    commit against its base, rendered from the commit, so a path the fingerprint excludes is still shown), every path
+    and flag, and the check results (:mod:`aew.workspace.safe_diff`). A batch would add one member per commit that
+    lands; a publish has one. ``full``: no display bound cuts it (what :func:`view_command` with ``--full`` prints);
+    the confirmation binds the bounded view, whose digest binds the full rendering."""
     integ = _unit(state, work_id).get("integration") or {}
     ticket = str(integ.get("ticket_commit") or "")
     member = safe_diff.Member(f"the candidate of {work_id}" + (f" (Ticket commit {ticket})" if ticket else ""),
                               str(integ["base"]), str(integ["candidate"]))
     validation = integ.get("validation") or {}
     summary = (integ.get("coverage") or CV.legacy())["summary"]
-    checks = [f"integration: {integ.get('status')}",
-              f"validation: {validation.get('mode') or 'none recorded'}"
+    # AEW's own values first; the coverage lines quote text the project supplies (check and test names), so each is
+    # labelled as the project's.
+    checks = [f"integration status: {integ.get('status')}",
+              f"validation mode: {validation.get('mode') or 'none recorded'}"
               + (f" (run {validation['run']})" if validation.get("run") else ""),
               f"post-integration evidence: {integ.get('post_integration_evidence') or 'none'}",
-              str(summary.get("headline") or ""), *[str(line) for line in summary.get("lines") or []]]
-    return safe_diff.view([safe_diff.render(k.repo_root, member)], checks)
+              *[f'coverage (project text): "{line}"' for line in [summary.get("headline") or "",
+                                                                   *(summary.get("lines") or [])]]]
+    bounds: dict[str, Any] = {"max_body_lines": None, "max_line_chars": None} if full else {}
+    return safe_diff.view([safe_diff.render(k.repo_root, member)], checks,
+                          full_command=view_command(work_id, full=True), **bounds)
+
+
+def read_publish_view(k: Kernel, work_id: str, *, full: bool = False) -> dict[str, Any]:
+    """What :func:`view_command` prints: the publish view of ``work_id``'s candidate as a confirmation would bind it
+    (``full``: uncut), with the digest a confirmation binds. A read: it records nothing. With no candidate to publish
+    there is no view yet, and it says why (``lines`` empty, ``digest`` none)."""
+    state = k.store.current()
+    try:
+        bound = subject(state, PUBLISH, work_id)
+    except IllegalTransition as exc:
+        return {"work_id": work_id, "candidate": None, "base": None, "digest": None, "totals": None, "full": full,
+                "lines": [], "why": f"no publish view yet: {exc.message}"}
+    shown = publish_view(k, state, work_id)
+    out = publish_view(k, state, work_id, full=True) if full else shown
+    return {"work_id": work_id, "candidate": bound["candidate"], "base": bound["base"], "digest": shown.digest,
+            "totals": shown.totals(), "full": full, "lines": list(out.lines)}
 
 
 def preview(k: Kernel, decision: str, work_id: str, revision: int | None = None) -> dict[str, Any]:
     """What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its
-    challenge, and :func:`confirm` refuses if it moved. A publish's subject carries its view's digest, and ``view`` its
-    lines, which only the endpoint's console shows."""
+    challenge, and :func:`confirm` refuses if it moved. A publish's subject carries its view's digest, ``view`` its
+    lines, which only the endpoint's console shows, and ``view_totals`` its paths, flags and whether it was cut, which
+    the challenge repeats beside the code."""
     state = k.store.current()
     out = {"project": k.project_id, "decision": decision, "work_id": work_id,
            "title": _unit(state, work_id).get("title"), "subject": subject(state, decision, work_id, revision),
@@ -156,6 +184,7 @@ def preview(k: Kernel, decision: str, work_id: str, revision: int | None = None)
         shown = publish_view(k, state, work_id)
         out["subject"]["view"] = shown.digest
         out["view"] = list(shown.lines)
+        out["view_totals"] = {"text": shown.totals(), "command": view_command(work_id)}
     return out
 
 

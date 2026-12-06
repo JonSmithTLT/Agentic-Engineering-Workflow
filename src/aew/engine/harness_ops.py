@@ -48,7 +48,7 @@ from aew.errors import (
     TurnEndNeedsMessaging,
     UsageError,
 )
-from aew.harness import containment, procs, runlog, wake_queue
+from aew.harness import containment, procs, registry, runlog, wake_queue
 from aew.harness import contract as K
 from aew.harness import delivery as L
 from aew.harness import progress as P
@@ -925,15 +925,19 @@ class Harness:
 
     def harness_config(self, harness: str, *, invocation: str | None = None, lead: bool = False,
                        lead_projection: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-        """The exact projection a harness receives, for inspection (read-only; prints no secret). The Lead's projection
-        describes the whole Engine (``aew opencode``), so the facade supplies it as ``lead_projection``."""
-        if harness != "opencode":
-            raise UsageError(f"no projection for harness {harness!r}; known: opencode")
-        from aew.harness.opencode import capabilities, projection
-
+        """The exact projection a harness receives, for inspection (read-only; prints no secret): an invocation's
+        next run's, from the adapter of the harness it is pinned to (``HarnessAdapter.describe_projection``), which
+        must be the harness named. The Lead's projection describes the whole Engine
+        (``aew opencode``), so the facade supplies it as ``lead_projection``."""
+        known = sorted(registry.specs())
+        if harness not in known:
+            raise UsageError(f"no projection for harness {harness!r}; known: {', '.join(known)}")
         if lead == bool(invocation):
             raise UsageError("name an invocation, or pass --lead")
         if lead:
+            on = registry.LEAD_HARNESS
+            if harness != on:
+                raise UsageError(f"no Lead projection for harness {harness!r}: the Lead runs on {on}")
             return {"harness": harness, "target": "lead", **lead_projection()}
         state = self.k.store.current()
         inv = state["invocations"].get(invocation or "")
@@ -941,23 +945,16 @@ class Harness:
             raise NotFound(f"no invocation {invocation}")
         if not inv.get("execution_profile"):
             raise IllegalTransition(f"{invocation} has no execution profile, so it has no harness projection")
+        pinned = inv["execution_profile"].get("harness")
+        if harness != pinned:
+            raise UsageError(f"{invocation} runs on harness {pinned!r}, not {harness!r}: "
+                             f"`aew harness config {pinned} {invocation}` prints the projection it receives",
+                             reason="other_harness", harness=pinned)
         runs = inv.get("runs") or []
         contract = self.harness_contract(state, invocation or "", K.run_id(invocation or "", len(runs) + 1))
         state_dir = os.path.realpath(runlog.run_dir(self.k.aew_root, contract.run) / "harness")
-        config = projection.invocation_config(contract, private_dirs=projection.private_output_dirs(
-            state_dir, os.sep, scratch=os.path.realpath(contract.scratch)),
-            skills_dir=projection.skills_at(state_dir, os.sep))
-        directory = os.path.realpath(contract.workspace)
-        return {"harness": harness, "target": invocation, "for_run": contract.run, "config": config,
-                "session": projection.session_body(contract, directory, config["permissions"]),
-                "skills": projection.skills(contract),
-                "prompt": {"bytes": len(contract.prompt.encode("utf-8")), "pack_sha256": contract.pack_sha256},
-                "server_env": {"provider_variables": contract.extra.get("provider_env") or [],
-                               "private": ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-                                           "OPENCODE_CONFIG_CONTENT", *capabilities.FIXED_SWITCHES,
-                                           "OPENCODE_PASSWORD (random, per run)"]},
-                "agent_env": ["operating-system basics", "PATH (aew first)", "PYTHONUTF8", "AEW_INVOCATION", "AEW_RUN",
-                              "AEW_WORK_UNIT", "AEW_AGENT_ENDPOINT", "AEW_AGENT_KEY"]}
+        described = registry.load(harness).describe_projection(contract, state_dir)
+        return {"harness": harness, "target": invocation, "for_run": contract.run, **described}
 
     def harness_resume(self, state: dict[str, Any]) -> list[dict[str, Any]]:
         """The latest harness run of every active invocation that has runs (ADR-0009; empty without runs).

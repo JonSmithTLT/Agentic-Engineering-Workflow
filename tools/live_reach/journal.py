@@ -32,8 +32,10 @@ def judge(rows: list[tuple[str, dict[str, Any], dict[str, Any]]], provider: str,
             return {"passed": False, "why": f"the relay used a {row['login']} login, not {kind}", **seen}
         status = row["status"]
         if row["outcome"] == "unknown":
-            return {"passed": False, "why": f"the relay cannot tell whether the provider answered ({row['reason']})",
-                    **seen}
+            why = (f"the provider answered {status} but its stream ended {seen['ended']}; the outcome is unknown"
+                   if status is not None else
+                   f"the relay cannot tell whether the provider answered ({row['reason']})")
+            return {"passed": False, "why": why, **seen}
         if row["outcome"] == "forwarded" and status is not None and 200 <= status < 300:
             if seen["ended"] == "complete":
                 return {"passed": True, "why": "the provider answered the model call in full", **seen}

@@ -1590,3 +1590,19 @@ def test_the_ripgrep_check_reads_each_bundle_shape_and_fails_when_they_disagree(
     outcome = OC.check_ripgrep(core.Context(binary, tmp_path, {}, OC.C.TESTED_VERSIONS[0]))
     assert outcome.facts["ripgrep.download_version"] == versions
     assert outcome.status == verdict
+
+
+def test_the_shell_timeout_check_names_the_facts_the_pin_records(tmp_path: Path, monkeypatch) -> None:
+    """The probe's fact names and the pinned messaging fixture's agree, read offline from the pin's own measurement:
+    a rename in one without the other fails here, not at the next live qualification."""
+    from harness_qualify import messaging
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "opencode"
+    pin = OC.C.TESTED_VERSIONS[0]
+    recorded = json.loads((fixtures / f"messaging-{pin}-linux.json").read_text(encoding="utf-8"))["facts"]
+    measured = {k: v for k, v in recorded["measurement.shell_timeout"].items() if k != "maximum_safe_wait_seconds"}
+    monkeypatch.setattr(messaging, "timeout_measurement", lambda _ctx: dict(measured))
+    outcome = messaging.timeout_check(core.Context(tmp_path / "unused", tmp_path, {}, pin))
+    pinned = json.loads((fixtures / f"messaging-{pin}.json").read_text(encoding="utf-8"))["facts"]
+    assert outcome.facts["messaging.shell_timeout"] == pinned["messaging.shell_timeout"]
+    assert outcome.facts["measurement.shell_timeout"] == recorded["measurement.shell_timeout"]

@@ -147,6 +147,12 @@ A driver declares `capabilities`. A scenario needing one it lacks (for example `
    `record.json`'s commit, binary SHA-256 and leg results with the bump. A failed leg holds the pin: reviews, CI and
    scripted checks are not a substitute.
 
+9. **Windows process changes.** Where a version changes how the harness starts its shells or tools on Windows (for
+   OpenCode, 2.3.0's process daemon), Windows is not qualified at that version until a Windows Lead check passes:
+   from the Lead's shell, `aew` reaches the Lead's broker (its environment carries `AEW_LEAD_BROKER`), the shell is
+   in the Lead's job object, and nothing the Lead started survives its exit. Record the result with the bump and in
+   the version's verdict row.
+
 ## 5. Watch list for the OpenCode adapter (designer, 2026-09-27)
 
 Where each concern is verified. "Fake V2" means `tests/integration/test_opencode_adapter.py` (CI); "live" means `tests/live/test_opencode_live.py` on OpenCode 2.0.18.

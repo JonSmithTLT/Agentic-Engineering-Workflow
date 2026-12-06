@@ -64,6 +64,12 @@ def test_a_stream_broken_after_a_2xx_head_fails_as_an_unknown_outcome(tmp_path: 
     """The row the relay writes for it: outcome unknown, reason upstream_outcome_unknown, with the 2xx status."""
     result = verdict(tmp_path, entry(outcome="unknown", reason="upstream_outcome_unknown", ended="upstream_broken"))
     assert result is not None and result["passed"] is False and result["status"] == 200
+    assert result["why"] == "the provider answered 200 but its stream ended upstream_broken; the outcome is unknown"
+
+
+def test_an_unknown_outcome_with_no_status_says_the_relay_cannot_tell(tmp_path: Path) -> None:
+    result = verdict(tmp_path, entry(outcome="unknown", status=None, reason="upstream_outcome_unknown", ended=None))
+    assert result is not None and result["passed"] is False
     assert "cannot tell whether the provider answered (upstream_outcome_unknown)" in result["why"]
 
 

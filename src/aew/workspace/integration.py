@@ -96,7 +96,7 @@ def commit_workspace(workspace: Path, message: str, *, cache_patterns: tuple[tup
     if head is None:  # an unborn branch with nothing to commit: there is no Ticket commit to return
         raise GitError(
             "the Ticket workspace's HEAD names no commit, so there is no Ticket commit to integrate; check out the "
-            "Ticket's branch at its base commit in the workspace (or make a change there), then prepare again",
+            "Ticket's branch at its base commit in the workspace, then prepare again",
             reason="no_head_commit", workspace=str(workspace))
     return head
 

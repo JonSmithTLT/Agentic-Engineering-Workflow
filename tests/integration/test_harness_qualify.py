@@ -1568,3 +1568,25 @@ def test_a_verdict_outside_the_closed_set_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(verdicts, "HERE", tmp_path)
     with pytest.raises(ValueError, match="one of"):
         verdicts.load("opencode")
+
+
+@pytest.mark.parametrize(("bundle", "versions", "verdict"), [
+    (b'x="https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64.tar.gz"', ["14.1.1"],
+     core.PASS),
+    (b'Hf="16.0.0",Ia={"arm64-darwin":{platform:"aarch64-apple-darwin",extension:"tar.gz"}}', ["16.0.0"], core.PASS),
+    (b'ripgrep/releases/download/16.0.0/ ;Hf="16.0.0",$a={"arm64-darwin":{platform:"aarch64-apple-darwin"', ["16.0.0"],
+     core.PASS),
+    (b'ripgrep/releases/download/14.1.1/ ;Hf="16.0.0",$a={"arm64-darwin":{platform:"aarch64-apple-darwin"',
+     ["14.1.1", "16.0.0"], core.FAIL),
+    (b"no ripgrep here", [], core.FAIL),
+])
+def test_the_ripgrep_check_reads_each_bundle_shape_and_fails_when_they_disagree(tmp_path: Path, bundle: bytes,
+                                                                                versions: list[str],
+                                                                                verdict: str) -> None:
+    """The 2.2.6 shape (a release download URL) and the 2.4.5 shape (a version constant before the platform table) each
+    give the embedded ripgrep's version; two different versions in one bundle, or none, fail the check."""
+    binary = tmp_path / "opencode"
+    binary.write_bytes(bundle)
+    outcome = OC.check_ripgrep(core.Context(binary, tmp_path, {}, OC.C.TESTED_VERSIONS[0]))
+    assert outcome.facts["ripgrep.download_version"] == versions
+    assert outcome.status == verdict

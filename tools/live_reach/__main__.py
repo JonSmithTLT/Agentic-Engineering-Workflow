@@ -10,7 +10,7 @@ loopback model, so they cannot show it. Legs:
   version is listed in ``PLAN_LOGIN_QUALIFIED_VERSIONS``, and the record says so.
 
 Each leg passes on the first model call that the provider answered 2xx in full through the relay, and fails on the
-first that it did not, with the relay journal's status and redacted excerpt. Only Linux and macOS run it.
+first that it did not, with the relay journal's status and redacted excerpt. It runs on Linux; Windows is refused.
 """
 
 from __future__ import annotations
@@ -174,6 +174,13 @@ def worker(binary: Path, out: Path, worker_model: str, key_env: str) -> dict[str
     return {"model": worker_model, "login": "key", **result}
 
 
+def overall(legs: dict[str, dict[str, Any]]) -> bool:
+    """True when at least one leg passed and none failed: a selection where no leg ran (a plan login with only the
+    worker leg) proves nothing, so it never passes."""
+    outcomes = [leg["passed"] for leg in legs.values()]
+    return True in outcomes and False not in outcomes
+
+
 def run(binary: Path, out: Path, args: argparse.Namespace) -> dict[str, Any]:
     verify_package(Path(aew.__file__))
     sha = sha256_file(binary)
@@ -207,7 +214,7 @@ def run(binary: Path, out: Path, args: argparse.Namespace) -> dict[str, Any]:
         else:
             result["legs"][name] = worker(binary, path, args.worker_model, args.key_env)
         save()
-    result["passed"] = all(leg["passed"] is not False for leg in result["legs"].values())
+    result["passed"] = overall(result["legs"])
     save()
     return result
 

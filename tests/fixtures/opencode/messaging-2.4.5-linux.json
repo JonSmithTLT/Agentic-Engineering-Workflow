@@ -754,7 +754,7 @@
    "steer.untagged_pending": true
   },
   "messaging.shell_timeout": {
-   "foreground_default_stops_command": true,
+   "foreground_default_ends_call": true,
    "positive_safe_wait_budget": true,
    "shorter_timeout_observed": true
   },
@@ -16335,7 +16335,8 @@
   "prompt.idle_session_starts_turn": true,
   "record.public_copy": {
    "omitted_duplicate_fact": "openapi.served_sha256 (digest retained in openapi.min.x-aew-fixture.full_sha256)",
-   "raw_record_digest": "f14076415e7cb2296b1cf412ad3fccb2e3db0e240f1a0a3940a7f279f9d12729"
+   "raw_record_digest": "f14076415e7cb2296b1cf412ad3fccb2e3db0e240f1a0a3940a7f279f9d12729",
+   "renamed_fact": "messaging.shell_timeout.foreground_default_stops_command -> foreground_default_ends_call: it reads that the shell call ended at the foreground timeout, not that the command stopped"
   },
   "relay.transport_http": {
    "route": [

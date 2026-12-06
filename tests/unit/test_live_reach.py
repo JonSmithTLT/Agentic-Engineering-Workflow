@@ -12,6 +12,7 @@ from aew.harness import runlog
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
+from live_reach import __main__ as cli  # noqa: E402
 from live_reach import journal  # noqa: E402
 
 LEAD = "lead-20261205T120000Z-abcdef"
@@ -51,7 +52,7 @@ def test_a_relay_refusal_never_passes(tmp_path: Path) -> None:
     ({"login": "key"}, "plan", "openai", "key login, not oauth"),
     ({}, "key", "openai", "oauth login, not key"),
     ({"route": "anthropic"}, "plan", "openai", "provider anthropic, not openai"),
-    ({"ended": "upstream_broken"}, "plan", "openai", "ended upstream_broken"),
+    ({"ended": "client_gone"}, "plan", "openai", "2xx answer ended client_gone"),
 ])
 def test_a_2xx_with_another_login_provider_or_a_broken_stream_fails(tmp_path: Path, fields: dict, login: str,
                                                                     provider: str, says: str) -> None:
@@ -59,6 +60,21 @@ def test_a_2xx_with_another_login_provider_or_a_broken_stream_fails(tmp_path: Pa
     assert result is not None and result["passed"] is False and says in result["why"]
 
 
+def test_a_stream_broken_after_a_2xx_head_fails_as_an_unknown_outcome(tmp_path: Path) -> None:
+    """The row the relay writes for it: outcome unknown, reason upstream_outcome_unknown, with the 2xx status."""
+    result = verdict(tmp_path, entry(outcome="unknown", reason="upstream_outcome_unknown", ended="upstream_broken"))
+    assert result is not None and result["passed"] is False and result["status"] == 200
+    assert "cannot tell whether the provider answered (upstream_outcome_unknown)" in result["why"]
+
+
 def test_no_model_call_yet_is_no_verdict(tmp_path: Path) -> None:
     assert verdict(tmp_path, entry(operation="models_list")) is None
     assert journal.judge([], "openai", "key") is None
+
+
+def test_a_run_where_no_leg_ran_never_passes() -> None:
+    not_run = {"passed": None, "why": "not run"}
+    assert cli.overall({"worker-plan": not_run}) is False
+    assert cli.overall({}) is False
+    assert cli.overall({"lead-plan": {"passed": True}, "worker-plan": not_run}) is True
+    assert cli.overall({"lead-key": {"passed": True}, "worker-key": {"passed": False}}) is False

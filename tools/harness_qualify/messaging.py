@@ -460,11 +460,13 @@ def timeout_check(ctx: Context) -> Outcome:
     if not numbers or maximum <= 0:
         notes.append("no positive safe wait budget measured")
     if observed.get("default_stopped_before_completion") is not True:
-        notes.append("the foreground default did not stop the command")
+        notes.append("the foreground default did not end the call before the command finished")
     if observed.get("short_stopped_before_completion") is not True or not numbers or not short < default:
         notes.append("the shorter tool timeout was not observed")
     facts = {"positive_safe_wait_budget": numbers and maximum > 0,
-             "foreground_default_stops_command": observed.get("default_stopped_before_completion") is True,
+             # The call ended at the foreground timeout before the command could finish. Whether the command itself
+             # stopped is messaging.wait_binding's process observation.
+             "foreground_default_ends_call": observed.get("default_stopped_before_completion") is True,
              "shorter_timeout_observed": numbers and short < default and
              observed.get("short_stopped_before_completion") is True}
     # Pin semantics, not wall-clock jitter. The exact measured durations/budget stay in the qualification record.

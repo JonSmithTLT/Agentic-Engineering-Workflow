@@ -16,8 +16,9 @@ def judge(rows: list[tuple[str, dict[str, Any], dict[str, Any]]], provider: str,
     """The leg's result from its relay journal rows, in append order, or None while no model call has ended.
 
     A pass is a model call to ``provider`` that the relay forwarded, that the provider answered 2xx, and whose stream
-    ended complete, made with the leg's login kind. The first model call that the relay refused, or that the provider
-    answered with another status, or that used another login, fails the leg with what the journal recorded: its
+    ended complete, made with the leg's login kind. The first other model call fails the leg with what the journal
+    recorded: one the relay refused, one the provider answered with another status, one whose outcome the relay could
+    not tell (a stream broken after its head), and one that used another login or provider. The record keeps its
     status, reason and redacted excerpt, never a credential."""
     kind = LOGIN_KINDS[login]
     for route, row, raw in rows:
@@ -30,12 +31,13 @@ def judge(rows: list[tuple[str, dict[str, Any], dict[str, Any]]], provider: str,
         if row["login"] != kind:
             return {"passed": False, "why": f"the relay used a {row['login']} login, not {kind}", **seen}
         status = row["status"]
+        if row["outcome"] == "unknown":
+            return {"passed": False, "why": f"the relay cannot tell whether the provider answered ({row['reason']})",
+                    **seen}
         if row["outcome"] == "forwarded" and status is not None and 200 <= status < 300:
             if seen["ended"] == "complete":
                 return {"passed": True, "why": "the provider answered the model call in full", **seen}
-            if seen["ended"] is None:
-                continue
-            return {"passed": False, "why": f"the provider's answer ended {seen['ended']}", **seen}
+            return {"passed": False, "why": f"the provider's 2xx answer ended {seen['ended']}", **seen}
         excerpt = raw.get("excerpt")
         return {"passed": False, "why": "the model call did not reach a 2xx answer", **seen,
                 "excerpt": excerpt[:EXCERPT_CHARS] if isinstance(excerpt, str) else None}

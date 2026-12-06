@@ -691,11 +691,12 @@ systems:
   - src/aew/harness/supervisor.py:75, :332 (registry.load at every launch)
   - 'src/aew/policy/execution.py:30, :68, :247-248 (DEFAULT_HARNESS ''opencode''; the template''s harness: opencode; profile_harness
     falls back to it)'
-  - src/aew/harness/opencode/capabilities.py:14-15 (SUPPORTED_MAJOR = 2, TESTED_VERSIONS = ('2.4.5',); the 2.4.5 bump, E407)
-  - src/aew/harness/opencode/capabilities.py:103-110 (version_problems refuses only a non-2 major); :1-7 (the per-launch
+  - src/aew/harness/opencode/capabilities.py:14-15 (SUPPORTED_MAJOR = 2, TESTED_VERSIONS = ('2.4.5',))
+  - src/aew/harness/opencode/capabilities.py:132-139 (version_problems refuses only a non-2 major); :1-7 (the per-launch
     /openapi.json probe is the real gate)
-  - 'src/aew/harness/opencode/adapter.py:180-183 (default_binary: TESTED_VERSIONS[0] picks the Windows default binary),
-    :token_semantics (2.0.18, 2.2.6 and 2.4.5 rows; 2.4.5 has no Zen row yet, E200), :543 (the usage meter is labelled TESTED_VERSIONS[0])'
+  - 'src/aew/harness/opencode/adapter.py:193-204 (default_binary: TESTED_VERSIONS[0] picks the Windows default binary),
+    :396-398 (token_semantics has 2.0.18, 2.2.6 and 2.4.5 rows; 2.4.5 has no Zen row yet, E200), :674 (the usage meter is
+    labelled TESTED_VERSIONS[0])'
   - 'src/aew/harness/opencode/adapter.py:230 (OPENCODE_DISABLE_PROJECT_CONFIG=1 in the server env: an E35 seam partly
     present)'
   - 'src/aew/harness/opencode/projection.py:152 (worker rules start rule(''*'', ''deny''): execute and browser denied

@@ -5594,8 +5594,9 @@ sections:
       command the worker and the wait binding (F9-A, `wait_binding.MAX_WAIT_S`) read as timed out can keep running and writing.
       The designer rules whether that holds for the wait binding, a worker''s evidence and process ownership, or what closes
       it. Done when the ruling is recorded and, if it asks for one, a test holds the measured behaviour'
-    Source: 'The OpenCode 2.4.5 bump (2026-12-05): `messaging.wait_binding`''s process observation, `false -> true` on 2.4.5;
-      OpenCode 2.3.1''s release notes ("Commands past timeout move to the background")'
+    Source: 'The OpenCode 2.4.5 bump (2026-12-05): `messaging.wait_binding`''s process observation, `false -> true` on 2.4.5,
+      while `messaging.shell_timeout.foreground_default_ends_call` (the call ends at the timeout) is true on both; OpenCode
+      2.3.1''s release notes ("Commands past timeout move to the background")'
     When: '**Unscheduled**, a hold: before the 2.4.5 pin merges, the designer''s to rule'
     Notes: Filed by the bump's builder. The probe records the observation as informative either way (it never assumes an
       orphan outcome), so the qualification passes; this row carries the question it leaves

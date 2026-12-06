@@ -151,7 +151,27 @@ versions:
         row: 'E199'
       - feature: 'Background subagents (2.3.0)'
         verdict: 'ignore'
-        reason: 'AEW denies `subagent` in every projection (projection.ALWAYS_DENIED), so no role can start one.'
+        reason: 'AEW denies `subagent` in every projection (projection.ALWAYS_DENIED), so no role can start one. Read, not run: no 2.4.5 binary run shows the background form is gated by the same permission.'
+        row: null
+      - feature: 'Windows process daemon (2.3.0): shells and tools start from a long-lived helper process'
+        verdict: 'hold'
+        reason: 'Not qualified on Windows at 2.4.5. AEW meets it there three ways: the Lead''s `aew` commands reach its broker only if the daemon-started shell inherits `AEW_LEAD_BROKER` (lead_session_problem reads only the environment there), the run''s process tree relies on a kill-on-close job object, and the process chain shown on operator prompts would name the daemon. Before Windows is qualified, a Windows Lead check shows that from the Lead''s shell `aew` reaches the broker, that the shell is in the Lead''s job, and that nothing survives the Lead''s exit. Linux is unaffected.'
+        row: null
+      - feature: 'Provider `tls` settings (`Provider.Tls`, 2.3.0: client certificates and CAs)'
+        verdict: 'ignore'
+        reason: 'The projection writes only `baseURL` and `transport` for a provider, never `tls`, and the relay is the only route out; a client certificate is the relay''s (containment.network.client_certs).'
+        row: null
+      - feature: 'MCP newest-protocol negotiation'
+        verdict: 'ignore'
+        reason: 'The Lead''s MCP server answers with a protocol version it supports, which the client accepts. Read, not run: `tools/lead_probe` on the Linux VM is the first real-binary run of the Lead''s MCP handshake at 2.4.5.'
+        row: null
+      - feature: 'Copilot no longer reads `GITHUB_TOKEN`'
+        verdict: 'ignore'
+        reason: 'AEW has no Copilot provider and passes no `GITHUB_TOKEN` to a run.'
+        row: null
+      - feature: 'New experimental flags (`home_memory`, `machines`, `opencode_api`, `console_watches`, `project_overlay`, `mcp_skills` and others)'
+        verdict: 'ignore'
+        reason: 'Each is opt-in: the 2.4.5 bundle''s own refusals say `machines` and `opencode_api` are off until `experimental.<flag>: true` or `OPENCODE_FLAGS` turns them on. AEW''s projection sets no `experimental` flag but the two it closes, and no `OPENCODE_*` variable of the operator''s reaches a run (agentenv.HARNESS_PREFIXES). Read, not run for each flag.'
         row: null
       - feature: 'Managed policy actions `experimental.tool.auto` and `experimental.permission.save` (2.4.4)'
         verdict: 'hold'

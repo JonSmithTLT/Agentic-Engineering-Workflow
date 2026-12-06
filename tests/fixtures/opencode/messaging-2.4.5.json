@@ -56,7 +56,7 @@
    "steer.untagged_pending": true
   },
   "messaging.shell_timeout": {
-   "foreground_default_stops_command": true,
+   "foreground_default_ends_call": true,
    "positive_safe_wait_budget": true,
    "shorter_timeout_observed": true
   },

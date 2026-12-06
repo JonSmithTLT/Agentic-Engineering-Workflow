@@ -370,6 +370,51 @@ def test_aew_opencodes_start_lines_reach_the_terminal_and_the_lead_sessions_run_
     assert sys.stderr is terminal
 
 
+def test_the_contained_lead_keeps_its_start_lines_in_its_own_run_directory(tmp_path, monkeypatch, capsys):
+    """The contained route, the kit's on Linux: once the seat stage makes the session's run directory, the lines kept
+    so far are written there, before anything else of the sandbox is built."""
+    run_dir = runlog.run_dir(tmp_path / ".aew", "lead-20260101T000000Z-abcdef")
+
+    class Built(Exception):
+        pass
+
+    def made(engine):
+        run_dir.mkdir(parents=True)
+        return run_dir
+
+    def next_step():
+        raise Built
+
+    monkeypatch.setattr(lead.lead_broker, "lead_run_dir", made)
+    monkeypatch.setattr(lead.lead_broker, "session_ownership", next_step)
+    contained = lead.ContainedLead.__new__(lead.ContainedLead)
+    contained.engine, contained.stages = SimpleNamespace(aew_root=tmp_path / ".aew"), lead.StartStages()
+    with lead.keeping_start_lines():
+        sys.stderr.write("aew opencode: contained Lead.\n")
+        with pytest.raises(Built):
+            contained(None, {})
+    assert (run_dir / runlog.START_LINES).read_bytes() == b"aew opencode: contained Lead.\n"
+
+
+def test_stderr_is_the_terminals_again_when_aew_opencode_is_refused(monkeypatch, capsys):
+    """A start refused part way (no credential, a held seat, a failed self-test) leaves stderr as it found it."""
+    from aew.cli import commands
+    from aew.errors import UsageError
+
+    def refused(engine, **kwargs):
+        sys.stderr.write("aew opencode: a start line.\n")
+        raise UsageError("synthetic refusal")
+
+    terminal = sys.stderr
+    monkeypatch.setattr(lead, "run", refused)
+    monkeypatch.setattr(commands, "_engine", lambda args: None)
+    args = SimpleNamespace(acquire=True, session_label=None, keep_seat=False, provider_env=[], opencode_args=[],
+                           print_config=False, prompt_token=False)
+    with pytest.raises(UsageError):
+        commands._opencode(args)
+    assert sys.stderr is terminal and capsys.readouterr().err == "aew opencode: a start line.\n"
+
+
 def test_main_refuses_to_run_in_an_agent_session(monkeypatch, capsys):
     monkeypatch.setenv("AEW_AGENT_ENDPOINT", "fixture")
     assert kit_main.main() == 1

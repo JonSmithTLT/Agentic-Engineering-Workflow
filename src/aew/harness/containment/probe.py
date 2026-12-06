@@ -232,13 +232,15 @@ def reads(p):
     except OSError:
         return "unreadable"
 def capabilities():
-    # this process's capability sets, as the kernel reports them (hexadecimal masks), or None where unreadable
+    # this process's capability sets, as the kernel reports them (hexadecimal masks), or None where unreadable; read as
+    # bytes, since the Name line holds the comm, which can be any bytes, and only the ASCII Cap* lines are decoded
     try:
-        lines = open("/proc/self/status").read().splitlines()
+        with open("/proc/self/status", "rb") as f:
+            lines = f.read().split(b"\n")
     except OSError:
         return None
-    return {k: v.strip() for k, _, v in (line.partition(":") for line in lines)
-            if k in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb")}
+    return {k.decode(): v.strip().decode("ascii") for k, _, v in (line.partition(b":") for line in lines)
+            if k in (b"CapInh", b"CapPrm", b"CapEff", b"CapBnd", b"CapAmb")}
 def listing(p):
     try:
         return sorted(os.listdir(p))

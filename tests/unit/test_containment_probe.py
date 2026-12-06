@@ -12,9 +12,12 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import errno
+import json
 import os
+import re
 import socket
 import stat
+import subprocess
 import sys
 import threading
 from types import SimpleNamespace
@@ -356,6 +359,20 @@ def payload() -> dict:
     namespace: dict = {"__name__": "aew_probe_payload"}
     exec(probe._PAYLOAD, namespace)  # noqa: S102 (the module's own constant, read for its functions)
     return namespace
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the comm and /proc are Linux's")
+def test_the_probe_reads_its_capabilities_whatever_bytes_its_comm_holds():
+    """``/proc/self/status`` names the process by its comm, which can be any bytes; the probe's capability row still
+    reads the Cap* masks when the comm is not UTF-8 and holds a carriage return."""
+    child = ("import ctypes, json, sys; ctypes.CDLL(None).prctl(15, b'\\xff\\rCapEff:\\tff', 0, 0, 0); "
+             "ns = {'__name__': 'aew_probe_payload'}; exec(sys.stdin.read(), ns); print(json.dumps(ns['capabilities']()))")
+    out = subprocess.run([sys.executable, "-I", "-c", child], input=probe._PAYLOAD, capture_output=True, text=True,
+                         timeout=60, check=False)
+    assert out.returncode == 0, out.stderr
+    caps = json.loads(out.stdout)
+    assert set(caps) == {"CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"}, caps
+    assert all(re.fullmatch(r"[0-9a-f]{16}", mask) for mask in caps.values()), caps
 
 
 MOUNTS = [("8:1", "/", "/", "xfs", True), ("8:2", "/", "/home", "xfs", True),

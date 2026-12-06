@@ -506,6 +506,8 @@ def _setup() -> Section:
         "and gives them no authority. Classifying them tells AEW which documents govern the work and which only orient "
         "it, and it blocks nothing. The operator classifies at their own terminal, with no Lead credential, while you "
         "work: your seat stays yours.",
+        "- The operator's own forms, refused here: `aew authority accept <candidate> --class "
+        "<contracts|decisions|schemas|source|orientation>` and `aew authority reject <candidate>`.",
     ]
     return Section("setup", "Before the first Ticket", "Authority candidates and the operator's classification",
                    "you start work in a project, or the operator asks how to classify its documents", tuple(lines))
@@ -535,16 +537,16 @@ _INVOCATION, _RUN = "<invocation from aew harness status>", "<run from aew harne
 def _recovery() -> Section:
     classify = ", ".join(f"`{k}` → {v}" for k, v in T.VERIFICATION_CLASSIFICATIONS.items())
     requeue = " ".join(approval.bound_argv(("aew", "integrate", "requeue", "<T>", "--reason", "<reason>"),
-                                           "<current queue state>"))
+                                           "AWAITING_DISPOSITION"))
     lines = [
         "- **A failed review** (REVIEW_FAILED): move it back to RUNNING and dispatch a fresh implementer, "
         f"`{T.dispatch_command('<T>', 'implementer')}`. The open findings reach it through its pack.",
         f"- **A failed verification**: classify it, {_command('verify.classify')}: {classify}.",
-        "- **A failed integration verification** (the Ticket stays COMMIT_READY and its queue entry waits for you): "
-        "name the failing report in `integration_publish`'s `verification_evidence` (shell: "
-        f"`{T.operation_command('verify.ingest', '<T>')}`), which moves the Ticket to VERIFICATION_FAILED, then "
-        f"classify it as for a failed verification; or, once its cause is settled, requeue it, `{requeue}`; or cancel "
-        f"it, `{T.command('COMMIT_READY', 'CANCELLED')}`, and draft a replacement Ticket.",
+        "- **A failed integration verification** (the Ticket stays COMMIT_READY and its queue entry waits for you, "
+        f"AWAITING_DISPOSITION): once its cause is settled, requeue it, `{requeue}`; return it to RUNNING for a new "
+        f"implementation attempt, `{T.command('COMMIT_READY', 'RUNNING')}`; replan it, "
+        f"`{T.command('COMMIT_READY', 'REPLAN_REQUIRED')}`; or cancel it, "
+        f"`{T.command('COMMIT_READY', 'CANCELLED')}`, and draft a replacement Ticket.",
         "- **Replanning, escalating or cancelling** are decisions: `aew work transition <T> --to "
         "REPLAN_REQUIRED|ESCALATED|CANCELLED --reason <reason> --prior-value <current state>`.",
         "- **A lost or crashed run** is not an interruption: relaunch it, which rotates its credential, with "

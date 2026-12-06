@@ -47,7 +47,7 @@ def test_a_prefilled_binding_reaches_its_caller(tmp_path, monkeypatch, request, 
 
     p = sample_project(tmp_path)
     engine = Engine.discover(p.root)
-    values = {"<parent>": "none", "<kind>": "story", "<title>": "Promoted", "<reason>": "reviewed"}
+    values = {"<S>": "none", "<story|epic>": "story", "<title>": "Promoted", "<reason>": "reviewed"}
     if route == "relaunch_text":
         from fake_harness import HarnessLab
 

@@ -7,22 +7,26 @@ handed, and what each `aew <words>` in it must be:
 - **text**: the guide (its core and every section) and the Lead's system text, in every rendered variant. Each command
   is a complete runnable form: it parses with the real parser once its placeholders are filled (``printed_commands``).
   Two kinds of mention pass, each because the line says what the Lead does with it: a command the Lead may not run, on
-  a line saying it is refused here (the broker's own lists, ``lead_broker.OPERATOR_ONLY``); and a steering command the
-  wake guide names bare, which ``contract.steer_commands`` writes whole for its run wherever a next step offers it.
+  a line saying it is refused here (the broker's own lists, ``lead_broker.OPERATOR_ONLY``); and, in the system text's
+  own lines only, a steering command the wake guide names bare, which ``contract.steer_commands`` writes whole for its
+  run wherever a next step offers it.
 - **payloads**: each argv the typed surface offers to be run (an action's or a decision's ``cli_fallback``, the
-  projection's own ``cli_fallback`` by key, ``harness_status``'s ``launch_argv``) parses as offered, and carries beside
-  it its purpose (``cli_purpose``, ``launch_purpose``), which is the parser's own ``help=`` for its command
-  (``aew.cli.purposes``), never a second copy.
+  projection's own ``cli_fallback`` by key, ``harness_status``'s ``launch_argv``, and the reads' ``plan_accept_argv``,
+  ``hierarchy_argv``, ``staff_argv``, an approval subject's ``argv``) parses as offered, and carries beside it its
+  purpose (``cli_purpose``, or the key's ``argv`` read as ``purpose``), which is the parser's own ``help=`` for its
+  command (``aew.cli.purposes``), never a second copy.
 - **the owner**: every command a Lead session may run has a purpose line, so a new command offered later has one.
 
-Planted controls: a bare command (fails), a nonexistent subcommand (fails), a complete one (passes); an argv offered
-without its purpose, or with one that is not its parser's (fails).
+Planted controls: a bare command (fails), a nonexistent subcommand (fails), a complete one (passes), a bare steering
+command outside the system text's own lines (fails); an argv offered without its purpose, or with one that is not its
+parser's (fails).
 
 Limits: the projection's argv sources are read from its source (each argv literal whose first word is a command) and
 from the owners it formats them from (``transitions``, ``harness.contract``); an argv built some other way is seen only
 by the payload walk, here over a new project and a Ticket's first states, and in the exits walk over every state
-(``tests/integration/test_every_state_has_an_exit.py``). A purpose line says what its parser says: whether that line is
-clear is a reader's judgment, not this check's.
+(``tests/integration/test_every_state_has_an_exit.py``). An input's ``acknowledgement_argv`` is attached as the others
+are (``purposes.beside``) and not driven here: no new project holds an input. A purpose line says what its parser
+says: whether that line is clear is a reader's judgment, not this check's.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ from pathlib import Path
 import printed_commands as P
 import pytest
 from aewflow import create_planned_ticket
-from test_lead_text_truth import IDS, VARIANTS, rendered
+from test_lead_text_truth import IDS, VARIANTS, own_text, rendered
 
 from aew.cli import purposes
 from aew.engine import transitions as T
@@ -80,9 +84,10 @@ def command_path(span: str) -> tuple[str, ...] | None:
 BRANCHES = frozenset(path[:n] for path in purposes.table() for n in range(1, len(path)))
 
 
-def text_problems(text: str) -> list[str]:
+def text_problems(text: str, *, steering: bool = False) -> list[str]:
     """Each `aew <words>` in ``text`` that is no command, or a command that neither runs as printed nor is a mention
-    its line explains (refused here, or a bare steering command)."""
+    its line explains: refused here, or, where ``steering`` (the system text's own lines, which carry the wake guide), a
+    bare steering command."""
     out = [f"fenced `{block}`: {why}" for block in P.FENCE.findall(text) if (why := _why_not(block, fenced=True))]
     for line in P.FENCE.sub("", text).splitlines():
         for span in P.SPAN.findall(line):
@@ -91,7 +96,7 @@ def text_problems(text: str) -> list[str]:
             found = command_path(span)
             if found is None:
                 out.append(f"`{span}` is no command: {why}")
-            elif not ((frozenset(found) in OPERATORS and REFUSED_HERE in line) or _steering(span)):
+            elif not ((frozenset(found) in OPERATORS and REFUSED_HERE in line) or (steering and _steering(span))):
                 out.append(f"`{span}` neither runs as printed nor says why it is bare: {why}")
     return out
 
@@ -104,10 +109,14 @@ def lead_texts(switches: frozenset[str]) -> dict[str, str]:
 @pytest.mark.parametrize(("switches", "push", "contained", "with_guide"), VARIANTS, ids=IDS)
 def test_every_command_in_the_lead_text_runs_as_printed_or_its_line_says_why_it_is_bare(switches, push, contained,
                                                                                          with_guide):
-    system, _ = rendered(switches, push, contained, with_guide)
-    texts = {"system": system, **(lead_texts(switches) if with_guide else {})}
-    assert {name: text_problems(text) for name, text in texts.items()} == {name: [] for name in texts}
+    system, core = rendered(switches, push, contained, with_guide)
+    texts = {"system": own_text(system, core), **(lead_texts(switches) if with_guide else {})}
+    assert {name: text_problems(text, steering=name == "system") for name, text in texts.items()} == {
+        name: [] for name in texts}
     assert sum(len(P.commands(text)) for text in texts.values()) > (40 if with_guide else 3)  # the finder sees them
+    if with_guide:  # the operator's commands are named, runnable, on a line that says they are refused here
+        assert [line for line in texts["guide"].splitlines()
+                if REFUSED_HERE in line and "`aew authority accept " in line]
 
 
 def test_a_bare_command_or_a_missing_subcommand_fails_and_a_complete_one_passes():
@@ -123,9 +132,11 @@ def test_a_bare_command_or_a_missing_subcommand_fails_and_a_complete_one_passes(
     assert text_problems("- `aew lead takeover` is the operator's: it is refused here.") == []
     assert text_problems("- Run `aew lead takeover`.") != []
     assert text_problems("- `aew integrate requeue` is refused here.") != []
-    # A bare steering command passes because the wake guide's next step writes it whole; an unknown one does not.
-    assert text_problems("steer it (`aew harness send`)") == []
-    assert text_problems("stop it (`aew harness stop`)") != []
+    # A bare steering command passes in the system text's own lines, where the wake guide's next step writes it whole;
+    # an unknown one does not, and neither does one in the guide.
+    assert text_problems("steer it (`aew harness send`)", steering=True) == []
+    assert text_problems("stop it (`aew harness stop`)", steering=True) != []
+    assert text_problems("- or steer it, `aew harness send`.") != []
 
 
 # ---------------------------------------------------------------------------------------------- payloads
@@ -201,7 +212,8 @@ def test_the_projections_builders_carry_each_offered_commands_purpose():
     argv = ["work", "transition", "T-0001", "--to", "REVIEW_PENDING", "--prior-value", "RUNNING"]
     action = projection_module._action("ticket_request_review", {"work_id": "T-0001"}, kind="stage",
                                        availability="AVAILABLE", reason_codes=[], cli_fallback=argv)
-    assert action["cli_purpose"] == purposes.purpose(argv) == "Lead transition (guards and reasons enforced)"
+    assert action["cli_purpose"] == purposes.purpose(argv)
+    assert action["cli_purpose"].startswith("move a work unit to another state")
     decision = projection_module._decision("RECONCILE", "T-0001", tool=None, arguments=None,
                                            cli_fallback=["integrate", "reconcile", "T-0001"])
     assert P.offered_problems({"actions": [action], "decisions_required": [decision]}) == []
@@ -209,13 +221,25 @@ def test_the_projections_builders_carry_each_offered_commands_purpose():
     assert "cli_purpose" not in bare
 
 
-def test_a_projects_status_and_a_tickets_projection_offer_each_command_with_its_purpose(project, tmp_path):
+def test_a_projects_status_and_a_tickets_reads_offer_each_command_with_its_purpose(project, tmp_path):
     engine = Engine.discover(project.root)
     ctx = SurfaceContext.outside_session()
     wid = create_planned_ticket(project, tmp_path)
-    found = {"project": projection_module.project(engine, ctx), wid: projection_module.project(engine, ctx, wid)}
+    plan = tmp_path / "plan-2.md"
+    plan.write_text("1. Revise.\n", encoding="utf-8")
+    project.lead("plan", "propose", "--assurance", "none", wid, "--file", str(plan), "--affected", "calc/core.py",
+                 "--reason", "revise")
+    found = {"project": projection_module.project(engine, ctx), wid: projection_module.project(engine, ctx, wid),
+             "status": engine.status(wid), "roles": engine.work_roles(wid)}
     assert P.offered_problems(found) == []
     assert [x for x in found[wid]["actions"] + found[wid]["decisions_required"] if x.get("cli_fallback")], found[wid]
+    # The reads' own argvs are there, each with its purpose: a proposed plan's acceptance, the hierarchy moves, an
+    # approval subject's command, the staffing.
+    status = found["status"]
+    assert status["plan_accept_purpose"] == {2: purposes.purpose(status["plan_accept_argv"][2])}
+    assert set(status["hierarchy_purpose"]) == set(status["hierarchy_argv"]) == {"work.move", "work.promote"}
+    assert [s["purpose"] for s in status["approval_subjects"].values() if "argv" in s]
+    assert found["roles"]["staff_purpose"] == purposes.purpose(["work", "staff"])
 
 
 # ---------------------------------------------------------------------------------------------- harness_status

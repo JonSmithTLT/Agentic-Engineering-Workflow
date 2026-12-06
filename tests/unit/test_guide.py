@@ -79,16 +79,16 @@ def test_class_0_is_explained_as_evidenced_and_the_implementation_is_accepted_by
 
 
 def test_recovery_covers_a_failed_integration_verification_and_a_lost_or_crashed_runs_relaunch():
-    """A failed integration verification has its routes (the typed one the core's state table names, then the
-    classification; a requeue; a cancel), and a lost or crashed run is relaunched by its command, each rendered from
-    its owner, never a pointer at a payload field."""
+    """A failed integration verification has its routes from AWAITING_DISPOSITION (a requeue; back to RUNNING;
+    REPLAN_REQUIRED; a cancel), and a lost or crashed run is relaunched by its command, each rendered from its owner,
+    never a pointer at a payload field. That each route is accepted from that state is the integration test's
+    (``test_failed_integration_routes``)."""
     recovery = lead_text.document(DEFAULT_GATES, CONFIGURED).sections["recovery"].text()
     [failed] = [line for line in recovery.splitlines() if "**A failed integration verification**" in line]
-    assert "`integration_publish`'s `verification_evidence`" in failed and "VERIFICATION_FAILED" in failed
-    assert ("COMMIT_READY", "VERIFICATION_FAILED") in T.RULES  # the typed route's edge
-    assert T.operation_command("verify.ingest", "<T>") in failed
-    assert "`aew integrate requeue <T> --reason <reason> --prior-value <current queue state>`" in failed
-    assert T.command("COMMIT_READY", "CANCELLED") in failed
+    assert "`aew integrate requeue <T> --reason <reason> --prior-value AWAITING_DISPOSITION`" in failed
+    for to in ("RUNNING", "REPLAN_REQUIRED", "CANCELLED"):
+        assert T.command("COMMIT_READY", to) in failed
+    assert "verify ingest" not in failed and "classify" not in failed
     [lost] = [line for line in recovery.splitlines() if "**A lost or crashed run**" in line]
     assert K.launch_command("<invocation from aew harness status>", "<run from aew harness status>") in lost
     assert "launch_argv" not in recovery
@@ -237,6 +237,9 @@ REVIEWED = {
     "do not avoid it to collect more evidence than the class requires":
         "judgement on choosing Class 0 (X4b), read with the class detail; the core's rules carry what the engine "
         "enforces about classes",
+    "The operator's own forms, refused here":
+        "the operator's runnable commands, so the Lead can tell them what to run; the core's rule on authority "
+        "candidates carries the refusal",
 }
 
 

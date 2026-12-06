@@ -831,6 +831,8 @@ class Resume:
     def _status_report(self, work_id: str | None) -> dict[str, Any]:
         state = self.k.store.current()
         if work_id:
+            from aew.cli import purposes  # local: each offered argv carries its parser's purpose line
+
             unit = self.units.view(state, work_id)  # hot, or archived as it stands now (R7)
             subjects = {}
             plan_accept_argv = {
@@ -859,21 +861,22 @@ class Resume:
                     continue
                 options = ("--as", "<CLASS>", "--reason", "<reason>") if op == "verify.classify" else (
                     ("--reason", "<reason>") if op in {"work.cancel", "plan.reconfirm"} else ())
-                shown["argv"] = approval.command(op, work_id, shown["digest"], *options)
+                shown.update(purposes.beside("argv", approval.command(op, work_id, shown["digest"], *options)))
             inputs = self.inputs.input_status(state, work_id) if work_id in state["work"] else []
             hierarchy_argv = {}
             if unit["kind"] != "epic" and work_id in state["work"]:
                 hierarchy_argv = {
                     "work.move": approval.bound_argv(
-                        ("work", "move", work_id, "--parent", "<parent>", "--reason", "<reason>"),
+                        ("work", "move", work_id, "--parent", "<S>", "--reason", "<reason>"),
                         approval.parent_value(unit)),
                     "work.promote": approval.bound_argv(
-                        ("work", "promote", work_id, "--to", "<kind>", "--title", "<title>", "--reason", "<reason>"),
+                        ("work", "promote", work_id, "--to", "<story|epic>", "--title", "<title>",
+                         "--reason", "<reason>"),
                         approval.promotion_value(unit)),
                 }
             return {"revision": state["revision"], "work_unit": dict(unit, id=work_id),
-                    **({"plan_accept_argv": plan_accept_argv} if plan_accept_argv else {}),
-                    **({"hierarchy_argv": hierarchy_argv} if hierarchy_argv else {}),
+                    **(purposes.beside("plan_accept_argv", plan_accept_argv) if plan_accept_argv else {}),
+                    **(purposes.beside("hierarchy_argv", hierarchy_argv) if hierarchy_argv else {}),
                     **({"approval_subjects": subjects} if subjects else {}),
                     **({"inputs": inputs} if inputs else {}),
                     **({"coverage": CV.for_unit(self.k.aew_root, unit, full=True)}

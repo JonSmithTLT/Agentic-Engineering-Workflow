@@ -895,6 +895,7 @@ None.
 
 ### `aew.engine.evidence_ops`
 
+- `aew.cli.purposes`
 - `aew.engine.approval`
 - `aew.engine.authority`
 - `aew.engine.base`
@@ -1146,6 +1147,7 @@ None.
 
 ### `aew.engine.nonmutating_ops`
 
+- `aew.cli.purposes`
 - `aew.engine.approval`
 - `aew.engine.base`
 - `aew.engine.dependencies`
@@ -1311,6 +1313,7 @@ None.
 ### `aew.engine.resume_ops`
 
 - `aew`
+- `aew.cli.purposes`
 - `aew.engine.approval`
 - `aew.engine.base`
 - `aew.engine.coverage`
@@ -1341,6 +1344,7 @@ None.
 
 ### `aew.engine.role_ops`
 
+- `aew.cli.purposes`
 - `aew.engine.approval`
 - `aew.engine.base`
 - `aew.engine.gates`

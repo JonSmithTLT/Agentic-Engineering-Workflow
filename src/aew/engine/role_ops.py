@@ -279,9 +279,11 @@ class Roles:
         revision = ctx.session.committed_revision
         assert revision is not None
         digest = approval.role_plan_digest(unit)
+        from aew.cli import purposes  # local: each offered argv carries its parser's purpose line
+
         return {"ok": True, "work_id": work_id, "role_plan": unit["role_plan"], "decision": decision,
                 "role_plan_digest": digest, "revision": revision,
-                "staff_argv": approval.bound_argv(("work", "staff", work_id), digest)}
+                **purposes.beside("staff_argv", approval.bound_argv(("work", "staff", work_id), digest))}
 
     def effective_role_plan(self, state: dict[str, Any], work_id: str,
                             gc: dict[str, Any] | None = None) -> dict[str, Any]:

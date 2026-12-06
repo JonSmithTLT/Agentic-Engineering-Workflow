@@ -217,7 +217,8 @@ def register(sub: argparse._SubParsersAction) -> None:
         verify=a.verify, forbid=a.forbid, remove=a.remove, selected_by=a.by, pin=a.pin, reason=a.reason,
         authorization=operator_attribution(a.by, f"RECORD as YOUR selection: {_staffing(a)}")))
 
-    q = wsub.add_parser("transition", help="Lead transition (guards and reasons enforced)")
+    q = wsub.add_parser("transition", help="move a work unit to another state, if its guards and gates allow "
+                                           "the move (some moves need --reason)")
     q.add_argument("work_id")
     q.add_argument("--to", required=True)
     q.add_argument("--reason")
@@ -323,7 +324,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     _add_approval(q)
     q.set_defaults(handler=_dispose)
 
-    p = sub.add_parser("dispatch", help="the dispatch predicate (M4-A): what a dispatch would be decided now")
+    p = sub.add_parser("dispatch", help="the dispatch predicate: what a dispatch would be decided now")
     dsub = p.add_subparsers(dest="dispatch_cmd", required=True)
     q = dsub.add_parser("explain", help="the DispatchDecision a dispatch of this unit would get now (read-only)")
     q.add_argument("work_id", nargs="?")
@@ -627,7 +628,8 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     _add_lead(q)
     q.set_defaults(handler=lambda a: _engine(a).verify_ingest(
         token=_lead_token(a), work_id=a.work_id, evidence_id=a.evidence))
-    q = vsub.add_parser("classify", help="Lead-owned verification-failure classification (WC §8)")
+    q = vsub.add_parser("classify", help="classify a failed verification by its cause, which sets the "
+                                         "Ticket's route back")
     q.add_argument("work_id")
     q.add_argument("--as", dest="classification", required=True,
                    choices=["LOCAL_IMPLEMENTATION_DEFECT", "PLAN_OR_DESIGN_DEFECT", "CONTRACT_VIOLATION",

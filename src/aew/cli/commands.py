@@ -247,7 +247,7 @@ def _register_lead(sub: argparse._SubParsersAction) -> None:
     q.add_argument("harness_command", nargs=argparse.REMAINDER, help="-- COMMAND [ARGS...]")
     q.set_defaults(handler=_lead_session)
 
-    q = lsub.add_parser("tool", help="call one typed Lead surface tool (F15.1): the catalog, runner and result of the "
+    q = lsub.add_parser("tool", help="call one typed Lead surface tool: the catalog, runner and result of the "
                                      "Lead's MCP server; inside a Lead session it goes through the session's broker")
     q.add_argument("name", nargs="?", help="the tool (see --list)")
     q.add_argument("--arguments", default="{}", metavar="JSON|-",
@@ -264,11 +264,11 @@ def _register_lead(sub: argparse._SubParsersAction) -> None:
 
     q = lsub.add_parser("telemetry", help="per Lead session, from its broker's local log: typed calls and their "
                                           "stops (by error code), defects and invalid arguments, guide reads and "
-                                          "help lookups (read-only; E231)")
+                                          "help lookups (read-only)")
     _add_json(q)
     q.set_defaults(handler=_lead_telemetry)
 
-    q = lsub.add_parser("mcp", help="the Lead's MCP server, aew-lead (F15.1): spawned by the Lead's harness in a Lead "
+    q = lsub.add_parser("mcp", help="the Lead's MCP server, aew-lead: spawned by the Lead's harness in a Lead "
                                     "session; it holds no credential and forwards every call to the session's broker")
     q.add_argument("--profile", choices=["normal", "recovery"], default="normal",
                    help="the surface profile to advertise; the generic cli escape is offered only on recovery")
@@ -276,7 +276,7 @@ def _register_lead(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("opencode", help="the Lead's OpenCode TUI as a Lead session: its model never sees the Lead "
                                         "credential or, by default, any provider key (ADR-0009); on Linux it runs "
-                                        "contained, at a terminal (STG-05 CS-4)")
+                                        "contained, at a terminal")
     seat_mode = p.add_mutually_exclusive_group()
     seat_mode.add_argument("--acquire", action="store_true",
                            help="take a vacant seat or resume an eligible seat in-process")
@@ -302,8 +302,9 @@ def _register_stage(sub: argparse._SubParsersAction) -> None:
     runner and result: one semantic implementation (typed surface §5)."""
     p = sub.add_parser("stage", help="resolve an unfinished stage that `aew resume` lists: continue or abandon it")
     ssub = p.add_subparsers(dest="stage_cmd", required=True)
-    for choice, text in (("continue", "recheck it, rebind it to this Lead generation and run its remaining steps"),
-                         ("abandon", "end it; its committed steps stand")):
+    for choice, text in (("continue", "recheck an unfinished stage, rebind it to this Lead generation and run its "
+                                      "remaining steps"),
+                         ("abandon", "end an unfinished stage; the steps it committed stand")):
         q = ssub.add_parser(choice, help=text)
         q.add_argument("intent", help="the stage intent id, e.g. SI-0003")
         q.add_argument("--rationale", required=True, help="why (recorded on the intent)")

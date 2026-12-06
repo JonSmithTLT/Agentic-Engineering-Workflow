@@ -111,6 +111,7 @@ Say in the plan why you chose the class.
 ## Before the first Ticket
 
 - `aew init` lists documents that may govern the work (a README, contracts, schemas) as authority candidates, and gives them no authority. Classifying them tells AEW which documents govern the work and which only orient it, and it blocks nothing. The operator classifies at their own terminal, with no Lead credential, while you work: your seat stays yours.
+- The operator's own forms, refused here: `aew authority accept <candidate> --class <contracts|decisions|schemas|source|orientation>` and `aew authority reject <candidate>`.
 
 ## A mutating Ticket, step by step
 
@@ -143,7 +144,7 @@ Staff the implementer by the change's language or surface, with the Ticket's `ca
 
 - **A failed review** (REVIEW_FAILED): move it back to RUNNING and dispatch a fresh implementer, `aew invoke create <T> --role implementer --launch`. The open findings reach it through its pack.
 - **A failed verification**: classify it, `aew verify classify <T> --as <CLASS> --reason <reason> --approval-digest <shown digest>`: `LOCAL_IMPLEMENTATION_DEFECT` → RUNNING, `PLAN_OR_DESIGN_DEFECT` → REPLAN_REQUIRED, `CONTRACT_VIOLATION` → REPLAN_REQUIRED, `ENVIRONMENT_OR_EVIDENCE_BLOCKED` → VERIFICATION_INCONCLUSIVE.
-- **A failed integration verification** (the Ticket stays COMMIT_READY and its queue entry waits for you): name the failing report in `integration_publish`'s `verification_evidence` (shell: `aew verify ingest <T> --evidence <id>`), which moves the Ticket to VERIFICATION_FAILED, then classify it as for a failed verification; or, once its cause is settled, requeue it, `aew integrate requeue <T> --reason <reason> --prior-value <current queue state>`; or cancel it, `aew work transition <T> --to CANCELLED --prior-value COMMIT_READY --reason <reason>`, and draft a replacement Ticket.
+- **A failed integration verification** (the Ticket stays COMMIT_READY and its queue entry waits for you, AWAITING_DISPOSITION): once its cause is settled, requeue it, `aew integrate requeue <T> --reason <reason> --prior-value AWAITING_DISPOSITION`; return it to RUNNING for a new implementation attempt, `aew work transition <T> --to RUNNING --prior-value COMMIT_READY --reason <reason>`; replan it, `aew work transition <T> --to REPLAN_REQUIRED --prior-value COMMIT_READY --reason <reason>`; or cancel it, `aew work transition <T> --to CANCELLED --prior-value COMMIT_READY --reason <reason>`, and draft a replacement Ticket.
 - **Replanning, escalating or cancelling** are decisions: `aew work transition <T> --to REPLAN_REQUIRED|ESCALATED|CANCELLED --reason <reason> --prior-value <current state>`.
 - **A lost or crashed run** is not an interruption: relaunch it, which rotates its credential, with `aew harness launch <invocation from aew harness status> --prior-value <run from aew harness status>` (`harness_status` gives each relaunchable run's own command), or cancel its invocation, `aew invoke cancel <invocation from aew harness status> --reason <reason>`.
 

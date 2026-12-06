@@ -17,7 +17,10 @@ cases, and nothing else; and for E168, where the resume's role catalog gained th
 JSON and the typed text only; checked mechanically: removing that one entry gives the old pin, both cases); and for
 the Lead's shell commands, where each command the projection offers gained `cli_purpose`, its parser's help line (in
 the projection's JSON and the typed text's JSON line only; checked mechanically: removing those keys gives the old
-pin, both cases).
+pin, both cases); and again, where the status read's other offered argvs gained theirs (`hierarchy_purpose`, an
+approval subject's `purpose`), some help lines were reworded, the promote argv's kind became `<story|epic>`, the
+choices its parser takes, and the move argv's parent became `<S>` (checked mechanically: removing every purpose key
+and reading those placeholders as they were gives the old pin, both cases).
 
 This seed has an active assignment and no harness run: its wait refusal is pinned, not a fabricated run result.
 Real ended-run behavior is covered by run_progress_digest and lead_relayed_reads. Normalized volatile values and

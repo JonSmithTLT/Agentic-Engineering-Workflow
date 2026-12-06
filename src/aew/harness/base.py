@@ -11,7 +11,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol
 
 from aew.errors import HarnessIncompatible, UsageError
 from aew.harness import models
@@ -175,7 +175,6 @@ class HarnessAdapter(ABC):
         return {}
 
 
-@runtime_checkable
 class ListsModels(Protocol):
     """An adapter class that reads its harness's model list for ``aew doctor`` (``aew.harness.model_list``), the
     ``read_model_list`` capability. Generic code checks for it with :func:`lists_models`, so an adapter without it is
@@ -196,7 +195,6 @@ class ListsModels(Protocol):
         ...
 
 
-@runtime_checkable
 class ReportsSteps(Protocol):
     """An adapter instance whose ``reports_steps`` is true: it binds a worker's message wait to the call or step
     that asked for it (``aew.harness.worker_messages``, the ``report_step_and_shell_calls`` capability). A binding is

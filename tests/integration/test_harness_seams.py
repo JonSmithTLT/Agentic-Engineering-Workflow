@@ -45,7 +45,7 @@ def test_lists_models_holds_only_for_an_adapter_with_every_model_list_member():
     assert not lists_models(FakeAdapter)
 
     class Partial(FakeAdapter):
-        def read_model_list(self, contract, agent_env, *, until):  # the old check's only member
+        def read_model_list(self, contract, agent_env, *, until):  # one of the three members
             return {}
 
     assert not lists_models(Partial)

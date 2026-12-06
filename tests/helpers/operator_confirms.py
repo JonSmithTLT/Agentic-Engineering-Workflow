@@ -59,6 +59,8 @@ def standing_by(root: Path, steps: list[dict[str, Any]], alive: Callable[[], boo
         while pending and alive():
             for wait in list(pending):
                 decision, work_id, flag = wait
+                if decision == "publish" and not _validated(root, work_id):
+                    continue  # the view binds the check results: confirmed once they are in, as a Lead asks then
                 try:
                     confirm(root, decision, work_id)
                 except errors.AEWError:  # nothing to confirm yet (or the store is busy): look again
@@ -68,3 +70,9 @@ def standing_by(root: Path, steps: list[dict[str, Any]], alive: Callable[[], boo
             time.sleep(0.1)
 
     threading.Thread(target=watch, name="operator-standing-by", daemon=True).start()
+
+
+def _validated(root: Path, work_id: str) -> bool:
+    """Whether ``work_id``'s integration candidate has been validated, so its publish view is the one it publishes."""
+    unit = (Engine.discover(root).store.current().get("work") or {}).get(work_id) or {}
+    return (unit.get("integration") or {}).get("status") == "validated"

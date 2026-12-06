@@ -8,14 +8,16 @@ raise` uses (A1 §1.1):
 
 1. The operator runs `aew operator confirm plan <T>` or `aew operator confirm publish <T>` at their own terminal.
 2. The endpoint previews the decision here (:func:`preview`): the exact plan revision and its SHA-256, or the exact
-   candidate commit and its base. It shows them on its console with a one-time code, and the operator types the code
-   back at their terminal.
+   candidate commit, its base and its publish view (:func:`publish_view`: the safe rendering of what lands, every path
+   and the check results, and the view's digest). It shows them on its console with a one-time code, and the operator
+   types the code back at their terminal. The operator never types a digest.
 3. The endpoint records the confirmation (:func:`confirm`), with the ``OperatorPrincipal`` only it constructs, bound
    to that plan or candidate: one per decision and unit, in :data:`REL` under ``.aew``, written under the control lock.
 4. The Lead's `plan accept` or publish uses it in its own commit, once (:func:`consume`). That commit's summary names
    it, and the commit declares its provenance (:data:`aew.engine.outbox.CONFIRMATION_USED`: the id, what it binds,
    when and by which principal), so the record outlives the held one it drops. A plan or candidate other than the one
-   confirmed is refused, and so is a call with no confirmation: the refusal says what to ask the operator.
+   confirmed is refused, and so is a publish whose view is no longer the one the operator was shown, and a call with
+   no confirmation: the refusal says what to ask the operator.
 
 **When it enters the transition log.** A confirmation is held beside control state, changes no revision, and enters
 the transition log with the commit that uses it. The Lead still supplies the plan digest or candidate it observed.
@@ -44,11 +46,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from aew.engine import coverage as CV
 from aew.engine import dispatch, outbox
 from aew.engine.base import V2
 from aew.errors import IllegalTransition, MigrationRequired, NotFound, OperatorAuthorizationRequired, UsageError
 from aew.knowledge.records import format_id
 from aew.util import atomic_write, utc_now
+from aew.workspace import safe_diff
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -121,13 +125,38 @@ def _binds(decision: str, bound: dict[str, Any]) -> str:
     return str(bound["sha256"] if decision == PLAN else bound["candidate"])
 
 
+def publish_view(k: Kernel, state: dict[str, Any], work_id: str) -> safe_diff.View:
+    """The view the operator reads before confirming the publish of ``work_id``'s candidate: what lands (the candidate
+    commit against its base, rendered from the commit, so a path the fingerprint excludes is still shown), every path,
+    and the check results (:mod:`aew.workspace.safe_diff`). A batch would add one member per commit that lands; a
+    publish has one."""
+    integ = _unit(state, work_id).get("integration") or {}
+    ticket = str(integ.get("ticket_commit") or "")
+    member = safe_diff.Member(f"the candidate of {work_id}" + (f" (Ticket commit {ticket})" if ticket else ""),
+                              str(integ["base"]), str(integ["candidate"]))
+    validation = integ.get("validation") or {}
+    summary = (integ.get("coverage") or CV.legacy())["summary"]
+    checks = [f"integration: {integ.get('status')}",
+              f"validation: {validation.get('mode') or 'none recorded'}"
+              + (f" (run {validation['run']})" if validation.get("run") else ""),
+              f"post-integration evidence: {integ.get('post_integration_evidence') or 'none'}",
+              str(summary.get("headline") or ""), *[str(line) for line in summary.get("lines") or []]]
+    return safe_diff.view([safe_diff.render(k.repo_root, member)], checks)
+
+
 def preview(k: Kernel, decision: str, work_id: str, revision: int | None = None) -> dict[str, Any]:
     """What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its
-    challenge, and :func:`confirm` refuses if it moved."""
+    challenge, and :func:`confirm` refuses if it moved. A publish's subject carries its view's digest, and ``view`` its
+    lines, which only the endpoint's console shows."""
     state = k.store.current()
-    return {"project": k.project_id, "decision": decision, "work_id": work_id,
-            "title": _unit(state, work_id).get("title"), "subject": subject(state, decision, work_id, revision),
-            "generation": int(state["lead"]["generation"]), "revision": state["revision"]}
+    out = {"project": k.project_id, "decision": decision, "work_id": work_id,
+           "title": _unit(state, work_id).get("title"), "subject": subject(state, decision, work_id, revision),
+           "generation": int(state["lead"]["generation"]), "revision": state["revision"]}
+    if decision == PUBLISH:
+        shown = publish_view(k, state, work_id)
+        out["subject"]["view"] = shown.digest
+        out["view"] = list(shown.lines)
+    return out
 
 
 def confirm(k: Kernel, principal: Any, bound: dict[str, Any]) -> dict[str, Any]:
@@ -146,11 +175,18 @@ def confirm(k: Kernel, principal: Any, bound: dict[str, Any]) -> dict[str, Any]:
         if state.get("schema") != V2:
             raise MigrationRequired("this project's control state is v1: migrate it first")
         now = subject(state, decision, work_id, bound["subject"].get("revision"))
+        if decision == PUBLISH:
+            now["view"] = publish_view(k, state, work_id).digest
         if _binds(decision, now) != _binds(decision, bound["subject"]):
             raise OperatorAuthorizationRequired(
                 f"the {_what(decision)} of {work_id} changed while the operator was asked; nothing was confirmed: run "
                 f"`{command(decision, work_id)}` again", reason=MOVED, shown=_binds(decision, bound["subject"]),
                 current=_binds(decision, now))
+        if decision == PUBLISH and now["view"] != bound["subject"].get("view"):
+            raise OperatorAuthorizationRequired(
+                f"the publish view of {work_id} changed while the operator was asked; nothing was confirmed: run "
+                f"`{command(decision, work_id)}` again", reason=MOVED, shown=bound["subject"].get("view"),
+                current=now["view"])
         held = _read(k.aew_root)
         cid = format_id("OC", held["next"])
         held["next"] += 1
@@ -166,7 +202,8 @@ def confirm(k: Kernel, principal: Any, bound: dict[str, Any]) -> dict[str, Any]:
 def consume(k: Kernel, ctx: TxnContext, decision: str, work_id: str, binds: str, *,
             revision: int | None = None) -> str | None:
     """In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the
-    candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the
+    candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. A publish's view is
+    rendered again here and must be the one the operator confirmed (:func:`publish_view`). It is dropped once the
     commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the
     operator's own (:func:`required`): it is the decision itself, so a confirmation still standing for it is dropped
     with it, never left for a later call."""
@@ -190,10 +227,18 @@ def consume(k: Kernel, ctx: TxnContext, decision: str, work_id: str, binds: str,
             f"{binds[:12]} this would commit: ask the operator to run `{then}` again for the current one, then call "
             "this again", reason=STALE, decision=decision, work_id=work_id, confirmed=held["binds"], current=binds,
             ask_operator=then)
+    view = publish_view(k, ctx.state, work_id).digest if decision == PUBLISH else None
+    if view is not None and held["subject"].get("view") != view:
+        raise OperatorAuthorizationRequired(
+            f"the operator confirmed the publish of {work_id} as its view stood then, and the view has changed since "
+            f"(what lands or its check results): ask the operator to run `{then}` again to see the current one, then "
+            "call this again", reason=STALE, decision=decision, work_id=work_id, changed="view",
+            confirmed=held["subject"].get("view"), current=view, ask_operator=then)
     # Its provenance goes into this commit's record, since the held one is dropped once the commit lands (review of
     # #618, m1). The ids count again if `.aew/local` is removed, so what it binds and when stand beside the id.
     ctx.events.append({"kind": outbox.CONFIRMATION_USED, "id": held["id"], "decision": decision, "work": work_id,
-                       "binds": held["binds"], "at": held["at"], "generation": held["generation"], "by": held["by"]})
+                       "binds": held["binds"], "at": held["at"], "generation": held["generation"], "by": held["by"],
+                       **({"view": view} if view is not None else {})})
     return str(held["id"])
 
 

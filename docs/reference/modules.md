@@ -19,6 +19,7 @@ Imports from the groups:
 - `aew.policy`
 - `aew.schemas`
 - `aew.stg02`
+- `aew.workspace`
 
 ### `aew`
 
@@ -105,6 +106,7 @@ None.
 - `aew.harness.desktop_notifier`
 - `aew.harness.procs`
 - `aew.util`
+- `aew.workspace.safe_diff`
 
 ### `aew.operator_adopt`
 
@@ -1192,12 +1194,14 @@ None.
 ### `aew.engine.operator_decisions`
 
 - `aew.engine.base`
+- `aew.engine.coverage`
 - `aew.engine.dispatch`
 - `aew.engine.outbox`
 - `aew.engine.steering`
 - `aew.errors`
 - `aew.knowledge.records`
 - `aew.util`
+- `aew.workspace.safe_diff`
 
 ### `aew.engine.outbox`
 
@@ -2893,6 +2897,7 @@ Imports from the groups:
 - `aew`
 - `aew.engine`
 - `aew.harness`
+- `aew.maps`
 - `aew.snapshot`
 
 ### `aew.workspace`
@@ -2909,6 +2914,12 @@ None.
 
 - `aew.errors`
 - `aew.snapshot.fingerprint`
+- `aew.workspace.git`
+
+### `aew.workspace.safe_diff`
+
+- `aew.errors`
+- `aew.maps.canonical`
 - `aew.workspace.git`
 
 ### `aew.workspace.worktrees`

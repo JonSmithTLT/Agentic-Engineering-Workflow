@@ -384,17 +384,16 @@ def confirmation_lines(bound: dict[str, Any]) -> list[str]:
     lines = [f"  ticket              : {bound['work_id']}" + (f" ({bound['title']})" if bound.get("title") else "")]
     if bound["decision"] == "plan":
         return [*lines, f"  plan                : .aew/{s['path']}", f"  plan SHA-256        : {s['sha256']}"]
-    paths = s.get("changed_paths") or []
-    shown = ", ".join(paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
     return [*lines, f"  candidate commit    : {s['candidate']}", f"  over base           : {s['base']}",
-            f"  changed paths       : {shown or 'none recorded'}",
-            f"  to read the change  : git diff {s['base']} {s['candidate']}"]
+            f"  publish view digest : {s.get('view') or 'none'} (bound to this confirmation; nothing to type)",
+            "  the publish view (what lands, every path, the check results) is shown on the operator endpoint's "
+            "console"]
 
 
 def confirmation_prompt(shown: dict[str, Any], requester: str) -> str:
     bound = shown["bound"]
     return operator.challenge(
-        "", f"CONFIRM {confirmation_text(bound)}", requested_by=requester,
+        "", [f"CONFIRM {confirmation_text(bound)}", *confirmation_lines(bound)[1:]], requested_by=requester,
         purpose=f"the Lead may then carry out this {bound['decision']} once (no credential is issued)",
         instruction=SHOWN_THERE) + "> "
 

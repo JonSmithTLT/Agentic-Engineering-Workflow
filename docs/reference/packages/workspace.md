@@ -100,6 +100,45 @@ crash can leave.
 - `def tree_entries`: Entries of ``paths`` in ``commit`` (``None`` if absent, ``TREE`` for a directory).
 - `def worktree_entries`: What the working copy holds at each path, hashed the way ``git add`` would (clean filters apply).
 
+## `aew.workspace.safe_diff`
+
+```text
+The safe rendering of what a commit changes against its base, and the publish view built from it.
+
+The view is what the operator reads before confirming a publish, so everything in it is data and nothing in it can act
+on the terminal that shows it:
+
+* **What is compared.** ``git diff --text --no-renames`` between the base and the commit, with the comparison's
+  settings named on the command line (algorithm, context, prefixes, no external diff, no textconv, no colour), so a
+  repository's configuration cannot change what is shown. A rename is shown as the deletion of one path and the
+  addition of another. Paths, modes and object ids are read from ``--raw -z``, never from the patch's headers.
+* **Escaping.** Every path and every content line is escaped with :func:`aew.maps.canonical.render_bytes`: each control,
+  format and line- or paragraph-separator character (ANSI escapes, other {id} and {id} controls, bidi controls, zero-width
+  characters) and each invalid UTF-8 byte becomes ``\xNN``, and a backslash becomes ``\\``. The escaping is
+  injective, so two different inputs never render alike.
+* **Flags.** A line that starts with :data:`FLAG` is AEW's, never content: every content line is shown after
+  :data:`CONTENT`, and every path after its status letter. Flagged: an added, deleted or type-changed path; a mode
+  change; an executable file; a symlink and its target; a gitlink (a submodule commit); a binary file (shown as text,
+  escaped); a control, bidi, zero-width or other format character in content or in a path; an invalid UTF-8 byte; and
+  a possible confusable: any non-ASCII character in a path, and in content any word that mixes ASCII letters with
+  non-ASCII letters. The confusable rule is this module's own, stated here: it flags by script mixing and code point,
+  and holds no table of look-alike characters.
+* **Bounds.** The list of paths is never cut. Content is bounded by :data:`MAX_BODY_LINES` and :data:`MAX_LINE_CHARS`;
+  anything past a bound is replaced by a flagged line that says how much is not shown and how to read it, and the
+  view's digest binds the full, unbounded rendering as well as what is shown, so a change to a byte that is not shown
+  still changes the digest.
+* **Digest.** The SHA-256 of the view's canonical JSON: its schema, the lines shown, and the SHA-256 of each member's
+  full rendering. It is stable for the same input and changes with any byte of it.
+```
+
+- `def escape`: Repository bytes as one safe line (the module's escaping).
+- `class Member`: One commit that lands, against its base: the candidate of a publish, or one member of a batch.
+- `def render`: ``member``'s commit against its base, rendered safely and in full (the module's rules).
+- `class Rendered`: One member's full rendering: the lines of its paths, and of its content (unbounded), and its flag count.
+- `def safe_line`: Whether ``line`` can go to a terminal as it is: it holds no character this module would escape.
+- `class View`: The publish view as shown: its lines, its digest, and what it holds.
+- `def view`: The publish view of ``rendered`` (one member, or each member of a batch): every path, the check results (``checks``, escaped), the slot for AEW's change summary (``summary``, escaped; none yet for a publish), and each member's content within the bounds. Pure.
+
 ## `aew.workspace.worktrees`
 
 ```text

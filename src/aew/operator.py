@@ -55,17 +55,21 @@ def render_requester(requested_by: str | None = None) -> str:
 
 def challenge(code: str, text: str | list[str], *, requested_by: str | None = None, destination: str | None = None,
               instruction: str | None = None, purpose: str | None = None, requester_reported: bool = False,
-              warning: str | None = None) -> str:
+              warning: str | None = None, view: list[str] | None = None) -> str:
     """The operator authorization prompt: ``text`` says what is being authorized, ``code`` is what the operator types
     back. The dashboard server writes the same prompt to its own console when ``aew dashboard open`` asks for a session
     naming the requester that process reported and where the code is to be typed. ``purpose`` is for a prompt
     that releases no credential: it names what changes, in place of the credential's destination. ``warning`` replaces
     :data:`RELAY_WARNING` for a prompt that asks no code (:data:`PLAIN_WARNING`). Pass preview lines separately when a
-    field within a line can itself contain a newline."""
+    field within a line can itself contain a newline. ``view`` is a publish view (:mod:`aew.workspace.safe_diff`),
+    already escaped: shown after the text as it is, so its escapes read as its digest binds them; a line of it that is
+    not safe as it stands is escaped like the text."""
     from aew.harness.desktop_notifier import clean
+    from aew.workspace.safe_diff import safe_line
 
     lines = text.split("\n") if isinstance(text, str) else text
-    body = "\n".join(clean(line, escape="visible") for line in lines)
+    body = "\n".join([*(clean(line, escape="visible") for line in lines),
+                      *(line if safe_line(line) else clean(line, escape="visible") for line in view or [])])
     who = render_requester(requested_by)
     if requester_reported:
         who += " (as reported by the requester; the code below is the authorization)"

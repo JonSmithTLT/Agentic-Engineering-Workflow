@@ -521,6 +521,11 @@
             "binds": {
               "type": "string"
             },
+            "view": {
+              "description": "A publish's view digest: the SHA-256 of the publish view the operator was shown and confirmed",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
             "at": {
               "type": "string"
             },

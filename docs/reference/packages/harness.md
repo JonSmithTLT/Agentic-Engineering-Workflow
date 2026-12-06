@@ -46,6 +46,8 @@ state, and nothing it reports is evidence: the agent acts on AEW only through th
 - `class HarnessAdapter`: ``launch`` / ``inspect`` / ``send`` / ``interrupt`` / ``terminate`` / ``collect`` for one run.
 - `def lists_models`: Whether an adapter class reads its harness's model list (:class:`ListsModels`).
 - `class ListsModels`: An adapter class that reads its harness's model list for ``aew doctor`` (``aew.harness.model_list``), the ``read_model_list`` capability. Generic code checks for it with :func:`lists_models`, so an adapter without it is never asked.
+- `def meets`: Whether an adapter class has every method ``protocol`` names (a class-level check: ``isinstance`` on a runtime protocol needs an instance, and these are asked before any launch).
+- `def protocol_members`: The methods a protocol above names, read from the protocol itself.
 - `def refusal_of`: The launch refusal reason in an error's or an acknowledgement's details (an adapter's, or the supervisor's missing-key refusal), if it is one of ``LAUNCH_REFUSALS``; else None.
 - `def relay_family_of`: The relay-route check a started launch reports (its adapter's ``health.relay_family.check``), if it is one a started launch can carry; else None.
 - `class ReportsSteps`: An adapter instance whose ``reports_steps`` is true: it binds a worker's message wait to the call or step that asked for it (``aew.harness.worker_messages``, the ``report_step_and_shell_calls`` capability). A binding is the adapter's own value, read back only by the adapter.

@@ -145,6 +145,8 @@ REASON_CODES = {AUTH_ERROR: PROVIDER_AUTH_FAILED}
 # Statuses whose message may concern a credential (unauthorized, forbidden, proxy authentication required): their
 # message is dropped whatever the type says, so a renamed or different classification fails closed (register V1).
 CREDENTIAL_STATUSES = frozenset({401, 403, 407})
+
+
 def _changed_now(contract: LaunchContract) -> Callable[[], list[str] | None] | None:
     """What the run's progress digest reads as changed now: the workspace's paths that differ from the commit it was
     made from, hashed without storing an object (no side effect on the worker's repository). None without a base."""

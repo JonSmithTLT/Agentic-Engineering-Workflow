@@ -925,8 +925,9 @@ class Harness:
 
     def harness_config(self, harness: str, *, invocation: str | None = None, lead: bool = False,
                        lead_projection: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-        """The exact projection a harness receives, for inspection (read-only; prints no secret): a run's from its
-        adapter (``HarnessAdapter.describe_projection``). The Lead's projection describes the whole Engine
+        """The exact projection a harness receives, for inspection (read-only; prints no secret): an invocation's
+        next run's, from the adapter of the harness it is pinned to (``HarnessAdapter.describe_projection``), which
+        must be the harness named. The Lead's projection describes the whole Engine
         (``aew opencode``), so the facade supplies it as ``lead_projection``."""
         known = sorted(registry.specs())
         if harness not in known:
@@ -944,6 +945,11 @@ class Harness:
             raise NotFound(f"no invocation {invocation}")
         if not inv.get("execution_profile"):
             raise IllegalTransition(f"{invocation} has no execution profile, so it has no harness projection")
+        pinned = inv["execution_profile"].get("harness")
+        if harness != pinned:
+            raise UsageError(f"{invocation} runs on harness {pinned!r}, not {harness!r}: "
+                             f"`aew harness config {pinned} {invocation}` prints the projection it receives",
+                             reason="other_harness", harness=pinned)
         runs = inv.get("runs") or []
         contract = self.harness_contract(state, invocation or "", K.run_id(invocation or "", len(runs) + 1))
         state_dir = os.path.realpath(runlog.run_dir(self.k.aew_root, contract.run) / "harness")

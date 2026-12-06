@@ -11,7 +11,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from aew.errors import HarnessIncompatible, UsageError
 from aew.harness import models
@@ -120,7 +120,8 @@ class HarnessAdapter(ABC):
         """The exact configuration a run of ``contract`` would receive, for ``aew harness config`` (read-only; it
         prints no secret). ``state_dir`` is the run's real harness state directory. An adapter that cannot print its
         projection refuses."""
-        raise UsageError(f"harness {cls.name or cls.__name__} cannot print its projection")
+        raise UsageError(f"harness {cls.name or cls.__name__} cannot print its projection: a launched run's own "
+                         "record (`aew harness status <run>`) shows what it was started with", reason="no_projection")
 
     @abstractmethod
     def inspect(self) -> dict[str, Any]:
@@ -174,6 +175,7 @@ class HarnessAdapter(ABC):
         return {}
 
 
+@runtime_checkable
 class ListsModels(Protocol):
     """An adapter class that reads its harness's model list for ``aew doctor`` (``aew.harness.model_list``), the
     ``read_model_list`` capability. Generic code checks for it with :func:`lists_models`, so an adapter without it is
@@ -194,6 +196,7 @@ class ListsModels(Protocol):
         ...
 
 
+@runtime_checkable
 class ReportsSteps(Protocol):
     """An adapter instance whose ``reports_steps`` is true: it binds a worker's message wait to the call or step
     that asked for it (``aew.harness.worker_messages``, the ``report_step_and_shell_calls`` capability). A binding is
@@ -216,7 +219,18 @@ class ReportsSteps(Protocol):
         ...
 
 
+def protocol_members(protocol: type) -> tuple[str, ...]:
+    """The methods a protocol above names, read from the protocol itself."""
+    return tuple(sorted(name for name, value in vars(protocol).items()
+                        if not name.startswith("_") and callable(getattr(value, "__func__", value))))
+
+
+def meets(adapter_cls: type[HarnessAdapter], protocol: type) -> bool:
+    """Whether an adapter class has every method ``protocol`` names (a class-level check: ``isinstance`` on a runtime
+    protocol needs an instance, and these are asked before any launch)."""
+    return all(callable(getattr(adapter_cls, name, None)) for name in protocol_members(protocol))
+
+
 def lists_models(adapter_cls: type[HarnessAdapter]) -> bool:
     """Whether an adapter class reads its harness's model list (:class:`ListsModels`)."""
-    return all(callable(getattr(adapter_cls, name, None))
-               for name in ("model_list_binary", "projected_config", "read_model_list"))
+    return meets(adapter_cls, ListsModels)

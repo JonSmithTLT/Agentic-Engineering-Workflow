@@ -135,11 +135,6 @@ def failure_output_cut() -> tuple[int, str, str]:
     return min(cuts)
 
 
-def failure_output_max_bytes() -> int:
-    """Half the smallest declared cut: the serialized excerpt's byte budget."""
-    return failure_output_cut()[0] // 2
-
-
 # Additional readability caps: 80 short lines, with a quarter reserved for the tail so false-positive success anchors
 # cannot evict an unrecognised terminal diagnostic. The remaining 60 favour named failures anywhere in the log.
 FAILURE_OUTPUT_MAX_LINES = 80
@@ -168,7 +163,10 @@ def failure_output(log: str, cut: tuple[int, str, str] | None = None) -> dict[st
     if lines and lines[-1] == "":
         lines.pop()  # a final newline terminates the previous file line, not an extra empty line
     anchors = [i for i, line in enumerate(lines) if _FAILURE_LINE.search(line)]
-    selected: dict[int, None] = dict.fromkeys(range(max(0, len(lines) - FAILURE_OUTPUT_TAIL_LINES), len(lines)))
+    # Insertion order is priority order, and a small cut sheds from its end: the tail (newest line first), then
+    # anchors, their context and tail fill.
+    selected: dict[int, None] = dict.fromkeys(range(len(lines) - 1, max(0, len(lines) - FAILURE_OUTPUT_TAIL_LINES) - 1,
+                                                    -1))
     for indices in (anchors, [j for i in anchors for j in range(max(0, i - 2), min(len(lines), i + 3))],
                     range(len(lines) - 1, -1, -1)):
         for i in indices:
@@ -197,6 +195,12 @@ def failure_output(log: str, cut: tuple[int, str, str] | None = None) -> dict[st
     while overhead > max_bytes and selected:  # a small cut cannot hold every row: shed the last-chosen ones first
         selected.popitem()
         out, overhead = skeleton()
+    if overhead > max_bytes:
+        from aew.errors import HarnessIncompatible
+
+        raise HarnessIncompatible(f"{harness}'s {size} tool-output cut leaves {max_bytes} bytes for a check's failure "
+                                  f"excerpt, and its fields alone take {overhead}; the excerpt cannot fit under it",
+                                  reason="tool_output_cut_too_small")
     rows: list[dict[str, Any]] = out["lines"]
     budget = max(0, max_bytes - overhead)
     truncated = 0

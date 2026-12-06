@@ -164,8 +164,9 @@ class HarnessAdapter(ABC):
     @classmethod
     def tool_output_cut(cls) -> tuple[int, str] | None:
         """Where this harness cuts a tool call's output before its model reads it: ``(bytes, source)``, measured as
-        UTF-8, with where that was read. None where it is not measured: a bound sized for the cut
-        (``policy.checks.failure_output``) then holds for the harnesses that declare one only."""
+        UTF-8, with where that was read. None where it is not measured. Only built-in adapters are read
+        (``registry.builtin_adapters``): a bound sized for the cut (``policy.checks.failure_output``) holds for the
+        built-in harnesses that declare one, and an adapter registered through the environment is never consulted."""
         return None
 
     @classmethod

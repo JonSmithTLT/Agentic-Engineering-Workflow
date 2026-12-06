@@ -25,6 +25,7 @@ row needs a person to see, add a function to ``_SECTIONS``. A summary needed on 
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import shlex
@@ -44,7 +45,19 @@ ROWS = 3  # a value takes at most this many, so one long value cannot fill the v
 WHY_ROWS = 2 * ROWS  # the reason, up to this many rows, when the outcome line had to shorten it
 
 
-def _lead_cut() -> int:
+# What the content needs: the longest stage's steps, from the catalog. Only a stage repeating steps per card goes past
+# it; such a list keeps this many lines and says how many it left out. The other lists below the head borrow the number:
+# none has a catalog of its own, and a list longer than a stage's steps is not read at the Lead's speed. All are in the
+# JSON.
+MAX_LISTED = max(len(t.expands_to) for t in contract.TOOLS.values())
+JSON_MARKER = "For the Lead, the result as JSON on the next line."
+
+
+@functools.cache
+def cut_bytes() -> int:
+    """The Lead harness's tool-output cut, as its built-in adapter declares it (``tool_output_cut``): over it, the
+    JSON's line does not arrive. Read on first use, not at import, so the transport loads no harness adapter until a
+    result is rendered. Raises ``HarnessIncompatible`` (``no_tool_output_cut``) when the adapter declares none."""
     from aew.harness import registry
 
     cut = registry.load_builtin(registry.LEAD_HARNESS).tool_output_cut()
@@ -56,19 +69,12 @@ def _lead_cut() -> int:
     return cut[0]
 
 
-# What the content needs: the longest stage's steps, from the catalog. Only a stage repeating steps per card goes past
-# it; such a list keeps this many lines and says how many it left out. The other lists below the head borrow the number:
-# none has a catalog of its own, and a list longer than a stage's steps is not read at the Lead's speed. All are in the
-# JSON.
-MAX_LISTED = max(len(t.expands_to) for t in contract.TOOLS.values())
-# The Lead harness's tool-output cut (its adapter's ``tool_output_cut``): over it, the JSON's line does not arrive.
-CUT_BYTES = _lead_cut()
-JSON_MARKER = "For the Lead, the result as JSON on the next line."
-# Only a text over the cut says how to reach the rest, so that no other call pays for it. `read` clamps a line to 2,000
-# characters (`core/src/tool/read-filesystem.ts:18, 327`), and `for_the_lead` starts the line with what it acts on.
-JSON_OVER_THE_CUT = (f"{JSON_MARKER} It is over OpenCode's {CUT_BYTES // 1024} KiB: if it is missing below, OpenCode's "
-                     "note names the file holding it. OpenCode's `read` shows 2,000 characters of a line, which start "
-                     "with the stop and the projection; the shell reads the rest.")
+# Only a text over the cut says how to reach the rest, so that no other call pays for it; ``{kib}`` is the cut in KiB.
+# `read` clamps a line to 2,000 characters (`core/src/tool/read-filesystem.ts:18, 327`), and `for_the_lead` starts the
+# line with what it acts on.
+JSON_OVER_THE_CUT = (JSON_MARKER + " It is over OpenCode's {kib} KiB: if it is missing below, OpenCode's note names "
+                     "the file holding it. OpenCode's `read` shows 2,000 characters of a line, which start with the "
+                     "stop and the projection; the shell reads the rest.")
 # Top-level fields no Lead call takes and no guide, role text, hint or refusal asks it to quote (E121's sweep): the
 # surface's constant, the two operation classes, and the policy digests the runner already bound. `structuredContent`
 # keeps them. A field not named here stays, so a new field reaches the Lead by default.
@@ -97,7 +103,9 @@ def render(result: dict[str, Any]) -> str:
         return "\n".join([*ending, *validation, *capabilities, *_steps(shown), *body, "", marker, lead, "",
                           *validation, *capabilities, *ending])
 
-    return text(JSON_MARKER) if len(text(JSON_MARKER).encode()) <= CUT_BYTES else text(JSON_OVER_THE_CUT)
+    if len(text(JSON_MARKER).encode()) <= cut_bytes():
+        return text(JSON_MARKER)
+    return text(JSON_OVER_THE_CUT.format(kib=cut_bytes() // 1024))
 
 
 def for_the_lead(result: dict[str, Any]) -> dict[str, Any]:

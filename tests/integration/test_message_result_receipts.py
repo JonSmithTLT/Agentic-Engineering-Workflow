@@ -378,7 +378,7 @@ def test_twenty_reply_status_quotes_each_selected_framed_body_once_and_stays_und
     answer = run.run_tool(w.e, SurfaceContext.outside_session(switches=switches_for(w.e)),
                           "status", {"work_id": w.wid}, token=w.token)
     text = readable.render(answer)
-    assert len(text.encode()) < readable.CUT_BYTES
+    assert len(text.encode()) < readable.cut_bytes()
     selected = {m["id"] for m in answer["projection"]["coordination"]["awaiting_lead"]}
     assert 0 < len(selected) <= 20
     if body_chars == 600:
@@ -403,8 +403,8 @@ def test_an_over_cut_result_never_records_its_carried_worker_bodies_as_shown(w):
 
     mid = reply(w)
     answer = run.run_tool(w.e, SurfaceContext.outside_session(switches=switches_for(w.e)), "status", {}, token=w.token)
-    answer["result"]["unrelated_large_field"] = "x" * readable.CUT_BYTES
-    assert len(readable.render(answer).encode()) > readable.CUT_BYTES
+    answer["result"]["unrelated_large_field"] = "x" * readable.cut_bytes()
+    assert len(readable.render(answer).encode()) > readable.cut_bytes()
     run.record_message_result(w.e, answer, w.token)
     assert [m["id"] for m in w.e.message_attention()["awaiting_lead"]] == [mid]
 

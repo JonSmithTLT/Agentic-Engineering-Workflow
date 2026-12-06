@@ -2635,10 +2635,15 @@ and the Lead relay's doctor rows still name OpenCode: they change with the first
 A failing check's excerpt (`policy.checks.failure_output`) was sized as half of OpenCode's 50 KiB tool-output cut,
 read from OpenCode's source. Each adapter now declares its cut (`HarnessAdapter.tool_output_cut`: bytes and where it
 was read; the default is not measured), and the excerpt takes half of the smallest cut any built-in harness declares,
-since a worker of any of them may read it. A harness that declares none is not covered by the bound until it is
-measured; when no built-in declares one, the excerpt is refused (`no_tool_output_cut`) rather than left unbounded.
+since a worker of any of them may read it. Only built-in adapters are read: an adapter registered through the
+environment is never consulted, and a built-in that declares none is not covered by the bound until it is measured.
+When no built-in declares one, the excerpt is refused (`no_tool_output_cut`) rather than left unbounded, and a cut too
+small for the excerpt's own fields is refused too (`tool_output_cut_too_small`); a smaller cut that holds them sheds
+rows, the tail's newest lines last.
 OpenCode declares the same 50 KiB, so its excerpt is unchanged. The Lead's own result rendering
-(`surface.readable.CUT_BYTES`) reads the cut the Lead harness's built-in adapter declares, and refuses at import when it
-declares none. Still OpenCode's until an adapter can hold the Lead seat: the Lead's text, the argv checks that
-recognise an OpenCode process (operator and dashboard autostart, capability consent), and the ownership of the
-`aew opencode` command (the CLI command table, the process-kind table and the Lead broker).
+(`surface.readable.cut_bytes`) reads the cut the Lead harness's built-in adapter declares, on first use rather than at
+import, and refuses when it declares none. Still OpenCode's until an adapter can hold the Lead seat: the Lead's text,
+the argv checks that recognise an OpenCode process (operator and dashboard autostart, capability consent), the
+ownership of the `aew opencode` command (the CLI command table, the process-kind table and the Lead broker), and two
+budgets sized under OpenCode's 50 KiB cut by hand rather than from the Lead cut (`coordination.layout`'s unseen-body
+budget and `engine.coverage`'s summary budget).

@@ -639,6 +639,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.dashboard.projections`: `Projector._stored` (Path.stat), `Projector._verified_archived_ids` (sha256_file), `Projector.map_diff` (Path.stat), `Projector.map_inputs` (Path.stat)
 - `aew.dashboard.reader`: `_identity` (Path.stat)
 - `aew.dashboard.server`: `DashboardServer._static` (Path.read_bytes)
+- `aew.doctor`: `_harness` (Path.is_file)
 - `aew.engine.api`: `Engine._control_identity` (os.stat), `Engine.stage_open` (Path.open), `ProjectAdmin._read_policy_pins` (Path.is_file), `ProjectAdmin._read_policy_pins` (Path.read_bytes)
 - `aew.engine.archive_ops`: `Archive._prune_observation` (Path.exists), `Archive._retained` (Path.exists), `Archive._retired_observations` (Path.exists), `Archive.finalize` (sha256_file), `Archive.record` (Path.read_bytes), `_bytes` (Path.read_bytes), `_sealed_check` (sha256_file), `held_evidence` (Path.read_text), `held_evidence` (sha256_file)
 - `aew.engine.assurance_ops`: `Assurance._pinned` (sha256_file)

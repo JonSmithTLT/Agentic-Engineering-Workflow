@@ -4,10 +4,16 @@ missing module, a PyYAML without libyaml, and an engine that fails to open each 
 from __future__ import annotations
 
 import builtins
+import os
 import shutil
+import time
+
+import pytest
+from conftest import IS_WINDOWS
 
 from aew import doctor, util
 from aew.engine.readiness import _model_refs_doctor
+from aew.harness.opencode.adapter import BIN_ENV
 
 
 def _by_name(checks):
@@ -18,6 +24,34 @@ def test_a_missing_git_fails_by_name(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     git = _by_name(doctor.environment_checks())["git"]
     assert git["status"] == "FAIL" and "not found on PATH" in git["detail"]
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="a POSIX shell script stands in for git")
+def test_a_git_that_never_answers_fails_by_name_and_never_hangs_doctor(tmp_path, monkeypatch):
+    git = tmp_path / "git"
+    git.write_text("#!/bin/sh\nsleep 5\n", encoding="utf-8")
+    os.chmod(git, 0o700)
+    monkeypatch.setattr(shutil, "which", lambda name: str(git) if name == "git" else None)
+    monkeypatch.setattr(doctor, "GIT_TIMEOUT_S", 0.5)
+    started = time.monotonic()
+    found = _by_name(doctor.environment_checks())["git"]
+    assert time.monotonic() - started < 4
+    assert found["status"] == "FAIL" and "did not answer within 0.5s" in found["detail"]
+
+
+@pytest.mark.parametrize("what", ["a directory", "a file this account cannot execute"])
+def test_a_harness_binary_that_cannot_run_is_never_a_pass(tmp_path, monkeypatch, what):
+    binary = tmp_path / "opencode"
+    if what == "a directory":
+        binary.mkdir()
+    else:
+        binary.write_bytes(b"not a program")
+        os.chmod(binary, 0o644)
+        if IS_WINDOWS:
+            pytest.skip("Windows has no execute bit")
+    monkeypatch.setenv(BIN_ENV, str(binary))
+    found = _by_name(doctor.environment_checks())["harness"]
+    assert found["status"] == "WARN" and found["detail"].startswith("harness launches will fail here"), found
 
 
 def test_a_missing_module_fails_by_name(monkeypatch):

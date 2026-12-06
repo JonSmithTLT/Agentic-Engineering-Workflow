@@ -695,10 +695,11 @@ class Coordination:
             try:
                 raw = runlog.read_regular(runlog.run_dir(self.k.aew_root, run) / "events.jsonl")
                 events = [json.loads(line) for line in raw.splitlines()]
-                logs[run] = [entry for entry in events if isinstance(entry, dict)]
+                logs[run] = run_events.neutral([entry for entry in events if isinstance(entry, dict)],
+                                               run_events.builtin_map())
             except (OSError, ValueError):
                 logs[run] = []
-        events = run_events.neutral(logs[run], run_events.builtin_map())
+        events = logs[run]
         ended = run_events.STEP_ENDED
         second = fact["at"][:19]
         if via != "wait":

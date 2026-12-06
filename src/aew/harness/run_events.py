@@ -8,7 +8,9 @@ Generic readers (the engine's message delivery check) read three facts from a ru
 
 An adapter either logs these names itself, or declares how its own logged events map onto them
 (``HarnessAdapter.NEUTRAL_EVENTS``): an event name to its neutral name and the fields renamed on the way. A reader
-passes every row through :func:`neutral`, so a run logged before an adapter declared its map reads the same.
+passes every row through :func:`neutral`, so a run logged before an adapter declared its map reads the same. Only the
+built-in adapters' maps are read (:func:`builtin_map`): an adapter added through ``AEW_HARNESS_ADAPTERS`` logs the
+neutral names itself.
 """
 
 from __future__ import annotations

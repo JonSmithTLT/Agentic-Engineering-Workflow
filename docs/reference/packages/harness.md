@@ -1835,7 +1835,9 @@ Generic readers (the engine's message delivery check) read three facts from a ru
 
 An adapter either logs these names itself, or declares how its own logged events map onto them
 (``HarnessAdapter.NEUTRAL_EVENTS``): an event name to its neutral name and the fields renamed on the way. A reader
-passes every row through :func:`neutral`, so a run logged before an adapter declared its map reads the same.
+passes every row through :func:`neutral`, so a run logged before an adapter declared its map reads the same. Only the
+built-in adapters' maps are read (:func:`builtin_map`): an adapter added through ``AEW_HARNESS_ADAPTERS`` logs the
+neutral names itself.
 ```
 
 - `def builtin_map`: Every built-in adapter's declared map, merged. Each adapter's event names carry its own prefix, so the maps never collide; a collision is refused rather than resolved by order.

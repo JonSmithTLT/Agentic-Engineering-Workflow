@@ -77,7 +77,8 @@ class HarnessAdapter(ABC):
     SYSTEM_RULES = False
     # How this adapter's own logged events map onto the neutral step and delivery events generic readers use
     # (``aew.harness.run_events``): its event name -> (the neutral name, {its field: the neutral field}). An adapter
-    # that logs the neutral names itself declares nothing.
+    # that logs the neutral names itself declares nothing. Only built-in adapters' maps are read (the engine does not
+    # read the Lead's environment), so an adapter added through ``AEW_HARNESS_ADAPTERS`` logs the neutral names itself.
     NEUTRAL_EVENTS: Mapping[str, tuple[str, Mapping[str, str]]] = {}
     # The steering capabilities this adapter provides (``aew.harness.harness_capabilities``): each capability's
     # support, and for a gap the register row that holds it. Every registered adapter's column is listed by

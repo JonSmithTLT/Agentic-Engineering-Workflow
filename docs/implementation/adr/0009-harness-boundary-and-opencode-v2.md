@@ -2547,7 +2547,9 @@ relay amendment, and the 2026-11-11 worker plan-login amendment. They were measu
 
 The Registry decision above says a new adapter needs no engine change. That was not yet true: the engine's message
 delivery check read OpenCode's own step and inbox events from a run's `events.jsonl`, and the worker preamble offered
-`aew message wait` only when the harness was named `opencode`. Both now go through the adapter.
+`aew message wait` only when the harness was named `opencode`. Both now go through the adapter. Other engine
+couplings to OpenCode remain (the Lead's readiness check and its sign-in remedy, the Lead's launch and projection)
+and are removed by later amendments; until then the statement above holds only for these two readers.
 
 - **Neutral run events** (`aew.harness.run_events`). A generic reader reads three facts from a run's log: a step
   started, a step ended (each carrying the step's id as `step`), and an input the adapter posted reached the session
@@ -2558,5 +2560,6 @@ delivery check read OpenCode's own step and inbox events from a run's `events.js
 - **Where a message wait is offered** (`HarnessAdapter.offers_message_wait`). The worker preamble asks the run's
   adapter, which says whether its step and shell-call lifetimes are qualified on the platform; the started binary's
   own version is still checked at use. The default is no. OpenCode's lifetime tracking and its qualification moved
-  from the neutral `wait_binding` module to `aew.harness.opencode.waits`; `wait_binding` keeps the neutral bound and
-  the binding record.
+  from the neutral `wait_binding` module to `aew.harness.opencode.waits`; `wait_binding` keeps the binding record
+  and, for now, the wait's upper bound, which is OpenCode's measured one. No other adapter offers a wait yet; the
+  bound moves to the adapter before one does.

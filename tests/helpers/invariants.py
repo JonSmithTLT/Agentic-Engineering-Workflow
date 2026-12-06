@@ -1408,7 +1408,9 @@ def _failed_turn_violations(aew: Path, runs: list[str], entries: list[dict[str, 
 def _oracle_step_after_delivery(logged: list[dict[str, Any]], fact: dict[str, Any]) -> bool:
     from aew.harness import run_events as RE
 
-    events = RE.neutral(logged, RE.builtin_map())  # any adapter's own names, as the neutral step and delivery events
+    # Any adapter's own names, as the neutral step and delivery events. This shares the product's map, so a wrong map
+    # would fool both: the literal OpenCode vocabulary cases in test_message_delivery.py check the map itself.
+    events = RE.neutral(logged, RE.builtin_map())
     ends = [(n, row) for n, row in enumerate(events) if row.get("event") == RE.STEP_ENDED]
     second = fact["at"][:19]
     if fact.get("via") == "wait":

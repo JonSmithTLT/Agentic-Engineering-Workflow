@@ -16,6 +16,7 @@ The planted cases of each rule, with their right, wrong and missing cases, are i
 
 from __future__ import annotations
 
+import functools
 import importlib
 import os
 import shutil
@@ -49,10 +50,23 @@ def _tools():
 
 C, LY, L, LT, W, F = _tools()
 CTX = reference_render.context()
-PROGRAM = F.program_of(CTX)
 TOP = frozenset(W.TOP_LEVEL)
-BUILT = LY.build(CTX)
-RECORDS = {r.key: r for r in BUILT.records}
+
+
+# Built on first use, not at import: collecting this module, as a `-k` or another file's run does,
+# parses nothing. The program is the render's own, shared through the context.
+def tree_program():
+    return F.program_of(CTX)
+
+
+@functools.cache
+def layout_built():
+    return LY.build(CTX)
+
+
+@functools.cache
+def layout_records():
+    return {r.key: r for r in layout_built().records}
 
 
 def concrete(prefix: str) -> str:
@@ -66,7 +80,7 @@ def test_the_two_readers_find_the_same_read_primitive_calls_in_every_module():
     """Per module and per primitive, not destinations: the AST reading identifies a call by where its callee was
     imported from and the token reading by its spelling, so a tree that called a primitive through an import alias
     would show here (the planted alias is the AST's alone, in the unit module)."""
-    ast_counts = L.read_counts(PROGRAM)
+    ast_counts = L.read_counts(tree_program())
     disagree = {}
     for name, src in CTX.sources().items():
         if dict(ast_counts[name]) != dict(LT.sites(src.text)):
@@ -78,34 +92,35 @@ def test_the_two_readers_find_the_same_read_primitive_calls_in_every_module():
 def test_doubling_every_cap_of_the_value_flow_changes_no_layout_record_and_nothing_on_the_page(monkeypatch):
     """The reads are placed by the writers family's value flow, so its caps bound them too (the writers tree test holds
     the same for the writers' records): a read lost to a cap would show here."""
+    base = layout_built()  # at the caps, before any is doubled
     for cap in F.caps():  # from `caps()`, the one list (review of the placement pull request, F3)
         name = cap.name.removeprefix("writers_flow.")
         monkeypatch.setattr(F, name, getattr(F, name) * 2)
     doubled = LY.build(CTX)
-    assert {r.id: r.as_json() for r in doubled.records} == {r.id: r.as_json() for r in BUILT.records}
-    assert doubled.pages == BUILT.pages
+    assert {r.id: r.as_json() for r in doubled.records} == {r.id: r.as_json() for r in base.records}
+    assert doubled.pages == base.pages
 
 
 def test_no_module_reads_at_import_time_so_every_read_has_a_function_to_anchor_to():
-    for name, mod in PROGRAM.modules.items():
+    for name, mod in tree_program().modules.items():
         assert [c for c in mod.module_calls if L.read_of(mod, c, None) is not None] == [], name
 
 
 # ------------------------------------------------------------------------------------------------- the entries
 
 def test_the_entries_are_the_declared_top_level_and_every_directory_above_a_path_the_writers_and_readers_place():
-    analysis = W.analyse(PROGRAM, TOP)
-    reads = L.place(L.read_sites(PROGRAM, F.Evaluator(PROGRAM)), TOP).reads
+    analysis = W.analyse(tree_program(), TOP)
+    reads = L.place(L.read_sites(tree_program(), F.Evaluator(tree_program())), TOP).reads
     templates = set(analysis.writers) | set(reads)
     above = {"/".join(t.split("/")[:i]) for t in templates for i in range(1, len(t.split("/")))}
-    assert set(RECORDS) == TOP | above
-    assert len(RECORDS) > 40
+    assert set(layout_records()) == TOP | above
+    assert len(layout_records()) > 40
 
 
 def test_every_record_is_anchored_in_a_module_of_the_tree_and_the_family_breaks_none_of_its_own_rules():
     modules = set(CTX.sources())
-    assert {r.module for r in RECORDS.values()} <= modules
-    assert LY.problems({r.id: r.as_json() for r in BUILT.records}) == []
+    assert {r.module for r in layout_records().values()} <= modules
+    assert LY.problems({r.id: r.as_json() for r in layout_built().records}) == []
 
 
 def test_the_gitignore_the_flags_are_derived_from_is_the_one_the_reading_understands_line_for_line():
@@ -127,27 +142,27 @@ def test_git_ignores_exactly_the_entries_the_records_call_git_ignored(project):
     """A second derivation of the flag: git's own reading of the `.gitignore` the engine wrote."""
     repo, _ = project
     asked = {}
-    for prefix in RECORDS:
+    for prefix in layout_records():
         done = subprocess.run(["git", "check-ignore", "--no-index", "-q", f".aew/{concrete(prefix)}/leaf"], cwd=repo,
                               capture_output=True, **NO_WINDOW)
         assert done.returncode in (0, 1), (prefix, done.stderr)
         asked[prefix] = done.returncode == 0
-    assert asked == {prefix: record.fact["git_ignored"] for prefix, record in RECORDS.items()}
+    assert asked == {prefix: record.fact["git_ignored"] for prefix, record in layout_records().items()}
     assert any(asked.values()) and not all(asked.values())
 
 
 def test_the_store_the_records_name_is_the_directory_the_engine_keeps_its_store_in(project):
     _, engine = project
     kept = engine.store.store_dir.relative_to(Path(engine.aew_root).resolve()).as_posix()
-    assert [k for k, r in RECORDS.items() if r.fact["store"] and "/" not in k] == [kept]
-    assert all(r.fact["store"] == (k == kept or k.startswith(kept + "/")) for k, r in RECORDS.items())
+    assert [k for k, r in layout_records().items() if r.fact["store"] and "/" not in k] == [kept]
+    assert all(r.fact["store"] == (k == kept or k.startswith(kept + "/")) for k, r in layout_records().items())
 
 
 def test_the_containment_layouts_own_spelling_of_the_store_is_the_store_the_records_name():
     """The layout restates the store's place (`STORE`, to refuse a bind that reaches it) and nothing pinned it to the
     engine's: a store moved in `STORE_REL` alone would leave the layout guarding the old directory."""
     assert containment.STORE == (".aew", STORE_REL)
-    assert RECORDS[STORE_REL].fact["store"]
+    assert layout_records()[STORE_REL].fact["store"]
 
 
 def test_the_entries_the_records_call_masked_are_the_paths_the_containment_layout_masks(tmp_path, monkeypatch):
@@ -172,8 +187,8 @@ def test_the_entries_the_records_call_masked_are_the_paths_the_containment_layou
     def under(path: Path, roots: list[Path]) -> bool:
         return any(path == h or h in path.parents for h in roots)
 
-    assert {k: under(aew / concrete(k), masked) for k in RECORDS} == {
-        k: r.fact["masked_by_containment"] for k, r in RECORDS.items()}
+    assert {k: under(aew / concrete(k), masked) for k in layout_records()} == {
+        k: r.fact["masked_by_containment"] for k, r in layout_records().items()}
     bound_back = [Path(p) for p in layout.writable if aew in Path(p).parents]
     assert bound_back, "a run's own directories are bound back into the mask: this layout has them"
     assert all(under(p, masked) for p in bound_back), sorted(map(str, bound_back))
@@ -200,8 +215,8 @@ KNOWN_WRITERS = {
 
 
 def test_the_reading_agrees_with_a_hand_reading_of_the_readers_and_writers_that_matter():
-    readers = {(k, i["module"], i["symbol"]) for k, r in RECORDS.items() for i in r.fact["readers"]}
-    writers = {(k, i["module"], i["symbol"]) for k, r in RECORDS.items() for i in r.fact["writers"]}
+    readers = {(k, i["module"], i["symbol"]) for k, r in layout_records().items() for i in r.fact["readers"]}
+    writers = {(k, i["module"], i["symbol"]) for k, r in layout_records().items() for i in r.fact["writers"]}
     assert KNOWN_READERS <= readers, sorted(KNOWN_READERS - readers)
     assert KNOWN_WRITERS <= writers, sorted(KNOWN_WRITERS - writers)
 
@@ -209,7 +224,7 @@ def test_the_reading_agrees_with_a_hand_reading_of_the_readers_and_writers_that_
 def test_every_constant_that_names_an_entry_holds_that_entry_when_it_is_imported():
     """Review of #261, N-11: `named_by` is found by `ast`; the second derivation imports each constant."""
     seen = 0
-    for prefix, record in RECORDS.items():
+    for prefix, record in layout_records().items():
         for named in record.fact["named_by"]:
             value = getattr(importlib.import_module(named["module"]), named["symbol"])
             assert str(value).replace("\\", "/") == prefix, (prefix, named)
@@ -218,13 +233,14 @@ def test_every_constant_that_names_an_entry_holds_that_entry_when_it_is_imported
 
 
 def test_an_entry_the_writers_family_has_as_a_constant_is_named_by_it_here_too():
-    assert {"module": "aew.history.manifest", "symbol": "HISTORY_DIR"} in RECORDS["history"].fact["named_by"]
-    assert RECORDS["history"].module == "aew.history.manifest" and RECORDS["history"].symbol == "HISTORY_DIR"
+    history = layout_records()["history"]
+    assert {"module": "aew.history.manifest", "symbol": "HISTORY_DIR"} in history.fact["named_by"]
+    assert history.module == "aew.history.manifest" and history.symbol == "HISTORY_DIR"
 
 
 def test_the_page_links_the_writers_page_it_takes_its_writers_from():
     """That the file exists is `test_docs_links`'s: it checks every relative link of `docs/`."""
-    assert "(writers.md)" in BUILT.pages["layout.md"]
+    assert "(writers.md)" in layout_built().pages["layout.md"]
 
 
 # ------------------------------------------------------------------------------------------------ a planted reader

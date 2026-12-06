@@ -127,8 +127,8 @@ no register row yet (the Lead's register PR, §6).
 | **E391** CREATE_PROPOSED_WORK | 4 | **AFTER** the successor origin and the instruction record | answer R6; WD A3, A4, A7 |
 | **The instruction record** and `aew instruct` (F8's first piece) | 4 | **ROW OWED.** Its capture verification is a verification task, and it gates the record's build; the record's adoption **WAITS ON THE DESIGNER** | answer R6 (notes on E391 and F8); the operator's decisions of 2026-12-05 (not in the repo) |
 | **E392** DELEGATE_NEW_WORKER (+ CONTINUE_ELIGIBLE_WORK's real owner) | 6 | **AFTER** A4's origin, the ADC grant store and delegated issuer, STG-26, and A-52 RHC's row | answer R2; WD A13 |
-| **STG-26** the host assessor | 6, 7 | **NOW, outside wave 1:** four PRs (A-61, "First build cut"), plus the operator's root acts on the operator's Rocky 8 VM | A-61 |
-| **A-64's product PR** (the read-only Lead base) | 6, 7 | **ROW OWED** (with LBS-B1 to LBS-B3) | A-64, briefed from LBS-07 |
+| **STG-26** the host assessor | 6, 7 | Designed and sized: four PRs (A-61, "First build cut"), plus the operator's root acts on the operator's Rocky 8 VM. Outside wave 1, so when it starts under the freeze is the operator's question (§9.3) | A-61 |
+| **A-64's product PR** (the read-only Lead base) | 6, 7 | **ROW OWED** (with LBS-B1 to LBS-B3); when it starts under the freeze is the operator's question (§9.3) | A-64, briefed from LBS-07 |
 | **The A-59 SSC build** (`seat_attach`, HEB's seat-setup hold SSC-14, the G3 current-key file SSC-R12) | 3, 10 | **ROW OWED.** Its `HEB_ALREADY_FENCED` wording **WAITS ON THE DESIGNER** (O-01's next revision) | A-59 |
 | **ADC's transition classifier** (ADC-02.l) | 10 | **ROW OWED** | the operator's record of 2026-12-05 on V2's reaffirm (not in the repo) |
 | **STG-37** D-01 0.3.5 | 7 (W09) | **ROW OWED; WAITS ON THE DESIGNER:** not planned or sized until the operator selects it | §7 |
@@ -365,8 +365,8 @@ One builder per lane. A file under "shared" is merged by risks R1 to R6 and R13.
 | **D. Issuer** | D1; then D2 | `policy/issuer.py`, `schemas/standing-policy.schema.json`, `tests/unit/test_issuer*.py`; D2 `o01/owners/issuer.py` | `schemas/__init__.py`, `invariants.py`; D2 also `policy/execution.py`, `harness/usage.py`, `harness/usage_live.py` (read), `api.py` | nothing (D1); the lift, A2 (D2) |
 | **E. D-01 reads** | R1; then R2, R3 | `src/aew/d01/**`, `tests/unit/test_d01_*.py`, `tests/integration/test_d01_*.py` | `dashboard/server.py` (the switch only), `process_kind.py`, the hosts' ADR | nothing (R1); F3, the lift (R2); R2 (R3) |
 | **F. Vertical instrument** | F1, F2, F3 | `tests/helpers/vertical/*`, `tests/acceptance/test_vertical_path.py` | `v01-burn-down.md`; never `vertical-uat.md` | nothing (F1, F2); F1 (F3) |
-| **G. Host assessor** | STG-26 PRs 1 to 4 | `aew.host_assessment` and its install (A-61) | `g3/install.sh`'s pattern (read), HEB's launch path, doctor | nothing (PR 1); each PR on the one before |
-| **L. Lead base** | A-64's product PR | per LBS-07 | the Lead's launch and containment | its register row |
+| **G. Host assessor** | STG-26 PRs 1 to 4 | `aew.host_assessment` and its install (A-61) | `g3/install.sh`'s pattern (read), HEB's launch path, doctor | the operator's word on the freeze (PR 1); each PR on the one before |
+| **L. Lead base** | A-64's product PR | per LBS-07 | the Lead's launch and containment | its register row; the operator's word on the freeze |
 | **W. Board and register** | W0; the Lead's register PR | `systems.yaml`, `future-work.yaml` + `notes.d/`, `decisions-due.yaml` | the rendered pages | nothing |
 
 **No wave-1 PR imports a module another wave-1 PR adds** (AGENTS.md §3). B1a, C1a and D1 import nothing from `aew.o01`;
@@ -453,8 +453,8 @@ The designer's records rule; this table only points. "Waits on the designer" ite
 |---|---|---|---|---|
 | 1 | The host assessor | A-61 HAS (adopted 2026-12-05); STG-26; answer R2 | Answered; STG-26 builds it as four PRs | E383, E392, strict V1 |
 | 2 | E381's designs: ATTACH_LEAD, REATTACH_LEAD, APPROVE_INTEGRATION; Q-C1, Q-C2, Q-C3, Q-D2 | answers R1, R4, R9d; WD A12; A-59 SSC; A-63 (nullable classification) | Answered | E381, E382, E383 |
-| 3 | The G3 owner enum (Q-D5) | answer R7; A-59 SSC-R12 | Content answered (WIS, CNI, R01; not AEV); the g3-0.6.2 bytes are with the operator | E390, E383, E2, A3 |
-| 4 | How the Lead reaches the wire (Q-D3); the successor origin (Q-D4) | WD A3, A4 | Answered; Q-D4's recipient-authentication half and the host of the O-01 route stay implementation choices (ADR) | E391, E392 |
+| 3 | The G3 owner enum (Q-D5) | answer R7; A-59 SSC-R12 | Content answered (WIS, CNI, R01; not AEV); the g3-0.6.2 bytes are held on E390's decision-due item, owed by the designer | E390, E383, E2, A3 |
+| 4 | How the Lead reaches the wire (Q-D3); the successor origin and its authentication (Q-D4) | WD A3, A4 | Answered; only where the O-01 route is hosted stays an implementation choice (the hosts' ADR) | E391, E392 |
 | 5 | The dashboard's write door | - | **Waits on the designer** (undesigned). Settled: the dashboard never approves (A-59, quoting the operator's 2026-12-01 checkpoints record) | C3's dashboard door |
 | 6 | The first standing policy | answer R8 | Answered | C2, D2 |
 | 7 | An owner the deployment does not serve | WD A5 | Answered (the final form for V-01) | A2 |
@@ -559,7 +559,8 @@ steering's default and lapse (WD A6, with B2 carrying the split and the migratio
 ### 9.3 Open questions for the operator
 
 1. **The base of the wave-1 code PRs:** `main` (under the dormant exception) or `feature/post-uat`.
-2. **Whether F3 and A2 (if additive) join wave 1**, or wait for the lift.
+2. **Whether F3 and A2 (if additive) join wave 1**, or wait for the lift; and **whether STG-26 and A-64's product PR start
+   under the freeze** (each opens a new system) or wait for the lift.
 3. **The freeze lift,** in the operator's own words; every cut-over waits for it.
 4. **A `wip_allowance`** with a cap, if the base is `feature/post-uat` or if lanes G and L open while wave 1 is open.
 5. **The dashboard's write door** (with the designer, §7 item 5).

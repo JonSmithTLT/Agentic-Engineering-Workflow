@@ -31,8 +31,8 @@
     LBS (the Lead base read-only on the checkout's source);
   - A-62 (O-01 0.10) and A-63 (O-01 0.11). **The wire target is O-01 0.11** (A-63, "the current selected command
     wire"). New command work, the re-vendor and the batched reinstall target 0.11, never 0.10 alone.
-  - **Until F8's cut-over, U7 applies** (the operator's decision of 2026-12-06, an interim delegation; A-60's text is
-    unchanged): the Lead accepts Ticket plans with no per-Ticket confirmation, and the operator sees a summary in chat.
+  - **Until F8's cut-over, the operator's decision of 2026-12-06 that the Lead accepts Ticket plans before F8 (a UAT fix on main, not a wire-track PR; not register row U7) applies** (the Ticket-plan decision below; an interim delegation, and A-60's
+    text is unchanged): the Lead accepts Ticket plans with no per-Ticket confirmation, and the operator sees a summary in chat.
     Story and Epic plans, and Ticket plans with a hard trigger, keep `aew operator confirm plan`.
   - The positions' own Status lines ("proposed, revision N") predate adoption. Builders cite them as "A-NN, adopted
     2026-12-05 (#687/#693)".
@@ -74,8 +74,8 @@ Appendix A (history).
   registry and refusal map, and A-39 0.8's.
 - **Amendments on I-6's actions:** A-43 (I-7), A-56 SMP (whose three SET_STEERING_MODE leaves are on the wire since
   0.10; the persistent raise itself is E230, unbuilt), A-46 U-01, A-52 RHC, and A-59, A-60 and A-61 above.
-- **The read wire:** A-65 (D-01 0.3.5, selected beside A-24/A-25's 0.3.4, which the product vendors today).
-- **The rest of the wire:** A-19, A-24/A-25, A-28 (I-1), A-34 (I-2), A-30 (I-3), A-31 (I-4), A-29 (I-5),
+- **The read wire:** A-65 (D-01 0.3.5, selected beside A-25's 0.3.4, which the product vendors today).
+- **The rest of the wire:** A-19, A-24 and A-25, A-28 (I-1), A-34 (I-2), A-30 (I-3), A-31 (I-4), A-29 (I-5),
   A-26/A-37 (G3), A-51 (AP5), A-49 (TB01), A-12 (D-01).
 - **The binding model (E329):** `docs/design/scoped-control-bindings-amendment-2026-11-25.md`;
   `aew.engine.approval.prior`.
@@ -104,18 +104,19 @@ The repository's ledger holds none, by design (STG-12; AGENTS.md §7). Each PR n
 | Resource limits, standing policy | Execution-policy limits and pricing; `harness/usage.py` (`NAMED`, `:35`). No issuer, no issued decision, no `rate_basis` | The issuer's records do not exist. Answer R8 places the first policy at setup (D1, C2) |
 | Host qualification | Nothing | STG-26 builds A-61 (§8). Until IF-13, approval and revocation are the operator's interim root commands (A-61 HAS-11) |
 | Charge reconciliation | `aew usage show` reads only | E97 and E98 come after I-6 |
-| The O-01 route | The frozen STG-02 0.2 carrier (`src/aew/stg02/`) | E356 retires it (A4). Its `wire.py`, `adopted.py` and `outage*.py` are imported by `g3/aew_g3/wire.py:20-21`, `g3/acceptance_replay.py:9`, `src/aew/g3client.py:48-49`, `src/aew/harness/g3_adapter.py:34`, `src/aew/cli/read_commands.py:20-21`, `src/aew/capability/status.py:38`, `src/aew/process_kind.py:56`, `tests/helpers/vertical/oracle.py:182` and `tools/reference_families/stg02*.py`, so they outlive the carrier or move first |
+| The O-01 route | The frozen STG-02 0.2 carrier (`src/aew/stg02/`) | E356 retires it (A4). Its `wire.py`, `adopted.py` and `outage*.py` are imported by `g3/aew_g3/wire.py:20-21`, `g3/acceptance_replay.py:9`, `src/aew/g3client.py:48-49`, `src/aew/harness/g3_adapter.py:34`, `src/aew/cli/read_commands.py:20-21`, `src/aew/capability/status.py:38`, `tests/helpers/vertical/oracle.py:182` and `tools/reference_families/stg02*.py`, so they outlive the carrier or move first |
 
 ### 1.4 The vertical's instrument
 
 1. **The oracle needs a driver as well as a carrier.** A step lands only at `REACHES_OWNER` (`oracle.py`, `LANDED`;
    `part_state`, `:206-221`), and a landed step the scripted operator cannot drive fails as `no_driver`
-   (`scripted_operator.py:207-216`). The PIN path is not wired (`ledger.py:312-313`). So every G3 step needs F2.
+   (`scripted_operator.py:209-216`). The PIN path is not wired (`ledger.py:312-313`). So every G3 step needs F2.
 2. **The oracle reads one owner action** (`Facts.owner_action`, `oracle.py:143`) from the STG-02 carrier only
    (`code_facts`, `:178-203`). F1 makes it a set.
 3. **The PIN budget is the oracle's today** (`pin_budget`, `oracle.py:271`; `vertical-uat.md` §4). It changes only at
-   E379 (a rebuild's second publish PIN, answer R3), F8's cut-over (A-60) and the SSC build (A-59, SSC-R07), each with
-   the operator's change to `vertical-uat.md`. The setup policy PIN is never counted (answer R8).
+   E379 (a rebuild's second publish PIN, answer R3), the Ticket-plan decision of 2026-12-06 (step 5 before F8, through
+   its UAT fix on main), F8's cut-over (A-60) and the SSC build (A-59, SSC-R07), each with the operator's change to
+   `vertical-uat.md`. The setup policy PIN is never counted (answer R8).
 
 ---
 
@@ -128,22 +129,22 @@ no register row yet (the Lead's register PR, §6).
 | Row / increment | V-01 step | State at `352bd9d9` | Design |
 |---|---|---|---|
 | **Slice 1:** E374, E378, E380, E373 (4 PRs, no wire) | per WD §C | **NOW** (V-01 fixes under the freeze). No PR or remote branch | WD A9, A10, A11, A7; E163 closes with no build in the E373 PR (WD A8) |
-| **STG-14 / SYS-29** (I-6) | 12, 13 | **WAVE 1:** A1, B1a, C1a, D1. **FREEZE:** A2 (unless additive), A3, B2, C2, C3, D2. **AFTER STG-26 PR 2 and C2:** E1. **AFTER the enum bytes and A3:** E2 | §3 |
+| **STG-14 / SYS-29** (I-6) | 12, 13 | **WAVE 1:** A1, B1a, C1a, D1. **FREEZE:** A2 (unless additive), A3, B2, C2, C3, D2. **AFTER STG-26 PR 2, C2 and V-01:** E1. **AFTER the enum bytes and A3:** E2 | §3 |
 | **E356** (retire STG-02) | none | **AFTER** A3, F1, F3, E393, STG-37's version set and web client (§8), and the web developer | §3.2 A4 |
-| **E181** (D-01 production reads) | 3, 8, 10 | **WAVE 1:** E181-R1 (confirmed 2026-11-30), on the accessor's version (0.3.4 until STG-37's re-vendor). R2 and R3 come after A-65's publication and the 0.3.5 re-vendor (§8) | A-12, A-25, A-65 |
-| **E393** (the four reads STG-02 serves) | 10 | **AFTER** E181's framework | WD A13: D-01 0.3.4's shape |
+| **E181** (D-01 production reads) | 3, 8, 10 | **WAVE 1:** E181-R1 (confirmed 2026-11-30), on the accessor's version (0.3.4 until STG-37's re-vendor). R2 and R3 build at whatever version the accessor holds (0.3.4 until STG-37's re-vendor), after F3 and the lift; R3 after R2 | A-12, A-25, A-65 |
+| **E393** (the four reads STG-02 serves) | 10 | **AFTER** R2 (E181's framework and reads), as R3, at the accessor's version | WD A13: D-01 0.3.4's shape |
 | **E381** ATTACH_LEAD + F31's record | 3 | **AFTER** the successor origin (WD A4). One PIN per act until SSC is built | answer R1, WD A12, A-59, A-63 |
 | **E382** REATTACH_LEAD | 10 | **AFTER** E381 and the reopen reads | answers R1, R9b, R9d; A-59; A-63; the operator's record of 2026-12-05 on V2's reaffirm (not in the repo; note owed) |
-| **E383** APPROVE_INTEGRATION | 7 | **AFTER** STG-26's qualified record, CNI in the enum (with A3), AEV's TB01, the `packages` and `assurance` reads, and STG-37 | answers R2, R3, R4; WD A12 |
-| **E390** DECIDE_WORK_PROPOSAL | 5 | **AFTER** A3 vendors the pinned g3-0.6.2 bytes (WIS), and in step with F8's cut-over (A-60). Step 5 changes before the cut-over under U7: Ticket plans are the Lead's | answers R4, R5, R7; A-60; U7 |
+| **E383** APPROVE_INTEGRATION | 7 | **AFTER** STG-26's qualified record, HAS-B3's fence owners (the ADC grant store, ATTACH's generation), CNI in the enum (with A3), AEV's TB01, the `packages` and `assurance` reads, and STG-37 | answers R2, R3, R4; WD A12 |
+| **E390** DECIDE_WORK_PROPOSAL | 5 | **AFTER** A3 vendors the pinned g3-0.6.2 bytes (WIS), and in step with F8's cut-over (A-60). Step 5 changes before the cut-over under the Ticket-plan decision of 2026-12-06: Ticket plans are the Lead's, and the scoping of `aew operator confirm plan` to Story and Epic plans is carried by that UAT fix on main, not by this track | answers R4, R5, R7; A-60; the Ticket-plan decision of 2026-12-06 |
 | **E391** CREATE_PROPOSED_WORK | 4 | **AFTER** the successor origin and the instruction record | answer R6; WD A3, A4, A7 |
 | **The instruction record** and `aew instruct` (F8's first piece) | 4 | **ROW OWED.** Its capture verification is a verification task, and it gates the record's build; the record's adoption waits first on **the operator's answer to its question 1**, then on the designer | answer R6 (notes on E391 and F8); the operator's decisions of 2026-12-05 on admission through the local channel and on single use |
-| **E392** DELEGATE_NEW_WORKER (+ CONTINUE_ELIGIBLE_WORK's real owner) | 6 | **AFTER** A4's origin, the ADC grant store and delegated issuer, STG-26, and A-52 RHC's row | answer R2; WD A13 |
+| **E392** DELEGATE_NEW_WORKER (+ CONTINUE_ELIGIBLE_WORK's real owner) | 6 | **AFTER** the successor origin (WD A4), the ADC grant store and delegated issuer, STG-26 with HAS-B5, and A-52 RHC's row | answer R2; WD A13 |
 | **STG-26** the host assessor | 6, 7 | Designed and sized: four PRs (A-61, "First build cut"), plus the operator's root acts on the operator's Rocky 8 VM. Outside wave 1, so when it starts under the freeze is the operator's question (§9.3) | A-61 |
 | **A-64's product PR** (the read-only Lead base) | 6, 7 | **ROW OWED** (with LBS-B1 to LBS-B3); when it starts under the freeze is the operator's question (§9.3) | A-64, briefed from LBS-07 |
 | **The A-59 SSC build** (`seat_attach`, HEB's seat-setup hold SSC-14, the G3 current-key file SSC-R12) | 3, 10 | **ROW OWED.** `HEB_ALREADY_FENCED`'s wording is A-62's (0.10's notes, kept by 0.11) | A-59, A-62 |
 | **ADC's transition classifier** (ADC-02.l) | 10 | **ROW OWED** | the operator's record of 2026-12-05 on V2's reaffirm (not in the repo) |
-| **STG-37** D-01 0.3.5 and its deployment items | 7 (W09), 8, 10 | **ROW OWED.** Adopted and selected 2026-12-06 as A-65, with A-22's extension; publication through the Lead's PR, then the increments in §8, sized when its build is planned. When its build starts under the freeze is the operator's question (§9.3) | A-65 |
+| **STG-37** (the design stage; the register PR assigns its row) D-01 0.3.5 and its deployment items | 7 (W09), 8, 10 | **ROW OWED.** Adopted and selected 2026-12-06 as A-65, with A-22's extension; publication through the Lead's PR, then the increments in §8, sized when its build is planned. When its build starts under the freeze is the operator's question (§9.3) | A-65 |
 | **G3 owner enum** (g3-0.6.2) | 5, 7, 13 | Content adopted (answer R7); `g3-0.6.2-candidate` pinned 2026-12-06 (the operator's decisions of 2026-11-30 and 2026-12-01, pointers of 2026-12-06); pinned, not deployed: A3's batched reinstall vendors it | answer R7; A-59 SSC-R12 |
 | **SYS-46** | none | `register: []`; W0 files E181 and the Lead's register PR the rest | - |
 | **E97, E98; E308; E230** | none | After STG-14; Unscheduled; Unscheduled | - |
@@ -180,8 +181,8 @@ any new command. **The wave-1 briefs (A1, B1a, C1a, D1) are complete here; §6 a
 
 **A1. The O-01 wire, vendored and unimported (S-M; wave 1).** New `src/aew/o01/`: `adopted.py` (accessors `registry()`,
 `refusals()`, `schema()`, `o01_errors()`, `wire_version()`), the four wire files of `docs/contracts/A-63/` vendored by
-sha under `src/aew/o01/adopted/` (with the `pyproject.toml` package-data line), and `owners.py` (the owner-handler
-protocol, with an empty dispatch table). Nothing outside `aew.o01` imports it.
+sha under `src/aew/o01/adopted/` (with the `pyproject.toml` package-data line), and the package
+`src/aew/o01/owners/__init__.py` (the owner-handler protocol, with an empty dispatch table). Nothing outside `aew.o01` imports it.
 - **Admitted first:** 0.8's 42, derived from A-39's registry, never a hand list. The served set derives from the dispatch
   table, and a protected member with no owner is refused at the preview (WD A5).
 - **No move of the canonical bytes before A3:** `canonical` and `set_digest` stay in `aew.stg02.wire`, which
@@ -198,7 +199,7 @@ protocol, with an empty dispatch table). Nothing outside `aew.o01` imports it.
   `test_nothing_under_src_or_tests_names_a_withdrawn_contract_copy`.
 - **Evidence:** `assurance`; `tools/reference.py render`. IDs: I6-00a, I6-11, I6-12.
 
-**A2. The O-01 carrier and route (M-L). FREEZE, unless additive.** `src/aew/o01/carrier.py`, `ledger.py`, `server.py`:
+**A2. The O-01 carrier and route (M-L). FREEZE, unless additive; after A1, F1 and E181-R1 (the hosts' ADR).** `src/aew/o01/carrier.py`, `ledger.py`, `server.py`:
 CS-01 to CS-09 and SW-04/06/07/08 generalised from `stg02/commands.py` and `stg02/ledger.py`; canonical bytes from
 `aew.stg02.wire`; G3 consume at allocation; one member per subject before any owner state (I6-11); the served set and
 the preview refusal per WD A5; successor and delegated origins `HELD ORIGIN_NOT_ESTABLISHED` until they exist. Loopback
@@ -214,7 +215,7 @@ for the operator's UID by peer check, recorded as an amendment section of the AD
 - **Reference:** `o01_commands.py`/`o01_server.py` readers beside `tools/reference_families/stg02_*.py`. Lands after
   F1. IDs: I6-11, I6-01b, O01-02, O01-09, O01-13, CS-01 to CS-09.
 
-**A3. G3 reads the new wire (S, plus the batched reinstall). FREEZE.** `g3/aew_g3/wire.py` takes the registry and
+**A3. G3 reads the new wire (S, plus the batched reinstall). FREEZE; after A2 and the enum bytes.** `g3/aew_g3/wire.py` takes the registry and
 schema from `aew.o01.adopted`; `canonical`/`set_digest` move to `aew.o01.wire` (re-exported from `aew.stg02.wire` until
 A4); O-01's `wire_version` becomes `o01-command-0.11-candidate`; the overlay retires and SET_STEERING_MODE's owner
 becomes R01 (answer R7).
@@ -241,7 +242,8 @@ and a pure `steering.owner_check(state, target)` returning I6-06.a's reasons thr
   `test_effective_mode_is_unchanged_by_the_generation_record`; `test_steering_loop.py` and
   `test_g3_endpoint_adapter.py` green and unedited. IDs: I6-06.a, I6-06.g (record only).
 
-**B2. SET_STEERING_MODE on the route, and the cut-over (M-L). FREEZE** (it changes Lead-facing text). R-01's handler on
+**B2. SET_STEERING_MODE on the route, and the cut-over (M-L). FREEZE** (it changes Lead-facing text); after B1a, A2 and A3
+(R01 is a G3 owner only from A3's reinstall). R-01's handler on
 B1a's `owner_check`, and the cut-over WD A6 scopes: `steering.enabled`, its readers, the `execution.schema.json`
 addition and the migration; `take_default`'s `"source": "default"` record and the standing fallback removed;
 `raise_mode`/`lower` refusing with 0.11's reasons (`PERSISTENCE_*` as SMP-01/02 owner refusals while E230 is unbuilt,
@@ -269,7 +271,7 @@ interim records (A-61 HAS-B2).
   `test_settings_show_and_the_configuration_digest_are_unchanged_by_c1a`;
   `test_launches_read_the_adopted_pin_not_the_store`. IDs: I6-04.a to .d, .f (store level), IF13-03, IF13-10 to 15.
 
-**C2. ADOPT_MANIFEST_EDIT and REQUEST_PROFILE_CHANGE, and the cut-over (M-L). FREEZE; after D2.** IF-13's handlers;
+**C2. ADOPT_MANIFEST_EDIT and REQUEST_PROFILE_CHANGE, and the cut-over (M-L). FREEZE; after C1a, A2 and D2.** IF-13's handlers;
 launches and `manifest_pin_ok` read the effective revision after a migration (each adopted pin becomes revision 1);
 `aew manifest adopt` (`operator_adopt.py`) re-routes to ADOPT_MANIFEST_EDIT (answer R9c); a route setting pins
 in-flight invocations and is checked at dispatch under answer R8 (the paid test is
@@ -278,7 +280,7 @@ in-flight invocations and is checked at dispatch under answer R8 (the paid test 
   route (I6-X02); a failed route never falls back; one test per reason; `test_a_subscription_login_route_is_not_paid_and_needs_no_policy`.
 - **Evidence:** step 12 reaches the owner. IDs: I6-04, I6-04.e, I6-05, I6-09.
 
-**C3. One settings mechanism for the CLI and TUI doors (M). FREEZE; after C2.** From a typed `(path, operation, value)`
+**C3. One settings mechanism for the CLI and TUI doors (M). FREEZE; after C2, F2 and B2 (risk R4).** From a typed `(path, operation, value)`
 it builds, previews, asks the G3 consent, submits and reports the transition. `aew settings set` is its CLI door
 (`OPERATOR_ONLY`, refused inside a session). E164's two commands ship as its typed settings (answer R9c). The dashboard
 never approves (A-59's 2026-12-01 checkpoints record); its door **waits on the designer** and is not built here.
@@ -296,23 +298,25 @@ never approves (A-59's 2026-12-01 checkpoints record); its door **waits on the d
   counter; a predecessor revision stays immutable; `test_no_admission_or_dispatch_path_reads_the_issuer_yet`;
   `test_the_first_policy_is_issued_per_provider_account_at_setup` (record level). IDs: I6-02.b, .c, I6-03, IF10-05.
 
-**D2. NARROW_OR_REVOKE_STANDING_POLICY and ISSUE_STANDING_POLICY (M). FREEZE.** The issuer's handlers, the first
+**D2. NARROW_OR_REVOKE_STANDING_POLICY and ISSUE_STANDING_POLICY (M). FREEZE; after D1 and A2.** The issuer's handlers, the first
 issuance at setup (answer R8), and I6-02.d at admission (reading the adapter-neutral meter, `harness/usage_live.py`).
 - **Tests:** I6-X01; I6-03's race; a reducing type is never held by an activation row (I6-10). IDs: I6-02, .a, .d, .e,
   I6-03, I6-10.
 
-**E1. REVOKE_HOST_QUALIFICATION (S-M). After C2 and STG-26 PR 2; not on V-01's path.** For V-01, revocation is
+**E1. REVOKE_HOST_QUALIFICATION (S-M). After C2, STG-26 PR 2 and V-01; not on V-01's path.** For V-01, revocation is
 STG-26 PR 2's interim root command (A-61 HAS-11). E1 is IF-13's revocation identity and handler; it migrates the interim
-revocations (HAS-B2) and answers `NOT_ESTABLISHED` until assessments exist (HAS-06).
+revocations (HAS-B2) and refuses `NOTHING_QUALIFIED` until an assessment exists (HAS-06 reads `NOT_ESTABLISHED` then).
 - **Tests:** I6-X10; `test_a_host_revocation_never_withdraws_g3` (I6-08.d); tests against PR 2's revoke records. IDs:
   I6-08, .a to .d, I6-R04.
 
 **E2. REQUEST_CHARGE_RECONCILIATION (S). After the enum bytes and A3.** Held `RESOURCE_WRITER_NOT_QUALIFIED` until E98.
 Tests: I6-X05; I6-07.c. IDs: I6-07, .a to .e, I6-R03.
 
-**A4 = E356. Retire the STG-02 carrier and server (M). After A3, F1, F3, E393 and the web developer.**
+**A4 = E356. Retire the STG-02 carrier and server (M). After A3, F1, F3, E393, STG-37's version set and the web
+developer.**
 - **Delete:** `stg02/commands.py`, `server.py`, `ledger.py`, `world.py`, `worlds/`, and `reads.py` once E393 serves its
-  reads; retire `g3_overlay.py` and `overlay/` (after A3).
+  reads; retire `g3_overlay.py` and `overlay/` (after A3); the `aew.stg02.server` entry in `process_kind.py` (`:56`),
+  the `stg02_commands*`/`stg02_server*` reference families, and `oracle.py`'s `commands, server` import (after F1/F3).
 - **Keep:** `adopted.py`, `adopted/`, `wire.py` (re-export), `outage.py`, `outage_host.py`, `outage_store.py`.
 - **Do not change `web/`.** A4 comes after STG-37's version set and the web developer's move to 0.3.5 (§8).
 - **Tests:** the ported conformance cases on the real route; `test_no_module_imports_the_retired_carrier`.
@@ -330,33 +334,44 @@ it. No lift is recorded.
 ```
  SLICE 1 (V-01 fixes): [E374] [E378] [E380] [E373 + E163 withdrawn]
  WAVE 1 (exception)                                   =LIFT=   CUT-OVERS
- [W0] [A1] -----------------------------------------> [A2] -> [A3 + enum bytes + KeyStore current = one reinstall]
- [F1] [F2] [F3, after F1] --------------------------------------------------------------> [A4 = E356]
- [B1a] ---------------------------------------------> [B2] => step 13 (with F2)
- [D1] ----------------------------------------------> [D2: setup issuance] -> [C2] -> [C3] => step 12
+ [W0] [A1] + [F1] + [E181-R1] ------------------------> [A2] -> [A3 + enum bytes + KeyStore current = one reinstall]
+ [F1] [F2] [F3, after F1] ------------------------------------------------------------> [A4 = E356] <- [A3]
+ [B1a] ---------------------------------------------> [B2, after A2 and A3] => step 13 (with F2)
+ [D1] ----------------------------------------------> [D2: setup issuance] -> [C2] -> [C3, after B2 and F2] => step 12
  [C1a] --------------------------------------------------------------------^
- [E181-R1] -----------------------------------------> [R2 reads] -> [R3 = E393] -> A4
+ [E181-R1] + [F3] -----------------------------------> [R2 reads] -> [R3 = E393] -> A4   (at the accessor's version)
  STG-26 PR1 -> PR2 (+ the operator's root acts on the qualified host) -> PR3 -> PR4 (+ LBS-03's cases)
  [A-64 product PR]   C1a/C2 + STG-26 PR2 -> [E1, after V-01]
  [successor origin (WD A4)] -> [F31 + E381 ATTACH] -> [SSC build] -> [E382 REATTACH + reaffirm]  => steps 3, 10
  [capture verification] -> [instruction record + aew instruct] -> [E391]                         => step 4
  [enum bytes + A3] + [F8 cut-over (A-60)] -> [E390]                                               => step 5
- [ADC grant store + delegated issuer] + STG-26 -> [E392]                                          => step 6
+ [enum bytes + A3] -> [E2] (held RESOURCE_WRITER_NOT_QUALIFIED until E98)
+ [successor origin] + [ADC grant store + delegated issuer] + STG-26 + [HAS-B5] + [RHC row] -> [E392]  => step 6
  [A-65 publication] -> [0.3.5 re-vendor + version set] -> [0.3.5 reads] + [readers, G3 message] ; [web client]
- STG-26 + A-64 + [AEV TB01] + [packages/assurance reads] + [CNI with A3] + STG-37's reads -> [E383]  => step 7
+ STG-26 + A-64 + [HAS-B3: grant store, ATTACH's generation] + [AEV TB01] + [packages/assurance reads]
+   + [CNI with A3] + STG-37's reads -> [E383]                                                     => step 7
  E406: after V-01
 ```
 
-**The critical path to the strict gate** (V1, V2 and V4 green):
+Every action PR above (E381, E382, E390, E391, E392, E383) waits on A2 and the lift; each G3-protected one (E381,
+E382, E390, E383) also on A3.
+
+**The critical path to the strict gate** (V1, V2 and V4 green). V1's steps 3 to 8 all need their actions landed
+(`tests/helpers/vertical/oracle.py:102-113`), and V2 and V4 inherit V1 (`INHERITS`, `:134`). Items 3 to 6 are parallel
+chains after item 2:
 0. Slice 1;
 1. wave 1's approved eight (none started);
-2. the operator's freeze lift;
-3. STG-26's four PRs with the operator's acts on the operator's Rocky 8 VM, A-64's product PR, and STG-37's D-01 0.3.5
-   (A-65): its publication, then the reads E383 needs, built and served;
-4. APPROVE_INTEGRATION, then V1 green;
-5. the operator's answer to the instruction record's question 1 and the capture verification, then the instruction
-   record, then E391, then E390 (U7 before F8's cut-over);
-6. ATTACH, the SSC build and REATTACH, then V2 green.
+2. the freeze lift, then A2 and A3 (the route and G3 on 0.11). STG-26's four PRs with the operator's acts on the
+   operator's Rocky 8 VM, A-64's product PR, and STG-37's publication and re-vendor start as early as the operator
+   allows (§9.3), in parallel;
+3. the successor origin (WD A4), then F31 + ATTACH (step 3);
+4. the operator's answer to the instruction record's question 1 and the capture verification, then the instruction
+   record and E391 (step 4), then E390 (step 5; the Ticket-plan decision of 2026-12-06 before F8's cut-over);
+5. the ADC grant store and delegated issuer, and STG-26's qualified result with HAS-B5, then E392 (step 6);
+6. STG-37's reads and HAS-B3's fence owners (the grant store, ATTACH's generation), then E383 (step 7) and the step-8
+   reads: V1 green;
+7. D2, then C2 (step 12): V4 green;
+8. the SSC build, then E382 with the reaffirm (step 10): V2 green.
 
 **The longest pole is STG-26:** designed and sized (A-61), but its result still needs the operator's root acts, HAS-B3,
 HAS-B5 and A-64's split. A `QUALIFIED` result is not guaranteed by the four PRs (A-61, "Honest limit").
@@ -373,12 +388,12 @@ One builder per lane. A file under "shared" is merged by risks R1 to R6 and R13.
 | Lane | PRs | Owns | Touches shared | Waits on |
 |---|---|---|---|---|
 | **S. Slice 1** | E374, E378, E380, E373 | per WD §C | `v01-burn-down.md` | nothing |
-| **A. Wire core** | A1, A2; then A3, A4 | `src/aew/o01/**`; `tools/reference_families/o01_*.py`; `tests/unit/test_o01_*.py`, `tests/integration/test_o01_route.py`; from A3, `g3/aew_g3/wire.py`, `g3/aew_g3/keys.py` (`current`), `src/aew/g3client.py`, `src/aew/stg02/wire.py`, the retirement of `g3_overlay.py` and `overlay/`, the deletions in §3.2 A4 | `pyproject.toml`, `src/aew/process_kind.py`, `docs/reference/*`, the hosts' ADR | nothing (A1); A1, F1 (A2); the lift, A2, the enum bytes (A3); A3, F1, F3, E393, `web/` (A4) |
-| **B. R-01 steering** | B1a; then B2 | `steering.py` (B1a adds functions only), `src/aew/o01/owners/r01_steering.py`, `tests/unit/test_steering_generation_record.py`; B2 also WD A6's readers (`api.py`, `presentation.py`, `errors.py`, `surface/contract.py`) and `g3_adapter.py` | `control.schema.json` (`steering`), `execution.schema.json` (B2), `invariants.py`, `docs/reference/*`, `surface-map.yaml` (B2) | nothing (B1a); the lift, A2 (B2) |
-| **C. IF-13 settings** | C1a; then C2, C3; E1 after V-01 | `engine/if13.py`, `policy/setting_types.py`, `schemas/profile-revision.schema.json`, `tests/unit/test_if13*.py`; C2 `o01/owners/if13.py`, `operator_adopt.py`; C3 `settings_change.py`, `cli/settings_commands.py` | `schemas/__init__.py`, `control.schema.json` (if control state), `invariants.py`; C2 also `config_paths.py`, `configuration.py`, `engine/base.py`, `api.py`, `policy/execution.py`; reads `harness/containment/routes.py` (`feature/post-uat`); C3 also `lead_broker.py`, `surface-map.yaml` | nothing (C1a); the lift, A2, D2 (C2); C2, F2 (C3); C2, STG-26 PR 2 (E1) |
-| **D. Issuer** | D1; then D2 | `policy/issuer.py`, `schemas/standing-policy.schema.json`, `tests/unit/test_issuer*.py`; D2 `o01/owners/issuer.py` | `schemas/__init__.py`, `invariants.py`; D2 also `policy/execution.py`, `harness/usage.py`, `harness/usage_live.py` (read), `api.py` | nothing (D1); the lift, A2 (D2) |
-| **E. D-01 reads** | R1; then R2, R3; STG-37's re-vendor and version set, its reads and the capability-status readers | `src/aew/d01/**`, `tests/unit/test_d01_*.py`, `tests/integration/test_d01_*.py` | `dashboard/server.py` (the switch only), `process_kind.py`, the hosts' ADR | nothing (R1); F3, the lift (R2); R2 (R3) |
-| **F. Vertical instrument** | F1, F2, F3 | `tests/helpers/vertical/*`, `tests/acceptance/test_vertical_path.py` | `v01-burn-down.md`; never `vertical-uat.md` | nothing (F1, F2); F1 (F3) |
+| **A. Wire core** | A1, A2; then A3, A4 | `src/aew/o01/**` except `src/aew/o01/owners/<owner>.py`, which lanes B, C and D own; `tools/reference_families/o01_*.py`; `tests/unit/test_o01_*.py`, `tests/integration/test_o01_route.py`; from A3, `g3/aew_g3/wire.py`, `g3/aew_g3/keys.py` (`current`), `src/aew/g3client.py`, `src/aew/stg02/wire.py`, the retirement of `g3_overlay.py` and `overlay/`, the deletions in §3.2 A4 | `pyproject.toml`, `src/aew/process_kind.py`, `docs/reference/*`, the hosts' ADR | nothing (A1); A1, F1, E181-R1 (the hosts' ADR) (A2); the lift, A2, the enum bytes (A3); A3, F1, F3, E393, STG-37's version set, `web/` (A4) |
+| **B. R-01 steering** | B1a; then B2 | `steering.py` (B1a adds functions only), `src/aew/o01/owners/r01_steering.py`, `tests/unit/test_steering_generation_record.py`; B2 also WD A6's readers (`api.py`, `presentation.py`, `errors.py`, `surface/contract.py`) and `g3_adapter.py` | `control.schema.json` (`steering`), `execution.schema.json` (B2), `invariants.py`, `docs/reference/*`, `surface-map.yaml` (B2) | nothing (B1a); the lift, B1a, A2, A3 (B2) |
+| **C. IF-13 settings** | C1a; then C2, C3; E1 after V-01 | `engine/if13.py`, `policy/setting_types.py`, `schemas/profile-revision.schema.json`, `tests/unit/test_if13*.py`; C2 `o01/owners/if13.py`, `operator_adopt.py`; C3 `settings_change.py`, `cli/settings_commands.py` | `schemas/__init__.py`, `control.schema.json` (if control state), `invariants.py`; C2 also `config_paths.py`, `configuration.py`, `engine/base.py`, `api.py`, `policy/execution.py`; reads `harness/containment/routes.py` (`feature/post-uat`); C3 also `lead_broker.py`, `surface-map.yaml` | nothing (C1a); the lift, C1a, A2, D2 (C2); C2, F2, B2 (C3); C2, STG-26 PR 2, V-01 (E1) |
+| **D. Issuer** | D1; then D2 | `policy/issuer.py`, `schemas/standing-policy.schema.json`, `tests/unit/test_issuer*.py`; D2 `o01/owners/issuer.py` | `schemas/__init__.py`, `invariants.py`; D2 also `policy/execution.py`, `harness/usage.py`, `harness/usage_live.py` (read), `api.py` | nothing (D1); the lift, D1, A2 (D2) |
+| **E. D-01 reads** | R1; then R2, R3; STG-37's re-vendor and version set, its reads and the capability-status readers | `src/aew/d01/**`, `tests/unit/test_d01_*.py`, `tests/integration/test_d01_*.py` | `dashboard/server.py` (the switch only), `process_kind.py`, the hosts' ADR | nothing (R1); R1, F3, the lift (R2); R2 (R3) |
+| **F. Vertical instrument** | F1, F2, F3 (one builder: F1, then F2, then F3) | `tests/helpers/vertical/*`, `tests/acceptance/test_vertical_path.py` | `v01-burn-down.md`; never `vertical-uat.md` | nothing (F1, F2); F1 (F3) |
 | **G. Host assessor** | STG-26 PRs 1 to 4 | `aew.host_assessment` and its install (A-61) | `g3/install.sh`'s pattern (read), HEB's launch path, doctor | the operator's word on the freeze (PR 1); each PR on the one before |
 | **L. Lead base** | A-64's product PR | per LBS-07 | the Lead's launch and containment | its register row; the operator's word on the freeze |
 | **W. Board and register** | W0; the Lead's register PR | `systems.yaml`, `future-work.yaml` + `notes.d/`, `decisions-due.yaml` | the rendered pages | nothing |
@@ -411,7 +426,7 @@ change to anything on that list raises it as a major.
    schema, invariant and reference tests.
 4. The cut-overs merge after `feature/post-uat` reaches `main`.
 
-**Merge order** (the same as risk R12), in pairs: W0 + A1; F1 + F2; then B1a, C1a, D1 and E181-R1 two at a time.
+**Merge order** (the same as risk R12), in pairs: W0 + A1; F1 + F2 (one builder: F1, then F2); then B1a, C1a, D1 and E181-R1 two at a time.
 These are the approved eight. Then F3 (after F1) and A2 only once the operator includes them in wave 1 or lifts the
 freeze. A PR merges its base only when it conflicts.
 
@@ -425,13 +440,15 @@ freeze. A PR merges its base only when it conflicts.
      instruction record and `aew instruct`, its capture verification, the SSC build, ADC's transition classifier, A-64's
      product PR and LBS-B1 to LBS-B3, and I5-08's `source.owner` question; notes for the 2026-12-05 adoptions and the
      ten 2026-12-01 operator records the adopted positions name; E382's case list; closing or narrowing decisions-due
-     E381 and STG-26; SYS-46's register list. E390's decision-due item is met: g3-0.6.2 is pinned.
+     E381 and STG-26; SYS-46's register list; the instruction record's local-channel confirmation build; the
+     `aew instruct` step-4 count in `vertical-uat.md` (the operator's change); the V2-forced and V2-kill oracle
+     expectation (with E382). E390's decision-due item is met: g3-0.6.2 is pinned.
    - **Tests:** `tools/register.py render` committed; `python tools/systems.py check` on the actual base;
      `tests/unit/test_v01_burn_down.py`; the docs-link and ledger tests.
 2. **A1** (§3.2).
 3. **F1: the oracle reads a set of owner actions (S; lane F).** `Facts.owner_action` (`oracle.py:143`) becomes a set;
    `part_state` (`:206-221`) tests membership; `code_facts` (`:178-203`) unions the STG-02 carrier with `aew.o01.owners`'
-   dispatch table (A1, O-01 0.11) through a reference reader.
+   dispatch table (A1, O-01 0.11) through a reference reader tolerant of its absence, so F1 does not wait on A1.
    - **Must not change:** any step's state, any count, `vertical-uat.md`.
    - **Tests:** `test_the_oracle_derives_the_same_states_before_and_after_the_repoint` (golden over all 13 steps);
      `test_an_action_any_carrier_hands_to_an_owner_reaches_an_owner`; `tests/unit/test_v01_burn_down.py`.
@@ -496,6 +513,7 @@ register PR.
 | Slice 1 (WD §C) | 4 | S-M each | each closes its row, edits the burn-down, cites a vertical run at its head |
 | Successor origin (WD A4) | 1 | M | `test_a_successor_member_needs_the_brokers_authenticated_session_never_a_body_field` |
 | Capture verification (a verification task), then the instruction record + `aew instruct` (row owed) | 1 | M | the consumed-record case refused `ORIGIN_SOURCE_MISSING` |
+| The local-channel confirmation (F-c), the channel the 2026-12-05 decision gives `aew instruct` (row owed) | 1 | M | `aew instruct` confirmed through the local-channel check; a plain `yes` at the terminal until then |
 | E391 CREATE_PROPOSED_WORK | 1-2 | M | step 4 reaches WIS |
 | E390 DECIDE_WORK_PROPOSAL, after the enum bytes and with F8's cut-over | 1 | M | step 5 follows the unit's tier (no PIN below Class 3; a PIN at Class 3-4); the oracle takes step 5's protection from the class; the plan-accept shell call goes |
 | ADC grant store + delegated issuer | 2-3 | L | `test_a_delegated_member_with_a_grant_for_another_intent_is_refused` |
@@ -511,7 +529,7 @@ register PR.
 | AEV readiness with TB01 + CNI packages | 2-3 | L | W09's prerequisites |
 | E383 APPROVE_INTEGRATION | 1-2 | L | step 7 lands; V1 strict green |
 | G3 enum (g3-0.6.2), in A3's reinstall | 1 | S | `test_g3_consumes_for_wis_cni_r01` |
-| STG-37 step 1: A-65's publication (its three wire files, `MANIFEST.json` and the README, by `tools/publish_contracts.py --out`, checked with `--check`) | 1 | S | the Lead opens it, outside #632 |
+| STG-37 step 1: A-65's publication (its three wire files, `MANIFEST.json` and the README, by the design record's publication tool, as #687 and #693 were, its `--check` run named in the PR) | 1 | S | the Lead opens it, outside #632 |
 | STG-37: the 0.3.5 re-vendor into `aew.stg02.adopted`, and STG-02's single `D01_VERSION` (`stg02/wire.py:27`) split into a version set | 1 | M | 0.3.4 and 0.3.5 bodies each validate at their own version; `capability/status.py`'s `D01_SCHEMA` (`:40`) reads the set, never a second constant. **Design choice not in the records:** whether the producer serves both versions during the move, or only 0.3.5 |
 | STG-37: the 24 new reads, and A-22's capabilities-and-runs extension selected with them | about 6-8, grouped by owner | M each | each read built, served and passing its conformance cases, which lifts its A-53 CRD-04 hold; W09's reads first |
 | STG-37: the capability-status readers | 1 | S-M | `aew read` and `capability/status.py` report 0.3.5 |
@@ -572,7 +590,7 @@ G3 and the typed bindings, is E403: the designer's, best taken after V-01's PIN 
 - **R11.** G3 reinstalls are the operator's acts on each host: one batched reinstall (A3, g3-0.6.2, the KeyStore
   `current` file, the O-01 0.11 wheel). None before the lift.
 - **R12.** Merge order: wave 1 as §6; after the lift A2 (if held), A3 alone with the reinstall, B2, D2, C2, C3, R2, R3,
-  then A4 last; E1 after V-01. One at a time; a red base first.
+  then A4 last; E2 after A3; E1 after V-01. One at a time; a red base first.
 - **R13.** Shared files: `pyproject.toml` package-data; `schemas/__init__.py` (`SCHEMAS`); `control.schema.json`
   (`steering`); `tests/helpers/invariants.py`; `policy/execution.py`; `surface/contract.py`; `harness/usage_live.py`;
   the hosts' ADR. `feature/post-uat` is a party to `control.schema.json`, `invariants.py`, `engine/api.py`,
@@ -596,7 +614,7 @@ G3 and the typed bindings, is E403: the designer's, best taken after V-01's PIN 
 The dashboard's write door is the designer's, after V-01 and I-6's settings door (§7 item 5). The operator's other
 open questions (E400, E367, I7-R06, policy-bounded Lead waivers) do not block the wire.
 
-**Before #632 merges,** the designer quick-checks the revised §7 and §9.
+The designer quick-checked §7 and §9 at `0a6b981c` (CLEAR).
 
 ---
 
@@ -637,7 +655,7 @@ Read them with these changes: R(n) counts are 0.8's (0.11 changes fourteen actio
 A-59; row 10 by WD A12; rows 17 to 19 by answers R4 to R6 and R10 and A-60; row 23 by answer R2; row 31 by A-61 and
 STG-26; row 39 by E331 (#641) and answer R9c; row 40 by A-62. In A.3, E393 owns the four STG-02 reads. The other
 sections of the sizing (A.1 and A.4 to A.10, which the tables below still name) are in draft revision 4 of
-this file, at `345d16ce`.
+this file, at `345d16ce` (this PR's history: reachable only if #632 is merged with a merge commit, as it is to be).
 
 ### A.2 The 42 O-01 actions
 

@@ -65,9 +65,11 @@ SHELL_ACTIONS = ("shell", "bash")
 # Defaults every projection closes (the 2.2.6 bump, 2026-11-07), each set explicitly so a release that changes its
 # default cannot open it: session `warming` sends transient model requests, which a provider's rate limit counts
 # (2.2.6's default is off; a provider's `cache.warming` falls back to it); `experimental.image_generate` offers an
-# image tool whenever a connected provider has an image model.
-CLOSED: dict[str, Any] = {"warming": False}
-CLOSED_EXPERIMENTAL: dict[str, Any] = {"image_generate": False}
+# image tool whenever a connected provider has an image model. The 2.4.5 bump (2026-12-05) closes two more:
+# `automations` (2.4.0, on by default) lets an agent schedule prompts, scripts and shell commands that outlive its turn,
+# and `experimental.video_generate` offers a background video tool.
+CLOSED: dict[str, Any] = {"warming": False, "automations": False}
+CLOSED_EXPERIMENTAL: dict[str, Any] = {"image_generate": False, "video_generate": False}
 
 
 def rule(action: str, effect: str, resource: str = "*") -> dict[str, str]:

@@ -4102,6 +4102,18 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E406/`, oldest first (`python tools/register.py show E406`).*
 
+### E407
+
+**Work:** OpenCode 2.3.1 moves a shell command past its timeout to the background instead of stopping it, and removed the experimental switch that turned this off. Measured on 2.4.5 (`messaging.wait_binding`, the 2.4.5 bump, 2026-12-05): the call still ends at the foreground timeout (about 120 s), but the timed-out command and its shell are alive after it (2.2.6: both ended). The run's process tree still dies with the run, so nothing outlives it; inside the run, a command the worker and the wait binding (F9-A, `wait_binding.MAX_WAIT_S`) read as timed out can keep running and writing. The designer rules whether that holds for the wait binding, a worker's evidence and process ownership, or what closes it. Done when the ruling is recorded and, if it asks for one, a test holds the measured behaviour
+
+**Source:** The OpenCode 2.4.5 bump (2026-12-05): `messaging.wait_binding`'s process observation, `false -> true` on 2.4.5, while `messaging.shell_timeout.foreground_default_ends_call` (the call ends at the timeout) is true on both; OpenCode 2.3.1's release notes ("Commands past timeout move to the background")
+
+**When:** **Unscheduled**, a hold: before the 2.4.5 pin merges, the designer's to rule
+
+**Notes:** Filed by the bump's builder. The probe records the observation as informative either way (it never assumes an orphan outcome), so the qualification passes; this row carries the question it leaves
+
+*Later notes: `notes.d/E407/`, oldest first (`python tools/register.py show E407`).*
+
 ## 7. Operator acceptance session (UAT, 2026-09-30)
 
 One operator-driven `aew opencode` session: an investigation of SPT (Lead GPT 6.1 Sol, roles mostly GPT 5.6 Luna), accepted as D-0017 in 47 minutes. The review, with the evidence for each item, and the operator's priorities: https://claude.ai/artifact/6FQhB6ihqHDTRTd5DYpqjE. The Lead's own debrief independently raised the plan-and-gate divergence (fixed below) and verification traceability (U2), and added the check-result guidance (fixed below) and U8 to U10.

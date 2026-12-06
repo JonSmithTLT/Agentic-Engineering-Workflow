@@ -3,9 +3,9 @@ usage ledger design v0.2 R4 rule 1 and §7 slice 1: "the adapter's token_semanti
 OpenAPI fixture in the harness conformance suite").
 
 The qualified pairs: ``openai`` on OpenCode 2.0.18, from OpenCode's source (the fixture cites tag, commit and lines),
-and on 2.2.6, measured; and on 2.2.6 one route of OpenCode Zen (``opencode``), its Responses route, measured by a live
-turn (its fixture holds the two calls' usage and the meter's record). Every other provider, route and version
-resolves to ``unknown``, which is never priced."""
+and on 2.2.6 and 2.4.5, measured; and on 2.2.6 one route of OpenCode Zen (``opencode``), its Responses route,
+measured by a live turn (its fixture holds the two calls' usage and the meter's record). Every other provider, route
+and version resolves to ``unknown``, which is never priced."""
 
 from __future__ import annotations
 
@@ -38,7 +38,8 @@ def test_the_mapping_names_only_the_qualified_version_and_provider():
     assert FIXTURE["version"] in TESTED_VERSIONS
     assert {v: dict(m) for v, m in OpenCodeAdapter.token_semantics.items()} == {
         "2.0.18": {"openai": "disjoint"},
-        "2.2.6": {"openai": "disjoint", "opencode": {ZEN_RESPONSES: "disjoint"}}}
+        "2.2.6": {"openai": "disjoint", "opencode": {ZEN_RESPONSES: "disjoint"}},
+        "2.4.5": {"openai": "disjoint"}}  # Zen's routes on 2.4.5 wait on a live turn (register E200)
     assert declared(FIXTURE["version"], FIXTURE["provider"]) == FIXTURE["token_semantics"] == "disjoint"
 
 

@@ -115,9 +115,11 @@
     }
    }
   },
+  "automations": false,
   "default_agent": "aew",
   "experimental": {
-   "image_generate": false
+   "image_generate": false,
+   "video_generate": false
   },
   "formatter": false,
   "lsp": false,
@@ -338,9 +340,11 @@
     }
    }
   },
+  "automations": false,
   "default_agent": "aew",
   "experimental": {
-   "image_generate": false
+   "image_generate": false,
+   "video_generate": false
   },
   "formatter": false,
   "lsp": false,

@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from aew.harness.opencode import projection
+from aew.harness.opencode.capabilities import TESTED_VERSIONS
 from aew.knowledge.manifest import DEFAULT_CHECKS, DEFAULT_GATES
 from aew.surface import lead_text
 
@@ -197,7 +198,7 @@ def test_the_record_names_the_commit_binary_sha_and_network_proof(monkeypatch):
 
     monkeypatch.setattr(socket, "create_connection", blocked)
     proof = network.prove()
-    result = cli.record("a" * 40, "2.2.6", "b" * 64, proof, ["opencode"], ["opencode"])
+    result = cli.record("a" * 40, TESTED_VERSIONS[0], "b" * 64, proof, ["opencode"], ["opencode"])
     assert result["aew_commit"] == "a" * 40
     assert result["opencode"]["sha256"] == "b" * 64
     assert result["network"]["interfaces"] == ["lo"]
@@ -205,7 +206,8 @@ def test_the_record_names_the_commit_binary_sha_and_network_proof(monkeypatch):
 
 
 def test_the_pinned_version_accepts_the_binary_display_and_refuses_other_versions():
-    assert cli.pinned_version("opencode v2.2.6") == cli.pinned_version("2.2.6") == "2.2.6"
+    pin = TESTED_VERSIONS[0]
+    assert cli.pinned_version(f"opencode v{pin}") == cli.pinned_version(pin) == pin
     with pytest.raises(ValueError, match="unqualified"):
         cli.pinned_version("opencode v0.0.0")
 
@@ -239,7 +241,8 @@ def test_measure_refuses_before_any_leg(monkeypatch, tmp_path, sha, commit, list
     expected = cli.pinned_sha()
     monkeypatch.setattr(cli, "sha256_file", lambda _: expected if sha == "pinned" else sha)
     monkeypatch.setattr(cli, "aew_revision", lambda: commit)
-    monkeypatch.setattr(cli, "run_binary", lambda *args: "opencode v2.2.6" if args[-1] == "--version" else listing)
+    monkeypatch.setattr(cli, "run_binary",
+                        lambda *args: f"opencode v{TESTED_VERSIONS[0]}" if args[-1] == "--version" else listing)
     out = tmp_path / "out"
     with pytest.raises(ValueError, match=reason):
         cli.measure(Path("unused"), out, [], {})

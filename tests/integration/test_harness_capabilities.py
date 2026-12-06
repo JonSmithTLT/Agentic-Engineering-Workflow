@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from aew.harness import harness_capabilities as H
 from aew.harness.opencode.adapter import OpenCodeAdapter
+from aew.harness.opencode.capabilities import TESTED_VERSIONS
 
 
 def test_every_feature_is_supported_or_a_recorded_gap_on_every_harness():
@@ -82,5 +83,5 @@ def test_worker_wait_binding_declares_only_qualified_linux_support_and_codex_rem
     columns = H.declarations()
     assert H.verdict(columns[H.OPENCODE], "message_wait_binding") == H.PARTIAL
     support = columns[H.OPENCODE]["report_step_and_shell_calls"]
-    assert "Linux 2.2.6" in support.how and "Windows runtime NOT RUN" in support.how
+    assert f"Linux {TESTED_VERSIONS[0]}" in support.how and "Windows runtime NOT RUN" in support.how
     assert H.verdict(H.CODEX, "message_wait_binding") == H.GAP

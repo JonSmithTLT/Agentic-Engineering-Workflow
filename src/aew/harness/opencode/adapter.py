@@ -388,8 +388,14 @@ class OpenCodeAdapter(HarnessAdapter):
     # - ZEN_RESPONSES -> disjoint, measured by a live turn through AEW's relay (E17 part 2, 2026-11-07): the meter's
     #   stored tokens equal Zen's raw usage split into disjoint parts, input less cache reads and cache writes, output
     #   less reasoning (tests/fixtures/opencode/usage-2.2.6-opencode-responses.json).
+    #
+    # 2.4.5 / openai -> disjoint, measured (tools/harness_qualify `usage.openai`, the bump, 2026-12-05, Linux): every
+    # case's stored tokens are the same as 2.2.6's (tests/fixtures/opencode/usage-2.4.5-openai.json). Zen is not
+    # declared for 2.4.5: its routes are `unknown` until a live turn through the relay measures them, as 2.2.6's
+    # Responses route was.
     token_semantics: U.SemanticsTable = {"2.0.18": {"openai": U.DISJOINT},
-                                         "2.2.6": {"openai": U.DISJOINT, "opencode": {ZEN_RESPONSES: U.DISJOINT}}}
+                                         "2.2.6": {"openai": U.DISJOINT, "opencode": {ZEN_RESPONSES: U.DISJOINT}},
+                                         "2.4.5": {"openai": U.DISJOINT}}
 
     # The harness capabilities this adapter provides (steering design §7; aew.harness.harness_capabilities).
     harness_capabilities: dict[str, Support] = {
@@ -408,7 +414,8 @@ class OpenCodeAdapter(HarnessAdapter):
                                                         "there is no role of its own"),
         "read_model_list": Support(CAP_YES, "`GET /api/model` on a server started as a launch starts it, with no "
                                             "session"),
-        "report_step_and_shell_calls": Support(CAP_PARTIAL, "call/step/reconnect binding on qualified Linux 2.2.6; "
+        "report_step_and_shell_calls": Support(CAP_PARTIAL, "call/step/reconnect binding on qualified Linux "
+                                               f"{capabilities.TESTED_VERSIONS[0]}; "
                                                "Windows runtime NOT RUN and worker wait refused there; deterministic "
                                                "fake/process coverage on both hosts is not runtime qualification",
                                                "E175"),

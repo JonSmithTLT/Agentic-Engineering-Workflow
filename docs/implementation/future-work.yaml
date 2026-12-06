@@ -5586,6 +5586,21 @@ sections:
     Notes: Filed by the register PR of 2026-11-30. The record names batching the main lever against the operator's concern
       about approval fatigue (E381's note of 2026-11-30)
 
+  - '#': E407
+    Work: 'OpenCode 2.3.1 moves a shell command past its timeout to the background instead of stopping it, and removed the
+      experimental switch that turned this off. Measured on 2.4.5 (`messaging.wait_binding`, the 2.4.5 bump, 2026-12-05):
+      the call still ends at the foreground timeout (about 120 s), but the timed-out command and its shell are alive after
+      it (2.2.6: both ended). The run''s process tree still dies with the run, so nothing outlives it; inside the run, a
+      command the worker and the wait binding (F9-A, `wait_binding.MAX_WAIT_S`) read as timed out can keep running and writing.
+      The designer rules whether that holds for the wait binding, a worker''s evidence and process ownership, or what closes
+      it. Done when the ruling is recorded and, if it asks for one, a test holds the measured behaviour'
+    Source: 'The OpenCode 2.4.5 bump (2026-12-05): `messaging.wait_binding`''s process observation, `false -> true` on 2.4.5,
+      while `messaging.shell_timeout.foreground_default_ends_call` (the call ends at the timeout) is true on both; OpenCode
+      2.3.1''s release notes ("Commands past timeout move to the background")'
+    When: '**Unscheduled**, a hold: before the 2.4.5 pin merges, the designer''s to rule'
+    Notes: Filed by the bump's builder. The probe records the observation as informative either way (it never assumes an
+      orphan outcome), so the qualification passes; this row carries the question it leaves
+
 - number: 7
   title: Operator acceptance session (UAT, 2026-09-30)
   columns:

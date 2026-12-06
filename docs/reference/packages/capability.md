@@ -188,10 +188,12 @@ shipped records are this module's text: read-only, changed only by a reviewed AE
 override a shipped record of the same name (:mod:`.store` holds them, :mod:`.ops` writes them).
 
 The first shipped record is ripgrep, the base bundle's first member. Its
-version is the one OpenCode 2.0.18 and 2.0.22 download when no ``rg`` is on their PATH, so the harness gets the ripgrep
-it was built against. Its payloads are the release's own archives
-(https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0): each archive matched the ``.sha256`` file the release
-publishes beside it, and the executable's digest was taken from the archive before anything ran. x86_64 Linux takes
+version is the one the pinned OpenCode was built against: 2.0.18 to 2.2.6 downloaded 15.1.0 when no ``rg`` was on their
+PATH, and 2.4.5 embeds 16.0.0, whose x86_64 executable is this record's musl one, byte for byte (the same sha256; the
+2.4.5 bump, 2026-12-05). An ``rg`` on PATH still comes first in 2.4.5's lookup, so a contained context gets this one.
+Its payloads are the release's own archives (https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0): each
+archive matched the ``.sha256`` file the release publishes beside it, and the executable's digest was taken from the
+archive before anything ran. x86_64 Linux takes
 the static musl build, which runs on the Rocky 8 family (glibc 2.28); aarch64 Linux takes the release's GNU build, the
 one OpenCode takes. It is needed: OpenCode's glob and grep tools run it, so its search fails without it.
 
@@ -257,7 +259,7 @@ turned host copies off. With no copy at all, the capability reads AEW's copy's s
 - `def health`: The record's health check run here, on a fixture written to a fresh directory (:func:`judge`): the record's version check, then its fixture query. {id} runs a sandbox-placed provider's check contained, as its uses run: this is for where no sandbox exists, Windows, or a Linux host with none to make (``ops.check``). Everywhere else the check runs in the sandbox's self-test (``probe.self_test``).
 - `def host_copy`: The host's own copy of the record's command, found on this process's PATH (outside AEW's register), with its own status; None when the host has none.
 - `def host_facts`: The host changes that make a check STALE: the kernel, the C library and the harness.
-- `def judge`: ``(passed, cause, first line of --version)`` from a health check's two steps, each ``[finished, its stdout, why not]``, wherever they ran: the one owner of what a check means, on the host or from a sandbox's report. A host copy (``pinned=False``) is not AEW's pin, so its version check asks only that it is the provider: the record's expected line without the record's version (``ripgrep``, for ``ripgrep 15.1.0``); what version it is, is recorded.
+- `def judge`: ``(passed, cause, first line of --version)`` from a health check's two steps, each ``[finished, its stdout, why not]``, wherever they ran: the one owner of what a check means, on the host or from a sandbox's report. A host copy (``pinned=False``) is not AEW's pin, so its version check asks only that it is the provider: the record's expected line without the record's version (``ripgrep``, for ``ripgrep 16.0.0``); what version it is, is recorded.
 
 ## `aew.capability.store`
 

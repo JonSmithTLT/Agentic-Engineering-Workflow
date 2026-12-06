@@ -2255,6 +2255,7 @@ Imports from the groups:
 - `aew.harness.models`
 - `aew.harness.opencode.capabilities`
 - `aew.harness.runlog`
+- `aew.harness.tool_calls`
 - `aew.kit`
 - `aew.maps.slices`
 - `aew.policy.execution`

@@ -196,6 +196,56 @@ def test_real_lead_receipt_without_worker_launches(tmp_path):
     assert receipt["header"]["workers_launched"] == "no worker launched"
     assert receipt["systems"]["SYS-09"] == "not seen"
     assert receipt["no_wake"]["live_reach"].startswith("not recorded:")
+    # No Lead call log: its stops are not recorded, never an empty list that reads as none
+    gates = receipt["dead_end_gates"]
+    assert gates["recorded_stops"] == gates["recorded_stop_counts"] == "not recorded: the Lead's call log holds no line"
+
+
+def test_receipt_dead_end_gates_count_the_typed_and_shell_stops_the_call_log_recorded(tmp_path, monkeypatch):
+    """The receipt's dead ends include every stop the Lead's call log holds, typed and shell, by code and reason, with
+    the Ticket of a typed stop's stage intent; the stage-intent view stays as it was. The log is local telemetry, so a
+    value of the wrong shape (a planted path or note) is published as unknown, never as written."""
+    from aew.harness import tool_calls
+
+    engine = prepare(tmp_path, MODEL, LEAD_MODEL)
+    planted = "/home/someone/private note"
+    log = tool_calls.path(engine.aew_root)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("".join(json.dumps(line) + "\n" for line in (
+        {"tool": "status", "ok": True, "session": "LS-a"},
+        {"tool": "resolve", "ok": False, "error_code": "VALIDATION_FAILED", "reason": "names_no_scope_module",
+         "stage_intent": "SI-0007", "session": "LS-a"},
+        {"tool": "resolve", "ok": False, "error_code": "USAGE", "reason": None, "stage_intent": None},
+        {"cli_command": "checkpoint", "ingress": "cli", "exit": 0, "error_code": None, "reason": None},
+        {"cli_command": "work create", "ingress": "cli", "exit": 4, "error_code": "PERMISSION_DENIED",
+         "reason": "lead_session"},
+        {"cli_command": "integrate run", "ingress": "cli", "exit": 1, "error_code": None, "reason": None},
+        {"tool": planted, "ok": False, "error_code": planted, "reason": planted, "stage_intent": planted},
+        {"lookup": "help", "command": "work create"},
+    )), encoding="utf-8")
+    monkeypatch.setattr("aew.kit.receipt.Engine.stage_intent", lambda self, intent: {
+        "subject": {"kind": "unit", "id": "T-0003"}} if intent == "SI-0007" else {})
+    body = write_receipt(tmp_path).read_text(encoding="utf-8")
+    gates = json.loads(body)["dead_end_gates"]
+    assert gates["recorded_gate_refusals"] == []
+    assert gates["recorded_stops"] == [
+        {"via": "typed", "what": "resolve", "code": "VALIDATION_FAILED", "reason": "names_no_scope_module",
+         "ticket": "T-0003"},
+        {"via": "typed", "what": "resolve", "code": "USAGE", "reason": None, "ticket": None},
+        {"via": "cli", "what": "work create", "code": "PERMISSION_DENIED", "reason": "lead_session", "exit": 4},
+        {"via": "cli", "what": "integrate run", "code": None, "reason": None, "exit": 1},
+        {"via": "typed", "what": None, "code": None, "reason": None, "ticket": None}]
+    assert gates["recorded_stop_counts"] == {
+        "typed VALIDATION_FAILED/names_no_scope_module": 1, "typed USAGE": 1,
+        "cli PERMISSION_DENIED/lead_session": 1, "cli exit 1": 1, "typed (unknown code)": 1}
+    assert planted not in body and "private note" not in body
+
+    def unreadable(_root):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(receipt_module.tool_calls, "read", unreadable)  # a log it cannot read never fails the receipt
+    gates = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))["dead_end_gates"]
+    assert gates["recorded_stops"] == "not recorded: the Lead's call log could not be read"
 
 
 def test_receipt_reads_persisted_capability_declines(tmp_path, monkeypatch):

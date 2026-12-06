@@ -389,6 +389,19 @@ def test_every_typed_call_through_the_broker_is_one_line_of_the_tool_call_log(he
     assert _rev(engine) == rev + 1  # the log is never control state
 
 
+def test_a_typed_refusal_through_the_real_broker_records_its_reason_code_and_never_its_rationale(held):
+    """A typed call the runner refuses with a reason (``resolve`` with ``assess_plan`` on a Ticket, which is not a
+    plan subject) is logged with the refusal's code and reason as the real surface carries them, so a stop is told
+    apart from a typo; the rationale the Lead wrote never reaches the log."""
+    from aew.harness import tool_calls
+
+    p, wid, engine, broker = held
+    call("resolve", {"subject": wid, "choice": "assess_plan", "rationale": "a private rationale"})
+    [line] = [x for x in tool_calls.read(engine.aew_root) if x.get("tool") == "resolve"]
+    assert (line["ok"], line["error_code"], line["reason"]) == (False, "USAGE", "plan_subject")
+    assert "a private rationale" not in tool_calls.path(engine.aew_root).read_text(encoding="utf-8")
+
+
 def test_the_logged_revision_before_is_the_one_the_call_started_from(held):
     """PR #177 review, finding 5: a read that waited for the broker's serialization while another caller committed is
     logged with the revision it ran at (before == after), never as a mutation."""

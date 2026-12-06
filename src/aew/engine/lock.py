@@ -90,7 +90,7 @@ class FileLock:
             except OSError as exc:
                 if exc.errno not in HELD_ERRNOS:
                     fh.close()
-                    name = errno.errorcode.get(exc.errno, str(exc.errno))
+                    name = errno.errorcode.get(exc.errno, str(exc.errno)) if exc.errno is not None else "unknown"
                     raise Unavailable(
                         f"could not lock {self.path}: the file system refused the lock ({name}: {exc.strerror}), so "
                         f"it does not support the advisory locks AEW needs. Keep the project on a local disk.",

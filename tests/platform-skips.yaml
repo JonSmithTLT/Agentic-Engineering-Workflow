@@ -219,6 +219,10 @@ skipped:
     tests/integration/test_authority.py::test_operator_authorized_takeover_supersedes_everyone: >-
       POSIX pty operator path; a Windows console would appear on the desktop. Covered on Linux; on Windows
       the refusal path runs and AT-1 substitutes the terminal channel in-process.
+    tests/integration/test_dashboard_session.py::test_the_control_key_is_never_written_through_a_planted_path_or_left_readable: >-
+      POSIX file modes and symbolic links: Windows has no owner-only mode bits for the key file to keep. Covered on Linux.
+    tests/unit/test_doctor.py::test_a_git_that_never_answers_fails_by_name_and_never_hangs_doctor: >-
+      A POSIX shell script stands in for a git that never answers. The timeout is the same subprocess call on every platform. Covered on Linux.
     tests/integration/test_dashboard_session.py::test_serve_at_a_real_terminal_shows_the_challenge_and_writes_the_url: >-
       POSIX pty operator path for `aew dashboard serve` (F20.3); a Windows console would appear on the desktop.
       Covered on Linux; on Windows the no-terminal refusals run and the serving console is substituted in-process.

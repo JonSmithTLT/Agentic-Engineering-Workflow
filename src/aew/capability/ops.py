@@ -232,7 +232,7 @@ def check(selector: str | None = None, *, offline: bool = False, directory: Path
 
 def _payload_here(name: str, record: dict[str, Any] | None, directory: Path | None) -> bool:
     pinned = (record or {}).get("payloads", {}).get(records.platform_key())
-    return pinned is not None and P.path_of(name, record["command"], pinned, directory).exists()
+    return record is not None and pinned is not None and P.path_of(name, record["command"], pinned, directory).exists()
 
 
 def failures(names: list[str], directory: Path | None = None) -> dict[str, str]:

@@ -22,6 +22,8 @@ placeholder ``{python}`` expands to the running interpreter.
 - `def current_definitions`: Each check id's definition digest under the policy now in force. An unconfigured check has none.
 - `def definition_digest`: What a result of this check proves: the definition that ran (independent audit {id}). For a configured check, its command, working directory and timeout (a description is not part of it); for the builtin guardrails check, the guardrails policy it evaluated.
 - `def failure_output`: A bounded diagnostic view, scrubbed for AEW's credential form, with original newline-based line numbers.
+- `def failure_output_cut`: The smallest tool-output cut a built-in harness declares, as ``(bytes, source, harness title)``. Raises ``HarnessIncompatible`` when none declares one: the excerpt has no bound to keep.
+- `def failure_output_max_bytes`: *No docstring.*
 - `def proves_current_definition`: A check result counts only for the check as it is defined now (decision (a), independent audit {id}). A result recorded without a definition, or for a check no longer configured, proves nothing about the current one.
 - `def resolve`: *No docstring.*
 - `def run`: Substitute the declared file channels. A check without known selection gets the project's full-scope marker.

@@ -2629,3 +2629,14 @@ its adapter finds it; a plan login on a harness is held for that harness's built
 adapter `AEW_HARNESS_ADAPTERS` names; a harness with no built-in adapter is never qualified), and the refusal names
 it. A built-in that cannot load costs doctor only its own row. OpenCode's answers are what was hard-coded before. The Lead's seat kind, the kit's launch and its receipt,
 and the Lead relay's doctor rows still name OpenCode: they change with the first adapter that can hold the Lead seat.
+
+## Amendment 2026-12-06 — a check's failure excerpt is bounded by the tool-output cut each adapter declares
+
+A failing check's excerpt (`policy.checks.failure_output`) was sized as half of OpenCode's 50 KiB tool-output cut,
+read from OpenCode's source. Each adapter now declares its cut (`HarnessAdapter.tool_output_cut`: bytes and where it
+was read; the default is not measured), and the excerpt takes half of the smallest cut any built-in harness declares,
+since a worker of any of them may read it. A harness that declares none is not covered by the bound until it is
+measured; when no built-in declares one, the excerpt is refused (`no_tool_output_cut`) rather than left unbounded.
+OpenCode declares the same 50 KiB, so its excerpt is unchanged. The Lead's own result rendering
+(`surface.readable.CUT_BYTES`), the Lead's text and the wording that names `aew opencode` stay OpenCode's until an
+adapter can hold the Lead seat.

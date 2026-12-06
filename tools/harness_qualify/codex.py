@@ -23,8 +23,8 @@ The facts, and the fixtures they make (``tests/fixtures/codex/``):
   ``progress.command_item``, ``thread.resume``, ``models.list`` and ``attach.listen_unix``: the behaviour checks'
   (``facts-<v>.json``).
 
-Until a run of this pack on the VM writes them (``--write-fixtures``), there are no pinned facts: every measured fact is
-reported as new, and the pack is unverified against a real binary.
+The pinned facts are 0.174.0's, written by a run of this pack against that binary on Linux with ``--no-network
+--write-fixtures``; a run of another version diffs against them.
 """
 
 from __future__ import annotations

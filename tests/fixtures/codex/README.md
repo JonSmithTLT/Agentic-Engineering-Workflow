@@ -6,4 +6,5 @@ and AEW's lockdown). They are written only by a run of the pack against the real
 (`python tools/harness_qualify --harness codex --binary <codex> --out <dir> --no-network --write-fixtures`), never by
 hand and never from the test stand-in.
 
-Until that run lands here, there are no pinned facts: every fact the pack measures is reported as new.
+0.174.0's are pinned here, from a run against that binary on Linux under `--no-network` (every check passed). A run
+of another version reports each fact that differs from them.

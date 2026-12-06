@@ -181,3 +181,14 @@ def test_the_synthetic_plan_login_is_no_credential_and_carries_only_the_plan_typ
     head, claims, _sig = tokens["id_token"].split(".")
     payload = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))
     assert payload == {"https://api.openai.com/auth": {"chatgpt_plan_type": CX.PLAN_TYPE}}
+
+
+def test_the_pinned_codex_facts_are_the_pinned_version_and_keep_no_key_or_host_path():
+    pack = HQ.pack_for("codex")
+    version, pinned = pack.pinned(HQ.FIXTURES["codex"])
+    assert version == CX.PINNED and pinned, "no pinned Codex facts"
+    measured = {f for c in pack.checks() for f in c.measures}
+    assert measured == set(pinned), sorted(measured ^ set(pinned))
+    text = "".join(p.read_text(encoding="utf-8") for p in HQ.FIXTURES["codex"].glob("*.json"))
+    assert CX.SYNTHETIC_KEY not in text and CX.PLAN_SENTINEL not in text and "Bearer" not in text
+    assert "/home/" not in text and "/tmp/" not in text

@@ -30,6 +30,7 @@ from aew.surface.context import SurfaceContext
 from aew.surface.errors import AdapterInputError
 from aew.surface.validate import check_call
 from aew.util import dump_yaml, load_yaml
+from aew.workspace import safe_diff
 
 LEAD_CHANNELS = tuple(sorted(lead_broker.INGRESS_CHANNEL.values()))  # a Lead session's own channels
 
@@ -351,9 +352,11 @@ def test_the_publish_confirmation_shows_what_lands_every_path_and_the_check_resu
     assert [c["subject"]["view"] for c in OD.standing(project.root / ".aew")] == [digest]
 
 
-def test_the_operator_reads_the_same_view_and_digest_with_aew_operator_view_and_a_lead_session_cannot(tmp_path):
+def test_the_operator_reads_the_same_view_and_digest_with_aew_operator_view_and_a_lead_session_cannot(tmp_path,
+                                                                                                     monkeypatch):
     """`aew operator view publish` prints, read-only, the view a confirmation binds and its digest (uncut with
-    --full, the digest unchanged); with no candidate it says there is none yet; a Lead session's broker refuses it."""
+    --full, the digest unchanged, the candidate read and rendered once for both); with no candidate it says there
+    is none yet; a Lead session's broker refuses it."""
     project = sample_project(tmp_path)
     wid, _ = to_commit_ready(project, tmp_path)
     before = run_aew("-C", str(project.root), "operator", "view", "publish", wid)
@@ -368,6 +371,11 @@ def test_the_operator_reads_the_same_view_and_digest_with_aew_operator_view_and_
     assert full["digest"] == expected["subject"]["view"] and full["full"] is True
     assert "  | +def subtract(a, b):" in full["lines"]
     assert project.rev() == rev and not OD.standing(project.root / ".aew")  # a read: nothing recorded
+    renders, real = [], safe_diff.render
+    monkeypatch.setattr(safe_diff, "render", lambda *a, **kw: renders.append(a) or real(*a, **kw))
+    again = Engine.discover(project.root).operator_publish_view(wid, full=True)
+    assert again["digest"] == expected["subject"]["view"] and again["lines"] == full["lines"]
+    assert len(renders) == 1  # the bounded view and the uncut one come from one rendering
     refusal = lead_broker.refuses_locally(build_parser().parse_args(["operator", "view", "publish", wid]))
     assert refusal and "`aew operator view`" in refusal and "cannot run it" in refusal
 

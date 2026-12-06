@@ -47,7 +47,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from aew.engine import coverage as CV
-from aew.engine import dispatch, outbox
+from aew.engine import dispatch, outbox, transitions
 from aew.engine.base import V2
 from aew.errors import IllegalTransition, MigrationRequired, NotFound, OperatorAuthorizationRequired, UsageError
 from aew.knowledge.records import format_id
@@ -130,16 +130,15 @@ def view_command(work_id: str, *, full: bool = False) -> str:
     return f"aew operator view publish {work_id}" + (" --full" if full else "")
 
 
-def publish_view(k: Kernel, state: dict[str, Any], work_id: str, *, full: bool = False) -> safe_diff.View:
+def publish_view(k: Kernel, state: dict[str, Any], work_id: str, *, full: bool = False,
+                 rendered: safe_diff.Rendered | None = None) -> safe_diff.View:
     """The view the operator reads before confirming the publish of ``work_id``'s candidate: what lands (the candidate
     commit against its base, rendered from the commit, so a path the fingerprint excludes is still shown), every path
     and flag, and the check results (:mod:`aew.workspace.safe_diff`). A batch would add one member per commit that
     lands; a publish has one. ``full``: no display bound cuts it (what :func:`view_command` with ``--full`` prints);
-    the confirmation binds the bounded view, whose digest binds the full rendering."""
+    the confirmation binds the bounded view, whose digest binds the full rendering. ``rendered``: the candidate's
+    rendering when the caller has it already (:func:`publish_rendering`), so it is not read twice."""
     integ = _unit(state, work_id).get("integration") or {}
-    ticket = str(integ.get("ticket_commit") or "")
-    member = safe_diff.Member(f"the candidate of {work_id}" + (f" (Ticket commit {ticket})" if ticket else ""),
-                              str(integ["base"]), str(integ["candidate"]))
     validation = integ.get("validation") or {}
     summary = (integ.get("coverage") or CV.legacy())["summary"]
     # AEW's own values first; the coverage lines quote text the project supplies (check and test names), so each is
@@ -151,8 +150,17 @@ def publish_view(k: Kernel, state: dict[str, Any], work_id: str, *, full: bool =
               *[f'coverage (project text): "{line}"' for line in [summary.get("headline") or "",
                                                                    *(summary.get("lines") or [])]]]
     bounds: dict[str, Any] = {"max_body_lines": None, "max_line_chars": None} if full else {}
-    return safe_diff.view([safe_diff.render(k.repo_root, member)], checks,
+    return safe_diff.view([rendered or publish_rendering(k, state, work_id)], checks,
                           full_command=view_command(work_id, full=True), **bounds)
+
+
+def publish_rendering(k: Kernel, state: dict[str, Any], work_id: str) -> safe_diff.Rendered:
+    """The full rendering of what ``work_id``'s publish lands: its candidate commit against its base."""
+    integ = _unit(state, work_id).get("integration") or {}
+    ticket = str(integ.get("ticket_commit") or "")
+    member = safe_diff.Member(f"the candidate of {work_id}" + (f" (Ticket commit {ticket})" if ticket else ""),
+                              str(integ["base"]), str(integ["candidate"]))
+    return safe_diff.render(k.repo_root, member, publish=transitions.operation_command("integrate.publish", work_id))
 
 
 def read_publish_view(k: Kernel, work_id: str, *, full: bool = False) -> dict[str, Any]:
@@ -165,8 +173,9 @@ def read_publish_view(k: Kernel, work_id: str, *, full: bool = False) -> dict[st
     except IllegalTransition as exc:
         return {"work_id": work_id, "candidate": None, "base": None, "digest": None, "totals": None, "full": full,
                 "lines": [], "why": f"no publish view yet: {exc.message}"}
-    shown = publish_view(k, state, work_id)
-    out = publish_view(k, state, work_id, full=True) if full else shown
+    rendered = publish_rendering(k, state, work_id)
+    shown = publish_view(k, state, work_id, rendered=rendered)
+    out = publish_view(k, state, work_id, full=True, rendered=rendered) if full else shown
     return {"work_id": work_id, "candidate": bound["candidate"], "base": bound["base"], "digest": shown.digest,
             "totals": shown.totals(), "full": full, "lines": list(out.lines)}
 

@@ -120,13 +120,17 @@ on the terminal that shows it:
   byte; a tab becomes ``\t`` and a backslash ``\\``. The escaping is injective, so two different inputs never
   render alike.
 * **Lines.** A line that starts with :data:`FLAG` is AEW's, never content. Every content line follows :data:`CONTENT`,
-  every path its status letter, and a line longer than :data:`WRAP_WIDTH` characters continues on lines that start with
-  :data:`CONTINUED`, so on a terminal at least 80 columns wide no content can start a row.
+  every path its status letter, and no line is wider than :data:`ROW_COLUMNS` display columns (each non-ASCII character
+  counted as two, the most a terminal gives one): the rest continues on lines that start with :data:`CONTINUED`, so on a
+  terminal at least that wide no repository text can start a row. Repository text wraps where the row ends; AEW's own
+  words wrap at a space. A path inside AEW's words is quoted, its ``"`` escaped as ``\x22``.
 * **Flags.** An added, deleted or type-changed path; a mode change; an executable file; a symlink and its target; a
   gitlink (a submodule commit); a binary file (shown as text, escaped); and in a path or a content line, a control,
-  bidi, zero-width, default-ignorable or other format character, an invalid UTF-8 byte, and any other non-ASCII
-  character (a possible confusable or invisible one), with up to :data:`MAX_LISTED` of its code points. Every flag is
-  also listed, with its path and patch line, in the view's flags section, which no bound cuts.
+  bidi, zero-width, default-ignorable or other format character, an invalid UTF-8 byte, a common non-ASCII punctuation
+  mark or symbol (:data:`PUNCTUATION_RANGES`), and any other non-ASCII character (a letter, mark, space or invisible:
+  a possible confusable), with up to :data:`MAX_LISTED` of its code points. Every flag is also listed in the view's
+  flags section, which no bound cuts: one row per path and flag, with the patch lines it is on as ranges, and the
+  punctuation and symbols after the rest, so an ordinary document's dashes and quotes do not hide a confusable letter.
 * **Bounds.** Paths and flags are never cut. Content is bounded by :data:`MAX_BODY_LINES` and :data:`MAX_LINE_CHARS`,
   spent per file so that every file shows at least its first :data:`FILE_FLOOR` lines whatever the order; what a bound
   leaves out is named on a flagged line with the command that prints the whole view, and the view's digest binds the
@@ -139,7 +143,7 @@ on the terminal that shows it:
 - `def escape`: Repository bytes as one safe line (the module's escaping).
 - `class File`: One changed path: its status, its escaped name, its notes (flags on the path), and its content lines, each escaped with its own flags.
 - `class Member`: One commit that lands, against its base: the candidate of a publish, or one member of a batch.
-- `def render`: ``member``'s commit against its base, rendered safely and in full (the module's rules).
+- `def render`: ``member``'s commit against its base, rendered safely and in full (the module's rules). ``publish``: the command that publishes it without a confirmation, which the refusal of a change over :data:`MAX_DIFF_BYTES` names.
 - `class Rendered`: One member's full rendering, unbounded.
 - `def safe_line`: Whether ``line`` can go to a terminal as it is: it holds no character this module would escape.
 - `class View`: The publish view as shown: its lines, its digest, and its totals.

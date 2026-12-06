@@ -1198,6 +1198,7 @@ None.
 - `aew.engine.dispatch`
 - `aew.engine.outbox`
 - `aew.engine.steering`
+- `aew.engine.transitions`
 - `aew.errors`
 - `aew.knowledge.records`
 - `aew.util`

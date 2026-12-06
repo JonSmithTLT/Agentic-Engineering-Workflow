@@ -7,6 +7,7 @@ none of them raw."""
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import replace
 from pathlib import Path
 
@@ -61,15 +62,18 @@ def shown(repo: Path, after: dict, before: dict | None = None, **bounds: int) ->
     return SD.view([rendered(repo, after, before)], ["checks: pass"], **bounds)
 
 
+def columns(line: str) -> int:
+    """A terminal's display columns for ``line``: two for an East Asian wide or fullwidth character."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
+
+
 def assert_safe(view: SD.View) -> None:
-    """Every line can go to a terminal as it is, no content starts a row of its own, and no line is wider than a
-    default terminal."""
+    """Every line can go to a terminal as it is, and no line is wider than a default terminal, so a terminal never
+    wraps one and no repository text starts a row of its own."""
     for line in view.lines:
         assert SD.safe_line(line), repr(line)
         assert not any(c in line for c in f"\x1b{RLO}{ZWSP}\n\r\x00\t"), repr(line)
-    for line in view.lines:
-        if line.startswith((SD.CONTENT, SD.CONTINUED, "  A  ", "  M  ", "  D  ", "  T  ")):
-            assert len(line) <= 4 + SD.WRAP_WIDTH + 1, repr(line)
+        assert columns(line) <= SD.ROW_COLUMNS, (columns(line), line)
 
 
 def joined(view: SD.View) -> list[str]:
@@ -120,7 +124,8 @@ def test_a_lone_confusable_or_invisible_content_character_is_flagged_with_its_co
     view = shown(repo, {**BASE, b"README.md": ("100644", f"{ch} = sanitize(x)\nname = admin{ch}\n".encode())})
     assert_safe(view)
     listed = [f for f in flags(view) if f"U+{code:04X}" in f]
-    assert len(listed) >= 4, flags(view)  # two content lines, each inline and in the flags section
+    assert len(listed) >= 3, flags(view)  # two content lines, each inline, and one row in the flags section
+    assert any('"README.md" lines 3-4: ' in f for f in listed), listed  # after the hunk header and -hello
     if code in (0x3164, 0x034F, 0xFE0F, 0x17B4):
         assert not any(ch in line for line in view.lines)
 
@@ -178,13 +183,12 @@ def test_content_cannot_forge_one_of_aews_own_lines(repo):
 
 def test_a_padded_line_wraps_on_continuation_lines_so_no_content_starts_a_row(repo):
     """A content line padded so that a terminal's own wrap would put a forged header at the start of a row: the view
-    wraps it itself at WRAP_WIDTH, each row after its continuation marker."""
+    wraps it itself at ROW_COLUMNS, each row after its continuation marker."""
     padded = b"x = 1" + b" " * 200 + b"-- M docs/notes.md\n"
     view = shown(repo, {**BASE, b"README.md": ("100644", padded)})
     assert_safe(view)
     rows = [line for line in view.lines if line.startswith(SD.CONTINUED)]
     assert rows and any("-- M docs/notes.md" in row for row in rows)
-    assert all(len(line) <= 80 for line in view.lines if line.startswith((SD.CONTENT, SD.CONTINUED)))
 
 
 def test_a_tab_is_shown_as_a_visible_escape(repo):
@@ -203,8 +207,8 @@ def test_a_large_diff_is_cut_visibly_and_what_is_cut_is_still_bound(repo):
     changed = big.replace(b"line 150\n", b"line 15O\n")  # one byte, well past what is shown
     second = replace(rendered(repo, {**BASE, b"README.md": ("100644", changed)}), member=first.member)
     one, other = (SD.view([r], ["checks: pass"], max_body_lines=20) for r in (first, second))
-    assert [line for line in one.lines if not line.startswith("full rendering")] == \
-        [line for line in other.lines if not line.startswith("full rendering")]  # nothing shown differs ...
+    assert [line for line in one.lines if first.sha256 not in line] == \
+        [line for line in other.lines if second.sha256 not in line]  # nothing shown differs ...
     assert one.digest != other.digest  # ... and the digest still does
     assert "  M  README.md" in view.lines  # every path is still listed
 
@@ -218,8 +222,8 @@ def test_a_cut_never_hides_a_later_file_or_its_flags(repo):
     view = shown(repo, after, max_body_lines=50)
     assert view.truncated
     assert SD.CONTENT + "+ok = 1" in view.lines and "-- A z-last.py" in view.lines
-    section = view.lines[view.lines.index("flags in content (every one, with its path and patch line):"):]
-    assert any(line.startswith(SD.FLAG) and "z-last.py line 3: bidi control U+202E" in line for line in section)
+    section = view.lines[view.lines.index("flags in content (every one, with its path and patch lines):"):]
+    assert any(line.startswith(SD.FLAG) and '"z-last.py" line 3: bidi control U+202E' in line for line in section)
     cut = " ".join(line for line in flags(view) if line.startswith(SD.FLAG + "CUT: "))
     assert "a-first.txt" in cut and "`the command that prints the whole view`" in cut
     assert "git diff" not in cut  # never the raw command, which prints escapes raw and runs the reader's config
@@ -232,11 +236,15 @@ def test_a_long_line_is_cut_visibly_and_still_bound(repo):
 
 
 def test_a_change_over_the_size_bound_is_refused_with_the_next_step(repo, monkeypatch):
+    """The refusal names the command that publishes this work without a confirmation, its work id filled in."""
+    base = commit(repo, BASE)
+    head = commit(repo, {**BASE, b"README.md": ("100644", b"x" * 200 + b"\n")}, base)
     monkeypatch.setattr(SD, "MAX_DIFF_BYTES", 64)
     with pytest.raises(errors.IllegalTransition) as refused:
-        rendered(repo, {**BASE, b"README.md": ("100644", b"x" * 200 + b"\n")})
+        SD.render(repo, SD.Member("m", base, head), publish="aew integrate publish T-0042")
     assert refused.value.details["reason"] == "publish_view_too_large" and refused.value.details["bound"] == 64
-    assert "aew integrate publish" in refused.value.message and "smaller Tickets" in refused.value.message
+    assert "`aew integrate publish T-0042`" in refused.value.message and "smaller Tickets" in refused.value.message
+    assert "<T>" not in refused.value.message
 
 
 def test_ascii_content_takes_the_fast_path_and_flags_nothing():
@@ -301,3 +309,59 @@ def test_the_summary_slot_and_check_results_are_escaped_data(repo):
     assert_safe(view)
     assert SD.CONTENT + "check \\x1b[2J done" in view.lines and SD.CONTENT + "summary \\xe2\\x80\\xae" in view.lines
     assert "  (no AEW change summary exists for this candidate)" in SD.view([one], []).lines
+
+
+def test_no_row_is_wider_than_a_terminal_with_wide_characters_or_a_long_prefix(repo):
+    """East Asian wide characters take two columns, and a row's prefix takes its own: every line, the path rows, the
+    flags section and the cut row included, fits ROW_COLUMNS, so a terminal never wraps one and puts repository text
+    (a forged flag here) at the start of a row. Nothing is lost: each wrapped line joins back to the whole."""
+    forged = "!!   ^ (none)"
+    wide = chr(0x4E00) * 37 + " " + forged
+    long_path = b"d/" + b"p" * 72 + b"XYZW.txt"
+    after = {**BASE, b"a.txt": ("100644", (wide + "\n").encode()),
+             long_path: ("100644", b"".join(b"%d\n" % i for i in range(60)))}
+    view = shown(repo, after, max_body_lines=0)
+    assert_safe(view)
+    whole = joined(view)
+    assert SD.CONTENT + "+" + wide in whole
+    assert "  A  " + long_path.decode() in whole and "-- A " + long_path.decode() in whole
+    assert any(line.startswith(SD.FLAG + "CUT: ") and f'"{long_path.decode()}"' in line for line in whole)
+
+
+def test_the_flags_section_groups_each_path_and_flag_into_line_ranges_and_sets_punctuation_apart(repo):
+    """Sixty lines with an em dash are one row with their range, listed after the rest, so the one Cyrillic letter
+    is a row of its own near the top; every flag still counts and is bound."""
+    dash = "".join(f"line {i} {chr(0x2014)} dash\n" for i in range(60))
+    after = {**BASE, b"d/f.md": ("100644", (dash + f"t{CYRILLIC_HA}ken = 1\n").encode())}
+    view = shown(repo, after)
+    assert_safe(view)
+    whole = joined(view)
+    main = whole.index("flags in content (every one, with its path and patch lines):")
+    punct = whole.index("non-ASCII punctuation and symbols in content (every one):")
+    assert whole[main + 1:punct] == [f'{SD.FLAG}  "d/f.md" line 62: {SD.CONFUSABLE} U+0445']
+    assert whole[punct + 1] == f'{SD.FLAG}  "d/f.md" lines 2-61: {SD.PUNCTUATION} U+2014'
+    assert whole[punct + 2] == "diff:"
+    assert view.flags == 62  # and the path's own: added
+
+
+def test_a_path_in_aews_own_words_is_quoted_so_it_cannot_read_as_another_flag(repo):
+    """A path that itself reads like a flags-section row on another file stays inside its quotes, its own quote
+    escaped."""
+    decoy = 'src/auth.py" line 7: bidi control U+202E; "x'
+    after = {**BASE, b"src/auth.py": ("100644", b"b\n"), decoy.encode(): ("100644", f"x = {CYRILLIC_A}\n".encode())}
+    view = shown(repo, after)
+    assert_safe(view)
+    quoted = '"src/auth.py\\x22 line 7: bidi control U+202E; \\x22x"'
+    assert any(line == f"{SD.FLAG}  {quoted} line 2: {SD.CONFUSABLE} U+0430" for line in joined(view)), joined(view)
+    assert not any(line.startswith(f'{SD.FLAG}  "src/auth.py" line 7') for line in joined(view))
+
+
+def test_aews_own_words_wrap_at_a_space(repo):
+    """The cut row is AEW's sentence: each of its rows but the last ends at a space, so no word is split."""
+    big = b"".join(b"line %d\n" % i for i in range(200))
+    view = shown(repo, {**BASE, b"README.md": ("100644", big)}, max_body_lines=20)
+    at = next(i for i, line in enumerate(view.lines) if line.startswith(SD.FLAG + "CUT: "))
+    rows = [view.lines[at]]
+    while view.lines[at + len(rows)].startswith(SD.CONTINUED):
+        rows.append(view.lines[at + len(rows)])
+    assert len(rows) > 1 and all(row.endswith(" ") for row in rows[:-1]), rows

@@ -135,7 +135,7 @@ class Assurance:
         if not others:
             return None
         scope = self._inputs(state, work_id, facts)["scope"]
-        fold = self._case_insensitive()
+        fold = self.case_insensitive()
         out = []
         for other in others:
             found = C.find_conflict(work_id, scope, self._live(state, other), fold=fold)
@@ -143,7 +143,7 @@ class Assurance:
                 out.append(Blocker("FILES_CONFLICT", C.hold_message(work_id, scope, found), found))
         return out
 
-    def _case_insensitive(self) -> bool:
+    def case_insensitive(self) -> bool:
         """Whether the repository treats two spellings of a path as one file (git's ``core.ignorecase``). A value
         that cannot be read counts as case-insensitive: the conflict check then errs toward holding."""
         try:

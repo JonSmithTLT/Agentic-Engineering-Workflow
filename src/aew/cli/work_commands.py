@@ -373,7 +373,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.set_defaults(handler=lambda a: _engine(a).plan_propose(
         token=_lead_token(a), work_id=a.work_id, body=_read_text_arg(a.file),
         reason=a.reason, affected_paths=a.affected, **_assurance(a)))
-    q = psub.add_parser("lint", help="deterministic plan lint of a Ticket's accepted (or named) plan (read-only)")
+    q = psub.add_parser("lint", help="deterministic plan lint of a Ticket's accepted (or named) plan, or of a Story's "
+                                     "or Epic's decomposition (read-only)")
     q.add_argument("work_id")
     q.add_argument("--revision", type=int)
     _add_json(q)

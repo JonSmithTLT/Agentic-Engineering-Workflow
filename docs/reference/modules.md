@@ -637,6 +637,7 @@ None.
 - `aew.engine.gate_ops`
 - `aew.engine.guards`
 - `aew.engine.harness_ops`
+- `aew.engine.hierarchy`
 - `aew.engine.hierarchy_ops`
 - `aew.engine.history_ops`
 - `aew.engine.integration_ops`
@@ -711,6 +712,7 @@ None.
 
 ### `aew.engine.assurance`
 
+- `aew.engine.conflicts`
 - `aew.policy.guardrails`
 - `aew.util`
 

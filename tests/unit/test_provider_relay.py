@@ -1743,7 +1743,11 @@ def test_each_forwarded_requests_record_names_the_bytes_of_body_it_sent_and_neve
         upstream = seam.upstream()
         head, rest = read_head(upstream)
         deadline = time.monotonic() + TIMEOUT
-        while len(rest) < expected and time.monotonic() < deadline:
+
+        def whole() -> bool:  # a chunked body is whole at its last chunk, not once its data's length has come
+            return rest.endswith(b"0\r\n\r\n") if b"chunked" in head.lower() else len(rest) >= expected
+
+        while not whole() and time.monotonic() < deadline:
             rest += upstream.recv(4096)
         upstream.sendall(OK)
         upstream.close()

@@ -187,7 +187,7 @@ def summary(aew_root: Path, policy: dict[str, Any] | None, *, policy_problem: st
                 dest["unconfirmed_sends"] += 1
             code = row["status"]
             if row["outcome"] in ("refused", "unknown") or (code is not None and not 200 <= code < 300):
-                failure = {k: row[k] for k in ("at", "run", "outcome", "reason", "status", "answered")}
+                failure = {k: row[k] for k in ("at", "run", "outcome", "reason", "status", "answered", "login")}
                 failure["destination"] = address
                 recent = view["recent_failures"]
                 recent.insert(0, failure)
@@ -257,7 +257,7 @@ def render(report: dict[str, Any]) -> str:
                      if failure["outcome"] == "unknown" else
                      f"upstream HTTP {failure['status']} {http.client.responses.get(failure['status'], '')}".rstrip())
             if failure["reason"] == relay.MALFORMED_REQUEST:
-                cause += f": {relay.MALFORMED_TEXT}"
+                cause += f": {relay.malformed_text(failure['login'])}"
             lines.append(f"    {failure['at']} ({failure['run']}) {failure['destination']}: {cause}")
     lines.append("Runtime sandbox process-environment count: unmeasured. Launch checks cover only the supplied "
                  "environment and generated configuration at launch.")

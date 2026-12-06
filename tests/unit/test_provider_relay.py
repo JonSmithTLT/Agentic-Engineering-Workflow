@@ -1373,7 +1373,8 @@ def test_a_key_pasted_with_hidden_characters_is_named_a_malformed_request_and_ne
     """A key with a hidden character makes a request the provider's edge refuses with an HTML page, or one whose
     credential header the relay cannot write. Either is recorded as a malformed request, with the remedy in
     `aew credentials` and `aew status`; no piece of the key is in the record, the answer the run gets, or any text an
-    operator reads."""
+    operator reads. Its edge page quotes nothing of the request, so this proves what the relay itself writes, not what
+    becomes of an answer that repeats the key back."""
     from aew.harness import credential_report, relay_status, runlog
 
     caplog.set_level("DEBUG")
@@ -1417,6 +1418,71 @@ def test_an_html_4xx_to_a_request_with_no_credential_swapped_in_is_no_malformed_
     [row] = records
     assert answer.startswith(b"HTTP/1.1 400 ") and (row["swap"], row["status"], row["reason"]) == ("none", 400, None)
     assert relay.MALFORMED_REQUEST not in service.counts()
+
+
+def _on_route(login: str, key: str, upstream_answer: bytes | None) -> tuple[dict[str, Any], bytes, ProviderRelay]:
+    """One request through a relay whose route's login is ``login``, its credential ``key``; the upstream answers
+    ``upstream_answer`` (None: nothing connects). Its record, the run's answer and the relay."""
+    seam, records = Seam(), []
+    token = relay.sentinel()
+    service = ProviderRelay(Upstream(UPSTREAM), {token: key}, connect=seam, head_timeout=TIMEOUT,
+                            connect_timeout=TIMEOUT, body_timeout=TIMEOUT, record=records.append, route="openai",
+                            login=login)
+    client, served = socket.socketpair()
+    client.settimeout(TIMEOUT)
+    thread = threading.Thread(target=service.handle, args=(served,), daemon=True)
+    thread.start()
+    try:
+        client.sendall(f"GET /v1/models HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\n\r\n".encode())
+        if upstream_answer is not None:
+            upstream = seam.upstream()
+            read_head(upstream)
+            upstream.sendall(upstream_answer)
+            upstream.close()
+        answer = read_all(client)
+    finally:
+        client.close()
+        thread.join(TIMEOUT)
+        service.close()
+        if seam.far is not None:
+            seam.far.close()
+    [row] = records
+    return row, answer, service
+
+
+def _html(status: bytes) -> bytes:
+    return (b"HTTP/1.1 " + status + b"\r\nServer: edge\r\nContent-Type: text/html; charset=UTF-8\r\n"
+            b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(EDGE_PAGE)) + EDGE_PAGE
+
+
+@pytest.mark.parametrize("login", ["key", "oauth"])
+@pytest.mark.parametrize("status", [b"403 Forbidden", b"404 Not Found", b"429 Too Many Requests"])
+def test_an_html_4xx_other_than_400_is_no_malformed_request(login, status):
+    """A challenge page, a wrong path's 404 or a rate limit's page, in HTML, says nothing about the request's form:
+    its status is recorded as it came, with no class and no remedy."""
+    row, answer, service = _on_route(login, "SYNTHwellformedKEYqzxw", _html(status))
+    assert (row["outcome"], row["status"], row["reason"]) == ("forwarded", int(status[:3]), None)
+    assert relay.MALFORMED_REQUEST not in service.counts() and answer.startswith(b"HTTP/1.1 " + status[:3])
+
+
+def test_a_stored_logins_malformed_request_names_the_logins_remedy_never_the_keys(tmp_path):
+    """On a stored login's route there is no key to re-export: its HTML 400, and a credential the relay cannot write,
+    are malformed requests whose remedy is the login's, in the run's answer and in every report."""
+    from aew.harness import credential_report, relay_status, runlog
+
+    row, _, _ = _on_route("oauth", "SYNTHloginTOKENqzxw", EDGE_400)
+    assert (row["outcome"], row["status"], row["reason"]) == ("forwarded", 400, relay.MALFORMED_REQUEST)
+    refused, answer, _ = _on_route("oauth", "SYNTHlogin​TOKENqzxw", None)
+    assert (refused["outcome"], refused["reason"]) == ("refused", relay.MALFORMED_REQUEST)
+    assert relay.MALFORMED_LOGIN_TEXT.encode() in answer and relay.MALFORMED_TEXT.encode() not in answer
+    run_dir = runlog.run_dir(tmp_path, "R-INV-0001-1")
+    run_dir.mkdir(parents=True)
+    for entry in (row, refused):
+        relay.RequestLog(run_dir / runlog.RELAY_REQUESTS)(entry)
+    report_text = credential_report.render(credential_report.summary(tmp_path, None))
+    status_text = "\n".join(relay_status.render(relay_status.summary(tmp_path)))
+    assert report_text.count(relay.MALFORMED_LOGIN_TEXT) == 2 and relay.MALFORMED_TEXT not in report_text
+    assert status_text.count(relay.MALFORMED_LOGIN_TEXT) == 1 and relay.MALFORMED_TEXT not in status_text
 
 
 # ---------------------------------------------------------------------------------------------- bounds and outcome

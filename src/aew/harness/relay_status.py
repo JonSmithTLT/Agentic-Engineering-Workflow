@@ -147,7 +147,7 @@ def _result(row: dict[str, Any]) -> str:
     else:
         result = "upstream status unknown"
     if row["reason"] == relay.MALFORMED_REQUEST:
-        result += f": {relay.MALFORMED_TEXT}"
+        result += f": {relay.malformed_text(row['login'])}"
     return f"{result}, {row['login']} login, swap {row['swap']}, {row['at']} ({row['role']} {row['run']})"
 
 

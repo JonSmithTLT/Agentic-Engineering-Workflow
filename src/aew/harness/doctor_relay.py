@@ -59,8 +59,8 @@ def request(network: netns.RunNetwork, provider: str, *, route: str, source: str
         return result(route, "WARN", f"{label}: unavailable (no response)")
     counts = service.counts()
     # The relay's own class of the request (its count, never the answer's text): a malformed one names its remedy
-    malformed = (f"; {relay.MALFORMED_TEXT}" if counts.get(relay.MALFORMED_REQUEST, 0)
-                 > before.get(relay.MALFORMED_REQUEST, 0) else "")
+    malformed = (f"; {relay.malformed_text(service.login)}"
+                 if counts.get(relay.MALFORMED_REQUEST, 0) > before.get(relay.MALFORMED_REQUEST, 0) else "")
     if refused and counts.get(refused, 0) > before.get(refused, 0):
         return result(route, "FAIL" if code in (401, 403) else "WARN",
                       f"{label}: relay answered HTTP {code}; no provider response verified{malformed}")

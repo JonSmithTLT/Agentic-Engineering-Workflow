@@ -260,12 +260,14 @@ def test_models_probe_uses_the_providers_credential_header(provider, plan, heade
     assert row["status"] == "PASS" and "synthetic-sentinel" not in str(row)
 
 
+@pytest.mark.parametrize("login", ["key", "oauth"])
 @pytest.mark.parametrize(("code", "refusal", "expected"), [
     (400, None, "provider answered HTTP 400; "),
     (502, "malformed_request", "relay answered HTTP 502; no provider response verified; ")])
-def test_a_models_probe_the_relay_classed_as_malformed_names_the_remedy(code, refusal, expected, monkeypatch):
+def test_a_models_probe_the_relay_classed_as_malformed_names_the_remedy(code, refusal, expected, login, monkeypatch):
     """The relay's own count, never the answer's text, says the request was malformed (an HTML page from the provider's
-    edge, or a credential no header can carry): the doctor row names the remedy beside the status."""
+    edge, or a credential no header can carry): the doctor row names the remedy for the route's login beside the
+    status, the key's only where a key was sent."""
     from contextlib import nullcontext
 
     from aew.harness import doctor_relay
@@ -285,8 +287,10 @@ def test_a_models_probe_the_relay_classed_as_malformed_names_the_remedy(code, re
 
     monkeypatch.setattr(doctor_relay, "UnixConnection", lambda path, timeout: Connection())
     service = SimpleNamespace(upstream=SimpleNamespace(path="/base"), listener=SimpleNamespace(getsockname=lambda: "x"),
-                              counts=lambda: next(counts))
+                              counts=lambda: next(counts), login=login)
     network = SimpleNamespace(lead=False, relay=service, login_sentinels={},
                               sentinels={netns.PROVIDER_KEY_ENV["openai"]: "synthetic-sentinel"})
     row = doctor_relay.request(network, "openai", route="test", source="test", until=doctor_relay.time.monotonic() + 5)
-    assert row["status"] == "WARN" and row["detail"].endswith(expected + relay.MALFORMED_TEXT)
+    remedy = relay.MALFORMED_TEXT if login == "key" else relay.MALFORMED_LOGIN_TEXT
+    assert row["status"] == "WARN" and row["detail"].endswith(expected + remedy)
+    assert (relay.MALFORMED_TEXT in row["detail"]) == (login == "key")

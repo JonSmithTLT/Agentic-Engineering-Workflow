@@ -316,9 +316,11 @@ class WeakerOpenCode(lead_broker.WeakerLead):
     """The Lead's TUI where it runs not contained: on the server AEW starts, under the shim for that alone."""
 
     def __call__(self, bridge_dir: str | None, child_env: dict[str, str]) -> lead_broker.Harness:
+        from aew.harness import runlog
         from aew.harness.containment import netns
 
         harness = super().__call__(bridge_dir, child_env)
+        keep_start_lines(runlog.run_dir(self.engine.aew_root, harness.label["session"]))
         directory = self.engine.aew_root / LEAD_DIR / "server"
         password = secrets.token_urlsafe(32)
         spec = serve_spec(directory)
@@ -461,6 +463,66 @@ def _unrelayed(engine: Any) -> None:
 
     for line in client_cert.unrelayed_lines(engine.execution_policy()[0], "aew opencode"):
         sys.stderr.write(line)
+
+
+class StartLines:
+    """``aew opencode``'s stderr while it runs: each write goes to the terminal as before and is kept, and once the
+    session has its run directory (:meth:`keep`) the kept lines and every later one go to ``runlog.START_LINES``
+    there, since the TUI clears them from the screen. Anything else is the terminal stream's own."""
+
+    def __init__(self, out: Any) -> None:
+        import threading
+
+        self.out = out
+        self.kept: list[str] = []
+        self.path: Path | None = None
+        self._lock = threading.Lock()
+
+    def write(self, text: str) -> int:
+        with self._lock:
+            if self.path is None:
+                self.kept.append(text)
+            else:
+                self._append(text)
+        return self.out.write(text)
+
+    def keep(self, run_dir: Path) -> None:
+        """Write what was kept to the run directory's file, and append every later write to it."""
+        from aew.harness import runlog
+
+        with self._lock:
+            self.path = run_dir / runlog.START_LINES
+            self._append("".join(self.kept))
+            self.kept = []
+
+    def _append(self, text: str) -> None:
+        if self.path is None:
+            return
+        try:
+            with open(self.path, "a", encoding="utf-8", newline="\n") as out:
+                out.write(text)
+        except OSError:  # the file is a copy: the terminal has every line
+            pass
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.out, name)
+
+
+def keep_start_lines(run_dir: Path) -> None:
+    """The session's start lines into its run directory, when ``aew opencode`` is keeping them (:class:`StartLines`)."""
+    if isinstance(sys.stderr, StartLines):
+        sys.stderr.keep(run_dir)
+
+
+@contextlib.contextmanager
+def keeping_start_lines() -> Iterator[StartLines]:
+    """``aew opencode``'s stderr kept (:class:`StartLines`) for as long as it runs, and the terminal's again after."""
+    terminal = sys.stderr
+    sys.stderr = kept = StartLines(terminal)
+    try:
+        yield kept
+    finally:
+        sys.stderr = terminal
 
 
 def run(engine: Any, *, acquire: bool, session_label: str | None, keep_seat: bool, provider_env: list[str],
@@ -908,6 +970,7 @@ class ContainedLead(LeadProviders):
         engine = self.engine
         self.stages.mark("seat")
         run_dir = lead_broker.lead_run_dir(engine)
+        keep_start_lines(run_dir)
         state = engine.aew_root / LEAD_DIR
         # The session's marker: its label's file, in its harness's environment (the register of weaker contexts'
         # scan, G3 addendum 7, ruling 2), and its entry there when its label is weaker.

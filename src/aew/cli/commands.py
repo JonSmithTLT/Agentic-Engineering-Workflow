@@ -570,9 +570,11 @@ def _lead_session(args: argparse.Namespace) -> Any:
 def _opencode(args: argparse.Namespace) -> Any:
     from aew.harness.opencode import lead
 
-    return lead.run(_engine(args), acquire=args.acquire, session_label=args.session_label, keep_seat=args.keep_seat,
-                    provider_env=list(args.provider_env), extra_args=list(args.opencode_args),
-                    print_config=args.print_config, prompt_token=args.prompt_token)
+    with lead.keeping_start_lines():  # the TUI clears them from the screen: kept in the session's run directory
+        return lead.run(_engine(args), acquire=args.acquire, session_label=args.session_label,
+                        keep_seat=args.keep_seat, provider_env=list(args.provider_env),
+                        extra_args=list(args.opencode_args), print_config=args.print_config,
+                        prompt_token=args.prompt_token)
 
 
 def _resume(args: argparse.Namespace) -> Any:

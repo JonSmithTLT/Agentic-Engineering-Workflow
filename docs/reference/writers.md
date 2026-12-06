@@ -867,6 +867,7 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.harness.opencode.client:Server.start` (direct: Path.open): `run_dir` of `HarnessAdapter.__init__` is not passed at a call
 - `aew.harness.opencode.lead:ContainedLead._inside` (direct: Path.mkdir): `directory` is bound by a `with`, an unpacking or an `except`
 - `aew.harness.opencode.lead:ContainedLead._retire` (direct: shutil.rmtree): the attribute `layout.net_dir` is not a value this reading can follow
+- `aew.harness.opencode.lead:StartLines._append` (direct: open): `run_dir` of `StartLines.keep`, which no static call binds
 - `aew.harness.opencode.login:StoredLogin._deciding_row` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
 - `aew.harness.opencode.login:stored` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
 - `aew.harness.opencode.login:surviving_login_providers` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
@@ -888,6 +889,7 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.harness.weaker_register:sweep` (direct: atomic_write): a relative path, `aew/weaker-contexts/{}.json`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.kit.receipt:write_receipt` (direct: Path.mkdir): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit.receipt:write_receipt` (direct: atomic_write): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
+- `aew.kit:before_launch` (direct: Path.write_text): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit:prepare` (direct: Path.mkdir): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.kit:prepare` (direct: Path.write_text): `--dest` of `aew.kit.__main__`, which no AEW start of it passes: its starter names it
 - `aew.operator_adopt:adopt` (direct: atomic_write): under `.aew`, but its first directory or file name is computed

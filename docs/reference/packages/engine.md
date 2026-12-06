@@ -544,15 +544,17 @@ actions ``auto_runnable: false`` (``aew.surface.projection``).
 - `class Dispositions`: The Lead's dispositions, and the anomaly record (module docstring).
 - `def finding_marked`: A non-required finding whose severity policy lists. A required one is resolved, never disposed of.
 - `def marks`: The review severities and the verification claim results policy marks (both empty by default).
+- `def noted_findings`: The noted findings recorded on ``unit`` (neither resolved nor open-required) that no waiver names.
 - `def report_advances`: Whether a report's own result lets its ingest advance the Ticket (a verification that passed); a review's findings are marked whatever its outcome, and the ingest refuses only when it advances.
 - `def report_items`: The items of report ``ev`` policy marks, each with the id a disposition names: ``\<evidence>#\<finding>`` (the id the ingest gives the finding on the Ticket) or ``\<evidence>#claim-\<n>``. A claim result that is already a gate failure is not marked (``advances``: the report's outcome advances the Ticket; under the current outcome rules a report with a claim that did not pass never does, so a listed result marks nothing until that changes).
 - `def require_disposed`: The ingest's gate input (§2.4): refuse to advance ``work_id`` to ``to`` past an undisposed marked item.
+- `def shown_findings`: The review findings a worker's pack and the Lead's resume show for ``unit``: each open one, then each noted one (:func:`noted_findings`), in the order recorded. A noted finding keeps its ``status``, so it reads as not required.
 - `def signal`: Record a refusal met outside a Lead transaction as a signal file the next Lead commit records (a worker commits no control state): its source and the refused invocation, nothing else the Lead would take on trust. Best effort: it never changes the refusal.
 - `def signal_source`: A worker-side signal of ``source`` about ``invocation`` (:func:`signal`; the supervisor's hard deadline, M4-E E7b). Best effort: a signal only reduces authority, so one that cannot be written is lost, never an error.
 - `def signalled`: Around a worker's check that can refuse with a recorded signal: the refusal is signalled, then propagates.
 - `def still_gated`: Whether ``item`` can still hold an ingest of ``unit`` (a hot unit, in a state before the advance it gates).
 - `def undisposed`: *No docstring.*
-- `def unit_items`: The marked findings recorded on ``unit``: noted (neither resolved nor open-required) and not waived.
+- `def unit_items`: The marked findings recorded on ``unit``: noted and not waived (:func:`noted_findings`).
 
 ## `aew.engine.evidence_ops`
 

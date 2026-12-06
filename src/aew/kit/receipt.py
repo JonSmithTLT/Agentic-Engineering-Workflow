@@ -30,7 +30,8 @@ from aew.maps.slices import HEADING
 from aew.policy.execution import push_wake
 from aew.util import atomic_write, glob_any
 
-SCHEMA = "aew/alpha-receipt/v2"  # v2 adds dead_end_gates.recorded_stops and recorded_stop_counts
+# v2 adds dead_end_gates.recorded_stops and recorded_stop_counts; v3 the skills each run loaded
+SCHEMA = "aew/alpha-receipt/v3"
 FIELDS = ("no_wake", "validation_width", "scope", "dead_end_gates", "readability", "containment")
 SYSTEMS = ("SYS-02", "SYS-05", "SYS-06", "SYS-07", "SYS-08", "SYS-09", "SYS-19", "SYS-22", "SYS-39")
 ID = re.compile(r"(?:T|INV|SI|Q)-\d{4,}|R-INV-\d{4,}-\d+")
@@ -172,6 +173,26 @@ def _slice_bytes(aew_root: Path, invocation: Any) -> int | None:
     return len(text[heading.start():heading.end() + section.end()].encode("utf-8")) if section else None
 
 
+def _skills_loaded(record: dict[str, Any]) -> dict[str, Any] | str:
+    """Which exposed skills a run loaded, as its harness adapter recorded them in the run's result (``loaded``: each
+    skill's id and how many times it was loaded; ``skill_other``: how many other ``skill`` calls it made), with the
+    harness named. Only the OpenCode adapter records them, and only from a session it read whole; any other run, or
+    one whose record lacks them or does not have their shape, is "not recorded". An empty ``skills`` is recorded:
+    none was loaded."""
+    harness = record.get("harness") or (record.get("launch") or {}).get("harness")
+    named = harness if isinstance(harness, str) and WORDS.fullmatch(harness) else None
+    result = record.get("result") or {}
+    found, other = result.get("loaded"), result.get("skill_other")
+    if not isinstance(found, dict) or not isinstance(other, int) or isinstance(other, bool):
+        if named == "opencode":
+            return _missing("the OpenCode adapter read no whole session for this run")
+        return _missing(f"the {named or 'unnamed'} harness adapter records no skill loads (only OpenCode's does)")
+    counts = {sid: n for sid, n in found.items() if isinstance(n, int) and not isinstance(n, bool) and n > 0}
+    visible = set(_paths(counts))
+    return {"harness": named, "skills": {sid: counts[sid] for sid in sorted(visible)}, "other_calls": other,
+            "withheld": len(counts) - len(visible)}
+
+
 def _system_facts(aew_root: Path, runs: list[dict[str, Any]], transitions: list[dict[str, Any]],
                   lead_labels: list[dict[str, Any]], version: Any, intents: dict[str, Any],
                   widths: dict[str, Any], declines: list[str]) -> dict[str, Any]:
@@ -184,7 +205,7 @@ def _system_facts(aew_root: Path, runs: list[dict[str, Any]], transitions: list[
     if intents:
         systems["SYS-06"] = {"typed_stage_intents": sorted(intents)}
         systems["SYS-08"] = {"stage_intents": sorted(intents)}
-    packs, capabilities, plans = {}, {}, {}
+    packs, capabilities, plans, loaded = {}, {}, {}, {}
     for record in runs:
         run = record["run"]
         contract = record.get("contract") or {}
@@ -196,6 +217,7 @@ def _system_facts(aew_root: Path, runs: list[dict[str, Any]], transitions: list[
         plan = (contract.get("extra") or {}).get("skills") or {}
         if plan:
             plans[run] = {name: _paths(plan.get(name)) for name in ("requested", "offered", "exposed", "delivered")}
+            loaded[run] = _skills_loaded(record)
     if packs:
         systems["SYS-07"] = {"used_when_on": True, "packs": packs}
     if capabilities or declines:
@@ -203,7 +225,7 @@ def _system_facts(aew_root: Path, runs: list[dict[str, Any]], transitions: list[
                              "tool_declines_since_prepare": declines,
                              "decline_source": "capability register (Lead-start consent or operator commands)"}
     if plans:
-        systems["SYS-22"] = {"runs": plans, "loaded": _missing("the skills plan records delivery only")}
+        systems["SYS-22"] = {"runs": plans, "loaded": loaded}
     if covered := sorted(ticket for ticket, width in widths.items() if isinstance(width, dict)):
         systems["SYS-19"] = {"tickets_with_validation_coverage": covered}
     pairs = []

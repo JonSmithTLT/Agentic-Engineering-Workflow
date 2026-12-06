@@ -40,6 +40,7 @@ from discovery import rules
 
 from aew import roles
 from aew.cli.work_commands import NO_INVOCATION_AUTHORITY
+from aew.engine import disposition_ops as DO
 from aew.engine.context_ops import ContextPacks
 from aew.errors import AEWError, UsageError
 from aew.harness import bridge
@@ -1544,3 +1545,51 @@ def test_the_capability_guard_right_wrong_and_missing():
     assert "repository_exploration" not in capabilities_named(dropped)  # wrong: a granted one the pack lost
     assert capabilities_named("Capabilities an AEW command serves (it records the evidence you cite): "
                               "targeted_test_execution (`aew check run <check-id>`)") == {"targeted_test_execution"}
+
+
+# ------------------------------------------------------------------- noted findings, and the evidence a pack pins
+
+FINDINGS = [{"id": "EV-9#F1", "severity": "major", "required": True, "status": "open", "summary": "s",
+             "source": "EV-9"},
+            {"id": "EV-9#F2", "severity": "minor", "required": False, "status": "noted", "summary": "n",
+             "source": "EV-9"},
+            {"id": "EV-9#F3", "severity": "minor", "required": False, "status": "noted", "summary": "w",
+             "source": "EV-9"},
+            {"id": "EV-8#F1", "severity": "major", "required": True, "status": "resolved", "summary": "r",
+             "source": "EV-8"}]
+
+
+def test_a_pack_and_resume_show_each_open_and_noted_finding_but_no_waived_or_resolved_one():
+    """A noted finding (not required) is recorded for the next implementer and reviewer to see; a waived one is the
+    Lead's settled call and a resolved one is done, so neither is shown."""
+    unit = {"findings": FINDINGS, "waivers": [{"gate": None, "finding": "EV-9#F3", "decision": "d"}]}
+    assert [f["id"] for f in DO.shown_findings(unit)] == ["EV-9#F1", "EV-9#F2"]
+    assert [f["id"] for f in DO.noted_findings(unit)] == ["EV-9#F2"]
+
+
+def test_a_noted_finding_reads_as_not_required_in_the_pack():
+    p = dataclasses.replace(inputs("implementer", "ticket", full=False), open_findings=FINDINGS[:2])
+    lines = ctx._findings(p)
+    assert lines[2] == '- `EV-9#F1` [major, required] "s"'
+    assert lines[3] == '- `EV-9#F2` [minor, noted: not required] "n"'
+
+
+SHOWN = {"check_results": [{"id": "EV-1", "check_id": "unit", "result": "pass", "exit_code": 0, "log": "l"}],
+         "implementation_summary": {"files_changed": ["a.py"], "checks_run": ["unit"], "deviations": [],
+                                    "unexpected_findings": [], "report": "EV-3"},
+         "failure_evidence": {"id": "EV-4", "result": "fail", "claims": [], "suspected_cause": None},
+         "open_findings": FINDINGS[:2]}
+RECORDS = [{"id": i, "_path": f"evidence/{i}.md", "_sha256": "0" * 64}
+           for i in ("EV-1", "EV-2", "EV-3", "EV-4", "EV-9")]
+
+
+@pytest.mark.parametrize(("role", "scope", "full", "card"), matrix())
+def test_a_pack_pins_exactly_the_evidence_records_its_text_shows(role, scope, full, card):
+    """``sources`` records what the pack delivered: every evidence record pinned is named in the text, and every record
+    the text names is pinned. ``EV-2`` stands for a record on the snapshot that no section shows (a superseded
+    report, or a check result in a pack without the section): it is never pinned."""
+    p = dataclasses.replace(inputs(role, scope, full=full, card=card), **SHOWN)
+    text = ctx.render(p)
+    pinned = {s["name"].removeprefix("evidence:") for s in ContextPacks._shown_evidence(p, RECORDS)}
+    named = {r["id"] for r in RECORDS if re.search(rf"`{re.escape(r['id'])}[`#]", text)}
+    assert pinned == named and "EV-2" not in pinned

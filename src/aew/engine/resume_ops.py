@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from aew import SPEC_SET
 from aew.engine import approval, gate_ops, reports
 from aew.engine import coverage as CV
+from aew.engine import disposition_ops as DO
 from aew.engine import gates as G
 from aew.engine import hierarchy as H
 from aew.engine import priority as PRIORITY
@@ -648,7 +649,7 @@ class Resume:
                     completion_record=u.get("completion_record"),
                     unmet_gates=G.unmet(gc["gates"]) if gc and gc["snapshot"] else None,
                 )
-                findings += [dict(f, work_unit=wid) for f in u.get("findings", []) if f["status"] == "open"]
+                findings += [dict(f, work_unit=wid) for f in DO.shown_findings(u)]
                 if u["state"] in {"VERIFICATION_FAILED", "VERIFICATION_INCONCLUSIVE"} or \
                         (u.get("integration") or {}).get("status") == "validation_failed":
                     failures.append({"work_unit": wid, "state": u["state"],
@@ -670,7 +671,7 @@ class Resume:
                              children=H.children(state, wid), closeout=u.get("closeout"),
                              cancellation=u.get("cancellation"),
                              plan_binding=self.units.plan_binding_problem(state, wid))
-                findings += [dict(f, work_unit=wid) for f in u.get("findings", []) if f["status"] == "open"]
+                findings += [dict(f, work_unit=wid) for f in DO.shown_findings(u)]
             work.append(entry)
         # Finished work is archived: the most recent units, bounded, and the counts (ADR-0011; operator 2026-10-01).
         work += [{**r, "archived": True} for r in state.get("recent", []) if r["id"] not in state["work"]]
@@ -769,7 +770,9 @@ class Resume:
                 lines.append(f"    requirements v{intake['version']}: {', '.join(opened) or 'no open questions'}; "
                              f"answers: {', '.join(answered) or 'none'}; read `aew requirements show {w['id']}`")
         if r["open_review_findings"]:
-            lines += ["", "## Open review findings", *(f"- {f['id']} [{f['severity']}] {f['summary']}"
+            lines += ["", "## Open review findings", *(f"- {f['id']} [{f['severity']}"
+                                                       f"{', noted: not required' if f['status'] == 'noted' else ''}]"
+                                                       f" {f['summary']}"
                                                        for f in r["open_review_findings"])]
         if r["verification_failures"]:
             lines += ["", "## Verification failures / blockers", *(f"- {f['work_unit']}: {f['state']}"

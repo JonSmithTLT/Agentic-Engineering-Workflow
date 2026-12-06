@@ -147,13 +147,24 @@ def report_advances(ev: dict[str, Any]) -> bool:
     return ev.get("kind") != "verification" or ev.get("result") == "pass"
 
 
-def unit_items(marked: tuple[frozenset[str], frozenset[str]], unit: dict[str, Any]) -> list[dict[str, Any]]:
-    """The marked findings recorded on ``unit``: noted (neither resolved nor open-required) and not waived."""
+def noted_findings(unit: dict[str, Any]) -> list[dict[str, Any]]:
+    """The noted findings recorded on ``unit`` (neither resolved nor open-required) that no waiver names."""
     waived = {w.get("finding") for w in unit.get("waivers") or []}
+    return [f for f in unit.get("findings") or [] if f.get("status") == "noted" and f["id"] not in waived]
+
+
+def shown_findings(unit: dict[str, Any]) -> list[dict[str, Any]]:
+    """The review findings a worker's pack and the Lead's resume show for ``unit``: each open one, then each noted one
+    (:func:`noted_findings`), in the order recorded. A noted finding keeps its ``status``, so it reads as not
+    required."""
+    return [f for f in unit.get("findings") or [] if f.get("status") == "open"] + noted_findings(unit)
+
+
+def unit_items(marked: tuple[frozenset[str], frozenset[str]], unit: dict[str, Any]) -> list[dict[str, Any]]:
+    """The marked findings recorded on ``unit``: noted and not waived (:func:`noted_findings`)."""
     return [{"id": f["id"], "kind": "finding", "evidence": f.get("source"), "severity": f.get("severity"),
              "summary": f.get("summary")}
-            for f in unit.get("findings") or []
-            if f.get("status") == "noted" and f["id"] not in waived and finding_marked(marked, f)]
+            for f in noted_findings(unit) if finding_marked(marked, f)]
 
 
 # The states in which an ingest could still be refused on a marked item (PR 182 review, n6): a finding before the

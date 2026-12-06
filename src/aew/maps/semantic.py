@@ -42,6 +42,7 @@ class Symbols:
     cause: str | None = None
     exhausted: bool = False
     omitted: int = 0
+    index_root: str | None = None
 
 
 def _provider() -> tuple[Path, dict[str, str]] | None:

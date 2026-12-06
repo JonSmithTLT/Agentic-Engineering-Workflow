@@ -211,6 +211,23 @@ def _flags(arg: Tokens | None, scope: int, assigned: dict[tuple[int, str], list[
     return WRITE if names & FLAG_NAMES else UNREADABLE if unreadable else READ
 
 
+def _read_only(positional: list[Tokens], keywords: dict[str, Tokens], scope: int,
+               assigned: dict[tuple[int, str], list[Tokens]]) -> bool:
+    """Whether a ``sqlite3.connect`` opens its database read-only: ``uri=True`` with the text ``mode=ro`` in a string of
+    the database argument, or of what a name it is passed is bound to in the same function."""
+    uri = _value(keywords.get("uri"))
+    if not (uri and len(uri) == 1 and uri[0].string == "True"):
+        return False
+    database = positional[0] if positional else _value(keywords.get("database"))
+    if not database:
+        return False
+    found = [database]
+    if len(database) == 1 and database[0].type == tokenize.NAME:
+        found = assigned.get((scope, database[0].string), []) if scope != -1 else []
+    strings = {tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
+    return any(t.type in strings and "mode=ro" in t.string for arg in found for t in arg)
+
+
 def _mark(label: str, verdict: str) -> str | None:
     return None if verdict == READ else label + ("?" if verdict == UNREADABLE else "")
 
@@ -244,7 +261,7 @@ def sites(text: str) -> Counter[str]:
         elif head == "shutil" and len(chain) == 1 and name in SHUTIL_NAMES:
             label = f"shutil.{name}"
         elif head == "sqlite3" and len(chain) == 1 and name == "connect":
-            label = "sqlite3.connect"
+            label = None if _read_only(positional, keywords, scopes[i], assigned) else "sqlite3.connect"
         elif name == "open" and not chain:
             if positional:
                 mode = positional[1] if len(positional) > 1 else keywords.get("mode")

@@ -422,6 +422,32 @@ def test_the_refusal_on_an_initialized_project_says_what_it_takes_now():
     assert "already an initialized AEW project" in text and "needs no Lead credential" in text
     assert ".aew/policy/checks.yaml, .aew/policy/execution.yaml" in text
     assert printed(text)[1:3] == ["aew manifest adopt --reason <reason>", "aew opencode --acquire"]
+    # the syntax profile is a first-configuration flag too, so the refusal names it and the way to it now
+    assert "--map-symbols" in text and "`maps.symbols: python-ast`" in text and printed(text)[-1] == "aew map generate"
+
+
+def test_the_syntax_profile_is_written_by_an_anchored_edit_of_the_maps_block():
+    configuration = parse(map_symbols="python-ast")
+    text = configuration.files()[X.REL_PATH]
+    assert set(configuration.files()) == {X.REL_PATH} and configuration.report() == {"map_symbols": "python-ast"}
+    policy = yaml.safe_load(text)
+    assert policy["maps"] == {"pack_slices": "structural", "reads": "structural", "symbols": "python-ast"}
+    assert policy["configured"] is False  # no model given: the template's open values stay open
+    check_policy_bytes("execution", text.encode("utf-8"), source="test")
+    both = parse(map_symbols="python-ast", model="openai/synthetic-model").files()[X.REL_PATH]
+    assert yaml.safe_load(both)["maps"]["symbols"] == "python-ast" and yaml.safe_load(both)["configured"] is True
+
+
+def test_a_template_whose_maps_block_moved_fails_the_edit_rather_than_writing_half_a_policy(monkeypatch):
+    monkeypatch.setattr(X, "TEMPLATE", X.TEMPLATE.replace(f"  reads: {X.NEW_PROJECT_MAPS_READS}", "  reads: off"))
+    with pytest.raises(AssertionError, match="reads"):
+        parse(map_symbols="python-ast").files()
+
+
+def test_an_unknown_syntax_profile_is_refused_before_anything_is_written():
+    with pytest.raises(UsageError) as refused:
+        parse(map_symbols="ctags")
+    assert refused.value.details["reason"] == "unsupported_map_symbols"
 
 
 # ---------------------------------------------------------------------------------------------- where the flags are
@@ -433,8 +459,9 @@ def test_inits_option_set_is_exactly_these():
     parser = init_parser()
     options = {o for a in parser._actions for o in a.option_strings}
     assert options == {"-h", "--help", "--fields", "--json", "--project-id", "--name", "--branch", "--workspaces-root",
-                       "--check-command", "--check-timeout", "--model", "--provider",
+                       *FC.FLAGS.values(),  # the first configuration's flags, by their one owner
                        "--fetch-tool"}  # --fields: every leaf has it; --fetch-tool: the operator's choice of tools
+    assert set(FC.FLAGS.values()) == {"--check-command", "--check-timeout", "--model", "--provider", "--map-symbols"}
     assert parser.parse_args(["--fetch-tool", "none"]).fetch_tool == ["none"]
     assert {a.dest for a in parser._actions} >= set(FC.FLAGS)
     assert set(FC.FLAGS.values()) <= options

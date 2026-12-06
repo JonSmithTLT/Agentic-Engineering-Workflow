@@ -617,11 +617,11 @@ in-process tests. With the variable unset this is a no-op.
 ```text
 What `aew init` takes in its one call, before it pins (register {id}; the designer's ruling of 2026-11-03, §1).
 
-First configuration is the check command, the workers' model and their provider, given at the console and written
-before the pin. Nothing is written after the pin except through adopt and the token, so no sibling of these flags
-exists anywhere else. They never reach ``containment``, ``network``, ``upstreams``, ``checks.*.network``, a ``harness``
-name, ``gates.yaml`` or ``guardrails.yaml``, and no flag takes a key. Nothing runs here: the check isn't run or probed,
-and the model is checked structurally only, since the listing needs a launch.
+First configuration is the check command, the workers' model and their provider, and the map's syntax profile, given at
+the console and written before the pin. Nothing is written after the pin except through adopt and the token, so no
+sibling of these flags exists anywhere else. They never reach ``containment``, ``network``, ``upstreams``,
+``checks.*.network``, a ``harness`` name, ``gates.yaml`` or ``guardrails.yaml``, and no flag takes a key. Nothing runs
+here: the check isn't run or probed, and the model is checked structurally only, since the listing needs a launch.
 
 This module only turns the flags into the text of the files: ``Engine.initialize`` checks those bytes and pins them.
 ```

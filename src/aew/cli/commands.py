@@ -100,6 +100,10 @@ def register(sub: argparse._SubParsersAction, *, recall_search: bool = False,
     p.add_argument("--name")
     p.add_argument("--branch", help="authoritative branch (default: current branch)")
     p.add_argument("--workspaces-root", help="where Ticket workspaces are created (relative to repo root)")
+    from aew.policy.execution import INIT_MAPS_SYMBOLS  # not the engine's: building the parser imports no engine
+
+    p.add_argument("--map-symbols", choices=INIT_MAPS_SYMBOLS,
+                   help="build and store a Python AST index for the authoritative commit at setup")
     # The first configuration: written before the pin, on `init` only (register E119). Changing any of them later takes
     # the Lead credential and an adopt.
     p.add_argument("--check-command", metavar="COMMAND",
@@ -450,7 +454,8 @@ def _init(args: argparse.Namespace) -> Any:
 
     consent.check_names(args.fetch_tool)  # an invalid tool choice refuses before anything is written
     configuration = first_configuration.from_flags(check_command=args.check_command, check_timeout=args.check_timeout,
-                                                   model=args.model, provider=args.provider)
+                                                   model=args.model, provider=args.provider,
+                                                   map_symbols=args.map_symbols)
     engine = Engine.initialize(
         _cwd(args), project_id=args.project_id, name=args.name, branch=args.branch,
         workspaces_root=args.workspaces_root, first_configuration=configuration,
@@ -472,6 +477,9 @@ def _init(args: argparse.Namespace) -> Any:
         "provider_key": netns.FIRST_USE_LINE,
         "map": maps.first_map(engine),  # register E184: the first structural map, generated and selected
     }
+    if configuration is not None and configuration.map_symbols is not None:
+        pins = maps.policy_pins(state)  # the pins init just wrote: the index publishes only while they are in force
+        out["symbol_index"] = maps.refresh_symbol_index(engine, authorize=lambda: maps.pins_unchanged(engine, pins))
     if "pricing" not in engine.manifest["policy"]:
         out["price_table"] = ("this package holds no bundled price table, so every cost reads unpriced until the "
                               "project adopts one as policy.pricing")

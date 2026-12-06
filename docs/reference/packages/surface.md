@@ -121,6 +121,7 @@ the stages over the StageIntent journal (§12.5): M4-E E5a builds ``ticket_draft
 - `def catalog`: Select rows independently of their descriptions; standard always means uncompacted text.
 - `def choices_running`: The `resolve` choices whose call runs one of ``primitives`` (every choice, with none), in catalog order.
 - `def exposed`: The tools a transport offers on ``profile``: built ones, in catalog order.
+- `def map_symbol_profile`: The syntax profile a map read context takes from a session's switches: ``python-ast``, else whether the ``ctags`` profile is on.
 - `def switches_from_env`: MCP's presentation snapshot, never authority. The broker checks its own independent snapshot.
 - `class Tool`: *No docstring.*
 - `def tool`: *No docstring.*

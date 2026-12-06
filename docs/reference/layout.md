@@ -102,8 +102,8 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.history.index:HistoryIndex._db`
     - `aew.history.index:HistoryIndex._rebuild`
     - `aew.history.index:HistoryIndex.sync`
-    - `aew.maps.service:_remember_failure`
     - `aew.maps.store:_append_log`
+    - `aew.maps.store:remember_refresh_failure`
     - `aew.switch_offer:_remember_no`
 - `local/anomalies` (git-ignored, masked by containment); named by `aew.engine.disposition_ops`: `SPOOL_REL`; read by `aew.engine.disposition_ops`: `Dispositions._signalled_entry`, `Dispositions.finalize`, `signal_source`
   - Written by
@@ -419,11 +419,15 @@ Both lists are lower bounds. The writes the writers family could not place, and 
   - Written by
     - `aew.engine.lock:FileLock._join_queue`
     - `aew.engine.lock:FileLock._open`
-    - `aew.maps.service:_remember_failure`
-    - `aew.maps.service:forget_failure`
     - `aew.maps.store:_append_log`
+    - `aew.maps.store:forget_refresh_failure`
+    - `aew.maps.store:index_writer`
+    - `aew.maps.store:remember_refresh_failure`
     - `aew.maps.store:select`
     - `aew.maps.store:write_artifact`
+- `local/maps/index` (git-ignored, masked by containment); named by `aew.maps.store`: `INDEX_REL`; read by `aew.maps.python_index`: `definitions`
+  - Written by
+    - `aew.maps.store:index_writer`
 - `local/maps/structural` (git-ignored, masked by containment); named by `aew.maps.store`: `STRUCTURAL_REL`; read by `aew.dashboard.reader`: `MapsReader.roots`; `aew.maps.store`: `find_structural`, `lstat_regular`, `read_bounded`
   - Written by
     - `aew.maps.store:write_artifact`

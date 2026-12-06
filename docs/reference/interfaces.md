@@ -122,6 +122,10 @@ Created from the DDL the product holds, executed in memory and read back. `trans
 | `aew.history.index` | `entries` | table | store | `seq`, `id`, `kind`, `state`, `at`, `parent`, `source`, `subject`, `rel`, `path`, `sha256`, `h`, `segment`, `body` | `entries_id`, `entries_kind_at`, `entries_subject` |
 | `aew.history.index` | `links` | table | store | `seq`, `src`, `rel`, `dst` | `links_dst`, `links_seq`, `links_src` |
 | `aew.history.index` | `meta` | table | store | `key`, `value` | - |
+| `aew.maps.store` | `definition` | table | store | `extractor`, `blob`, `name`, `qualified`, `scope`, `kind`, `line`, `end_line` | `definition_blob`, `definition_name`, `definition_qualified` |
+| `aew.maps.store` | `member` | table | store | `extractor`, `revision`, `path`, `blob`, `problem` | `member_blob` |
+| `aew.maps.store` | `snapshot` | table | store | `extractor`, `revision`, `tree`, `digest`, `root`, `build` | - |
+| `aew.maps.store` | `unit` | table | store | `extractor`, `blob`, `digest`, `facts`, `problem` | - |
 | `aew.stg02.ledger` | `entitlement` | table | store | `recipient`, `entitled` | - |
 | `aew.stg02.ledger` | `keys` | table | store | `installation`, `recipient`, `client_key`, `full_digest`, `receipt`, `members`, `stored_at`, `receipt_until` | - |
 | `aew.stg02.ledger` | `owner_ops` | table | store | `owner`, `operation_ref`, `installation`, `recipient`, `record`, `issued_at`, `retain_until` | - |

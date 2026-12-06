@@ -1,10 +1,10 @@
 """What `aew init` takes in its one call, before it pins (register E119; the designer's ruling of 2026-11-03, §1).
 
-First configuration is the check command, the workers' model and their provider, given at the console and written
-before the pin. Nothing is written after the pin except through adopt and the token, so no sibling of these flags
-exists anywhere else. They never reach ``containment``, ``network``, ``upstreams``, ``checks.*.network``, a ``harness``
-name, ``gates.yaml`` or ``guardrails.yaml``, and no flag takes a key. Nothing runs here: the check isn't run or probed,
-and the model is checked structurally only, since the listing needs a launch.
+First configuration is the check command, the workers' model and their provider, and the map's syntax profile, given at
+the console and written before the pin. Nothing is written after the pin except through adopt and the token, so no
+sibling of these flags exists anywhere else. They never reach ``containment``, ``network``, ``upstreams``,
+``checks.*.network``, a ``harness`` name, ``gates.yaml`` or ``guardrails.yaml``, and no flag takes a key. Nothing runs
+here: the check isn't run or probed, and the model is checked structurally only, since the listing needs a launch.
 
 This module only turns the flags into the text of the files: ``Engine.initialize`` checks those bytes and pins them.
 """
@@ -30,7 +30,8 @@ from aew.util import dump_yaml
 
 # The flags, by the parser's dest: their one owner. `lead_broker.refuses_locally` refuses them in a Lead session.
 FLAGS = {"check_command": "--check-command", "check_timeout": "--check-timeout", "model": "--model",
-         "provider": "--provider"}
+         "provider": "--provider", "map_symbols": "--map-symbols"}
+MAP_SYMBOLS = X.INIT_MAPS_SYMBOLS  # the profiles `--map-symbols` sets
 CHECK_ID, PROFILE = "unit", "default"  # `unit` is the only check these flags set, and the profile's one name
 CHECKS_REL = "policy/checks.yaml"
 # The profile's hard deadline (A1 §3.2: Run never auto-starts a run without one), so a raise to Run needs nothing more
@@ -63,7 +64,9 @@ def already_initialized(aew_root: Any) -> str:
     #329, F8). The code stays `INTEGRITY_ERROR`, as ruled."""
     return (f"{aew_root} is already an initialized AEW project, so `aew init` can't change it. "
             f"To change its check command or model, {post_pin_route(CHECKS_REL, X.REL_PATH)}. "
-            "Then start the Lead with `aew opencode --acquire`, unless one is running")
+            "Then start the Lead with `aew opencode --acquire`, unless one is running. "
+            f"To turn on what --map-symbols sets, set `maps.symbols: {X.MAPS_SYMBOLS_PYTHON}` (with `maps.reads: "
+            f"{X.MAPS_READS_STRUCTURAL}`) in .aew/{X.REL_PATH} the same way, then the Lead runs `aew map generate`")
 
 
 def _refuse(reason: str, message: str, **details: Any) -> UsageError:
@@ -153,13 +156,14 @@ class FirstConfiguration:
     model: str | None  # as typed
     provider_env: tuple[str, ...] = ()
     check_caches: tuple[str, ...] = ()
+    map_symbols: str | None = None
 
     def files(self) -> dict[str, str]:
         """The text of each policy file the flags change, by its path under ``.aew``."""
         out: dict[str, str] = {}
         if self.argv is not None:
             out[CHECKS_REL] = self._checks_text()
-        if self.identity is not None:
+        if self.identity is not None or self.map_symbols is not None:
             out[X.REL_PATH] = self._execution_text()
         return out
 
@@ -174,15 +178,22 @@ class FirstConfiguration:
         return dump_yaml(checks)
 
     def _execution_text(self) -> str:
-        """The template with its comments, and the four values it leaves open. Each line is anchored, so a line that
-        moved fails here and never writes half a policy; YAML's own dumper quotes the values."""
+        """The template with its comments, the four values it leaves open when a model is given, and the syntax profile
+        under the maps block when one is. Each line is anchored, so a line that moved fails here and never writes half
+        a policy; YAML's own dumper quotes the values."""
         profile = {**({"provider": self.provider} if self.provider is not None else {}), "model": self.model,
                    "deadline_s": DEADLINE_S, "deadline_scope": "run"}
         text = X.TEMPLATE
-        for line, new in (("configured: false", "configured: true\n"),
-                          ("profiles: {}", dump_yaml({"profiles": {PROFILE: profile}})),
-                          ("  default: null", f"  default: {PROFILE}\n"),
-                          ("provider_env: []", dump_yaml({"provider_env": list(self.provider_env)}))):
+        edits: list[tuple[str, str]] = []
+        if self.identity is not None:
+            edits += [("configured: false", "configured: true\n"),
+                      ("profiles: {}", dump_yaml({"profiles": {PROFILE: profile}})),
+                      ("  default: null", f"  default: {PROFILE}\n"),
+                      ("provider_env: []", dump_yaml({"provider_env": list(self.provider_env)}))]
+        if self.map_symbols is not None:  # after the maps block's reads line: the profile needs structural reads
+            reads = f"  reads: {X.NEW_PROJECT_MAPS_READS}"
+            edits.append((reads, f"{reads}\n  symbols: {self.map_symbols}\n"))
+        for line, new in edits:
             anchored = f"\n{line}\n"
             if text.count(anchored) != 1:
                 raise AssertionError(f"the execution template has {text.count(anchored)} lines {line!r}")
@@ -199,12 +210,17 @@ class FirstConfiguration:
         if self.identity is not None:
             out["model"] = {"profile": PROFILE, **self.identity.as_dict()}
             out["provider_env"] = list(self.provider_env)
+        if self.map_symbols is not None:
+            out["map_symbols"] = self.map_symbols
         return out
 
     def next_step(self) -> str:
         """The result's ``next``, by what was given. A worker reads a key from the shell that launches it, and the
         Lead's relay needs it named, so one line covers both. An ``--acquire`` path shows no credential."""
-        if self.argv is None or self.identity is None:  # at least one was given, or there would be no configuration
+        if self.argv is None and self.identity is None:  # only the syntax profile was given
+            return (f"this project still has no check command or model. To set both, "
+                    f"{post_pin_route(CHECKS_REL, X.REL_PATH)}. Then start the Lead with `aew opencode --acquire`")
+        if self.argv is None or self.identity is None:
             missing, file = (("check command", CHECKS_REL) if self.argv is None else ("model", X.REL_PATH))
             return (f"this project still has no {missing}. To add it, "
                     f"{post_pin_route(file)}. "
@@ -227,11 +243,14 @@ class FirstConfiguration:
 
 
 def from_flags(*, check_command: str | None, check_timeout: str | None, model: str | None,
-               provider: str | None) -> FirstConfiguration | None:
+               provider: str | None, map_symbols: str | None = None) -> FirstConfiguration | None:
     """The flags as parsed, or ``None`` when none was given (an init that stays byte-identical). Raises before anything
     is written."""
-    if check_command is None and check_timeout is None and model is None and provider is None:
+    if check_command is None and check_timeout is None and model is None and provider is None and map_symbols is None:
         return None
+    if map_symbols is not None and map_symbols not in MAP_SYMBOLS:
+        raise _refuse("unsupported_map_symbols", f"--map-symbols: {map_symbols!r} isn't a profile set at setup "
+                                                 f"({', '.join(MAP_SYMBOLS)})", map_symbols=map_symbols)
     if check_timeout is not None and check_command is None:
         raise _refuse("check_timeout_alone", "--check-timeout only goes with --check-command: it's the timeout of the "
                                              "check that flag sets")
@@ -245,4 +264,4 @@ def from_flags(*, check_command: str | None, check_timeout: str | None, model: s
                                         "as provider/model")
     identity = models.from_profile(provider, model, field="--model") if model is not None else None
     provider_env = _provider_env(identity.provider) if identity is not None else ()
-    return FirstConfiguration(argv, timeout, identity, provider, model, provider_env)
+    return FirstConfiguration(argv, timeout, identity, provider, model, provider_env, map_symbols=map_symbols)

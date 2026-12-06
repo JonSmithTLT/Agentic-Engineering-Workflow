@@ -825,7 +825,9 @@ None.
 - `aew.knowledge.context`
 - `aew.knowledge.evidence`
 - `aew.knowledge.records`
+- `aew.maps.service`
 - `aew.maps.slices`
+- `aew.policy.execution`
 - `aew.process_kind`
 - `aew.roles`
 - `aew.skills`
@@ -2420,6 +2422,15 @@ None.
 - `aew.maps.canonical`
 - `aew.workspace.git`
 
+### `aew.maps.python_index`
+
+- `aew.maps.canonical`
+- `aew.maps.gitobjects`
+- `aew.maps.semantic`
+- `aew.maps.store`
+- `aew.policy.execution`
+- `aew.util`
+
 ### `aew.maps.query`
 
 - `aew.capability.ops`
@@ -2431,12 +2442,14 @@ None.
 - `aew.maps.canonical`
 - `aew.maps.freshness`
 - `aew.maps.gitobjects`
+- `aew.maps.python_index`
 - `aew.maps.reads`
 - `aew.maps.rules`
 - `aew.maps.semantic`
 - `aew.maps.slices`
 - `aew.maps.store`
 - `aew.maps.structural`
+- `aew.policy.execution`
 
 ### `aew.maps.reads`
 
@@ -2461,6 +2474,7 @@ None.
 ### `aew.maps.service`
 
 - `aew.engine.authority`
+- `aew.engine.base`
 - `aew.engine.freshness`
 - `aew.errors`
 - `aew.knowledge.evidence`
@@ -2468,10 +2482,12 @@ None.
 - `aew.maps.canonical`
 - `aew.maps.freshness`
 - `aew.maps.gitobjects`
+- `aew.maps.python_index`
 - `aew.maps.query`
 - `aew.maps.rules`
 - `aew.maps.store`
 - `aew.maps.structural`
+- `aew.policy.execution`
 - `aew.util`
 
 ### `aew.maps.slices`
@@ -2771,6 +2787,7 @@ None.
 - `aew.maps.reads`
 - `aew.maps.structural`
 - `aew.owners`
+- `aew.policy.execution`
 - `aew.priority_levels`
 - `aew.surface.context`
 - `aew.surface.presentation`

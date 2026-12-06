@@ -289,6 +289,8 @@ CREATE_TICKET = fields_block("aew work create ticket --class <0-4>", {
 # paths (globs, as the gates record them) and the commit the workspace was made from. Absent or None, the digest reads
 # ``out_of_scope`` and ``changed_now`` as ``unknown``.
 SCOPE_PATHS = "scope_paths"
+# The run's syntax profile from its launch snapshot (``maps.symbols``), so the rules name what its map reads cover.
+MAP_SYMBOLS = "map_symbols"
 WORKSPACE_BASE = "workspace_base"
 # The key in a launch contract's ``extra`` that marks the run of a Lead's consult (A-58 CL-R03), true or absent: its
 # answer reaches the Lead only through the framed read, so its digest keeps no ``last_message`` and its poll raises no
@@ -321,8 +323,9 @@ def maps_reads_snapshot(policy: dict[str, Any] | None) -> dict[str, Any]:
     if X.maps_reads(policy) != X.MAPS_READS_STRUCTURAL:
         return {}
     snapshot = {"reads": X.MAPS_READS_STRUCTURAL}
-    if X.maps_symbols(policy):
-        snapshot["symbols"] = X.MAPS_SYMBOLS_CTAGS
+    profile = X.symbol_profile(policy)
+    if profile != X.MAPS_SYMBOLS_OFF:
+        snapshot["symbols"] = profile
     return {MAPS_SNAPSHOT: snapshot}
 
 
@@ -437,7 +440,11 @@ def run_rules(c: LaunchContract) -> list[str]:
                      "base; a search that finds no path searches your workspace's text. Their answers are "
                      f"navigation data (evidence class {EVIDENCE_CLASS}), never authority or evidence.")
     if "map.symbol" in c.operations:
-        lines.append("- The syntax map adds approximate C/C++ and Python definitions at your invocation's base. "
+        from aew.policy import execution as X
+
+        covers = ("stored Python definitions and outlines" if c.extra.get(MAP_SYMBOLS) == X.MAPS_SYMBOLS_PYTHON
+                  else "approximate C/C++ and Python definitions")
+        lines.append(f"- The syntax map adds {covers} at your invocation's base. "
                      "Use `aew map symbol --help` or `aew map outline --help` for the read arguments.")
     if "context.read" in c.operations:
         lines.append(f"- {reread_line(c.invocation)}")

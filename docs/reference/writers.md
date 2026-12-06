@@ -508,11 +508,18 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `local/maps`, named by `aew.maps.store:MAPS_REL`
   - `aew.engine.lock:FileLock._join_queue` (direct: Path.mkdir)
   - `aew.engine.lock:FileLock._open` (direct: Path.mkdir)
-  - `aew.maps.service:_remember_failure` (direct: Path.mkdir)
   - `aew.maps.store:_append_log` (direct: Path.mkdir)
+  - `aew.maps.store:remember_refresh_failure` (direct: Path.mkdir)
+- `local/maps/index`, named by `aew.maps.store:INDEX_REL`
+  - `aew.maps.store:index_writer` (direct: Path.mkdir)
+- `local/maps/index-failed.json`
+  - `aew.maps.store:forget_refresh_failure` (direct: Path.unlink)
+  - `aew.maps.store:remember_refresh_failure` (direct: atomic_write)
+- `local/maps/index/python-ast.sqlite3`, named by `aew.maps.python_index:REL`, `aew.maps.store:PYTHON_INDEX_REL`
+  - `aew.maps.store:index_writer` (direct: sqlite3.connect)
 - `local/maps/refresh-failed.json`, named by `aew.maps.service:REFRESH_FAILED_REL`
-  - `aew.maps.service:_remember_failure` (direct: atomic_write)
-  - `aew.maps.service:forget_failure` (direct: Path.unlink)
+  - `aew.maps.store:forget_refresh_failure` (direct: Path.unlink)
+  - `aew.maps.store:remember_refresh_failure` (direct: atomic_write)
 - `local/maps/registry-log.jsonl`, named by `aew.maps.store:LOG_REL`
   - `aew.maps.store:_append_log` (direct: open)
 - `local/maps/registry.json`, named by `aew.maps.store:REGISTRY_REL`
@@ -876,10 +883,6 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.harness.opencode.client:Server.start` (direct: Path.open): `run_dir` of `HarnessAdapter.__init__` is not passed at a call
 - `aew.harness.opencode.lead:ContainedLead._inside` (direct: Path.mkdir): `directory` is bound by a `with`, an unpacking or an `except`
 - `aew.harness.opencode.lead:ContainedLead._retire` (direct: shutil.rmtree): the attribute `layout.net_dir` is not a value this reading can follow
-- `aew.harness.opencode.login:StoredLogin._deciding_row` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:stored` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:surviving_login_providers` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:worker_keys` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
 - `aew.harness.operator_client:session_holders_live` (direct: Path.unlink): a loop variable over `files`, a list this reading cannot read
 - `aew.harness.runlog:_open_append` (direct: os.open): `directory` of `end_supervisor`, which no static call binds; `directory` of `read_live`, which no static call binds; `root` of `OutageStore.__init__`, which no static call binds; `run_dir` of `HarnessAdapter.__init__` is not passed at a call; `state_path` of `OpenCodeMeter`, which no static call binds
 - `aew.harness.runlog:write_live` (direct: atomic_write): `run_dir` of `HarnessAdapter.__init__` is not passed at a call

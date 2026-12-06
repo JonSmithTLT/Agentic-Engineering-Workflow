@@ -394,8 +394,10 @@ class Harness:
                          or [])
         except Exception:  # noqa: BLE001 - a record that cannot be read: the answer says its scope is unknown (m9)
             scope = None
+        profile = X.symbol_profile(inv["runs"][-1] if inv.get("runs") else None)
+        symbols = X.MAPS_SYMBOLS_PYTHON if profile == X.MAPS_SYMBOLS_PYTHON else profile == X.MAPS_SYMBOLS_CTAGS
         return {"workspace": str(workspace), "base": base, "scope_paths": scope,
-                "symbols": bool(inv.get("runs") and X.maps_symbols(inv["runs"][-1])),
+                "symbols": symbols,
                 "recipient": {"kind": "worker", "invocation": inv_id, "role": inv["role"],
                               "work_unit": inv["work_unit"]}}
 
@@ -416,6 +418,7 @@ class Harness:
         workspace, _, base = self.invocations.invocation_workspace(state, inv)
         runs = inv.get("runs") or []
         messaging = any(r["run"] == run and run_messaging_snapshot(r) == X.MESSAGING_ENABLED for r in runs)
+        symbols = X.symbol_profile(next((r for r in runs if r["run"] == run), None))
         continuation = None
         carried = None
         if len(runs) > 1:
@@ -481,6 +484,7 @@ class Harness:
                    "provider_env": list((policy or {}).get("provider_env") or []),
                    **({"coordination": {"messaging": X.MESSAGING_ENABLED}} if messaging else {}),
                    K.SCOPE_PATHS: scope_paths, K.WORKSPACE_BASE: base,
+                   **({K.MAP_SYMBOLS: symbols} if symbols != X.MAPS_SYMBOLS_OFF else {}),
                    **({K.CONSULT: True} if H.is_consult(state["work"][inv["work_unit"]]) else {}),
                    **(self.k.check_cache_inputs() if base else {})})
 

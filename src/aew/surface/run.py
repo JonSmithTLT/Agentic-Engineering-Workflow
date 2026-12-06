@@ -248,7 +248,7 @@ def _map(c: Call) -> Any:
 
     row = contract.MAP_PREFIX + c.a["read"]
     ctx = service.read_context(c.engine, work=c.a.get("work_id"), recipient=query.TOOL_RECIPIENT,
-                               arguments=query.NAMES, symbols=contract.MAP_SYMBOLS in c.ctx.switches)
+                               arguments=query.NAMES, symbols=contract.map_symbol_profile(c.ctx.switches))
     return query.serve(ctx, row, {name: c.a.get(name, "") for name in contract.MAP_ALL_OPERATIONS[row]})
 
 

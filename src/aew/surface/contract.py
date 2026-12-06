@@ -257,7 +257,18 @@ MESSAGE_BODY_BYTES = L.UNSEEN_BODY_BYTES
 MAPS = "maps.reads"
 REQUIREMENTS = "requirements.intake"
 MAP_SYMBOLS = "maps.symbols"
-ALL_SWITCHES = frozenset({MESSAGING, MAPS, MAP_SYMBOLS, REQUIREMENTS})
+MAP_PYTHON_AST = "maps.python_ast"
+ALL_SWITCHES = frozenset({MESSAGING, MAPS, MAP_SYMBOLS, MAP_PYTHON_AST, REQUIREMENTS})
+
+
+def map_symbol_profile(switches: frozenset[str]) -> bool | str:
+    """The syntax profile a map read context takes from a session's switches: ``python-ast``, else whether the
+    ``ctags`` profile is on."""
+    from aew.policy import execution as X
+
+    return X.MAPS_SYMBOLS_PYTHON if MAP_PYTHON_AST in switches else MAP_SYMBOLS in switches
+
+
 ENV_SWITCHES = "AEW_LEAD_SURFACE_SWITCHES"
 _SWITCH_TOOLS: dict[str, Tool] = {}
 
@@ -500,7 +511,9 @@ def catalog(switches: frozenset[str] = frozenset(), *, presentation: str = "stan
     if MAPS in switches and MAP_SYMBOLS in switches:
         row = rows["map"]
         rows["map"] = row._replace(
-            description=row.description + " Symbol and outline read approximate C/C++ and Python syntax.",
+            description=row.description + (" Symbol and outline read stored Python definitions and outlines."
+                                            if MAP_PYTHON_AST in switches
+                                            else " Symbol and outline read approximate C/C++ and Python syntax."),
             input_schema=_map_schema(symbols=True),
         )
     if presentation == "compact":

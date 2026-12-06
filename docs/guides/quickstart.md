@@ -238,13 +238,24 @@ The mapping is parsed as YAML, so put each value in single quotes (write `''` fo
 
 The quoted `'EOF'` keeps the shell out. In PowerShell, pipe a single-quoted here-string (`@'` … `'@ | aew ...`) instead.
 
-Launch the implementer with its pack (`aew context show INV-0001`) and its credential.
-
-The implementer works in the workspace path printed by `aew work assign`:
+Without a harness you play the implementer yourself, from its pack (`aew context show INV-0001`), in the workspace
+path printed by `aew work assign`. Its credential stays out of any agent's reach: you type it at a hidden prompt, for
+that shell session only, and the role's block ends by removing it, because while it is set AEW reads the shell as a
+worker's run and refuses your next Lead commands there:
 
 ```bash
-AEW_INVOCATION_TOKEN=<credential> aew -C <workspace> check run unit
-AEW_INVOCATION_TOKEN=<credential> aew -C <workspace> submit --kind implementation_report --file report.md
+read -rsp 'AEW_INVOCATION_TOKEN: ' AEW_INVOCATION_TOKEN; echo; export AEW_INVOCATION_TOKEN
+aew -C <workspace> check run unit
+aew -C <workspace> submit --kind implementation_report --file report.md
+unset AEW_INVOCATION_TOKEN
+```
+
+In PowerShell, the role's block reads it with one of these forms and ends by removing it:
+
+```powershell
+$env:AEW_INVOCATION_TOKEN = Read-Host "AEW_INVOCATION_TOKEN" -MaskInput    # PowerShell 7
+$s = Read-Host "AEW_INVOCATION_TOKEN" -AsSecureString; $env:AEW_INVOCATION_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Remove-Variable s    # Windows PowerShell 5.1
+Remove-Item Env:AEW_INVOCATION_TOKEN
 ```
 
 Then the Lead moves the Ticket through review, verification and integration:
@@ -286,7 +297,9 @@ A parent's state is derived (PLANNING, IN_PROGRESS, ACCEPTANCE_PENDING), and `wo
 ```bash
 aew work dispatch T-0001         # pins executor card + expected output kind (attempt 1)
 aew work transition T-0001 --to RUNNING
-AEW_INVOCATION_TOKEN=<credential> aew -C <observation> submit --kind discovery_record --file record.md
+read -rsp 'AEW_INVOCATION_TOKEN: ' AEW_INVOCATION_TOKEN; echo; export AEW_INVOCATION_TOKEN
+aew -C <observation> submit --kind discovery_record --file record.md   # the executor's block, played by hand
+unset AEW_INVOCATION_TOKEN
 aew evidence ingest T-0001 --evidence <id>
 aew work accept T-0001           # -> DONE, evidence-only completion record
 aew work redispatch T-0001 --reason "..."   # instead: supersede the attempt, start the next

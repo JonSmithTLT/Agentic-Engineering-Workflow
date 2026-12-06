@@ -176,8 +176,15 @@ def refresh_symbol_index(engine: Any, *, commit: str | None = None,
             return {"status": "unavailable", "reason": "no_commit"}
         return python_index.build(engine.aew_root, engine.repo_root, revision, authorize=authorize)
     except Exception as exc:  # optional map work must leave init and the structural artifact usable
-        return {"status": "unavailable", "reason": getattr(exc, "code", type(exc).__name__),
-                "commit": revision, "seconds": round(time.monotonic() - start, 3)}
+        timed_out = (isinstance(exc, python_index.TimeBudget)
+                     or (getattr(exc, "details", None) or {}).get("reason") == "timeout")
+        reason = "time_budget" if timed_out else getattr(exc, "code", type(exc).__name__)
+        out = {"status": "unavailable", "reason": reason, "commit": revision,
+               "seconds": round(time.monotonic() - start, 3)}
+        if timed_out:
+            out["next"] = (f"the Lead runs `aew map generate --commit {revision}` again: the files parsed so far are "
+                           "kept, so each run continues from them")
+        return out
 
 
 def first_map(engine: Any) -> dict[str, Any]:

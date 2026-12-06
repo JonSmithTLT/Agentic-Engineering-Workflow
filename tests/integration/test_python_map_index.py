@@ -2,8 +2,10 @@
 
 import json
 import sqlite3
+import time
 from contextlib import closing
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from conftest import Project, git, make_git_repo
@@ -11,7 +13,7 @@ from test_map_query import ctx
 
 from aew.engine.api import Engine
 from aew.harness.contract import maps_reads_snapshot
-from aew.maps import python_index, query
+from aew.maps import python_index, query, service
 from aew.surface.context import SurfaceContext, switches_for
 from aew.surface.run import run_tool
 
@@ -78,7 +80,7 @@ def test_an_unborn_branch_can_initialize_with_the_index_selected(tmp_path):
     assert out["symbol_index"] == {"status": "unavailable", "reason": "no_commit"}
 
 
-def test_refused_publication_leaves_the_prior_snapshot_and_rolls_back_new_facts(tmp_path):
+def test_refused_publication_publishes_no_snapshot_and_leaves_the_prior_one(tmp_path):
     repo = make_git_repo(tmp_path / "repo", {"code.py": "def old(): pass\n"})
     project = Project(repo)
     old = project.ok("init", "--map-symbols", "python-ast", "--fetch-tool", "none")["symbol_index"]
@@ -95,5 +97,31 @@ def test_refused_publication_leaves_the_prior_snapshot_and_rolls_back_new_facts(
         python_index.build(aew_root, repo, head, authorize=refused)
     with closing(sqlite3.connect(aew_root / python_index.REL)) as db:
         assert db.execute("SELECT digest FROM snapshot").fetchall() == [(old["root"],)]
-        assert db.execute("SELECT name FROM definition").fetchall() == [("old",)]
-    assert python_index.build(aew_root, repo, head)["parsed"] == 1
+        assert db.execute("SELECT count(*) FROM member WHERE revision = ?", (head,)).fetchone() == (0,)
+    # the parsed facts are kept (keyed by blob, never by commit), so the next build parses nothing again
+    assert python_index.build(aew_root, repo, head)["parsed"] == 0
+
+
+def test_a_build_out_of_time_keeps_what_it_parsed_and_the_next_one_continues(tmp_path, monkeypatch):
+    repo = make_git_repo(tmp_path / "repo", {"a.py": "def a(): pass\n", "b.py": "def b(): pass\n"})
+    head = git("rev-parse", "HEAD", cwd=repo)
+    aew_root = tmp_path / ".aew"
+    skew = [0.0]
+    extract, real = python_index._extract, time.monotonic
+
+    def slow_extract(source):
+        skew[0] += python_index.SECONDS  # each parse uses the whole budget, on the index's clock only
+        return extract(source)
+
+    monkeypatch.setattr(python_index, "_extract", slow_extract)
+    monkeypatch.setattr(python_index, "time", SimpleNamespace(monotonic=lambda: real() + skew[0]))
+    engine = SimpleNamespace(aew_root=aew_root, repo_root=repo, authoritative_commit=lambda: head)
+    first = service.refresh_symbol_index(engine)
+    assert (first["status"], first["reason"]) == ("unavailable", "time_budget")
+    assert f"aew map generate --commit {head}" in first["next"]
+    with closing(sqlite3.connect(aew_root / python_index.REL)) as db:
+        assert db.execute("SELECT count(*) FROM unit").fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM snapshot").fetchone() == (0,)
+    monkeypatch.undo()
+    second = python_index.build(aew_root, repo, head)
+    assert (second["status"], second["parsed"], second["reused"]) == ("built", 1, 1)

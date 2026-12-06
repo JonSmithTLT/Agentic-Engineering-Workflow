@@ -32,6 +32,9 @@ SECONDS = 30.0
 # One read's SQLite work (the progress handler's deadline). Chosen, not measured: a read that needs longer answers
 # EXHAUSTED_BUDGET rather than holding the caller.
 QUERY_SECONDS = 2.0
+# How long parsed units wait for their commit during a build: a commit per unit doubled the measured cold build above,
+# and a batch held longer keeps another build out of the store for longer.
+COMMIT_SECONDS = 1.0
 REL = f"{store.MAPS_REL}/semantic/python-ast.sqlite3"
 EXTRACTOR = {"id": MAPS_SYMBOLS_PYTHON, "version": str(VERSION), "runtime": sys.implementation.name,
              "python": ".".join(map(str, sys.version_info[:3]))}
@@ -83,6 +86,12 @@ def _extract(source: bytes) -> tuple[list[tuple[str, str, str, str, int, int]], 
         return [], "parse_error"
 
 
+class TimeBudget(TimeoutError):
+    """A build that ran out of its time. The facts it parsed are kept, so the next build continues from them."""
+
+    code = "time_budget"
+
+
 def _unit(db: sqlite3.Connection, tree: gitobjects.TrackedTree, path: str,
           blob: str) -> tuple[str, str | None, int | None]:
     cached = db.execute("SELECT digest, problem FROM unit WHERE extractor = ? AND blob = ?", (KEY, blob)).fetchone()
@@ -92,66 +101,87 @@ def _unit(db: sqlite3.Connection, tree: gitobjects.TrackedTree, path: str,
     rows, problem = _extract(source)
     digest, data = seal({"extractor": EXTRACTOR, "blob": blob, "definitions": [list(row) for row in rows],
                          "problem": problem})
-    db.execute("INSERT INTO unit VALUES (?, ?, ?, ?, ?)", (KEY, blob, digest, data, problem))
-    db.executemany("INSERT INTO definition VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                   [(KEY, blob, *row) for row in rows])
+    added = db.execute("INSERT OR IGNORE INTO unit VALUES (?, ?, ?, ?, ?)", (KEY, blob, digest, data, problem))
+    if added.rowcount:  # another build stored this blob meanwhile: its definitions are already there
+        db.executemany("INSERT INTO definition VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [(KEY, blob, *row) for row in rows])
     return digest, problem, len(source)
 
 
+def _reused(existing: tuple[Any, ...], tree: gitobjects.TrackedTree, started: float) -> dict[str, Any]:
+    existing_root = json.loads(existing[1])
+    return {"status": "reused", "root": existing[0], "commit": tree.commit, "tree": tree.tree,
+            "files": len(existing_root["units"]), "reused": len(existing_root["units"]),
+            "parsed": 0, "bytes_read": 0, "omitted": existing_root["omitted"],
+            "seconds": round(time.monotonic() - started, 3)}
+
+
 def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], object] | None = None) -> dict[str, Any]:
-    """Build one complete snapshot of eligible paths. A failure leaves previous roots queryable."""
+    """Build one complete snapshot of eligible paths. Each parsed unit is committed as it is made, so a build that runs
+    out of time (:class:`TimeBudget`) keeps them for the next one. The snapshot and its members publish in one
+    transaction after ``authorize``: a refused or failed publication publishes nothing, and earlier snapshots stay
+    queryable."""
     started = time.monotonic()
     deadline = started + SECONDS
     destination = aew_root / REL
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(destination, timeout=1.0)) as db, db:
+    snapshot_query = "SELECT digest, root FROM snapshot WHERE extractor = ? AND revision = ?"
+    with closing(sqlite3.connect(destination, timeout=5 * COMMIT_SECONDS)) as db:
         db.execute("PRAGMA trusted_schema = OFF")
         db.executescript(_SCHEMA)
-        db.execute("BEGIN IMMEDIATE")
         with gitobjects.open_tree(repo, commit, deadline=deadline) as tree:
-            existing = db.execute("SELECT digest, root FROM snapshot WHERE extractor = ? AND revision = ?",
-                                  (KEY, tree.commit)).fetchone()
+            existing = db.execute(snapshot_query, (KEY, tree.commit)).fetchone()
             if existing is not None:
-                existing_root = json.loads(existing[1])
-                return {"status": "reused", "root": existing[0], "commit": tree.commit, "tree": tree.tree,
-                        "files": len(existing_root["units"]), "reused": len(existing_root["units"]),
-                        "parsed": 0, "bytes_read": 0, "omitted": existing_root["omitted"],
-                        "seconds": round(time.monotonic() - started, 3)}
+                return _reused(existing, tree, started)
             units = []
             omitted: Counter[str] = Counter()
             parsed = bytes_read = 0
-            for entry in tree.entries:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("Python map index build exceeded its time budget")
-                if not entry.path.endswith((".py", ".pyi")):
-                    continue
-                digest, problem = None, None
-                if not entry.regular or not entry.utf8 or entry.size is None:
-                    problem = "ineligible_blob"
-                elif entry.size > MAX_BLOB_BYTES:
-                    problem = "blob_size_cap"
-                else:
-                    digest, problem, size = _unit(db, tree, entry.path, entry.oid)
-                    parsed += int(size is not None)
-                    bytes_read += size or 0
-                if problem:
-                    omitted[problem] += 1
-                units.append({"path": entry.path, "blob": entry.oid, "sha256": digest, "problem": problem})
-                db.execute("INSERT INTO member VALUES (?, ?, ?, ?, ?)",
-                           (KEY, tree.commit, entry.path, entry.oid, problem))
+            committed = time.monotonic()
+            try:
+                for entry in tree.entries:
+                    if time.monotonic() >= deadline:
+                        raise TimeBudget(f"the Python index build ran out of its {SECONDS:g} s after parsing "
+                                         f"{parsed} files, which are kept")
+                    if not entry.path.endswith((".py", ".pyi")):
+                        continue
+                    digest, problem = None, None
+                    if not entry.regular or not entry.utf8 or entry.size is None:
+                        problem = "ineligible_blob"
+                    elif entry.size > MAX_BLOB_BYTES:
+                        problem = "blob_size_cap"
+                    else:
+                        digest, problem, size = _unit(db, tree, entry.path, entry.oid)
+                        parsed += int(size is not None)
+                        bytes_read += size or 0
+                    if problem:
+                        omitted[problem] += 1
+                    units.append({"path": entry.path, "blob": entry.oid, "sha256": digest, "problem": problem})
+                    if time.monotonic() - committed >= COMMIT_SECONDS:
+                        db.commit()
+                        committed = time.monotonic()
+            finally:  # the parsed units commit whatever stops the walk: keyed by extractor and blob, always reusable
+                if db.in_transaction:
+                    db.commit()
             root, data = seal({"schema": "aew/python-ast-map/v1", "capability": "map.syntax.python",
                                "source_revision": tree.commit, "source_tree": tree.tree, "extractor": EXTRACTOR,
                                "units": units, "omitted": dict(omitted)})
             if time.monotonic() >= deadline:
-                raise TimeoutError("Python map index build exceeded its time budget")
-            if authorize is not None:
-                authorize()
-            result = {"status": "built", "root": root, "commit": tree.commit, "tree": tree.tree, "files": len(units),
-                      "parsed": parsed, "reused": sum(unit["sha256"] is not None for unit in units) - parsed,
-                      "bytes_read": bytes_read, "omitted": dict(omitted),
-                      "seconds": round(time.monotonic() - started, 3)}
-            db.execute("INSERT INTO snapshot VALUES (?, ?, ?, ?, ?, ?)",
-                       (KEY, tree.commit, tree.tree, root, data, json.dumps(result, sort_keys=True)))
+                raise TimeBudget(f"the Python index build ran out of its {SECONDS:g} s before publishing")
+            with db:  # the publication: members and snapshot together, after authorize, or nothing
+                db.execute("BEGIN IMMEDIATE")
+                existing = db.execute(snapshot_query, (KEY, tree.commit)).fetchone()
+                if existing is not None:  # another build published this commit meanwhile
+                    return _reused(existing, tree, started)
+                db.executemany("INSERT INTO member VALUES (?, ?, ?, ?, ?)",
+                               [(KEY, tree.commit, u["path"], u["blob"], u["problem"]) for u in units])
+                if authorize is not None:
+                    authorize()
+                result = {"status": "built", "root": root, "commit": tree.commit, "tree": tree.tree,
+                          "files": len(units), "parsed": parsed,
+                          "reused": sum(unit["sha256"] is not None for unit in units) - parsed,
+                          "bytes_read": bytes_read, "omitted": dict(omitted),
+                          "seconds": round(time.monotonic() - started, 3)}
+                db.execute("INSERT INTO snapshot VALUES (?, ?, ?, ?, ?, ?)",
+                           (KEY, tree.commit, tree.tree, root, data, json.dumps(result, sort_keys=True)))
         return result
 
 

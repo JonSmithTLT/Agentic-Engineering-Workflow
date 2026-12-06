@@ -1824,7 +1824,9 @@ commands:
     keep_out_probe: [capability, check, --offline]
     refusals: [LOCK_TIMEOUT, NOT_FOUND, PERMISSION_DENIED, USAGE]
     note: "changes no record or setting, so it changes no authority (CAPR-05); NOT_FOUND: an unknown selector;
-      PERMISSION_DENIED (register_not_writable): the register cannot be written here, as in a contained run"
+      PERMISSION_DENIED (register_not_writable): the register cannot be written here, as in a contained run. Exits
+      non-zero when a tool it downloaded or checked is not on this host serving (`failed`): 6 for a pin refusal, 10
+      for a failed download, else 1"
   - name: capability fetch
     home: operator-admin
     users: [operator]
@@ -1841,7 +1843,8 @@ commands:
     refusals: [LOCK_TIMEOUT, NOT_FOUND, PERMISSION_DENIED, USAGE]
     note: "the operator's decision of 2026-11-05: AEW downloads no tool unless the operator chooses it. NOT_FOUND: an
       unknown tool; PERMISSION_DENIED (operator_only): an agent's own `aew`; USAGE (no_terminal): no tool named and no
-      terminal to ask at"
+      terminal to ask at. Exits non-zero when a tool it was to get is not on this host serving (`failed`), as `capability
+      check` does"
   - name: capability import
     home: operator-admin
     users: [operator]

@@ -627,7 +627,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 
 - `aew.capability.bind`: `_tool` (Path.exists)
 - `aew.capability.consent`: `offers` (Path.exists)
-- `aew.capability.ops`: `_acquire` (Path.exists), `_add_downloads` (Path.exists), `_apply_add` (Path.exists), `_bundle_files` (Path.is_dir), `_bundle_files` (Path.is_file), `_bundle_files` (Path.iterdir), `_check_here` (Path.exists), `_match_bundle` (Path.stat), `_match_bundle` (open), `absent` (Path.exists), `fetch` (Path.exists)
+- `aew.capability.ops`: `_acquire` (Path.exists), `_add_downloads` (Path.exists), `_apply_add` (Path.exists), `_bundle_files` (Path.is_dir), `_bundle_files` (Path.is_file), `_bundle_files` (Path.iterdir), `_check_here` (Path.exists), `_match_bundle` (Path.stat), `_match_bundle` (open), `_payload_here` (Path.exists), `absent` (Path.exists), `failures` (Path.exists), `fetch` (Path.exists)
 - `aew.capability.payload`: `discard` (Path.is_dir), `discard` (Path.iterdir), `install` (Path.exists), `member` (Path.is_dir), `member` (Path.open), `verify` (open)
 - `aew.capability.status`: `aew_copy` (Path.exists), `file_sha256` (open), `find_host_copy` (os.path.exists), `harness_identity` (Path.stat)
 - `aew.cli.capability_commands`: `_add` (open)

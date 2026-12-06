@@ -106,9 +106,13 @@ def _harness() -> list[dict[str, str]]:
     from aew.policy.execution import DEFAULT_HARNESS
 
     rows = []
-    for name, adapter in registry.builtin_adapters():
-        status, detail = adapter.host_check()
-        rows.append(_check("harness" if name == DEFAULT_HARNESS else f"harness {name}", status, detail))
+    for name in sorted(registry.BUILTIN):
+        row = "harness" if name == DEFAULT_HARNESS else f"harness {name}"
+        try:  # one built-in that cannot load costs its own row, never another harness's
+            status, detail = registry.load_builtin(name).host_check()
+        except Exception as exc:
+            status, detail = "FAIL", f"the {name} adapter could not be loaded ({type(exc).__name__}: {exc})"
+        rows.append(_check(row, status, detail))
     return rows
 
 

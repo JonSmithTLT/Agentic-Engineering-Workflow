@@ -2625,6 +2625,7 @@ read OpenCode's binary and version pins directly. Each adapter now says them (`H
 `tested_versions`, `host_check`, `plan_login_qualified`; the defaults are the adapter's name, no versions, a binary
 lookup through `binary_path`, and not qualified). Doctor shows one row per built-in harness, the default harness's
 still named `harness` and any other's `harness <name>`; the capability fingerprint is the default harness's binary as
-its adapter finds it; a plan login on a harness is held for that harness's adapter's qualification, and the refusal
-names it. OpenCode's answers are what was hard-coded before. The Lead's seat kind, the kit's launch and its receipt,
+its adapter finds it; a plan login on a harness is held for that harness's built-in adapter's qualification (never an
+adapter `AEW_HARNESS_ADAPTERS` names; a harness with no built-in adapter is never qualified), and the refusal names
+it. A built-in that cannot load costs doctor only its own row. OpenCode's answers are what was hard-coded before. The Lead's seat kind, the kit's launch and its receipt,
 and the Lead relay's doctor rows still name OpenCode: they change with the first adapter that can hold the Lead seat.

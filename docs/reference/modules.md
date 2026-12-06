@@ -2542,6 +2542,7 @@ None.
 ### `aew.policy.execution`
 
 - `aew.errors`
+- `aew.harness.base`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.routes`
 - `aew.harness.models`

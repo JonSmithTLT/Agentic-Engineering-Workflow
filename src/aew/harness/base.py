@@ -153,7 +153,7 @@ class HarnessAdapter(ABC):
         environment finds its binary, without starting it. The default reads :meth:`binary_path`."""
         path = cls.binary_path()
         if path is None:
-            return "WARN", f"{cls.title()} launches are refused here: its binary was not found"
+            return "WARN", f"{cls.title()} launches are refused here: its adapter declares or finds no binary"
         return "PASS", f"{cls.title()} at {path}"
 
     @classmethod

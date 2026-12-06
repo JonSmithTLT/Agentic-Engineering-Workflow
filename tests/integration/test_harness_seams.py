@@ -205,3 +205,39 @@ def test_a_plan_login_on_another_harness_waits_for_that_adapters_qualification(m
     assert "pinned Second 9.9.9" in problems[0][2]
     monkeypatch.setattr(HostChecked, "plan_login_qualified", classmethod(lambda cls: True))
     assert X._plan_login_problems(policy, adoption=True) == []
+
+
+def test_a_plan_login_on_a_harness_with_no_builtin_adapter_is_never_qualified(monkeypatch):
+    from aew.harness.containment import routes
+    from aew.policy import execution as X
+
+    monkeypatch.setitem(routes.PLAN_ROUTES, ("site", "openai"), "https://example.invalid/backend")
+    policy = {"harness": "opencode", "credentials": {}, "profiles": {
+        "standard": {"model": "openai/m", "provider": "openai", "harness": "site", "credential": "plan_login"}}}
+    assert [code for _w, code, _t in X._plan_login_problems(policy, adoption=True)] == [X.PLAN_QUALIFICATION]
+
+
+def test_a_builtin_that_cannot_load_costs_doctor_only_its_own_row(monkeypatch):
+    from aew import doctor
+
+    monkeypatch.setitem(registry.BUILTIN, "broken", "aew_no_such_module:Adapter")
+    rows = {row["check"]: row for row in doctor._harness()}
+    assert rows["harness broken"]["status"] == "FAIL" and rows["harness"]["status"] in ("PASS", "WARN")
+
+
+def test_the_capability_fingerprint_follows_the_default_harness_adapters_binary(tmp_path, monkeypatch):
+    from aew.capability import status
+    from aew.policy.execution import DEFAULT_HARNESS
+
+    binary = tmp_path / "harness-bin"
+    binary.write_bytes(b"x" * 7)
+    site = tmp_path / "site_adapter.py"
+    site.write_text("from aew.harness.base import HarnessAdapter\nimport os\nclass Site(HarnessAdapter):\n"
+                    f"    name = {DEFAULT_HARNESS!r}\n    @classmethod\n    def binary_path(cls):\n"
+                    "        return os.environ.get('SITE_BIN')\n", encoding="utf-8")
+    monkeypatch.setenv("AEW_HARNESS_ADAPTERS", f"{DEFAULT_HARNESS}={site}:Site")
+    monkeypatch.setenv("SITE_BIN", str(binary))
+    found = status.harness_identity()
+    assert found is not None and found.startswith(str(binary.resolve())) and "(7 bytes" in found
+    monkeypatch.delenv("SITE_BIN")
+    assert status.harness_identity() is None

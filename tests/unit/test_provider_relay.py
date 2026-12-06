@@ -628,6 +628,30 @@ def test_a_chunked_request_body_reaches_the_upstream_whole_and_nothing_after_it(
     assert ("transfer-encoding", "chunked") in headers(head) and rest == body
 
 
+@pytest.mark.parametrize(("named", "framing", "body", "expected"), [
+    ("content-length", "Content-Length: 12", b"hello, world", ("content-length", "12")),
+    ("Content-Length, keep-alive", "Content-Length: 12", b"hello, world", ("content-length", "12")),
+    ("transfer-encoding", "Transfer-Encoding: chunked", b"5\r\nhello\r\n0\r\n\r\n", ("transfer-encoding", "chunked")),
+])
+def test_a_connection_header_never_strips_the_framing_of_a_forwarded_body(named, framing, body, expected):
+    """A ``Connection`` header that names the request's framing field drops the field it names, but the body still
+    goes upstream, so the relay frames it itself: the upstream's head always says where the body ends, and the body
+    is exactly what that framing covers."""
+    seam = Seam()
+    with relayed(seam, operations=("POST /embeddings",)) as (_, client, _):
+        client.sendall(f"POST /v1/embeddings HTTP/1.1\r\nConnection: {named}\r\n{framing}\r\n\r\n".encode() + body)
+        upstream = seam.upstream()
+        head, rest = read_head(upstream)
+        while len(rest) < len(body):
+            rest += upstream.recv(4096)
+        upstream.sendall(OK)
+        upstream.close()
+        read_all(client)
+    sent = headers(head)
+    assert expected in sent and rest == body, head
+    assert [n for n, _ in sent if n in ("content-length", "transfer-encoding")] == [expected[0]], head
+
+
 def test_expect_100_continue_is_answered_by_the_relay_and_not_forwarded():
     seam = Seam()
     with relayed(seam) as (_, client, _):

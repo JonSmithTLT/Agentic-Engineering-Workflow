@@ -907,9 +907,15 @@ class ProviderRelay(Service):
                 body = self._read_whole(conn, framing, early, reserve)
                 endpoint = target.partition("?")[0][len(self.upstream.path):]
                 self._check_body(endpoint, body, entry, reserve, release)
-                # Sent as it was read, framed by its length: the request's own framing is not sent on
-                rewritten = [(k, v) for k, v in rewritten if k.lower() not in ("content-length", "transfer-encoding")]
+            # The relay frames what it sends itself (_rewrite drops the request's framing fields): a model call's body
+            # as it was read, by its length; any other's as it came, by its Content-Length or its transfer codings
+            if body is not None:
                 rewritten.insert(-1, ("Content-Length", str(len(body))))
+            elif framing[0] == "length":
+                rewritten.insert(-1, ("Content-Length", str(framing[1])))
+            elif framing[0] == "chunked":
+                codings = ", ".join(v.strip() for k, v in headers if k.lower() == "transfer-encoding")
+                rewritten.insert(-1, ("Transfer-Encoding", codings))
             upstream = self._connect_upstream()
             if isinstance(upstream, ssl.SSLSocket):
                 verified = upstream.context.check_hostname and upstream.context.verify_mode == ssl.CERT_REQUIRED
@@ -1047,7 +1053,9 @@ class ProviderRelay(Service):
 
     def _rewrite(self, headers: list[tuple[str, str]], credentials: Mapping[str, str],
                  extra: Mapping[str, str]) -> tuple[list[tuple[str, str]], set[str]]:
-        """Hop-by-hop headers (and any the client's ``Connection`` names) out; ``Host`` the upstream's; the
+        """Hop-by-hop headers (and any the client's ``Connection`` names) out; the request's framing
+        (``Content-Length``, ``Transfer-Encoding``) out, which :meth:`handle` sets from the body it sends, whatever
+        ``Connection`` names; ``Host`` the upstream's; the
         credential in for its sentinel, in a credential header only; the grant's headers in place of any of the same
         name, and the client's of a name in ``login_headers`` dropped; ``Accept-Encoding`` narrowed to the codings the
         relay reads (:func:`_accept_encoding`); ``Connection: close``. A sentinel this relay did not issue, in any
@@ -1060,7 +1068,7 @@ class ProviderRelay(Service):
         accepted: list[str] = []
         for name, value in headers:
             low = name.lower()
-            if low in HOP_BY_HOP or low in named or low == "host" or low in replaced:
+            if low in HOP_BY_HOP or low in named or low in _REFRAMED or low in replaced:
                 continue
             if low == "accept-encoding":
                 _placeholders(value, credentials, self.foreign)
@@ -1801,6 +1809,11 @@ def _read_head(conn: socket.socket, timeout: float) -> tuple[bytes, bytes]:
         if not data:
             raise _Refused(400, "incomplete", "the connection closed before its request was complete")
         buf += data
+
+
+# The request fields the relay sets itself rather than forwarding as they came: Host, the upstream's, and the
+# framing, which :meth:`ProviderRelay.handle` sets from the body it sends.
+_REFRAMED = frozenset({"host", "content-length", "transfer-encoding"})
 
 
 def _framing(headers: list[tuple[str, str]]) -> tuple[str, int]:

@@ -474,6 +474,38 @@ def test_a_registration_that_fails_after_its_line_is_written_is_not_called_a_ref
     assert AttemptLedger(tmp_path / "ledger", f).status() == {"demo/r1": "runner_lost"}
 
 
+def test_a_ledger_lock_held_past_its_timeout_is_refused_within_the_bound(tmp_path, monkeypatch):
+    """Another holder keeps ``attempts.lock`` until a timer lets it go; with a 0.2 s timeout the second taker is refused
+    while the holder still holds it, on every platform, rather than waiting the holder out (a taker that blocks gets
+    the lock once the timer fires, and is never refused)."""
+    import threading
+
+    from aew_eval import ledger as L
+
+    monkeypatch.setattr(L, "LOCK_TIMEOUT_S", 0.2)
+    lock = tmp_path / "attempts.lock"
+    held, release = threading.Event(), threading.Event()
+
+    def holder() -> None:
+        with L._exclusive(lock):
+            held.set()
+            release.wait(30)
+
+    thread = threading.Thread(target=holder, daemon=True)
+    thread.start()
+    timer = threading.Timer(10.0, release.set)
+    try:
+        assert held.wait(10)
+        timer.start()
+        with pytest.raises(Invalid, match="stayed locked"), L._exclusive(lock):
+            pass
+        assert not release.is_set(), "refused only after the holder let go"
+    finally:
+        timer.cancel()
+        release.set()
+        thread.join(10)
+
+
 def test_a_preregistration_that_is_not_a_valid_mapping_is_a_refusal(tmp_path):
     """N2: an unusable preregistration is refused before anything is registered, never 'failed after registering'."""
     case_path = make_case(tmp_path / "case")

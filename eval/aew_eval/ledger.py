@@ -68,29 +68,38 @@ def _exclusive(path: Path) -> Iterator[None]:
         if sys.platform == "win32":
             import msvcrt
 
-            deadline = time.monotonic() + LOCK_TIMEOUT_S
-            while True:
-                try:
-                    os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    if time.monotonic() > deadline:
-                        raise Invalid(f"{path.name} stayed locked for {LOCK_TIMEOUT_S:.0f} s") from None
-                    time.sleep(0.01)
-            try:
-                yield
-            finally:
+            def try_lock() -> None:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+            def unlock() -> None:
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+            busy: type[OSError] = OSError
         else:
             import fcntl
 
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
+            def try_lock() -> None:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def unlock() -> None:
                 fcntl.flock(fd, fcntl.LOCK_UN)
+
+            busy = BlockingIOError
+        deadline = time.monotonic() + LOCK_TIMEOUT_S
+        while True:
+            try:
+                try_lock()
+                break
+            except busy:
+                if time.monotonic() > deadline:
+                    raise Invalid(f"{path.name} stayed locked for {LOCK_TIMEOUT_S:.0f} s") from None
+                time.sleep(0.01)
+        try:
+            yield
+        finally:
+            unlock()
     finally:
         os.close(fd)
 

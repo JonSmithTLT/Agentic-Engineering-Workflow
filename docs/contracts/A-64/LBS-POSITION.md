@@ -3,7 +3,7 @@ generated: do not edit; regenerated from the adopted design text (see README.md)
 position: A-64
 source: 30-stages/STG-38-lead-base-split/adopted/lbs-r5/LBS-POSITION.md
 source-sha256: 2b9ebb3d70e4b585dce7f854a496d5e0da5aac7debf8b1c425c151fc4321ff69
-edits-sha256: 6a4811b703db43fb66bc73e9c528ca6b5e96ed4f4103c36af822f8ad308d5da3
+edits-sha256: b651c7dacec6693368e13f16e40c08119c31526e4da04c08d5f3aaf967e2141b
 -->
 
 # LBS: the Lead base read-only on the project checkout's source, and a per-identity reading of the launch row (PROPOSED, revision 5)
@@ -45,7 +45,7 @@ lenses (conformance, authority and security, buildability), each verified advers
     decided at this position's adoption (`LBS-08`).
 - **The pointers of 2026-12-05 on the AP5 r4 and HAS r4 adoption records** state the per-identity reading as if it
   were settled. They describe this proposal, pending its adoption, and each carries a correcting pointer.
-- **The designer's ruling draft:** on LEAD-SPLIT (revision 2), rulings
+- **The designer's ruling draft:** the one on LEAD-SPLIT (revision 2), rulings
   1 to 7.
 
 **Sources** (short names used below):

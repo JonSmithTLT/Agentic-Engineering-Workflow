@@ -703,9 +703,9 @@
    "position": "A-64",
    "source": "30-stages/STG-38-lead-base-split/adopted/lbs-r5/LBS-POSITION.md",
    "source-sha256": "2b9ebb3d70e4b585dce7f854a496d5e0da5aac7debf8b1c425c151fc4321ff69",
-   "edits-sha256": "6a4811b703db43fb66bc73e9c528ca6b5e96ed4f4103c36af822f8ad308d5da3",
+   "edits-sha256": "b651c7dacec6693368e13f16e40c08119c31526e4da04c08d5f3aaf967e2141b",
    "header": true,
-   "sha256": "a7ee285716b41018cb2ee00a4ed831e0f0fdce186e2d77a6ecf5bd49634c7aea"
+   "sha256": "033ddb7e86939519f8b4327a9c68c45d58b6c409502be8e820ba2a42cc6fcd1e"
   },
   {
    "path": "A-25/aew-d01-read-v0.3.4-FULL.schema.json",

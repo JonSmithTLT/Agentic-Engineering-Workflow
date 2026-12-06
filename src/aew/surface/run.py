@@ -188,6 +188,28 @@ def _report_write(c: Call) -> Any:
     return {**out, "next_action": out["show"]}
 
 
+def _consult(c: Call) -> Any:
+    """The Lead's consult (A-58 CL-R03): one commit creates it, accepts the plan AEW writes and dispatches the card
+    with run 1, then the run's supervisor takes the credential, as every typed dispatch's does. Its step is recorded
+    before the launch, so a launch that fails after the commit still reports what committed."""
+    out = c.engine.consult_start(token=c.token(), card=c.a["card"], question=c.a["question"],
+                                 paths=c.a.get("paths"), profile=c.a.get("profile"), launch=True)
+    c.subject = out["work_id"]
+    c.committed("consult.start", out, f"consult {out['work_id']} started: {out['invocation']} ({out['role_card']})",
+                [out["work_id"], out["invocation"]])
+    return c.engine.launch_dispatched(out)
+
+
+def _consult_show(c: Call) -> Any:
+    """A consult's answer, framed as data; a step only when the read committed (an ingest, a completion)."""
+    c.subject = c.a["work_id"]
+    out = c.engine.consult_show(token=c.token(), work_id=c.a["work_id"])
+    if out.get("steps"):
+        c.committed("consult.show", out, f"consult {out['work_id']}: " + " and ".join(out["steps"]),
+                    [out["work_id"]])
+    return out
+
+
 def _steering(c: Call) -> Any:
     """The Lead's own steering (M4-E E2; A1 §1.2): lower its mode, or record a raise request. A request grants
     nothing; only the operator raises, at the operator endpoint. The tool offers no confirmation request (register
@@ -234,7 +256,7 @@ RUNNERS: dict[str, Runner] = {
     "status": _status, "resume": _resume, "work_show": _work_show,
     "harness_status": _harness_status, "harness_wait": _harness_wait, "checkpoint": _checkpoint,
     "report_write": _report_write, "steering": _steering, "resolve": stage.resolve_stage, "cli": _cli,
-    "message_send": _message_send, "map": _map,
+    "message_send": _message_send, "map": _map, "consult": _consult, "consult_show": _consult_show,
 }
 
 

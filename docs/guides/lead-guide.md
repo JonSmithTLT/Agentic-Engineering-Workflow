@@ -40,6 +40,8 @@ Whatever the state:
 - `harness_wait`: wait on runs; never poll.
 - `checkpoint`: before a pause or a handoff.
 - `report_write`: write from what you've read; consult for unread code or checks.
+- `consult`: when an answer rests on code or sources you haven't read.
+- `consult_show`: a consult's answer, once its run ends.
 - `steering`: lower your steering mode, or ask the operator to raise it or confirm an action.
 - An independent assessment of a unit's accepted plan: `resolve`, choice `assess_plan`, subject `<W>#plan`.
 

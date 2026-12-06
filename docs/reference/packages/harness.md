@@ -1799,7 +1799,7 @@ so a waiting ``harness_wait`` sees it; the per-second rewrite bumps nothing.
 - `def holds`: Whether a trigger's condition still holds in the run's digest now: no stale wakes (steering design §1). The one rule the Lead's wait applies before it returns a trigger, and steering PR 2's broker before it posts a wake.
 - `def is_test_command`: Whether one of the command's segments runs a test runner (:data:`TEST_RUNNERS` and its neighbours).
 - `def pending`: A run's triggers newer than ``returned`` (the newest seq already returned) whose condition still holds, and the newest seq looked at (the mark a return moves to).
-- `class Tracker`: One run's digest settings: its workspace, the Ticket's scope paths (None: not known to this run, so ``out_of_scope`` reads ``unknown``) and the wall clock. Its methods change only the state they are given.
+- `class Tracker`: One run's digest settings: its workspace, the Ticket's scope paths (None: not known to this run, so ``out_of_scope`` reads ``unknown``) and the wall clock. Its methods change only the state they are given. A consult's run (``consult``) keeps no ``last_message`` and raises no ``test_failed``: its answer reaches the Lead only through the framed read ({id} {id}).
 - `def valid_state`: The whole shape, as the meter checks its own: a file it did not write as it writes it is not trusted.
 - `def wake`: The wake's shape (steering design §2): why, each named run's digest, the worker messages (none while messaging is off) and the wake guide's keys for what to do next. The Lead's wait returns it; the broker posts it. ``loop`` is the steering loop's stop a ``loop_waiting`` wake is about, which belongs to no run ({id} ``{id}``).
 

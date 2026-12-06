@@ -60,6 +60,17 @@ def problems(gates: dict[str, Any], checks: dict[str, Any], catalogue: G.Catalog
                 if found is not None:
                     out.append(f"policy/gates.yaml {table}[{cls}] requires gate `{gate}`, but {found.why}: nothing "
                                f"can satisfy it, so those units ({utype}) can never complete.")
+    # A consult's path (A-58 CL-R03) is a non-mutating Ticket's gates, and the executor's record is how one completes.
+    consult = gates.get("consult_path")
+    if consult is not None:
+        if "execute_record" not in consult:
+            out.append("policy/gates.yaml consult_path lacks gate `execute_record`, the gate that takes a consult's "
+                       "record in: add it back, beside any gate you add.")
+        for gate in consult:
+            found = G.unsatisfiable(gate, G.NON_MUTATING, catalogue)
+            if found is not None:
+                out.append(f"policy/gates.yaml consult_path requires gate `{gate}`, but {found.why}: nothing can "
+                           "satisfy it, so a consult can never complete.")
     # A guardrail's review trigger names a gate as well (``guardrails.evaluate``): a card, or a specialty.
     for trigger in (guardrails or {}).get("review_triggers") or []:
         gate = (f"{G.REVIEW_CARD_PREFIX}{trigger['card']}" if trigger.get("card")

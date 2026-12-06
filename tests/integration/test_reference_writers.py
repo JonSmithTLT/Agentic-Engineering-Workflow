@@ -344,7 +344,7 @@ KNOWN = {
     ("state/control.yaml", "aew.engine.store", "ControlStore._commit_unprofiled"),
     ("local/wake", "aew.engine.outbox", "bump_wake"),
     ("work/{}/completion.md", "aew.engine.integration_ops", "Integration._finish_publish"),
-    ("work/{}/completion.md", "aew.engine.nonmutating_ops", "NonMutating.work_accept"),
+    ("work/{}/completion.md", "aew.engine.nonmutating_ops", "NonMutating.complete_in"),
     ("local/lead/broker.json", "aew.harness.broker_liveness", "write"),
     ("local/notify/state.json", "aew.harness.notify", "Watcher._write_state"),
     ("state/handoffs/H-{}.md", "aew.engine.lead_ops", "Lead.write_handoff"),

@@ -25,6 +25,7 @@ from aew.engine.archive_ops import Archive
 from aew.engine.assurance_ops import Assurance
 from aew.engine.base import POLICY_PINS, Kernel, TxnContext, check_policy_bytes, policy_digests_of, policy_files
 from aew.engine.configuration import CLI_ENVIRONMENT, Configuration
+from aew.engine.consult_ops import Consults
 from aew.engine.context_ops import ContextPacks
 from aew.engine.coordination_ops import Coordination
 from aew.engine.custody_ops import Custody, spawn_worker
@@ -628,6 +629,7 @@ class Engine:
                                                    inputs=inputs, packs=packs, dispatch=dispatch)
         self._nm = nm = NonMutating(k, units=units, roles=roles, invocations=invocations, inputs=inputs, packs=packs,
                                     gates=gates, work=work, archive=archive, dispatch=dispatch)
+        self._consults = Consults(k, units=units, roles=roles, work=work, nm=nm)  # the Lead's consult (A-58 CL-R03)
         self._hierarchy = hierarchy = Hierarchy(k, units=units, roles=roles, invocations=invocations, inputs=inputs,
                                                 gates=gates, nm=nm, archive=archive, history=history,
                                                 dispatch=dispatch)
@@ -907,6 +909,14 @@ class Engine:
 
     def evidence_gate_context(self, state: dict[str, Any], work_id: str) -> dict[str, Any]:
         return self._gates.evidence_gate_context(state, work_id)
+
+    def consult_start(self, *, token: str, card: str, question: str, paths: list[str] | None = None,
+                      profile: str | None = None, launch: bool = False) -> dict[str, Any]:
+        return self._consults.consult_start(token=token, card=card, question=question, paths=paths, profile=profile,
+                                            launch=launch)
+
+    def consult_show(self, *, token: str, work_id: str) -> dict[str, Any]:
+        return self._consults.consult_show(token=token, work_id=work_id)
 
     def evidence_ingest(self, *, token: str, work_id: str, evidence_id: str) -> dict[str, Any]:
         return self._nm.evidence_ingest(token=token, work_id=work_id, evidence_id=evidence_id)

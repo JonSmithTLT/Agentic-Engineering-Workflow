@@ -21,6 +21,16 @@ Run the command-line entry point when invoked as ``python -m aew``.
 
 No public class or function.
 
+## `aew.consult_bounds`
+
+```text
+The bounds of what the Lead passes to a consult: one question, and the paths it points the agent at. This module
+imports no engine code: the Lead's MCP transport, which the `aew lead mcp` process builds without the engine, states
+them in the `consult` tool's schema, and ``aew.engine.consult_ops`` refuses a call past them.
+```
+
+No public class or function.
+
 ## `aew.doctor`
 
 ```text

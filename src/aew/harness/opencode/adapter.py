@@ -684,7 +684,8 @@ class OpenCodeAdapter(HarnessAdapter):
                                                      scope_paths=contract.extra.get(progress.SCOPE_PATHS),
                                                       clock=time.time, changed=_changed_now(contract),
                                                       messaging=(contract.extra.get("coordination") or {}).get(
-                                                          "messaging") == "enabled"),
+                                                          "messaging") == "enabled",
+                                                      consult=contract.extra.get(progress.CONSULT) is True),
                            progress_path=self.run_dir / runlog.PROGRESS_FILE)
         try:
             self.meter.set_prompt_state("unsent")

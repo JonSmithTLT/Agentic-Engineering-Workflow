@@ -8,7 +8,7 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **awaiting_signoff (built, awaiting your sign-off):** 10 — SYS-08, SYS-09, SYS-13, SYS-19, SYS-32, SYS-39, SYS-40, SYS-47, SYS-48, SYS-53
 
-**partly_built:** 17 — SYS-01, SYS-02, SYS-03, SYS-04, SYS-05, SYS-06, SYS-07, SYS-11, SYS-14, SYS-15, SYS-16, SYS-18, SYS-21, SYS-25, SYS-43, SYS-45, SYS-51
+**partly_built:** 18 — SYS-01, SYS-02, SYS-03, SYS-04, SYS-05, SYS-06, SYS-07, SYS-11, SYS-14, SYS-15, SYS-16, SYS-18, SYS-21, SYS-25, SYS-41, SYS-43, SYS-45, SYS-51
 
 **built_off:** 2 — SYS-12, SYS-23
 
@@ -16,11 +16,11 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 **staged:** 2 — SYS-22, SYS-27
 
-**designed_only:** 16 — SYS-24, SYS-26, SYS-28, SYS-29, SYS-30, SYS-31, SYS-33, SYS-34, SYS-35, SYS-36, SYS-41, SYS-42, SYS-46, SYS-49, SYS-50, SYS-52
+**designed_only:** 15 — SYS-24, SYS-26, SYS-28, SYS-29, SYS-30, SYS-31, SYS-33, SYS-34, SYS-35, SYS-36, SYS-42, SYS-46, SYS-49, SYS-50, SYS-52
 
 **Waiting on your sign-off:** 10 — SYS-08, SYS-09, SYS-13, SYS-19, SYS-32, SYS-39, SYS-40, SYS-47, SYS-48, SYS-53
 
-**Limit's count / wip_limit:** 9 / 12 — SYS-02, SYS-04, SYS-05, SYS-06, SYS-07, SYS-22, SYS-43, SYS-45, SYS-51
+**Limit's count / wip_limit:** 10 / 12 — SYS-02, SYS-04, SYS-05, SYS-06, SYS-07, SYS-22, SYS-41, SYS-43, SYS-45, SYS-51
 
 **Switch defaults not read from the code:** 4 — SYS-02, SYS-04, SYS-11, SYS-12 — SYS-02: containment.mode (execution policy); SYS-04: steering.mode; SYS-11: policy.pricing (project manifest); SYS-12: MODES["O-CMD"] and MODES["O-SECRET"] in tests/helpers/discovery/modes.py (mirrored in vertical-uat.md §8.3; a test holds the two equal). A test-tooling constant outside the checked policy tables, so its default stays hand-kept
 
@@ -298,13 +298,13 @@ Generated from [systems.yaml](systems.yaml). Do not edit; run `python tools/regi
 
 ### SYS-41 — Lead consult (spawn a non-mutating agent for the Lead's own question)
 
-**Board state:** designed_only
+**Board state:** partly_built
 
 **Who:** Lead
 
 **Now:** 28
 
-**Own slices left:** 5 — consult mode, its gate path, the tool, `consult_show` with the ingest, and the wake (consult design, Placement, PR 1; A-58 CL-R03) (E158); the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement, PR 2) (E158); `aew policy model allow <provider/model>` and a profile add, operator-decided, with their surface-map entries (consult design, later pointer); first configuration proposing a profile per named provider (E164); an operator-requested review or verification on a consult or branch review: the obligation-adding request record, its non-waivable mark, its owed dispatch in `next`, the operator's removal (small-changes design §8) (row owed); `--model` held to profiles plus the allow-list, always bounded (E165) — **Next:** consult mode, its gate path, the tool, `consult_show` with the ingest, and the wake (consult design, Placement, PR 1; A-58 CL-R03) — E158 — 1 PR (estimate; the designer's reading, consult design Placement: 2 PRs in all)
+**Own slices left:** 4 — the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement, PR 2) (E158); `aew policy model allow <provider/model>` and a profile add, operator-decided, with their surface-map entries (consult design, later pointer); first configuration proposing a profile per named provider (E164); an operator-requested review or verification on a consult or branch review: the obligation-adding request record, its non-waivable mark, its owed dispatch in `next`, the operator's removal (small-changes design §8) (row owed); `--model` held to profiles plus the allow-list, always bounded (E165) — **Next:** the bounds and the allow-list, the isolation tests, the resume lists and the Lead's text (consult design, Placement, PR 2) — E158 — 1 PR (estimate; same source)
 
 **Wired:** none
 

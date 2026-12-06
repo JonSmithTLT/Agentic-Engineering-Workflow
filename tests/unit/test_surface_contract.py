@@ -108,7 +108,7 @@ def test_checkpoint_text_is_bounded():
 def test_the_catalog_is_the_v1_catalog():
     assert list(contract.TOOLS) == [
         "status", "resume", "work_show", "harness_status", "harness_wait", "checkpoint", "report_write",
-        "steering",
+        "consult", "consult_show", "steering",
         "resolve", "cli",
         "ticket_draft", "ticket_start", "ticket_request_review", "ticket_request_verification", "ticket_prepare",
         "integration_publish"]
@@ -154,7 +154,8 @@ def test_only_workflow_advancing_rows_are_progression_rows(catalog):
 
     assert contract.NON_PROGRESSION_STAGES == {"checkpoint": "records a note", "report_write": "records a Lead report",
                                                "steering": "changes the steering mode",
-                                               "message_send": "records a message"}
+                                               "message_send": "records a message",
+                                               "consult_show": "reads a consult's answer"}
     for t in catalog.values():
         if t.name in contract.NON_PROGRESSION_STAGES:
             assert t.base_class == MECHANICAL and not t.dispatches
@@ -427,14 +428,17 @@ def test_every_staged_primitive_is_declared(catalog):
     PrimitiveSpec, with a guard that decides it (a queryable guard or a dispatch entrypoint) and the side effects it
     declares; and every built stage has a planner whose plan the stage executor can run (a step runner for each)."""
     from aew.engine.dispatch import ENTRYPOINTS
-    from aew.engine.primitives import SPECS, spec_for
+    from aew.engine.primitives import COVERED_BY_PREVIOUS, SPECS, spec_for
     from aew.surface import stage
 
     effects = {"control_state", "credential", "workspace", "harness_process", "authoritative_ref"}
     for t in catalog.values():
-        if t.name == "resolve" or not (t.built and t.name in stage.STAGES or (
-                t.built and t.kind == contract.STAGE and len(t.expands_to) > 1)):
-            continue  # `resolve` runs one of its primitives by choice: never a planned sequence
+        pairs = zip(t.expands_to, t.expands_to[1:], strict=False)
+        one_commit = all(prev in COVERED_BY_PREVIOUS.get(p, ()) for prev, p in pairs)
+        if t.name == "resolve" or (one_commit and t.name not in stage.STAGES) or not (
+                t.built and t.name in stage.STAGES or (t.built and t.kind == contract.STAGE and len(t.expands_to) > 1)):
+            continue  # `resolve` runs one of its primitives by choice, and a primitive whose launch its own commit
+            # covers (`consult`) is one transaction: never a planned sequence
         assert t.name in stage.STAGES, f"{t.name} is built but has no planner"
         for p in t.expands_to:
             spec = spec_for(p)

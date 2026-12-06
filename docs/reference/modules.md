@@ -28,6 +28,10 @@ None.
 
 - `aew.cli.main`
 
+### `aew.consult_bounds`
+
+None.
+
 ### `aew.doctor`
 
 - `aew`
@@ -626,6 +630,7 @@ None.
 - `aew.engine.assurance_ops`
 - `aew.engine.base`
 - `aew.engine.configuration`
+- `aew.engine.consult_ops`
 - `aew.engine.context_ops`
 - `aew.engine.coordination_ops`
 - `aew.engine.coverage`
@@ -790,6 +795,21 @@ None.
 ### `aew.engine.conflicts`
 
 - `aew.util`
+
+### `aew.engine.consult_ops`
+
+- `aew.consult_bounds`
+- `aew.engine.base`
+- `aew.engine.guards`
+- `aew.engine.hierarchy`
+- `aew.engine.nonmutating_ops`
+- `aew.engine.ports`
+- `aew.engine.transitions`
+- `aew.engine.work_ops`
+- `aew.errors`
+- `aew.harness.contract`
+- `aew.knowledge.evidence`
+- `aew.maps.slices`
 
 ### `aew.engine.context_ops`
 
@@ -994,6 +1014,7 @@ None.
 - `aew.engine.base`
 - `aew.engine.dispatch`
 - `aew.engine.faults`
+- `aew.engine.hierarchy`
 - `aew.engine.nonmutating_ops`
 - `aew.engine.outbox`
 - `aew.engine.ports`
@@ -2717,6 +2738,7 @@ None.
 
 ### `aew.surface.contract`
 
+- `aew.consult_bounds`
 - `aew.coordination.layout`
 - `aew.harness.bridge`
 - `aew.knowledge.evidence`

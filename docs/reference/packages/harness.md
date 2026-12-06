@@ -2015,9 +2015,12 @@ dogfood and UAT compare (``aew lead telemetry``).
 
 It also holds one line per command the Lead's shell relays to the broker (``lead.cli``; :func:`cli`): the command's
 words as the parser read them, never an argument's value, with the exit status the client derives, the refusal's code
-and reason, and how long it took. A typed call's line and a shell command's line both carry the refusal's
-``details["reason"]`` beside its code when it has one (:func:`reason_code`): only a code-shaped token is kept, so text a
-refusal echoes never reaches the log.
+and reason, and how long it took. Only commands the broker receives get a line: a command the Lead's ``aew`` client
+refuses before relaying it (a usage error, an operator-only command, a credential flag, a request over the size
+limit) leaves none, and a read the client relays as ``lead.read`` is not a shell command's line. A typed call's line
+and a shell command's line both carry the refusal's ``details["reason"]`` beside its code when it has one
+(:func:`reason_code`): only a code-shaped token is kept, so a message or a rationale a refusal echoes never reaches the
+log; a value computed at run time that happens to be one lowercase token is kept as written.
 
 It is telemetry under ``.aew/local/`` (git-ignored, rebuildable, KC §5.3): never control state, never read by a gate,
 and never a reason a call fails: building or writing a line that fails for any reason is logged and the line dropped
@@ -2028,14 +2031,14 @@ a line stays under ``MAX_LINE`` bytes whatever the call carried; past ``MAX_BYTE
 
 - `def append`: Append ``line``, rotating first when the file is full. Never raises: the log is telemetry.
 - `def arguments_digest`: The digest of a call's arguments as canonical JSON (the broker receives them as JSON text), or of the text as given when it is not JSON.
-- `def cli`: One shell command's line (``lead.cli``): its command words (``command``: the parser's path, never an argument's value), the exit status the client derives from the answer, the refusal's code and reason when it was refused (``error``: ``{"code", "details"}``; never its message), and how long it took. Never raises, like :func:`record`.
+- `def cli`: One shell command's line (``lead.cli``): its command words (``command``: the parser's path, never an argument's value), the exit status the client derives from the answer, the refusal's code and reason when it was refused (``error``: ``{"code", "details"}``; never its message), and how long it took. A command with no command words (one that names no sub-command) is recorded as ``aew``, the name the counters show it by. Never raises, like :func:`record`.
 - `def counters`: Per Lead session (lines from before sessions were named fall under ``None``): its typed calls; those that stopped with an error code (a defect aside), by code in ``stopped_codes``, since a stop is not always the Lead's misuse (a launch that failed, a publish that only rebuilt, a report that failed: review of #593, m4); defects; and arguments the adapter refused before the runner (``INVALID_ARGUMENTS``, an unknown tool); its guide reads, by section; and its help lookups, by command. Its stops are also counted by code and reason (``stopped_reasons``, :func:`stop_key`). Its shell commands are counted beside them: by command words (``cli_command_words``), and those refused or answered ``ok: false``, by code and reason (``cli_stopped_reasons``; a non-zero exit with no code counts under ``exit \<n>``), so help lookups per shell command can be read off one row. A line is counted by what it says, never by what it was meant to say: a guide read of a section that does not exist is a guide read that failed (``ok`` false), and still a read.
 - `def entry`: One line: from the call's ``StageResult``, or its adapter input error, or the refusal that ended it before either (an unknown ingress, a lost bridge). ``session`` and ``generation``: the Lead session that served it. The refusal's reason is kept beside its code (:func:`reason_code`), never its message.
 - `def lookup`: One lookup line: a relayed ``aew guide`` read (``kind`` :data:`GUIDE`, with the section asked for, and whether it was printed) or a ``--help`` lookup (:data:`HELP`, with the command words it asked about). Never raises, like :func:`record`; the words are the caller's, cut to ``MAX_FIELD``, and never an argument's value.
 - `def path`: *No docstring.*
 - `def read`: Every line kept, oldest first (the rotated files, then the current one).
 - `def read_counted`: Every line kept, oldest first, and how many lines were skipped because they do not parse as a JSON object (a torn write: review of #593, n4). Telemetry: a bad line costs a count, never the read.
-- `def reason_code`: A refusal's ``details["reason"]`` as a line records it: the code when it is one snake_case token of at most ``MAX_FIELD`` characters, :data:`NOT_A_CODE` for any other value (some refusals carry a rationale or a message there), and ``None`` when the refusal has none.
+- `def reason_code`: A refusal's ``details["reason"]`` as a line records it: the code when it is one snake_case token of at most ``MAX_FIELD`` characters, :data:`NOT_A_CODE` for any other value (some refusals carry a rationale or a message there), and ``None`` when the refusal has none. The filter reads the value's shape, not where it came from: a value computed at run time that happens to be one lowercase token is kept as written.
 - `def record`: Build and append one line (:func:`entry`, :func:`append`). Never raises: whatever fails is logged, and the call it describes answers as it would have.
 - `def render_counters`: ``aew lead telemetry``: one paragraph per session, oldest first, and how many lines did not parse.
 - `def rotated`: *No docstring.*

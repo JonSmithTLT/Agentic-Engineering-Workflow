@@ -551,7 +551,8 @@ class LeadBroker:
 
     def _run_cli(self, argv: list[str], cwd: str, stdin: str) -> dict[str, Any]:
         """One shell command relayed by the Lead's ``aew`` (``lead.cli``), and its line in the session's telemetry
-        (``tool_calls.cli``): every command, a refused one included. The line never fails the command."""
+        (``tool_calls.cli``): every command the broker receives, a refused one included. A command the client refuses
+        before relaying it never reaches here, so it has no line. The line never fails the command."""
         started = time.monotonic()
         parsed: list[argparse.Namespace] = []
         exit_status: int | None = None

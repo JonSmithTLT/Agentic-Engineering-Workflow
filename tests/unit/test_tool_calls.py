@@ -350,6 +350,25 @@ def test_a_shell_command_that_does_not_parse_or_fails_unexpectedly_is_still_a_li
     assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
 
 
+def test_a_shell_command_with_no_command_words_is_recorded_as_aew_and_read_so_everywhere(tmp_path, monkeypatch):
+    """A command that names no sub-command is recorded as ``aew``: the counters and the kit receipt read the same
+    name off the one line, and the argument the Lead typed never reaches it."""
+    from aew.kit import receipt
+
+    def answer(ns):
+        raise errors.UsageError(f"invalid command: {SECRET}")
+
+    broker = _broker(tmp_path, monkeypatch, answer)
+    with pytest.raises(errors.UsageError):
+        broker._run_cli(["--no-such-option", SECRET], str(tmp_path), "")
+    [line] = T.read(tmp_path)
+    assert (line[T.CLI_COMMAND], line["exit"], line["error_code"]) == ("aew", 2, "USAGE")
+    assert T.counters([line])["LS-test"]["cli_command_words"] == {"aew": 1}
+    [stop] = receipt._recorded_stops(tmp_path, {}, None)
+    assert (stop["via"], stop["what"], stop["code"]) == ("cli", "aew", "USAGE")
+    assert SECRET not in T.path(tmp_path).read_text(encoding="utf-8")
+
+
 def test_a_command_the_real_relay_refuses_after_parsing_names_its_words_and_reason(tmp_path):
     """Through the broker's own ``run_cli``: a command kept out of a Lead session is refused once it parses, and its
     line names the parsed command and the refusal's reason, never the argument the Lead typed."""

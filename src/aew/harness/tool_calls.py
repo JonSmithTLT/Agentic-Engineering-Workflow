@@ -16,9 +16,12 @@ dogfood and UAT compare (``aew lead telemetry``).
 
 It also holds one line per command the Lead's shell relays to the broker (``lead.cli``; :func:`cli`): the command's
 words as the parser read them, never an argument's value, with the exit status the client derives, the refusal's code
-and reason, and how long it took. A typed call's line and a shell command's line both carry the refusal's
-``details["reason"]`` beside its code when it has one (:func:`reason_code`): only a code-shaped token is kept, so text a
-refusal echoes never reaches the log.
+and reason, and how long it took. Only commands the broker receives get a line: a command the Lead's ``aew`` client
+refuses before relaying it (a usage error, an operator-only command, a credential flag, a request over the size
+limit) leaves none, and a read the client relays as ``lead.read`` is not a shell command's line. A typed call's line
+and a shell command's line both carry the refusal's ``details["reason"]`` beside its code when it has one
+(:func:`reason_code`): only a code-shaped token is kept, so a message or a rationale a refusal echoes never reaches the
+log; a value computed at run time that happens to be one lowercase token is kept as written.
 
 It is telemetry under ``.aew/local/`` (git-ignored, rebuildable, KC §5.3): never control state, never read by a gate,
 and never a reason a call fails: building or writing a line that fails for any reason is logged and the line dropped
@@ -91,7 +94,8 @@ def _short(value: Any) -> str | None:
 def reason_code(error: Any) -> str | None:
     """A refusal's ``details["reason"]`` as a line records it: the code when it is one snake_case token of at most
     ``MAX_FIELD`` characters, :data:`NOT_A_CODE` for any other value (some refusals carry a rationale or a message
-    there), and ``None`` when the refusal has none."""
+    there), and ``None`` when the refusal has none. The filter reads the value's shape, not where it came from: a
+    value computed at run time that happens to be one lowercase token is kept as written."""
     details = error.get("details") if isinstance(error, dict) else None
     reason = details.get("reason") if isinstance(details, dict) else None
     if reason is None:
@@ -160,8 +164,11 @@ def cli(aew_root: Path, *, session: str | None, generation: int | None, command:
         error: dict[str, Any] | None, duration_ms: int) -> None:
     """One shell command's line (``lead.cli``): its command words (``command``: the parser's path, never an argument's
     value), the exit status the client derives from the answer, the refusal's code and reason when it was refused
-    (``error``: ``{"code", "details"}``; never its message), and how long it took. Never raises, like :func:`record`."""
+    (``error``: ``{"code", "details"}``; never its message), and how long it took. A command with no command words
+    (one that names no sub-command) is recorded as ``aew``, the name the counters show it by. Never raises, like
+    :func:`record`."""
     try:
+        command = command or "aew"
         append(aew_root, {"at": utc_now(), "session": _short(session), "generation": _int(generation),
                           CLI_COMMAND: _short(command), "ingress": CLI, "exit": _int(exit_status),
                           "error_code": _short((error or {}).get("code")), "reason": reason_code(error),

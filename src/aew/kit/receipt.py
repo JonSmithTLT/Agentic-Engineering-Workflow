@@ -230,9 +230,11 @@ def _system_facts(aew_root: Path, runs: list[dict[str, Any]], transitions: list[
 def _recorded_stops(aew_root: Path, intents: dict[str, Any], engine: Engine) -> list[dict[str, Any]] | str:
     """Every stop the Lead broker's call log holds (``tool_calls``): a typed call that stopped with a code, and a shell
     command refused or answered ``ok: false``, oldest first, with the code and reason, and the Ticket of the stage
-    intent a typed call opened or resolved. The log is local telemetry, so each value is published only when it has the
-    shape of what the log writes, and ``None`` otherwise; a shell command's line never names a Ticket (its arguments
-    are not logged). A log that holds no line, or cannot be read, is "not recorded", never an empty list."""
+    intent a typed call opened or resolved. Defects and invalid arguments are included, by their code, so its totals
+    can exceed the ``stopped`` counts of ``tool_calls.counters``, which keeps both apart. The log is local telemetry,
+    so each value is published only when it has the shape of what the log writes, and ``None`` otherwise; a shell
+    command's line never names a Ticket (its arguments are not logged). A log that holds no line, or cannot be read,
+    is "not recorded", never an empty list."""
     try:
         lines = tool_calls.read(aew_root)
     except OSError:

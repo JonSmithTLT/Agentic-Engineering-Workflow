@@ -357,12 +357,13 @@ def check_tool_parts(ctx: Context) -> Outcome:
             "where": "state" if holder is state else "part"}
     facts = {"tool_parts": by}
     from aew.harness import progress
+    from aew.harness.opencode.observations import observation
 
     tracker = progress.Tracker(run="harness-qualify", workspace=directory, scope_paths=None, clock=time.time)
     state = progress.empty_state(started_at=0.0)
     for m in run["messages"]:
         if m.get("type") == "assistant":
-            tracker.observe(state, m)
+            tracker.record(state, observation(m))
     last = state.get("last_command") or {}
     notes = []
     if state.get("files") != [NOTE]:

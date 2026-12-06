@@ -1932,6 +1932,7 @@ None.
 - `aew.harness.opencode.capabilities`
 - `aew.harness.opencode.client`
 - `aew.harness.opencode.login`
+- `aew.harness.opencode.meter`
 - `aew.harness.opencode.model_pricing`
 - `aew.harness.opencode.projection`
 - `aew.harness.opencode.waits`
@@ -2005,9 +2006,21 @@ None.
 - `aew.harness.containment.relay`
 - `aew.harness.opencode.capabilities`
 
+### `aew.harness.opencode.meter`
+
+- `aew.harness.opencode.adapter`
+- `aew.harness.opencode.client`
+- `aew.harness.opencode.observations`
+- `aew.harness.usage`
+- `aew.harness.usage_live`
+
 ### `aew.harness.opencode.model_pricing`
 
 - `aew.harness.models`
+
+### `aew.harness.opencode.observations`
+
+- `aew.harness.progress`
 
 ### `aew.harness.opencode.projection`
 
@@ -2185,8 +2198,6 @@ None.
 
 ### `aew.harness.usage_live`
 
-- `aew.harness.opencode.adapter`
-- `aew.harness.opencode.client`
 - `aew.harness.progress`
 - `aew.harness.runlog`
 - `aew.harness.usage`

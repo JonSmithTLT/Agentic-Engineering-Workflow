@@ -104,7 +104,10 @@
       ],
       "properties": {
         "name": {
-          "const": "opencode"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^\\S+$"
         },
         "version": {
           "type": "string",

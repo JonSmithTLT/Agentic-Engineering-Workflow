@@ -4,27 +4,21 @@ The steering design's digest (§2). The Lead spends most of its time waiting on 
 digest. Like the live usage sample beside it, the digest is non-authoritative local telemetry. No gate reads it, and
 nothing in it grants anything.
 
-**One writer, one poll.** The run's meter (:mod:`aew.harness.usage_live`) reads the worker's OpenCode server once a
-second. It hands every assistant message it passes to :func:`observe`, and calls :func:`advance` before each sample.
-The digest's state lives inside the meter's own state, so a read the meter drops leaves no trace here either, and a
-restarted meter carries the digest forward.
+**One writer, one poll.** The run's meter (:mod:`aew.harness.usage_live`) reads the worker's harness once a second.
+Its reader hands every step it passes to :meth:`Tracker.record` as a neutral :class:`Observation`, and the meter calls
+:func:`advance` before each sample. The digest's state lives inside the meter's own state, so a read the meter drops
+leaves no trace here either, and a restarted meter carries the digest forward.
 
-**What the harness carries** (the steering PR 1 probe of OpenCode 2.0.18; the tool parts are pinned in
-``tests/fixtures/opencode/openapi-2.0.18.min.json``):
-
-- ``write`` and ``edit`` tool parts name their file in ``state.input.path``, and ``edit`` also in
-  ``state.metadata.files[].file``. 2.0.18 offers no patch tool to a run.
-- A ``shell`` tool part holds its command in ``state.input.command`` and its exit code in ``state.metadata.exit``. A
-  failing command is a ``completed`` part with a non-zero exit, not an ``error`` part. A backgrounded or running shell
-  is a ``running`` part with no exit, so its exit code reads ``None`` (not known) and it is never a failing test.
-- ``state.input.path`` is the path as the model sent it, relative or absolute (the Linux check); ``edit``'s
-  ``metadata.files[].file`` is workspace-relative. Every path is made workspace-relative, so the two are one file.
-- Every tool part has ``time.completed`` (epoch ms) once it ends. A ``write`` or ``edit`` counts once it is
-  ``completed``: a refused one (``error``) touched nothing.
-- An assistant message's words are its ``text`` parts. The last words the worker said are ``last_message``, cut to
-  :data:`MAX_MESSAGE` characters, its control and bidi-override characters removed, and labelled as data, not
-  instructions (steering design r4 §6): a worker that stops with a question wakes the Lead as ``worker_idle``, and the
-  question is there.
+**What the harness carries** is its adapter's to read: each adapter turns its own messages into observations (OpenCode's
+are read by :mod:`aew.harness.opencode.observations`). An observation is the step's words and its tool steps, each a
+:class:`ToolStep` of one :data:`TOOL_KINDS` kind: a ``file`` step names the paths it wrote or edited, a ``command`` step
+its command line, exit code and output. A ``file`` step counts once it is ``completed``: a refused one (``error``)
+touched nothing, and a running one is counted when it completes. A ``command`` step counts in any status: a running or
+backgrounded command has no exit, which reads ``None`` (not known) and is never a failing test. A path is made
+workspace-relative here, whether the model sent it relative or absolute, so two spellings of a file are one file. The
+worker's last words are ``last_message``, cut to :data:`MAX_MESSAGE` characters, its control and bidi-override
+characters removed, and labelled as data, not instructions (steering design r4 §6): a worker that stops with a question
+wakes the Lead as ``worker_idle``, and the question is there.
 
 **What is changed now.** ``files_touched`` is the run's history: every path a ``write`` or ``edit`` part named. The
 workspace says what is changed now: ``changed_now`` is its diff against the commit it was made from, read with the
@@ -90,6 +84,7 @@ import posixpath
 import re
 import shlex
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -157,6 +152,38 @@ _NODE = re.compile(r"^(?:FAILED|ERROR) (\S+)")
 _PASSED = re.compile(r"^PASSED (\S+)|^(\S+::\S+) PASSED\b")
 # pytest's summary line ("1 failed, 3 passed in 0.12s", "3 passed", "2 errors"): its counts.
 _SUMMARY_PART = re.compile(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed|deselected|warnings?)\b")
+
+
+# The kinds of tool step an observation names. Every other tool step is ``other``: it counts as a step seen and
+# nothing more.
+FILE, COMMAND, OTHER = "file", "command", "other"
+TOOL_KINDS: tuple[str, ...] = (FILE, COMMAND, OTHER)
+STEP_STATUSES: tuple[str, ...] = ("completed", "error", "running")
+
+
+@dataclass(frozen=True)
+class ToolStep:
+    """One tool step of a worker's model step, as its adapter read it. ``id`` is unique within the run (a step read
+    again counts once); ``paths`` are the files a ``file`` step wrote or edited, in the harness's own spelling;
+    ``command``, ``exit`` and ``output`` are a ``command`` step's (``exit`` ``None``: not known); ``completed_s`` is
+    when it ended, in epoch seconds."""
+
+    id: str
+    kind: str
+    status: str
+    paths: tuple[str, ...] = ()
+    command: str | None = None
+    exit: int | None = None
+    output: str | None = None
+    completed_s: float | None = None
+
+
+@dataclass(frozen=True)
+class Observation:
+    """One model step a worker took: the words it said (``None``: none) and its tool steps, in order."""
+
+    text: str | None = None
+    steps: tuple[ToolStep, ...] = ()
 
 
 def empty_state(*, started_at: float) -> dict[str, Any]:
@@ -228,50 +255,32 @@ class Tracker:
 
     # ------------------------------------------------------------------ observing the worker's messages
 
-    def observe(self, state: dict[str, Any], message: Mapping[str, Any]) -> None:
-        """One assistant message the meter passed: its tool parts, each once (by part id), and its text, the worker's
-        last words (``last_message``). A ``write`` or ``edit`` counts once it completed: a refused one (``error``)
-        touched nothing, and a running one is counted when it completes."""
-        content = message.get("content")
-        if not isinstance(content, list):
-            return
-        texts = [p["text"] for p in content
-                 if isinstance(p, Mapping) and p.get("type") == "text" and isinstance(p.get("text"), str)]
-        said = "\n".join(t for t in texts if t.strip())
-        if said and not self.consult:  # a message with tool calls only keeps the last words the worker said
+    def record(self, state: dict[str, Any], observation: Observation) -> None:
+        """One model step the meter passed: its tool steps, each once (by id), and its words, the worker's last words
+        (``last_message``). A ``file`` step counts once it completed: a refused one (``error``) touched nothing, and a
+        running one is counted when it completes."""
+        said = observation.text or ""
+        if said.strip() and not self.consult:  # a step with tool calls only keeps the last words the worker said
             state["last_message"] = _cut(_clean(said), MAX_MESSAGE)
-        for part in content:
-            if not isinstance(part, Mapping) or part.get("type") != "tool":
+        for step in observation.steps:
+            if not isinstance(step.id, str) or not step.id or len(step.id) > MAX_PATH:
                 continue
-            pid = part.get("id")
-            if not isinstance(pid, str) or not pid or len(pid) > MAX_PATH:
+            if step.status not in STEP_STATUSES:
+                continue  # a streaming step's input may be incomplete
+            if step.id in state["seen"]:
                 continue
-            st = part.get("state")
-            if not isinstance(st, Mapping) or st.get("status") not in ("completed", "error", "running"):
-                continue  # a streaming part's input may be incomplete
-            if pid in state["seen"]:
-                continue
-            name = part.get("name")
-            if name in ("write", "edit") and st.get("status") == "running":
+            if step.kind == FILE and step.status == "running":
                 continue  # not seen yet: counted when it completes
-            state["seen"] = (state["seen"] + [pid])[-MAX_SEEN:]
+            state["seen"] = (state["seen"] + [step.id])[-MAX_SEEN:]
             state["parts_n"] += 1
-            if name in ("write", "edit"):
-                if st.get("status") == "completed":
-                    self._touched(state, st)
-            elif name == "shell":
-                self._command(state, part, st)
+            if step.kind == FILE:
+                if step.status == "completed":
+                    self._touched(state, step.paths)
+            elif step.kind == COMMAND:
+                self._command(state, step)
 
-    def _touched(self, state: dict[str, Any], st: Mapping[str, Any]) -> None:
-        paths: list[str] = []
-        inp = st.get("input")
-        if isinstance(inp, Mapping) and isinstance(inp.get("path"), str):
-            paths.append(inp["path"])
-        meta = st.get("metadata")
-        files = meta.get("files") if isinstance(meta, Mapping) else None
-        if isinstance(files, list):
-            paths += [f["file"] for f in files if isinstance(f, Mapping) and isinstance(f.get("file"), str)]
-        for raw in dict.fromkeys(paths):
+    def _touched(self, state: dict[str, Any], paths: Iterable[str]) -> None:
+        for raw in dict.fromkeys(p for p in paths if isinstance(p, str)):
             rel = self.relative(raw)
             if rel in state["files"]:
                 continue
@@ -350,21 +359,19 @@ class Tracker:
             return False
         return outside_ticket_scope(rel, self.scope_paths)
 
-    def _command(self, state: dict[str, Any], part: Mapping[str, Any], st: Mapping[str, Any]) -> None:
-        inp = st.get("input")
-        command = inp.get("command") if isinstance(inp, Mapping) else None
+    def _command(self, state: dict[str, Any], step: ToolStep) -> None:
+        command = step.command
         if not isinstance(command, str):
             return
-        meta = st.get("metadata")
-        exit_code = meta.get("exit") if isinstance(meta, Mapping) else None
+        exit_code = step.exit
         if not isinstance(exit_code, int) or isinstance(exit_code, bool):
             exit_code = None
-        at = _completed_s(part)
+        at = step.completed_s
         state["commands_n"] += 1
         state["last_command"] = {"text": _cut(command, MAX_COMMAND), "exit": exit_code, "at": at}
         if not is_test_command(command):
             return
-        output = _output(st)
+        output = step.output
         failing, passing = _names(output)
         passed_n = _passed_count(output)
         ok = None if exit_code is None else exit_code == 0
@@ -645,20 +652,6 @@ def _passed_count(output: str | None) -> int | None:
         if any(kind in ("passed", "failed") or kind.startswith("error") for _, kind in parts):
             return next((int(n) for n, kind in parts if kind == "passed"), 0)
     return None
-
-
-def _output(st: Mapping[str, Any]) -> str | None:
-    content = st.get("content")
-    if not isinstance(content, list):
-        return None
-    texts = [str(c["text"]) for c in content if isinstance(c, Mapping) and isinstance(c.get("text"), str)]
-    return "\n".join(texts) if texts else None
-
-
-def _completed_s(part: Mapping[str, Any]) -> float | None:
-    t = part.get("time")
-    v = t.get("completed") if isinstance(t, Mapping) else None
-    return round(float(v) / 1000.0, 3) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def _clean(text: str) -> str:

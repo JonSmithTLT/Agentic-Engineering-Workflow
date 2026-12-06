@@ -87,6 +87,7 @@ from aew.harness.opencode.client import (
     Server,
     location,
 )
+from aew.harness.opencode.meter import PollReader, model_key
 from aew.harness.opencode.waits import Calls, qualified
 from aew.harness.run_events import INPUT_DELIVERED, REF, STEP, STEP_ENDED, STEP_STARTED
 from aew.harness.usage_live import Meter
@@ -437,6 +438,7 @@ class OpenCodeAdapter(HarnessAdapter):
         self._stop = threading.Event()
         self._monitor: threading.Thread | None = None
         self.meter: Meter | None = None
+        self.meter_reader = PollReader()  # bound to the meter's own client once the server answers
         self.meter_errors = 0
         self._relayed = False  # the pinned model is named in the server's configuration, for the provider relay
         self._plugin_waits = 0  # the location listings answered "plugins still activating" (PLUGINS_ACTIVATING)
@@ -697,11 +699,11 @@ class OpenCodeAdapter(HarnessAdapter):
     def _start_meter(self, contract: LaunchContract) -> None:
         """The run's meter, and its ``seq 0, unsent`` sample, before the server starts. A failed write refuses the
         launch: a server, and so a prompt, never exists without a live file (plan v4 R3-m3)."""
-        self.meter = Meter(None, source={"kind": "run", "id": self.run_dir.name},
+        self.meter = Meter(self.meter_reader, source={"kind": "run", "id": self.run_dir.name},
                            version=capabilities.TESTED_VERSIONS[0], semantics_table=self.token_semantics,
                            s_pot=RUN_S_POT, state_path=self.run_dir / runlog.LIVE_STATE_FILE,
                            live_path=self.run_dir / runlog.LIVE_FILE, request_timeout_s=METER_REQUEST_S,
-                           pinned_model=projection.model_ref(contract.execution_profile),
+                           pinned_model=model_key(projection.model_ref(contract.execution_profile)),
                            progress=progress.Tracker(run=self.run_dir.name, workspace=contract.workspace,
                                                      scope_paths=contract.extra.get(progress.SCOPE_PATHS),
                                                       clock=time.time, changed=_changed_now(contract),
@@ -724,7 +726,7 @@ class OpenCodeAdapter(HarnessAdapter):
         """Once the server answers, the meter polls it every second in every turn state, until ``terminate``."""
         if self.meter is None or self.server is None:
             return
-        self.meter.client = self.meter_client()
+        self.meter_reader.client = self.meter_client()
         self._meter_thread = threading.Thread(target=self._meter_loop, name="aew-opencode-meter", daemon=True)
         self._meter_thread.start()
 

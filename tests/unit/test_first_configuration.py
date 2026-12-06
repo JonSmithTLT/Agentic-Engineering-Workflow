@@ -434,7 +434,9 @@ def test_inits_option_set_is_exactly_these():
     options = {o for a in parser._actions for o in a.option_strings}
     assert options == {"-h", "--help", "--fields", "--json", "--project-id", "--name", "--branch", "--workspaces-root",
                        "--check-command", "--check-timeout", "--model", "--provider",
-                       "--fetch-tool"}  # --fields: every leaf has it; --fetch-tool: the operator's choice of tools
+                       "--fetch-tool", "--map-symbols"}
+    # --fields: every leaf has it; --fetch-tool: the operator's choice of tools; --map-symbols: the operator's choice
+    # of a stored syntax index
     assert parser.parse_args(["--fetch-tool", "none"]).fetch_tool == ["none"]
     assert {a.dest for a in parser._actions} >= set(FC.FLAGS)
     assert set(FC.FLAGS.values()) <= options

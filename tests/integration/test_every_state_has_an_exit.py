@@ -60,10 +60,6 @@ DEAD_ENDS = {
                "Here a worker run by hand leaves no run to wait on; a run that ended without its report offers its "
                "relaunch",
         "hint": "in progress; when its report and checks are in"},
-    "COMMIT_READY, prepared, entry awaits the Lead on a report that is not clean": {
-        "why": "a requeue or a return to RUNNING is the Lead's judgment on the report; nothing offers either: the "
-               "requeue's guard has no query, and no stage starts a return from COMMIT_READY",
-        "hint": "awaits the Lead"},
     "REPLAN_REQUIRED": {
         "why": "a new plan revision is the way on; nothing offers it (as for a Ticket with no plan)",
         "hint": "propose and accept a new plan revision"},
@@ -75,8 +71,8 @@ DEAD_ENDS = {
 }
 # Only ever lowered: an entry leaves when its exit lands, and this number goes down with it. E133 left eleven; E233's
 # first slice took seven, and added the one it found: a project with no execution profile, which E133's walk, made
-# in one, counted nowhere.
-MOST_DEAD_ENDS = 5
+# in one, counted nowhere. An entry routed on a failing integration report left when its ingest was offered there.
+MOST_DEAD_ENDS = 4
 # What a reader puts where an offered command leaves a word to them.
 REASON = "the cause is settled"
 
@@ -338,13 +334,15 @@ def _walk(tmp_path: Path, monkeypatch: Any, held: dict[str, str], labs: list[Any
     look(p, wid, "RUNNING, sent back with findings, no execution profile")
 
     routed("routed-clean", "pass", "COMMIT_READY, prepared, entry VALIDATED")
-    routed("routed-failing", "fail", "COMMIT_READY, prepared, entry awaits the Lead on a report that is not clean")
+    routed("routed-failing", "fail", "COMMIT_READY, prepared, entry awaits the Lead on a failing report")
     return seen
 
 
 def test_every_non_terminal_state_offers_an_exit_or_is_pinned_with_its_reason(tmp_path, monkeypatch, custody):  # noqa: F811
     seen = walk(tmp_path, monkeypatch, custody)
     assert "PUBLISH" in offers(seen["COMMIT_READY, prepared, entry VALIDATED"])
+    # A failing report routed to the Lead is ingested there, and nothing publishes from an entry awaiting the Lead.
+    assert offers(seen["COMMIT_READY, prepared, entry awaits the Lead on a failing report"]) == ["ACCEPT_VERIFICATION"]
     assert differences(seen, DEAD_ENDS, MOST_DEAD_ENDS) == []
     assert lands(seen) == []
     assert P.offered_problems(seen) == []  # and each says what it does: its parser's line
@@ -437,3 +435,35 @@ def test_the_check_fails_on_a_new_dead_end_a_closed_one_a_missing_state_and_a_lo
     decided = {"READY": {**open_exit, "actions": [], "decisions_required": [
         {"decision": "PUBLISH", "cli_fallback": ["integrate", "publish"]}]}}
     assert [x.split(":")[1].strip().split(" ")[0] for x in lands(decided)] == ["PUBLISH"], "a decision's command too"
+
+
+def test_a_class_with_no_review_gate_is_offered_its_own_route_at_running_never_the_review_request(tmp_path):
+    """The projection reads the class-to-gate table the guard reads (``Engine.stage_fit``): a RUNNING Ticket whose class
+    requires no review is offered the Lead's transition its gates take (here COMMIT_READY: Class 0 requires no Ticket
+    verification either), never `ticket_request_review`, which its guard refuses. Before the report that move is
+    BLOCKED; after it, it is AVAILABLE, names the command the engine's hint names, and runs as offered. The steering
+    loop never picks the review request for it."""
+    p = sample_project(tmp_path)
+    wid = create_planned_ticket(p, tmp_path, cls=0)
+    impl = assign(p, wid)
+
+    def seen() -> dict[str, Any]:
+        projection.clear_cache()
+        return status(p, wid)["projection"]
+
+    before = seen()
+    assert "ticket_request_review" not in [a["action"] for a in before["actions"]], before["actions"]
+    [move] = [a for a in before["actions"] if a["action"] == "work.transition"]
+    assert move["arguments"]["to"] == "COMMIT_READY" and move["availability"] == "BLOCKED", move
+    implement(impl)
+    found = seen()
+    assert "ticket_request_review" not in [a["action"] for a in found["actions"]], found["actions"]
+    [move] = [a for a in found["actions"] if a["action"] == "work.transition"]
+    assert move["availability"] == "AVAILABLE", move
+    assert move["cli_fallback"] == ["work", "transition", wid, "--to", "COMMIT_READY", "--prior-value", "RUNNING"]
+    assert any(f"`aew {' '.join(move['cli_fallback'])}`" in h for h in found["hints"]), found["hints"]
+    picked = steering_loop.select({}, [found])
+    assert not (isinstance(picked, steering_loop.Choice) and picked.action["action"] == "ticket_request_review")
+    assert lands({"class 0": found}) == []
+    follow(p, found, "work.transition", to="COMMIT_READY")
+    assert Engine.discover(p.root).status(wid)["work_unit"]["state"] == "COMMIT_READY"

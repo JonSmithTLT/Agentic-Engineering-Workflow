@@ -73,11 +73,46 @@ def _edge_blocker(state: dict[str, Any], dep: dict[str, Any], *, repo_root: Path
             return {"kind": "dependency", "id": dep["id"], "reason": f"evidence_not_accepted ({up['state']})"}
         return None
     if up["state"] == "COMMIT_READY":
-        return {"kind": "dependency", "id": dep["id"], "reason": "not_integrated"}
+        entry = _queue_state(state, dep["id"])
+        return {"kind": "dependency", "id": dep["id"],
+                "reason": f"not_integrated ({entry})" if entry else "not_integrated"}
     if up["state"] != "DONE":
         return {"kind": "dependency", "id": dep["id"], "reason": f"not_done ({up['state']})"}
     missing = _integrated_in_base(up, base_commit, repo_root)
     return {"kind": "dependency", "id": dep["id"], **missing} if missing else None
+
+
+def _queue_state(state: dict[str, Any], work_id: str) -> str | None:
+    """The state of ``work_id``'s live integration queue entry (QUEUED, LEASED, VALIDATED, AWAITING_DISPOSITION,
+    DEFERRED), or None where it has none."""
+    for entry in ((state.get("queue") or {}).get("entries") or {}).values():
+        if entry["work"] == work_id:
+            return str(entry["state"])
+    return None
+
+
+# Where an upstream stands when nothing on its own path makes it DONE: a queue entry that waits for the Lead's
+# disposition, or a failed verification that waits for classification.
+STALLED_ENTRY = frozenset({"AWAITING_DISPOSITION", "DEFERRED"})
+
+
+def stalled_upstreams(state: dict[str, Any], work_id: str) -> list[str]:
+    """A warning for each dependency of ``work_id`` (its own and inherited) on a Ticket that cannot unblock it without
+    the Lead's decision first: one COMMIT_READY whose queue entry is AWAITING_DISPOSITION or DEFERRED, or one whose
+    verification failed (VERIFICATION_FAILED). Never a refusal: the decision may still make it DONE."""
+    out = []
+    for dep in H.effective_edges(state, work_id):
+        up = H.upstream(state, dep["id"])
+        if up is None or H.is_parent(up):
+            continue
+        entry = _queue_state(state, dep["id"]) if up["state"] == "COMMIT_READY" else None
+        if entry in STALLED_ENTRY:
+            out.append(f"{work_id} depends on {dep['id']}, whose integration queue entry is {entry}: it integrates "
+                       f"only once the Lead disposes of that entry (`aew status {dep['id']}`)")
+        elif up["state"] == "VERIFICATION_FAILED":
+            out.append(f"{work_id} depends on {dep['id']}, whose verification failed: it unblocks only once that "
+                       f"failure is classified and {dep['id']} is done (`aew status {dep['id']}`)")
+    return out
 
 
 def dependency_blockers(

@@ -460,6 +460,7 @@ not satisfied in the source snapshot it works from, completes nothing until a ne
 - `def effective_edge_set`: *No docstring.*
 - `def readiness_blockers`: *No docstring.*
 - `def recompute_readiness`: Move Tickets between BLOCKED and READY; returns the ids that changed. Part of the Lead's commit.
+- `def stalled_upstreams`: A warning for each dependency of ``work_id`` (its own and inherited) on a Ticket that cannot unblock it without the Lead's decision first: one COMMIT_READY whose queue entry is AWAITING_DISPOSITION or DEFERRED, or one whose verification failed (VERIFICATION_FAILED). Never a refusal: the decision may still make it DONE.
 
 ## `aew.engine.dispatch`
 
@@ -1169,6 +1170,7 @@ steering raise (`g3_adapter.BINDINGS`), and the binding and consumption here sta
 - `def command`: The operator's command for a confirmation: the one owner of its words, which every refusal and text uses.
 - `def confirm`: The operator endpoint's record of a confirmation it challenged for, as :func:`preview` bound it. Refused when the plan or candidate moved since the operator was shown it. A newer confirmation of the same decision and unit replaces an older one. Written under the control lock, and no control commit (the module's note).
 - `def consume`: In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the operator's own (:func:`required`): it is the decision itself, so a confirmation still standing for it is dropped with it, never left for a later call.
+- `def held`: The confirmation of ``decision`` on ``work_id`` that stands now, read from the operator-local store, or None.
 - `def preview`: What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its challenge, and :func:`confirm` refuses if it moved.
 - `def required`: Whether the call in progress needs the operator's confirmation: a Lead session carries it.
 - `def standing`: The confirmations not yet used, oldest first.
@@ -1373,12 +1375,15 @@ The queue is kept consistent by ``sync``, a transaction finalizer run before arc
 Ticket's state (the Lead's own commits included, which call it directly) enqueues and retires in the same commit.
 ```
 
+- `def disposal`: The Lead's routes on from ``entry``, a DEFERRED or AWAITING_DISPOSITION queue entry of ``work_id``, as commands that are taken from its state. A failed integration verification's report is ingested, which moves the Ticket to VERIFICATION_FAILED; it is never requeued onto the same inputs (``Integration.integrate_requeue``).
 - `def empty`: *No docstring.*
 - `def entry_of`: The live queue entry of ``work_id``, if any.
 - `def is_custodian`: *No docstring.*
 - `def lease_of`: The lease, when ``work_id``'s entry holds it.
+- `def lease_wait`: What frees the lease that ``holder`` holds, as its integration stands now: an unfinished publish is reconciled; a candidate validated under the lease publishes next or is deferred; a prepared one is released when its validation after integration is routed. Each names the command that takes it on.
 - `class Queue`: The integration queue: entries, the lease and its custodian, and the finalizer that keeps them consistent.
 - `def queued`: Whether integration runs through the queue: control state v2. A v1 project (ADR-0011), which the Lead migrates before anything new, cannot hold the v2-only ``queue`` key, so it integrates as before M4-D.
+- `def routed_report`: The integration verifier's report its custodian routed ``entry`` to AWAITING_DISPOSITION with, as recorded (``{"report", "result"}``), or None. An entry deferred from there carries the route with it (``defer``).
 - `def unfinished_publish`: What frees the lease when ``holder``, its holder, recorded a publish's intent and has not finished (review of {id}, {id}): nothing else moves it, so waiting for it to publish would never end. None for any other holder.
 - `def validated_record`: What a VALIDATED entry keeps (M4-E E6a; plan v3 §2.3): its candidate and snapshot, the head H it was built on, its acceptance binding, and the validation's identity: the checks run, or the verifier report routed (never accepted), by the custodian that ran or routed it.
 

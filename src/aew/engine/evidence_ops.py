@@ -22,6 +22,7 @@ from aew.engine import approval, transitions
 from aew.engine import coverage as CV
 from aew.engine import disposition_ops as DO
 from aew.engine import gates as G
+from aew.engine import queue_ops as Q
 from aew.engine import scope_ops as SC
 from aew.engine.authority import require_invocation
 from aew.engine.base import TxnContext
@@ -1676,7 +1677,8 @@ class EvidenceCommands:
                 scratch = copy.deepcopy(state)
                 self.queue.sync(scratch)
                 self.queue.regrant_view(scratch, work_id)
-                self.queue.require_live_lease(scratch, work_id, "ingesting post-integration verification")
+                if not self._failed_at_disposition(scratch, work_id, ev):
+                    self.queue.require_live_lease(scratch, work_id, "ingesting post-integration verification")
                 current = self.invocations.snapshot_of(integ["workspace"],
                                                        integ["workspace_id"])["relevant_inputs_fingerprint"]
             if ev["evaluated_snapshot"]["relevant_inputs_fingerprint"] != current:
@@ -1696,6 +1698,17 @@ class EvidenceCommands:
                                                 integration_status=status)
 
         return guard_checked(check)
+
+    @staticmethod
+    def _failed_at_disposition(state: dict[str, Any], work_id: str, ev: dict[str, Any]) -> bool:
+        """Whether ``ev`` is ingested with no lease (ADR-0004, amendment 2026-12-06): the failing report whose id the
+        custodian recorded when it routed the Ticket's entry to AWAITING_DISPOSITION, with no lease held for the
+        entry. Its result is read from the sealed report itself, and only a ``fail`` is taken: a pass, an inconclusive
+        result or any other report still needs the lease. The binding and snapshot checks apply as to any report."""
+        qid, entry = Q.entry_of(state, work_id)
+        routed = Q.routed_report(entry) if entry is not None and entry["state"] == "AWAITING_DISPOSITION" else None
+        return (routed is not None and routed["report"] == ev["id"] and ev.get("result") == "fail"
+                and Q.lease_of(state, work_id) is None)
 
     def _verification_outcome(self, state: dict[str, Any], work_id: str,
                               ev: dict[str, Any]) -> tuple[str | None, str | None, dict[str, str]]:

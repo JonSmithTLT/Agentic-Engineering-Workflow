@@ -1,12 +1,20 @@
 """A failed integration verification: each route the guide's recovery section prints for it runs, as printed, from the
 state the entry names. The custodian routes a failing integration verifier's report to AWAITING_DISPOSITION and the
 Ticket stays COMMIT_READY; every command on the entry's line is then run through the real CLI with the Lead's
-credential, and each is accepted and moves the Ticket or its queue entry where the line says.
+credential, and each is accepted and moves the Ticket or its queue entry where the line says. The requeue is the line's
+route for a lost run, and for a failed one only once the authoritative branch has moved: it is refused before that.
+
+The failing report is ingested there with no lease (ADR-0004, amendment 2026-12-06), and the verdict lands on the
+Ticket; only that report, only a ``fail``, and only on the snapshot it evaluated. A requeue onto the same inputs is
+refused, whether the entry still awaits the Lead or was deferred first, and its refusal's routes run.
 """
 
 from __future__ import annotations
 
 import shlex
+import subprocess
+from pathlib import Path
+from typing import Any
 
 import pytest
 from aewflow import sample_project
@@ -24,8 +32,12 @@ from test_integration_stages import (  # noqa: F401  (`custody` is a fixture, fo
 from test_stage_runner import call, intent, launching
 
 from aew.engine import custody_ops as CO
+from aew.engine import queue_ops as Q
+from aew.engine.evidence_ops import EvidenceCommands
+from aew.engine.store import Transition
 from aew.knowledge.manifest import DEFAULT_GATES
-from aew.surface import lead_text
+from aew.surface import lead_text, projection
+from aew.surface.context import SurfaceContext
 
 CONFIGURED = {"checks": {"unit": {"configured": True, "command": ["{python}", "-m", "pytest"]}}}
 ENTRY = "**A failed integration verification**"
@@ -38,10 +50,38 @@ def printed_routes() -> list[str]:
     return [span for span in SPAN.findall(line) if span.startswith("aew ")]
 
 
-# Where each printed route leaves the Ticket and its queue entry: the requeue puts the entry back in its place, each
-# transition moves the Ticket out of COMMIT_READY.
-OUTCOMES = {"integrate requeue": ("COMMIT_READY", "QUEUED"), "--to RUNNING": ("RUNNING", None),
-            "--to REPLAN_REQUIRED": ("REPLAN_REQUIRED", None), "--to CANCELLED": ("CANCELLED", None)}
+# Where each printed route leaves the Ticket and its queue entry: the ingest lands the failed verdict on the Ticket,
+# the requeue (once the head has moved) puts the entry back in its place, each transition moves the Ticket out of
+# COMMIT_READY.
+OUTCOMES = {"verify ingest": ("VERIFICATION_FAILED", None), "integrate requeue": ("COMMIT_READY", "QUEUED"),
+            "--to RUNNING": ("RUNNING", None), "--to REPLAN_REQUIRED": ("REPLAN_REQUIRED", None),
+            "--to CANCELLED": ("CANCELLED", None)}
+CTX = SurfaceContext.outside_session()
+
+
+def lead(p, *argv: str) -> subprocess.CompletedProcess:
+    return p.aew(*argv, env={"AEW_LEAD_TOKEN": p.token})
+
+
+def advance_head(p) -> None:
+    """A new commit on the authoritative branch: what a failed candidate was built on has changed."""
+    (p.root / "notes").mkdir(exist_ok=True)
+    (p.root / "notes" / "moved.txt").write_text("moved\n", encoding="utf-8", newline="\n")
+    subprocess.run(["git", "add", "notes/moved.txt"], cwd=p.root, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-q", "-m", "move the head"], cwd=p.root, check=True, capture_output=True)
+
+
+def routed(p, wid: str) -> str:
+    """The report id the custodian recorded when it routed the entry."""
+    return entry(p, wid)["disposition"]["detail"]["report"]
+
+
+def seed(p, change: Any) -> None:
+    """One plain commit of ``change`` to control state, for a state no command makes."""
+    e = engine(p)
+    with e.store.session() as s:
+        change(s.state)
+        s.commit(Transition(op="test.seed", actor={"kind": "test"}, summary="seeded"))
 
 
 def test_the_recovery_entry_prints_each_route_once():
@@ -77,8 +117,12 @@ def test_each_printed_route_is_accepted_from_a_failed_integration_verification(t
     p = sample_project(tmp_path)
     lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
     try:
-        argv = shlex.split(fill(printed.replace("<T>", wid)))
+        argv = shlex.split(fill(printed.replace("<T>", wid).replace("<id>", routed(p, wid))))
         assert argv[0] == "aew"
+        if "integrate requeue" in printed:  # a failed one is refused onto the same inputs, then taken once they move
+            refused = p.aew(*argv[1:], env={"AEW_LEAD_TOKEN": p.token})
+            assert refused.returncode != 0 and "requeue_unchanged_inputs" in refused.stdout + refused.stderr, refused
+            advance_head(p)
         res = p.aew(*argv[1:], env={"AEW_LEAD_TOKEN": p.token})
         assert res.returncode == 0, f"{printed}: {res.stderr or res.stdout}"
         state, queued = next((v for k, v in OUTCOMES.items() if k in printed), (None, None))
@@ -86,5 +130,141 @@ def test_each_printed_route_is_accepted_from_a_failed_integration_verification(t
         if queued:
             assert entry(p, wid)["state"] == queued
         assert_control_invariants(p)
+    finally:
+        lab.cleanup()
+
+
+# ----------------------------------------------------------------------------------------- the ingest without a lease
+
+
+def test_the_failing_report_is_projected_and_ingested_without_a_lease_and_the_verdict_lands_on_the_ticket(
+        tmp_path, monkeypatch, custody):  # noqa: F811
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        assert lease(p) is None
+        report = routed(p, wid)
+        projection.clear_cache()
+        found = projection.project(engine(p), CTX, wid)
+        assert [d["decision"] for d in found["decisions_required"]] == ["ACCEPT_VERIFICATION"], found
+        [decision] = found["decisions_required"]
+        assert decision["evidence"] == [report] and decision["availability"] == "AVAILABLE", decision
+        assert decision["cli_fallback"] == ["verify", "ingest", wid, "--evidence", report]
+        assert "PUBLISH" not in [d["decision"] for d in found["decisions_required"]], "nothing publishes from here"
+        res = lead(p, *decision["cli_fallback"])
+        assert res.returncode == 0, res.stderr or res.stdout
+        unit = control(p)["work"][wid]
+        assert unit["state"] == "VERIFICATION_FAILED" and unit["last_verification"]["evidence"] == report
+        assert not any(e["work"] == wid for e in control(p)["queue"]["entries"].values()), "the entry is retired"
+        assert_control_invariants(p)
+    finally:
+        lab.cleanup()
+
+
+def test_only_a_fail_is_ingested_without_a_lease():
+    """Read from the sealed report: a pass, or any result but ``fail``, under the recorded id still needs the lease."""
+    entry_ = {"work": "T-0001", "state": "AWAITING_DISPOSITION", "disposition": {
+        "reason": "verification_not_clean", "detail": {"report": "EV-0009", "result": "fail"}}}
+    state = {"queue": {"lease": None, "entries": {"Q-0001": entry_}}}
+    ingests = EvidenceCommands._failed_at_disposition
+    assert ingests(state, "T-0001", {"id": "EV-0009", "result": "fail"})
+    for result in ("pass", "inconclusive", "error"):
+        assert not ingests(state, "T-0001", {"id": "EV-0009", "result": result}), result
+    assert not ingests(state, "T-0001", {"id": "EV-0010", "result": "fail"}), "only the recorded report"
+    for other in ("QUEUED", "VALIDATED", "DEFERRED"):
+        assert not ingests({"queue": {"lease": None, "entries": {"Q-0001": {**entry_, "state": other}}}},
+                           "T-0001", {"id": "EV-0009", "result": "fail"}), other
+    lost = {**entry_, "disposition": {"reason": "verification_not_clean",
+                                      "detail": {"report": None, "result": None, "why": CO.RUN_LOST}}}
+    assert Q.routed_report(lost) is None, "a lost run records no report: nothing to ingest, and requeue stays open"
+
+
+def test_a_report_the_route_did_not_record_is_refused_without_a_lease(tmp_path, monkeypatch, custody):  # noqa: F811
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        report = routed(p, wid)
+        seed(p, lambda st: next(e for e in st["queue"]["entries"].values() if e["work"] == wid)[
+            "disposition"]["detail"].update(report="EV-9999"))
+        res = lead(p, "verify", "ingest", wid, "--evidence", report)
+        assert res.returncode != 0 and "LEASE_NOT_HELD" in res.stdout + res.stderr, res
+        assert control(p)["work"][wid]["state"] == "COMMIT_READY"
+    finally:
+        lab.cleanup()
+
+
+def test_a_failing_report_on_a_snapshot_that_moved_is_refused(tmp_path, monkeypatch, custody):  # noqa: F811
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        report = routed(p, wid)
+        workspace = Path(control(p)["work"][wid]["integration"]["workspace"])
+        calc = sorted(workspace.glob("calc/*.py"))[0]
+        calc.write_text(calc.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8", newline="\n")
+        res = lead(p, "verify", "ingest", wid, "--evidence", report)
+        assert res.returncode != 0 and "stale" in res.stdout + res.stderr, res
+        assert control(p)["work"][wid]["state"] == "COMMIT_READY"
+    finally:
+        lab.cleanup()
+
+
+@pytest.mark.parametrize("deferred", [False, True], ids=["awaiting", "deferred first"])
+def test_a_failed_entry_is_never_requeued_onto_the_same_inputs_and_the_refusal_routes_run(
+        tmp_path, monkeypatch, custody, deferred):  # noqa: F811
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        report = routed(p, wid)
+        state = "AWAITING_DISPOSITION"
+        if deferred:
+            assert lead(p, "integrate", "defer", wid, "--reason", "later", "--prior-value", state).returncode == 0
+            state = "DEFERRED"
+        res = lead(p, "integrate", "requeue", wid, "--reason", "try again", "--prior-value", state)
+        out = res.stdout + res.stderr
+        assert res.returncode != 0 and "requeue_unchanged_inputs" in out, res
+        assert entry(p, wid)["state"] == state
+        # Each command the refusal names runs from here.
+        commands = [c for c in SPAN.findall(out) if c.startswith("aew ")]
+        assert commands, out
+        for command in commands:
+            if "integrate requeue" in command:
+                assert "once the authoritative branch has moved" in out
+                continue
+            assert "verify ingest" not in command or not deferred, "ingest is offered only while it awaits the Lead"
+        first = [c for c in commands if "verify ingest" in c] or [c for c in commands if "--to RUNNING" in c]
+        argv = shlex.split(fill(first[0].replace("<T>", wid)))
+        ran = lead(p, *argv[1:])
+        assert ran.returncode == 0, ran.stderr or ran.stdout
+        assert control(p)["work"][wid]["state"] == ("RUNNING" if deferred else "VERIFICATION_FAILED")
+        assert report
+    finally:
+        lab.cleanup()
+
+
+def test_a_failed_entry_is_requeued_once_the_head_has_moved(tmp_path, monkeypatch, custody):  # noqa: F811
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        advance_head(p)
+        res = lead(p, "integrate", "requeue", wid, "--reason", "main moved", "--prior-value", "AWAITING_DISPOSITION")
+        assert res.returncode == 0, res.stderr or res.stdout
+        assert entry(p, wid)["state"] == "QUEUED"
+    finally:
+        lab.cleanup()
+
+
+def test_the_lease_not_held_remedy_of_a_failed_entry_names_its_ingest_which_runs(tmp_path, monkeypatch, custody):  # noqa: F811
+    """Publishing a failed entry needs a lease: the refusal names the route its state takes, never a prepare."""
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        candidate = control(p)["work"][wid]["integration"]["candidate"]
+        res = lead(p, "integrate", "publish", wid, "--candidate", candidate)
+        out = res.stdout + res.stderr
+        assert res.returncode != 0 and "LEASE_NOT_HELD" in out, res
+        assert "aew integrate prepare" not in out, out
+        [ingest] = [c for c in SPAN.findall(out) if c.startswith("aew verify ingest")]
+        assert lead(p, *shlex.split(ingest)[1:]).returncode == 0
+        assert control(p)["work"][wid]["state"] == "VERIFICATION_FAILED"
     finally:
         lab.cleanup()

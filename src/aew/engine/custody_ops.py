@@ -327,7 +327,8 @@ class Custody:
                 ctx.summary = (f"{work_id}: verifier {inv_id}'s report {report['id']} is clean: the candidate is kept, "
                                "VALIDATED, for the Lead to accept and publish (routed, not accepted)")
             else:
-                detail = {"verifier": inv_id, "report": (report or {}).get("id"), "why": why}
+                detail = {"verifier": inv_id, "report": (report or {}).get("id"),
+                          "result": (report or {}).get("result"), "why": why}
                 self.queue.release(state, work_id, to="AWAITING_DISPOSITION", result="verification_not_clean",
                                    detail=detail)
                 outcome = {"to": "AWAITING_DISPOSITION", **detail}

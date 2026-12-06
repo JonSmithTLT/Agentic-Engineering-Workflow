@@ -906,6 +906,7 @@ None.
 - `aew.engine.gates`
 - `aew.engine.guards`
 - `aew.engine.ports`
+- `aew.engine.queue_ops`
 - `aew.engine.request_ids`
 - `aew.engine.requirement_ops`
 - `aew.engine.scope_ops`
@@ -1233,8 +1234,10 @@ None.
 - `aew.engine.authority`
 - `aew.engine.base`
 - `aew.engine.dispatch`
+- `aew.engine.operator_decisions`
 - `aew.engine.ports`
 - `aew.engine.stage_intents`
+- `aew.engine.transitions`
 - `aew.errors`
 - `aew.harness.procs`
 - `aew.knowledge.records`

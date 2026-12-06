@@ -25,7 +25,7 @@ from aew.engine import transitions as T
 from aew.engine import validation_ops as VO
 from aew.engine.dependencies import dependency_blockers
 from aew.engine.nonmutating_ops import is_nm_ticket
-from aew.engine.queue_ops import unfinished_publish
+from aew.engine.queue_ops import disposal, lease_wait
 from aew.engine.seams import MUTATING, NEXT_ACTIONS, NON_MUTATING, PARENT, KindRegistration
 from aew.errors import AEWError, IntegrityError
 from aew.harness import contract as K
@@ -552,20 +552,11 @@ class Resume:
             holder = (entries.get(lease["entry"]) or {}).get("work")
             return (f"the integration lease of {holder} lost its custodian ({lease['reconcile']['reason']}): "
                     f"`aew integrate reconcile {holder}` first")
-        if entry["state"] == "AWAITING_DISPOSITION":
-            return (f"its queue entry {qid} awaits the Lead ({(entry.get('disposition') or {}).get('reason')}): "
-                    f"`aew integrate requeue {wid} --reason <reason> "
-                    "--prior-value AWAITING_DISPOSITION` to try again once the cause is "
-                    "settled, return it to RUNNING for "
-                    "a new implementation attempt, or REPLAN_REQUIRED")
-        if entry["state"] == "DEFERRED":
-            return (f"its queue entry {qid} is deferred by the Lead: `aew integrate requeue {wid} --reason <reason> "
-                    "--prior-value DEFERRED` returns it to its "
-                    "place")
+        if entry["state"] in ("AWAITING_DISPOSITION", "DEFERRED"):
+            return disposal(wid, qid, entry)
         if lease and lease["entry"] != qid:
             holder = (entries.get(lease["entry"]) or {}).get("work")
-            return (f"queued ({qid}): {holder} holds the integration lease; "
-                    + (unfinished_publish(state, holder) or "integrate once it publishes or leaves"))
+            return f"queued ({qid}): {holder} holds the integration lease; " + lease_wait(state, holder)
         return None
 
     def _plan_brief(self, u: dict[str, Any]) -> dict[str, Any] | None:

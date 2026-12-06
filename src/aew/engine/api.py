@@ -634,6 +634,7 @@ class Engine:
         self._integration = integration = Integration(k, units=units, invocations=invocations, gates=gates,
                                                       dispatch=dispatch, queue=queue)
         queue.legal = integration.require_legal
+        queue.regrantable = integration.require_regrantable
         # M4-E E6a: a VALIDATED entry's fresh lease is the `integrate.prepare` decision's, and each grant's custody
         # worker is started by the granting process right after its commit.
         queue.decide = dispatch.decide

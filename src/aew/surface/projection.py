@@ -213,7 +213,8 @@ def _control_part(engine: Any, subject: str) -> dict[str, Any]:
     entry = Q.entry_of(state, subject)[1] or {}
     part["unit"] = {"kind": unit.get("kind"), "mutating": bool(unit.get("mutating")),
                     "integration": dict(unit.get("integration") or {}),
-                    "validated_report": (entry.get("validated") or {}).get("report")}
+                    "validated_report": (entry.get("validated") or {}).get("report"),
+                    "routed_report": Q.routed_report(entry)}
     if unit.get("parent") is not None:
         part["unit"]["parent"] = unit["parent"]
     if SC.added_listing(unit):  # a live Ticket's adds, listed, never counted (E126)
@@ -363,6 +364,15 @@ def _ticket_actions(part: dict[str, Any], wid: str) -> None:
         part["decisions"].append({"decision": "CLASSIFY_FAILURE", "tool": None,
                                   "cli": ["verify", "classify", wid, "--as", "<classification>", "--reason",
                                           "<why>", "--approval-digest", "<shown digest>"]})
+    elif st == "COMMIT_READY" and part["unit"].get("queue_state") in ("AWAITING_DISPOSITION", "DEFERRED"):
+        # The entry waits for the Lead's disposition: nothing publishes from here. A failed integration verification's
+        # report, routed there by the custodian, is ingested with no lease, and the verdict lands on the Ticket
+        # (VERIFICATION_FAILED, to be classified). Its availability is the ingest's own guard, read now.
+        routed = part["unit"].get("routed_report") or {}
+        if part["unit"]["queue_state"] == "AWAITING_DISPOSITION" and routed.get("result") == "fail":
+            part["decisions"].append({"decision": "ACCEPT_VERIFICATION", "tool": None, "evidence": [routed["report"]],
+                                      "arguments": None, "ingest": "verify.ingest.integration",
+                                      "cli": ["verify", "ingest", wid, "--evidence", routed["report"]]})
     elif st == "COMMIT_READY" and integration.get("status") == "prepared":
         # A prepared candidate is validated after integration before it may be published (the engine's own guidance):
         # by an integration verifier, or, in checks mode, by the engine's own validation (D5), which needs no Lead
@@ -446,6 +456,9 @@ def _stage_actions(engine: Any, part: dict[str, Any], wid: str) -> tuple[list[di
     if unit["mutating"] and st in ("READY", "BLOCKED"):
         stage, cli = "ticket_start", ["work", "assign", wid, "--launch"]
     elif unit["mutating"] and st == "RUNNING":
+        fit = engine.stage_fit(engine.store.current(), wid)
+        if fit is not None and not fit.review:
+            return _unreviewed_advance(engine, wid, "VERIFY_PENDING" if fit.verification else "COMMIT_READY")
         stage, cli = "ticket_request_review", ["work", "transition", wid, "--to", "REVIEW_PENDING"]
     elif not unit["mutating"] and st in ("READY", "BLOCKED"):
         return _nm_dispatch(engine, part, wid)
@@ -470,6 +483,18 @@ def _stage_actions(engine: Any, part: dict[str, Any], wid: str) -> tuple[list[di
                      availability=found["availability"], reason_codes=found["reason_codes"], cli_fallback=cli)
     blockers = [_blocker(b["code"], b["message"], b.get("details")) for b in found["blockers"]]
     return [action], blockers
+
+
+def _unreviewed_advance(engine: Any, wid: str, to: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A RUNNING Ticket whose class requires no review (``Engine.stage_fit``): its move on is the Lead's transition to
+    ``to``, the verification or commit-ready edge its gates take, with the availability that edge's guard answers now.
+    No stage takes RUNNING to either, so it is offered as the primitive the engine's hint names."""
+    args = {"to": to, "prior_value": "RUNNING"}
+    found = engine.guard_query("work.transition", wid, dict(args))
+    cli = ["work", "transition", wid, "--to", to, "--prior-value", "RUNNING"]
+    blockers = [_blocker(b["code"], b["message"], b.get("details")) for b in found["blocking_conditions"]]
+    return [_action("work.transition", {"work_id": wid, **args}, kind=contract.PRIMITIVE,
+                    availability=found["availability"], reason_codes=found["reason_codes"], cli_fallback=cli)], blockers
 
 
 def _nm_dispatch(engine: Any, part: dict[str, Any], wid: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -648,6 +673,11 @@ def _decisions(engine: Any, part: dict[str, Any], subject: str, runs: list[dict[
                 found = BLOCKED if refused else AVAILABLE
                 if refused:
                     blockers.append(_blocker(refused["code"], refused["message"], refused["details"]))
+            if d.get("ingest"):  # a report accepted outside any stage: the ingest's own guard, read now
+                asked = engine.guard_query(d["ingest"], subject, {"evidence": d["evidence"][0]}, state=state)
+                found = asked["availability"]
+                blockers.extend(_blocker(b["code"], b["message"], b.get("details"))
+                                for b in asked["blocking_conditions"])
             if d["decision"] == "CLASSIFY_FAILURE":
                 shown = engine.approval_subject(subject, "verify.classify")
                 if shown is not None:

@@ -48,6 +48,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from aew.engine import operator_decisions as OD
+from aew.engine import transitions as T
 from aew.engine.authority import mint_custody, revoke, token_id_of
 from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import blocker_from, checked
@@ -104,6 +106,68 @@ def unfinished_publish(state: dict[str, Any], holder: str | None) -> str | None:
             "finishes it first")
 
 
+def lease_wait(state: dict[str, Any], holder: str | None) -> str:
+    """What frees the lease that ``holder`` holds, as its integration stands now: an unfinished publish is reconciled; a
+    candidate validated under the lease publishes next or is deferred; a prepared one is released when its validation
+    after integration is routed. Each names the command that takes it on."""
+    unfinished = unfinished_publish(state, holder)
+    if unfinished:
+        return unfinished
+    integ = ((state.get("work") or {}).get(holder) or {}).get("integration") or {}
+    if integ.get("status") == "validated":
+        return (f"its candidate validated under the lease and publishes next (`integration_publish`, or "
+                f"`aew integrate publish {holder} --candidate {integ.get('candidate')}`), or the Lead defers it "
+                f"(`aew integrate defer {holder} --reason <reason> --prior-value LEASED`): ask again after either")
+    if integ.get("status") == "prepared":
+        custodian = ((state.get("queue") or {}).get("lease") or {}).get("custodian")
+        verifiers = sorted(i for i, inv in (state.get("invocations") or {}).items()
+                           if custodian and inv.get("custodian") == custodian and inv.get("status") == "active")
+        if verifiers:
+            return (f"its integration verifier {verifiers[-1]} is validating its candidate; when that run ends its "
+                    "custodian routes the report and releases the lease (to VALIDATED or AWAITING_DISPOSITION): ask "
+                    "again then")
+        return (f"its candidate awaits its validation after integration (`aew status {holder}` names that step); the "
+                "lease is released once the validation is routed: ask again then")
+    return (f"it holds the lease until it publishes, is deferred (`aew integrate defer {holder} --reason <reason> "
+            "--prior-value LEASED`) or leaves COMMIT_READY")
+
+
+def routed_report(entry: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The integration verifier's report its custodian routed ``entry`` to AWAITING_DISPOSITION with, as recorded
+    (``{"report", "result"}``), or None. An entry deferred from there carries the route with it (``defer``)."""
+    disposition = (entry or {}).get("disposition") or {}
+    if (entry or {}).get("state") == "DEFERRED":
+        disposition = ((disposition.get("detail") or {}).get("routed")) or {}
+    detail = disposition.get("detail") or {}
+    if disposition.get("reason") != "verification_not_clean" or not detail.get("report"):
+        return None
+    return {"report": detail["report"], "result": detail.get("result")}
+
+
+def disposal(work_id: str, qid: str | None, entry: dict[str, Any]) -> str:
+    """The Lead's routes on from ``entry``, a DEFERRED or AWAITING_DISPOSITION queue entry of ``work_id``, as commands
+    that are taken from its state. A failed integration verification's report is ingested, which moves the Ticket to
+    VERIFICATION_FAILED; it is never requeued onto the same inputs (``Integration.integrate_requeue``)."""
+    state = entry["state"]
+    why = (entry.get("disposition") or {}).get("reason")
+    head = f"{work_id}'s queue entry {qid} is {state}" + (f" ({why})" if why else "")
+    running = T.command("COMMIT_READY", "RUNNING", work_id)
+    replan = T.command("COMMIT_READY", "REPLAN_REQUIRED", work_id)
+    rework = f"return it to RUNNING for a new implementation attempt (`{running}`) or replan it (`{replan}`)"
+    requeue = f"`aew integrate requeue {work_id} --reason <reason> --prior-value {state}`"
+    routed = routed_report(entry)
+    if routed is not None and routed["result"] == "fail":
+        if state == "AWAITING_DISPOSITION":
+            return (f"{head}: its integration verifier's report {routed['report']} failed. Ingest it "
+                    f"(`aew verify ingest {work_id} --evidence {routed['report']}`), which moves {work_id} to "
+                    f"VERIFICATION_FAILED to be classified, or {rework}")
+        return (f"{head}, after its integration verifier's report {routed['report']} failed: {rework}, or requeue it "
+                f"({requeue}) once the authoritative branch has moved")
+    if state == "DEFERRED":
+        return f"{head}: {requeue} returns it to its place, or {rework}"
+    return f"{head}: the Lead disposes of it: {requeue} once the cause is settled, or {rework}"
+
+
 def validated_record(integ: dict[str, Any], *, mode: str, custodian: str, run: str | None = None,
                      report: str | None = None, check_set: str | None = None,
                      obligation_binding: str | None = None) -> dict[str, Any]:
@@ -133,6 +197,10 @@ class Queue:
         # The ``integrate.prepare`` decision (``Dispatch.decide``), set by the composition root: a VALIDATED entry's
         # fresh lease is asked of it (M4-E E6a).
         self.decide: Callable[..., Any] | None = None
+        # Whether a VALIDATED entry's kept candidate may be leased afresh to publish it now (raises when not):
+        # ``Integration.require_regrantable``, set by the composition root. The order guard asks it of an earlier
+        # VALIDATED entry that a publish confirmation holds in its place.
+        self.regrantable: Callable[[dict[str, Any], str], None] | None = None
         # Starts a granted lease's custody worker after the granting commit, with the credential it holds (M4-E E6a,
         # ``custody_ops.spawn_worker``); set by the composition root. None: no worker (S2 then ends the custodian).
         self.spawn: Callable[[str, str], None] | None = None
@@ -256,8 +324,11 @@ class Queue:
         return probe["queue"]
 
     def _g_order(self, state: dict[str, Any], work_id: str, facts: dict[str, Any]) -> Any:
-        """FIFO among runnable entries: no earlier QUEUED entry whose integration is legal now. DEFERRED and
-        AWAITING_DISPOSITION entries never hold up an independent one (no head-of-line blocking)."""
+        """FIFO among runnable entries: no earlier QUEUED entry whose integration is legal now, and no earlier VALIDATED
+        entry whose kept candidate the operator's standing publish confirmation binds and which may be leased afresh
+        now (ADR-0004, amendment 2026-12-06): one call publishes it. DEFERRED and AWAITING_DISPOSITION entries never
+        hold up an independent one (no head-of-line blocking), and neither does a VALIDATED entry with no confirmation
+        or a stale one."""
         if not queued(state):
             return None
         queue = self.view(state)
@@ -266,14 +337,7 @@ class Queue:
             return blocker_from(IllegalTransition(f"{work_id} has no integration queue entry"))
         facts["queue_entry"] = qid
         if entry["state"] in ("DEFERRED", "AWAITING_DISPOSITION"):
-            why = (entry.get("disposition") or {}).get("reason")
-            return blocker_from(IllegalTransition(
-                f"{work_id}'s queue entry {qid} is {entry['state']}" + (f" ({why})" if why else "")
-                + f": the Lead disposes of it first (`aew integrate requeue {work_id} --reason <reason> "
-                  f"--prior-value {entry['state']}` "
-                  "once the cause is settled, the "
-                "Ticket back to RUNNING for a new implementation attempt, or REPLAN_REQUIRED)", entry=qid,
-                state=entry["state"]))
+            return blocker_from(IllegalTransition(disposal(work_id, qid, entry), entry=qid, state=entry["state"]))
         if entry["state"] == "LEASED":
             return None
         if entry["state"] == "VALIDATED" and not facts.get("regrant"):
@@ -291,7 +355,30 @@ class Queue:
                 return blocker_from(QueueOrder(
                     f"{other['work']} is ahead of {work_id} in the integration queue ({other_id}, seq {other['seq']}) "
                     f"and can integrate now: prepare it first", ahead=other["work"], entry=other_id))
+            if other["state"] == "VALIDATED" and self._confirmed_to_publish(state, other["work"], other):
+                ahead = other["work"]
+                return blocker_from(QueueOrder(
+                    f"{ahead} is ahead of {work_id} in the integration queue ({other_id}, seq {other['seq']}): its "
+                    "candidate validated and the operator's confirmation to publish it stands, so it publishes first. "
+                    f"Publish it (`integration_publish` for {ahead}, or `aew integrate publish {ahead} --candidate "
+                    f"{other['validated']['candidate']}`), or set it aside: defer it (`aew integrate defer {ahead} "
+                    f"--reason <reason> --prior-value VALIDATED`) or requeue it to build a new candidate (`aew "
+                    f"integrate requeue {ahead} --reason <reason> --prior-value VALIDATED`)",
+                    ahead=ahead, entry=other_id, reason="publish_confirmed"))
         return None
+
+    def _confirmed_to_publish(self, state: dict[str, Any], work_id: str, entry: dict[str, Any]) -> bool:
+        """Whether the operator's standing publish confirmation of ``work_id``, read from the operator-local store now
+        (never from control state), binds its VALIDATED entry's kept candidate, and that candidate may be leased afresh
+        now. A stale confirmation, or none, holds nothing."""
+        kept = (entry.get("validated") or {}).get("candidate")
+        held = OD.held(self.k.aew_root, OD.PUBLISH, work_id)
+        if not kept or held is None or held["binds"] != kept:
+            return False
+        def check() -> None:
+            assert self.regrantable is not None
+            self.regrantable(state, work_id)
+        return checked(check) is None
 
     def _runnable(self, state: dict[str, Any], work_id: str) -> bool:
         def check() -> None:
@@ -310,10 +397,9 @@ class Queue:
                 f"run `aew integrate reconcile {holder.get('work')}` first", holder=holder.get("work"),
                 entry=lease["entry"]))
         if lease["entry"] != facts.get("queue_entry"):
-            unfinished = unfinished_publish(state, holder.get("work"))
             return blocker_from(LeaseHeld(
                 f"{holder.get('work')} holds the integration lease ({lease['entry']}): "
-                + (unfinished or "it publishes, or leaves COMMIT_READY, first"),
+                + lease_wait(state, holder.get("work")),
                 holder=holder.get("work"), entry=lease["entry"]))
         return None
 
@@ -441,8 +527,10 @@ class Queue:
                 raise LeaseReconcileRequired(f"{work_id}'s lease lost its custodian ({lease['reconcile']['reason']}): "
                                              f"run `aew integrate reconcile {work_id}` first", entry=qid)
             self._end_lease(state, entry, result="deferred", custodian_status="completed")
+        routed = entry.get("disposition") if was == "AWAITING_DISPOSITION" and routed_report(entry) else None
         entry["state"] = "DEFERRED"
-        entry["disposition"] = {"reason": "deferred", "at": utc_now(), "detail": {"by_lead": reason, "was": was}}
+        entry["disposition"] = {"reason": "deferred", "at": utc_now(), "detail": {
+            "by_lead": reason, "was": was, **({"routed": routed} if routed else {})}}
         return {"entry": qid, "from": was, "to": "DEFERRED"}
 
     def requeue(self, state: dict[str, Any], work_id: str, *, reason: str) -> dict[str, Any]:
@@ -546,6 +634,19 @@ class Queue:
 
     # ------------------------------------------------------------------ the lease's checks for publish and verify
 
+    @staticmethod
+    def _unleased(state: dict[str, Any], work_id: str) -> str:
+        """The route to a lease for ``work_id``, whose entry holds none and none is held: its entry's own."""
+        qid, entry = entry_of(state, work_id)
+        if entry is None:
+            return f"{work_id} has no integration queue entry: only a COMMIT_READY mutating Ticket is queued"
+        if entry["state"] in ("DEFERRED", "AWAITING_DISPOSITION"):
+            return disposal(work_id, qid, entry)
+        if entry["state"] == "VALIDATED":
+            return (f"its queue entry {qid} is VALIDATED: publishing it (`integration_publish`) is granted a fresh "
+                    "lease")
+        return f"run `aew integrate prepare {work_id}`"
+
     def require_live_lease(self, state: dict[str, Any], work_id: str, what: str) -> dict[str, Any] | None:
         """The live lease ``work_id``'s entry holds (raises when not); None on a v1 project, which has no queue."""
         if not queued(state):
@@ -554,9 +655,9 @@ class Queue:
         if lease is None:
             held = (state.get("queue") or {}).get("lease")
             holder = ((state.get("queue") or {}).get("entries") or {}).get((held or {}).get("entry") or "") or {}
-            raise LeaseNotHeld(f"{what} needs {work_id}'s integration lease"
-                               + (f"; {holder.get('work')} holds it" if held else "; run `aew integrate prepare` "
-                                  f"{work_id}"), holder=holder.get("work"))
+            raise LeaseNotHeld(f"{what} needs {work_id}'s integration lease; "
+                               + (f"{holder.get('work')} holds it: {lease_wait(state, holder.get('work'))}" if held
+                                  else self._unleased(state, work_id)), holder=holder.get("work"))
         if lease["reconcile"] is not None:
             raise LeaseReconcileRequired(
                 f"{work_id}'s integration lease lost its custodian ({lease['reconcile']['reason']}): run `aew "

@@ -389,3 +389,48 @@ The M4-E plan v3 §2.3, built by E6a. Everything above holds, except where this 
 The Lead's publication decision binds the SHA of the candidate it saw. The locked publishing transaction checks the candidate, current authority and admission, and its finalize or reconcile transaction checks the recorded publishing intent, lease, pins and authoritative Git ref under the lock. This preserves ref compare-and-set and the one-rebuild bound. An unrelated control commit between publishing and finalization does not restart or strand publication.
 
 [Adopted control-binding amendment](../../design/scoped-control-bindings-amendment-2026-11-25.md).
+
+## Amendment 2026-12-06 — no remedy points into a refusal: queue order under a publish confirmation, the failing report at disposition
+
+What a refusal or a projection tells the Lead to do next is a route that succeeds from the state it names. Three
+passages above change for that.
+
+- **A `VALIDATED` entry under a standing publish confirmation keeps its place.** This amends "A `VALIDATED` entry holds
+  up nobody (FIFO serves `QUEUED` entries only)" in the 2026-10-10 amendment, and extends "an earlier QUEUED entry whose
+  integration is legal now goes first" in the 2026-10-05 amendment.
+  - An earlier `VALIDATED` entry holds its FIFO place only while the operator's standing publish confirmation binds its
+    kept candidate, and its candidate may be leased afresh now (still open, its worktree still there). One Lead call
+    then publishes it, so its integration is legal now in the sense above. It is not head-of-line blocking.
+  - A stale confirmation (one bound to another candidate), or none, holds nothing: the entry holds up nobody, as before.
+  - The order guard and the projection read the operator-local confirmation store when they are asked, never control
+    state or a cached projection: a confirmation is held beside control state and changes no revision.
+  - A later Ticket's prepare is then refused `QUEUE_ORDER` (reason `publish_confirmed`), and `ticket_prepare` on it is
+    projected as not available. The refusal names the earlier entry's routes: publish it (`integration_publish`), or
+    the Lead's defer or requeue of it. It never says "prepare it first", which is refused for a `VALIDATED` entry.
+  - Holding the place always, whether or not a confirmation stands, is not adopted: it would stop the Lead's
+    independent work while a confirmation is pending. Revisit this when batched publishing is designed.
+- **The failing report at AWAITING_DISPOSITION.** This amends "post-integration verification (dispatch and ingest) run
+  only under the Ticket's own live lease" in the 2026-10-05 amendment, for one report.
+  - The custodian routes a report without accepting it, and records the report's id and result on the entry's
+    disposition. A failed validation "still moves the Ticket to VERIFICATION_FAILED" (2026-10-05 (2)): the ingest of
+    that report is how it does so once the lease is released.
+  - That report is ingested at AWAITING_DISPOSITION with no lease when all of these hold: it is the report the route
+    recorded; its own sealed result is `fail` (a `pass`, or any other result, is never ingested without a lease); the
+    candidate is still the parked `prepared` one; and the binding and snapshot checks hold, as for any report.
+  - The verdict lands on the Ticket (VERIFICATION_FAILED, to be classified), which retires the entry.
+  - The projection offers that ingest at AWAITING_DISPOSITION for a `fail`, and offers no publish from an entry that
+    waits for the Lead's disposition.
+- **No requeue of a failed entry onto the same inputs.** This amends `aew integrate requeue` in the 2026-10-05 (2)
+  amendment.
+  - A requeue of an entry routed on a failed report is refused (reason `requeue_unchanged_inputs`) while nothing the
+    failed candidate was built from has changed: the authoritative head it was built on, and the acceptance it is bound
+    to. The Ticket's own commit cannot change while it is COMMIT_READY. The next prepare would rebuild the same
+    candidate.
+  - The same holds for such an entry deferred first: the deferral carries the route's record.
+  - A run that was lost, not failed, records no report, and is requeued as before.
+- **The lease refusals say what is true for the entry.**
+  - `LEASE_NOT_HELD` names the route of the entry's own state: a prepare only where a prepare is legal (QUEUED); for a
+    DEFERRED or AWAITING_DISPOSITION entry, the disposition routes above; for a VALIDATED one, its publication.
+  - `LEASE_HELD` names what frees the holder's lease as its integration stands: an unfinished publish is reconciled; a
+    candidate validated under the lease publishes next or is deferred; a prepared one is released when its validation
+    after integration is routed.

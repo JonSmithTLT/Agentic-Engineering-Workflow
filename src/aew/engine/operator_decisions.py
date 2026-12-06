@@ -197,6 +197,11 @@ def consume(k: Kernel, ctx: TxnContext, decision: str, work_id: str, binds: str,
     return str(held["id"])
 
 
+def held(aew_root: Path, decision: str, work_id: str) -> dict[str, Any] | None:
+    """The confirmation of ``decision`` on ``work_id`` that stands now, read from the operator-local store, or None."""
+    return _read(aew_root)["standing"].get(_key(decision, work_id))
+
+
 def standing(aew_root: Path) -> list[dict[str, Any]]:
     """The confirmations not yet used, oldest first."""
     return sorted(_read(aew_root)["standing"].values(), key=lambda c: c["id"])

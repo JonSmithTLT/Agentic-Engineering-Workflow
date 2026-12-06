@@ -279,6 +279,11 @@ class Integration:
         self._require_integrable(state, work_id)
         self._require_gated(state, work_id)
 
+    def require_regrantable(self, state: dict[str, Any], work_id: str) -> None:
+        """Whether ``work_id``'s VALIDATED entry's kept candidate may be leased afresh to publish it now, apart from
+        the queue (raises when not)."""
+        self._require_integrable(state, work_id, regrant=True)
+
     def _require_integrable(self, state: dict[str, Any], work_id: str, *, regrant: bool = False) -> None:
         """Whether ``work_id``'s integration may be prepared now. With ``regrant`` (M4-E E6a), whether its VALIDATED
         entry's kept candidate may be leased afresh to publish it: still open and its worktree still there."""
@@ -511,11 +516,37 @@ class Integration:
                            root=self.k.aew_root, state=ctx.state, work_id=work_id,
                            event=lambda e: e["kind"] == "queue.entry"
                                and (e.get("work") == work_id or e["id"] == qid))
+            if entry is not None:
+                self._require_new_inputs(ctx.state, work_id, qid, entry)
             moved = self.queue.requeue(ctx.state, work_id, reason=reason)
             ctx.summary = f"{work_id} queue entry {moved['entry']} requeued from {moved['from']}: {reason}"
         return {"ok": True, "work_id": work_id, **moved, "queue": self._queue_brief(ctx.state, work_id),
                 "revision": ctx.session.committed_revision,
                 "next": f"`aew integrate prepare {work_id}` when it is next in the queue"}
+
+    def _require_new_inputs(self, state: dict[str, Any], work_id: str, qid: str | None,
+                            entry: dict[str, Any]) -> None:
+        """Refuse to requeue an entry its custodian routed on a failed integration verification while nothing the
+        failed candidate was built from has changed (ADR-0004, amendment 2026-12-06): the authoritative head it was
+        built on, and the acceptance it is bound to (the Ticket cannot change while it is COMMIT_READY). The next
+        prepare would rebuild the same candidate. A run that was lost, not failed, is requeued as before."""
+        routed = Q.routed_report(entry)
+        if routed is None:
+            return
+        try:
+            failed = self.gates.find_evidence(work_id, routed["report"]).get("result") == "fail"
+        except AEWError:
+            failed = routed["result"] == "fail"
+        integ = self.units.unit(state, work_id).get("integration") or {}
+        unchanged = (integ.get("base") == self.k.authoritative_commit()
+                     and self.gates.binding_problem(self.units.unit(state, work_id)) is None)
+        if not failed or not unchanged:
+            return
+        raise IllegalTransition(
+            f"{work_id}'s integration verification failed (report {routed['report']}) on a candidate built on "
+            f"{str(integ.get('base'))[:12]}, and nothing it was built from has changed: a requeue would rebuild the "
+            "same candidate. " + Q.disposal(work_id, qid, entry), entry=qid, state=entry["state"],
+            report=routed["report"], reason="requeue_unchanged_inputs")
 
     def integrate_reorder(self, *, token: str, work_id: str, before: str | None,
                           reason: str) -> dict[str, Any]:

@@ -543,7 +543,10 @@ def _recovery() -> Section:
         f"`{T.dispatch_command('<T>', 'implementer')}`. The open findings reach it through its pack.",
         f"- **A failed verification**: classify it, {_command('verify.classify')}: {classify}.",
         "- **A failed integration verification** (the Ticket stays COMMIT_READY and its queue entry waits for you, "
-        f"AWAITING_DISPOSITION): once its cause is settled, requeue it, `{requeue}`; return it to RUNNING for a new "
+        "AWAITING_DISPOSITION): ingest its failing report, `aew verify ingest <T> --evidence <id>`, which moves it to "
+        "VERIFICATION_FAILED to be classified; if the verifier's run was lost instead, requeue it once the cause is "
+        f"settled, `{requeue}` (a failed one is requeued only once the authoritative branch has moved); return it to "
+        "RUNNING for a new "
         f"implementation attempt, `{T.command('COMMIT_READY', 'RUNNING')}`; replan it, "
         f"`{T.command('COMMIT_READY', 'REPLAN_REQUIRED')}`; or cancel it, "
         f"`{T.command('COMMIT_READY', 'CANCELLED')}`, and draft a replacement Ticket.",

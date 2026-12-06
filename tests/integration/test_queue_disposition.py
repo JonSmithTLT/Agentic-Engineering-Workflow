@@ -9,18 +9,38 @@ scheduling, never eligibility. The oracle (rules 34-39) runs after every step.
 
 from __future__ import annotations
 
+import json
+import shlex
+
 import pytest
 from aewflow import (
+    assign,
     create_planned_ticket,
+    implement,
     integrate,
     own_scope,
     prepare_and_validate,
+    review,
     sample_project,
     to_commit_ready,
     verify,
 )
 from conftest import git
 from invariants import assert_control_invariants, load_control
+from operator_confirms import confirm
+from printed_commands import SPAN, fill
+from test_integration_stages import checks_mode, contained, custody  # noqa: F401  (fixtures, found by name)
+from test_integration_stages import engine as stage_engine
+from test_integration_stages import lease as stage_lease
+
+from aew.engine import custody_ops as CO
+from aew.engine import operator_decisions as OD
+from aew.engine import queue_ops as Q
+from aew.engine.api import Engine
+from aew.surface import projection
+from aew.surface.context import SurfaceContext
+
+CTX = SurfaceContext.outside_session()
 
 
 def control(p) -> dict:
@@ -276,3 +296,197 @@ def test_queue_commands_refuse_what_they_cannot_do(calc, tmp_path):
     assert calc.aew("integrate", "defer", wid,
                     env={"AEW_LEAD_TOKEN": calc.token}).returncode != 0  # --reason is required
     assert_control_invariants(calc)
+
+
+# ------------------------------------------------------------------------------------------- the order under a publish
+# confirmation, and what the lease refusals and the queue's hints name (ADR-0004, amendment 2026-12-06)
+
+
+def hints(p) -> list[str]:
+    """The engine's next actions for the project: each Ticket's hint, prefixed with its id."""
+    return [str(x) for x in Engine.discover(p.root).status(usage=False, relay=False)["next_actions"]]
+
+
+def prepare_here(p, wid):
+    """`aew integrate prepare`, in this process, so the custody credential its grant mints reaches ``custody``."""
+    return stage_engine(p).integrate_prepare(token=p.token, work_id=wid)
+
+
+def _validated_and_behind(p, tmp_path, custody):  # noqa: F811
+    """Checks mode: the first Ticket's candidate validated by its custodian, its entry VALIDATED with no lease; the
+    second Ticket COMMIT_READY behind it."""
+    checks_mode(p)
+    first, second = tickets(p, tmp_path, 2)
+    prepare_here(p, first)
+    custodian = stage_lease(p)["custodian"]
+    found, result = stage_engine(p).custody_step(custodian, custody[custodian])
+    assert found == CO.ACTED and result["result"] == "pass", result
+    assert entry(p, first)[1]["state"] == "VALIDATED" and stage_lease(p) is None
+    return first, second
+
+
+def _prepare_offer(p, wid):
+    """The second Ticket's `ticket_prepare` as the projection offers it, read now: no cache is cleared."""
+    found = projection.project(Engine.discover(p.root), CTX, wid)
+    [action] = [a for a in found["actions"] if a["action"] == "ticket_prepare"]
+    return action, found
+
+
+def test_a_validated_entry_keeps_its_place_only_while_a_publish_confirmation_binds_its_candidate(
+        tmp_path, contained, custody):  # noqa: F811
+    p = sample_project(tmp_path)
+    first, second = _validated_and_behind(p, tmp_path, custody)
+    projection.clear_cache()
+    action, _ = _prepare_offer(p, second)
+    assert action["availability"] == "AVAILABLE", "no confirmation: a VALIDATED entry holds up nobody"
+    confirm(p.root, "publish", first)
+    # Read from the operator-local store at each ask: no commit and no cache clear stands between the two reads.
+    action, found = _prepare_offer(p, second)
+    assert action["availability"] == "BLOCKED" and "QUEUE_ORDER" in action["reason_codes"], action
+    [blocker] = [b for b in found["blockers"] if b["code"] == "QUEUE_ORDER"]
+    assert blocker["details"]["reason"] == "publish_confirmed" and blocker["details"]["ahead"] == first
+    assert "prepare it first" not in blocker["message"]
+    error = refused(p, "integrate", "prepare", second)
+    assert error["code"] == "QUEUE_ORDER" and error["details"]["ahead"] == first, error
+    # A stale confirmation (bound to another candidate) holds nothing.
+    path = p.root / ".aew" / OD.REL
+    held = json.loads(path.read_text(encoding="utf-8"))
+    held["standing"][f"publish:{first}"]["binds"] = "0" * 40
+    path.write_bytes(json.dumps(held).encode())
+    action, _ = _prepare_offer(p, second)
+    assert action["availability"] == "AVAILABLE", action
+    assert_control_invariants(p)
+
+
+@pytest.mark.parametrize("route", ["publish", "defer", "requeue"])
+def test_each_route_the_queue_order_refusal_names_runs_and_unblocks(tmp_path, contained, custody, route):  # noqa: F811
+    p = sample_project(tmp_path)
+    first, second = _validated_and_behind(p, tmp_path, custody)
+    confirm(p.root, "publish", first)
+    error = refused(p, "integrate", "prepare", second)
+    commands = {c.split()[2]: c for c in SPAN.findall(error["message"]) if c.startswith("aew integrate ")}
+    assert set(commands) == {"publish", "defer", "requeue"}, error["message"]
+    res = run(p, *shlex.split(fill(commands[route]))[1:])
+    assert res.returncode == 0, res.stdout + res.stderr
+    if route == "requeue":  # the first entry is QUEUED again and runnable: it is prepared first, as FIFO says
+        assert refused(p, "integrate", "prepare", second)["code"] == "QUEUE_ORDER"
+        prepare_here(p, first)
+        assert run(p, "integrate", "defer", first, "--reason", "set aside", "--prior-value", "LEASED").returncode == 0
+    out = p.lead("integrate", "prepare", second)
+    assert out["ok"], out
+    assert_control_invariants(p)
+
+
+def test_the_lease_held_text_is_true_for_a_prepared_holder_and_its_routes_run(tmp_path, contained, custody):  # noqa: F811
+    """A prepared holder waits for its validation: the refusal and the queued Ticket's hint say so, name the read that
+    shows the step, and once that validation is routed the waiting Ticket's prepare is taken."""
+    p = sample_project(tmp_path)
+    checks_mode(p)
+    first, second = tickets(p, tmp_path, 2)
+    prepare_here(p, first)
+    error = refused(p, "integrate", "prepare", second)
+    assert error["code"] == "LEASE_HELD" and "awaits its validation after integration" in error["message"], error
+    assert "publishes, or leaves COMMIT_READY, first" not in error["message"]
+    hint = Q.lease_wait(load_control(p.root), first)
+    assert hint in error["message"]
+    assert any(hint in h for h in hints(p)), "the hint says the same"
+    [read] = [c for c in SPAN.findall(hint) if c.startswith("aew status")]
+    assert run(p, *shlex.split(read)[1:]).returncode == 0
+    custodian = stage_lease(p)["custodian"]
+    assert stage_engine(p).custody_step(custodian, custody[custodian])[0] == CO.ACTED
+    assert p.lead("integrate", "prepare", second)["ok"]
+
+
+def test_the_lease_held_text_is_true_for_a_validated_holder_and_its_routes_run(tmp_path):
+    """A holder whose candidate validated under the lease publishes next, or is deferred: the refusal and the queued
+    Ticket's hint name both, and the defer named frees the lease for the waiting Ticket."""
+    p = sample_project(tmp_path)
+    first, second = tickets(p, tmp_path, 2)
+    prepare_and_validate(p, first)
+    error = refused(p, "integrate", "prepare", second)
+    assert error["code"] == "LEASE_HELD" and "publishes next" in error["message"], error
+    hint = Q.lease_wait(load_control(p.root), first)
+    assert hint in error["message"]
+    assert any(hint in h for h in hints(p))
+    commands = {c.split()[2]: c for c in SPAN.findall(hint) if c.startswith("aew integrate ")}
+    assert set(commands) == {"publish", "defer"}, hint
+    assert run(p, *shlex.split(fill(commands["defer"]))[1:]).returncode == 0
+    assert p.lead("integrate", "prepare", second)["ok"]
+
+
+@pytest.mark.parametrize("state", ["AWAITING_DISPOSITION", "DEFERRED"])
+def test_the_queue_hint_and_the_order_refusal_of_a_waiting_entry_name_routes_that_run(tmp_path, state):
+    """An entry that waits for the Lead (an inconclusive validation, or deferred): the Ticket's hint and its prepare's
+    refusal are the same text, which never names a prepare, and its requeue runs."""
+    p = sample_project(tmp_path)
+    [wid] = tickets(p, tmp_path, 1)
+    if state == "DEFERRED":
+        run(p, "integrate", "defer", wid, "--reason", "later", "--prior-value", "QUEUED")
+    else:  # an inconclusive validation waits for the Lead (not a failed one: that one is ingested, never requeued)
+        p.lead("integrate", "prepare", wid)
+        p.lead("verify", "ingest", wid, "--evidence", verify(p, wid, scope="integration", goal_result="inconclusive"))
+    qid, e = entry(p, wid)
+    text = Q.disposal(wid, qid, e)
+    assert "aew integrate prepare" not in text
+    assert any(text in h for h in hints(p)), "the hint is the same text"
+    error = refused(p, "integrate", "prepare", wid)
+    assert text in error["message"], error
+    [requeue] = [c for c in SPAN.findall(text) if "integrate requeue" in c]
+    assert run(p, *shlex.split(fill(requeue))[1:]).returncode == 0
+    assert entry(p, wid)[1]["state"] == "QUEUED"
+
+
+# ------------------------------------------------------------------------------------------ a dependency on an upstream
+# that cannot unblock it: named in the blocker, warned at draft and at plan accept, never refused
+
+
+def _dependent(p, tmp_path, upstream):
+    """A Ticket drafted on ``upstream``, its plan proposed and accepted: each command's result."""
+    created = p.lead("work", "create", "ticket", "--title", "Use op0", "--class", "1", "--goal", "op0 is used",
+                     "--contract", "changes stay within calc/", "--scope", "calc/core.py", "--depends-on", upstream)
+    wid = created["id"]
+    plan = tmp_path / f"{wid}-plan.md"
+    plan.write_text("1. Use op0 in calc/core.py.\n", encoding="utf-8")
+    p.lead("plan", "propose", "--assurance", "none", wid, "--file", str(plan), "--affected", "calc/core.py")
+    accepted = p.lead("plan", "accept", wid, "--revision", "1")
+    return wid, created, accepted
+
+
+@pytest.mark.parametrize("stalled", ["DEFERRED", "VERIFICATION_FAILED"])
+def test_a_dependency_on_an_upstream_that_cannot_unblock_is_warned_at_draft_and_accept(tmp_path, stalled):
+    p = sample_project(tmp_path)
+    [up] = tickets(p, tmp_path, 1) if stalled == "DEFERRED" else [None]
+    if stalled == "DEFERRED":
+        run(p, "integrate", "defer", up, "--reason", "later", "--prior-value", "QUEUED")
+        words = "whose integration queue entry is DEFERRED"
+    else:
+        up, _ = to_verified_failed(p, tmp_path)
+        words = "whose verification failed"
+    wid, created, accepted = _dependent(p, tmp_path, up)
+    assert created["ok"] and accepted["ok"], "a warning, never a refusal"
+    assert any(words in w and up in w for w in created.get("warnings", [])), created
+    assert any(words in w and up in w for w in accepted.get("warnings", [])), accepted
+    blocked_by = control(p)["work"][wid]["blocked_by"]
+    reason = "not_integrated (DEFERRED)" if stalled == "DEFERRED" else "not_done (VERIFICATION_FAILED)"
+    assert blocked_by == [{"kind": "dependency", "id": up, "reason": reason}], blocked_by
+
+
+def test_a_dependency_on_an_upstream_that_can_still_unblock_is_not_warned(tmp_path):
+    p = sample_project(tmp_path)
+    [up] = tickets(p, tmp_path, 1)
+    wid, created, accepted = _dependent(p, tmp_path, up)
+    assert "warnings" not in created and "warnings" not in accepted, (created, accepted)
+    assert control(p)["work"][wid]["blocked_by"] == [{"kind": "dependency", "id": up,
+                                                      "reason": "not_integrated (QUEUED)"}]
+
+
+def to_verified_failed(p, tmp_path):
+    wid = create_planned_ticket(p, tmp_path, title="Add op0", scope=own_scope(0))
+    impl = assign(p, wid)
+    implement(impl, _own_change(0))
+    p.lead("work", "transition", wid, "--to", "REVIEW_PENDING")
+    p.lead("review", "ingest", wid, "--evidence", review(p, wid))
+    p.lead("work", "transition", wid, "--to", "VERIFY_PENDING")
+    p.lead("verify", "ingest", wid, "--evidence", verify(p, wid, goal_result="fail"))
+    assert control(p)["work"][wid]["state"] == "VERIFICATION_FAILED"
+    return wid, impl

@@ -241,8 +241,9 @@ def test_the_projection_reaches_the_server_and_the_session(lab, tmp_path):
                                              scratch=os.path.realpath(hdir.parent / "scratch"))
     # then the run's copy of the skills its card (`engineer`) is offered: readable, never editable (E127)
     at = projection.skills_at(os.path.realpath(hdir), os.sep)
-    assert config["permissions"][-9:] == denied + [projection.rule("external_directory", "allow", p) for p in private] \
+    tail = denied + [projection.rule("external_directory", "allow", p) for p in private] \
         + [projection.rule("external_directory", "allow", at.pattern), projection.rule("edit", "deny", at.pattern)]
+    assert config["permissions"][-len(tail):] == tail
     assert config["skills"] == [at.folder]
     assert projection.rule("edit", "allow") in config["permissions"]  # an implementer
     assert config["plugins"] == [projection.COMPATIBILITY_PLUGIN] and config["share"] == "disabled"

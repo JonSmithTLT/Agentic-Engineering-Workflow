@@ -58,7 +58,10 @@ AUXILIARY_AGENTS = ("title", "summary", "compaction")
 COMPATIBILITY_PLUGIN = "-opencode.config.compatibility"
 MUTATING_ROLES = K.WRITING_ROLES
 WEB_CAPABILITIES = frozenset({"documentation_lookup"})
-ALWAYS_DENIED = ("subagent", "question", "external_directory")
+# A worker's run never spawns agents, asks the operator, reaches outside its directories, runs OpenCode's `execute`
+# (code mode) or drives the desktop `browser`. The last two are denied by name as well as by the leading `*` deny, so
+# a release that names them in its own defaults cannot be what keeps them closed, as the Lead's rules state `browser`.
+ALWAYS_DENIED = ("subagent", "question", "external_directory", "execute", "browser")
 # The shell's permission names. 2.2.5 runs a call to `bash` as `shell` (2.2.6's input repair maps `bash` to `shell`
 # when no `bash` tool exists), so every shell rule is given under both names and a call decides the same either way.
 SHELL_ACTIONS = ("shell", "bash")

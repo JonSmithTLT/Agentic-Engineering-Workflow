@@ -201,16 +201,35 @@ class Server:
         return out
 
     def post(self, body: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        """POST ``<base_url>/responses`` (plain HTTP on loopback: the pack's scripted model) and read its stream."""
-        provider = self.config["model_providers"][self.config["model_provider"]]
+        """POST ``<base_url>/responses`` (plain HTTP on loopback: the pack's scripted model, or its plan route) and
+        read its stream. With no custom provider, the built-in one: ``chatgpt.com`` through the proxy the environment
+        names, as a ChatGPT login does. With ``requires_openai_auth``, the login's access token is the bearer, a 401
+        posts a refresh to the override, and the turn fails."""
+        name = self.config.get("model_provider")
+        if name is None:
+            self.tunnel("chatgpt.com:443")
+            raise ConnectionError("the built-in provider was refused")
+        provider = self.config["model_providers"][name]
         url = urllib.parse.urlsplit(provider["base_url"])
+        if provider.get("requires_openai_auth"):
+            tokens = json.loads((self.home / "auth.json").read_text(encoding="utf-8"))["tokens"]
+            bearer = "not-the-sentinel" if self.behaviour.get("plan_wrong_bearer") else tokens["access_token"]
+            if self.behaviour.get("plan_side_call"):
+                self.tunnel("aew-qualify-placeholder.invalid:443")
+        else:
+            bearer = os.environ.get(provider["env_key"], "")
         conn = http.client.HTTPConnection(url.hostname or "127.0.0.1", url.port or 80, timeout=120)
         conn.request("POST", url.path.rstrip("/") + "/responses", body=json.dumps(body).encode(), headers={
             "Content-Type": "application/json", "Accept": "text/event-stream", "originator": "codex_cli_rs",
-            "version": VERSION, "Authorization": f"Bearer {os.environ.get(provider['env_key'], '')}"})
+            "version": VERSION, "Authorization": f"Bearer {bearer}"})
         output: list[dict[str, Any]] = []
         usage: dict[str, Any] = {}
         r = conn.getresponse()
+        if r.status == 401 and provider.get("requires_openai_auth"):
+            r.read()
+            conn.close()
+            self.refresh()
+            raise ConnectionError("401, and the refresh was refused")
         for raw in r:
             line = raw.decode().strip()
             if line.startswith("data: "):
@@ -220,6 +239,27 @@ class Server:
                     usage = ev["response"].get("usage") or {}
         conn.close()
         return output, usage
+
+    def tunnel(self, target: str) -> None:
+        """Ask the environment's proxy for a tunnel to ``target`` (it refuses)."""
+        proxy = urllib.parse.urlsplit(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "")
+        if not proxy.hostname:
+            raise ConnectionError(f"no proxy, and no network to reach {target}")
+        conn = http.client.HTTPConnection(proxy.hostname, proxy.port or 80, timeout=30)
+        conn.request("CONNECT", target, headers={"Host": target})
+        conn.getresponse().read()
+        conn.close()
+
+    def refresh(self) -> None:
+        url = urllib.parse.urlsplit(os.environ.get("CODEX_REFRESH_TOKEN_URL_OVERRIDE") or "")
+        if not url.hostname:
+            self.tunnel("auth.openai.com:443")
+            return
+        conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=30)
+        conn.request("POST", url.path, body=b'{"grant_type":"refresh_token","refresh_token":""}',
+                     headers={"Content-Type": "application/json"})
+        conn.getresponse().read()
+        conn.close()
 
     def request(self, t: dict[str, Any], body: dict[str, Any], turn: dict[str, Any]) -> Any:
         """The provider call, abandoned when the turn is interrupted (the in-flight call is cancelled)."""
@@ -336,7 +376,8 @@ sys.exit(fake_codex.main(sys.argv[1:], {behaviour!r}))
 def write_launcher(directory: Path, **behaviour: Any) -> Path:
     """A ``codex`` entry point (the pack runs a ``.py`` binary with the current Python), with ``behaviour`` switches:
     ``ignore_lockdown``, ``inject_as_user``, ``never_compact``, ``rui_switch_works``, ``web_search_builtin``,
-    ``summary_in_base`` (the default base prompt mentions a summary, as a real one may)."""
+    ``summary_in_base`` (the default base prompt mentions a summary, as a real one may), ``plan_wrong_bearer``,
+    ``plan_side_call``."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "fake-codex.py"
     path.write_text(LAUNCHER.format(helpers=str(HERE), behaviour=behaviour), encoding="utf-8")

@@ -15,6 +15,8 @@ The facts, and the fixtures they make (``tests/fixtures/codex/``):
   JSON-RPC method the generated app-server schema names, whether each field the adapter uses is there, which of the
   server requests and fields the adapter must answer or set are there, and a digest of the whole schema
   (``schema-<v>.json``);
+- ``login.plan_destination`` and ``login.plan_synthetic``: a synthetic ChatGPT plan login (a sentinel, never a
+  token), where the built-in provider sends it and how a relayed custom provider uses it;
 - ``features.list``, ``tools.lockdown``, ``tools.request_user_input_switch``, ``thread.start_reply``,
   ``provider.request``, ``tools.dynamic``, ``prompt.base_instructions``, ``compaction.declared_window``,
   ``steer.next_step``, ``turn.interrupt``, ``input.inject_developer``, ``usage.token_usage``,
@@ -27,8 +29,10 @@ reported as new, and the pack is unverified against a real binary.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
+import http.server
 import itertools
 import json
 import re
@@ -177,11 +181,11 @@ class AppServer:
     once by :func:`answer`, so a turn never waits on the qualifier."""
 
     def __init__(self, ctx: Context, home: Path, cwd: Path, *, experimental: bool = False,
-                 extra: list[str] | None = None) -> None:
+                 extra: list[str] | None = None, env: Mapping[str, str] | None = None) -> None:
         log = (ctx.work / "codex" / f"{home.name}-{int(time.time() * 1000)}.log").open("wb")
         self.p = subprocess.Popen([*command(ctx.binary), "app-server", *(extra or [])], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, stderr=log, env=server_env(ctx, home), cwd=str(cwd),
-                                  text=True, bufsize=1, creationflags=_NO_WINDOW)
+                                  stdout=subprocess.PIPE, stderr=log, env={**server_env(ctx, home), **(env or {})},
+                                  cwd=str(cwd), text=True, bufsize=1, creationflags=_NO_WINDOW)
         log.close()
         self.replies: dict[int, dict[str, Any]] = {}
         self.notes: list[dict[str, Any]] = []
@@ -727,6 +731,191 @@ def check_resume(ctx: Context) -> Outcome:
     return Outcome(PASS if ok else FAIL, {"thread.resume": fact}, [] if ok else [f"resume: {fact}, {t['status']}"])
 
 
+# ------------------------------------------------------------------------------ the plan login (synthetic, never real)
+
+PLAN_SENTINEL = "aew-qualify-plan-sentinel-not-a-token"
+PLAN_TYPE = "plus"  # a known non-managed plan, so no managed-policy bundle is fetched
+REFRESH_VAR = "CODEX_REFRESH_TOKEN_URL_OVERRIDE"
+SIDE_PLACEHOLDER = "https://aew-qualify-placeholder.invalid/backend-api/"
+
+
+def _b64(obj: Any) -> str:
+    return base64.urlsafe_b64encode(json.dumps(obj, separators=(",", ":")).encode()).rstrip(b"=").decode()
+
+
+def synthetic_auth() -> dict[str, Any]:
+    """A ChatGPT ``auth.json`` that is no credential: the sentinel as access token (not a JWT, so no expiry refresh),
+    an empty refresh token, ``last_refresh`` now, and an unsigned three-part ``id_token`` carrying only the plan
+    type (no account id)."""
+    id_token = ".".join((_b64({"alg": "none", "typ": "JWT"}),
+                         _b64({"https://api.openai.com/auth": {"chatgpt_plan_type": PLAN_TYPE}}), "aew-unsigned"))
+    return {"auth_mode": "chatgpt", "OPENAI_API_KEY": None,
+            "tokens": {"id_token": id_token, "access_token": PLAN_SENTINEL, "refresh_token": "", "account_id": None},
+            "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+
+class Recorder:
+    """A loopback HTTP server that records each request (method, path, header names, and whether the bearer is the
+    sentinel; never a header's value) and answers ``status``. As a proxy it records each ``CONNECT`` target and
+    refuses it, so a host the binary resolves is seen and never reached."""
+
+    def __init__(self, status: int = 401, body: Any = None) -> None:
+        self.hits: list[dict[str, Any]] = []
+        rec = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_a: Any) -> None:
+                pass
+
+            def _answer(self, code: int, obj: Any) -> None:
+                raw = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(raw)
+                self.close_connection = True
+
+            def _record(self) -> None:
+                auth = self.headers.get("Authorization") or ""
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                rec.hits.append({"method": self.command, "target": self.path,
+                                 "headers": sorted({str(k).lower() for k in self.headers.keys()}),
+                                 "bearer_is_sentinel": auth == f"Bearer {PLAN_SENTINEL}",
+                                 "account_id_header": bool(self.headers.get("chatgpt-account-id")),
+                                 "content_encoding": self.headers.get("Content-Encoding"),
+                                 "upgrade": (self.headers.get("Upgrade") or "").lower() or None})
+
+            def do_CONNECT(self) -> None:  # noqa: N802 (http.server's name)
+                self._record()
+                self._answer(403, {"error": "refused by the AEW qualifier"})
+
+            def do_GET(self) -> None:  # noqa: N802
+                self._record()
+                self._answer(status if body is None else 200, body if body is not None else {"error": "refused"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                self._record()
+                self._answer(status, {"error": {"message": "refused by the AEW qualifier", "code": "unauthorized"}})
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+def plan_home(ctx: Context, name: str, provider: str | None) -> Path:
+    """A ``CODEX_HOME`` with the synthetic ChatGPT login in a file store, the side calls off (the lockdown's
+    ``plugins``, ``remote_plugin`` and ``apps`` where the binary lists them, and analytics) and their base a
+    placeholder that resolves nowhere. ``provider`` is a custom provider's table (TOML), made the model provider, or
+    None for the built-in one."""
+    top = ['model = "gpt-5.5"', 'cli_auth_credentials_store = "file"', f'chatgpt_base_url = "{SIDE_PLACEHOLDER}"']
+    if provider is not None:
+        top.append('model_provider = "aewplan"')
+    tables = ("", "[analytics]", "enabled = false", *(("", provider) if provider else ()))
+    home = codex_home(ctx, name, None, extra=tables)
+    text = (home / "config.toml").read_text(encoding="utf-8")
+    # top-level keys before the first table, where TOML reads them as top-level
+    (home / "config.toml").write_text("\n".join(top) + "\n" + text, encoding="utf-8")
+    (home / "auth.json").write_text(json.dumps(synthetic_auth()), encoding="utf-8")
+    (home / "auth.json").chmod(0o600)
+    return home
+
+
+def plan_turn(ctx: Context, home: Path, env: Mapping[str, str], wait: float) -> dict[str, Any]:
+    """Start a server on ``home`` with ``env`` added, start a thread and a turn, and wait for the turn to end (it
+    cannot succeed: nothing answers as a model)."""
+    repo = ctx.work / "codex" / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    srv = AppServer(ctx, home, repo, env=env)
+    try:
+        r = srv.request("thread/start", {"cwd": str(repo), "approvalPolicy": "never", "sandbox": "read-only"},
+                        timeout=60)
+        tid = ((r.get("result") or {}).get("thread") or {}).get("id")
+        status = None
+        if tid:
+            mark = srv.mark()
+            srv.request("turn/start", {"threadId": tid, "input": [{"type": "text", "text": "Reply."}]})
+            done = srv.wait("turn/completed", mark, wait)
+            status = (((done or {}).get("params") or {}).get("turn") or {}).get("status")
+        return {"thread_started": bool(tid), "turn_status": status}
+    finally:
+        srv.close()
+
+
+def _target_host(hit: Mapping[str, Any]) -> str:
+    target = str(hit["target"])
+    if hit["method"] == "CONNECT":
+        return target
+    m = re.match(r"https?://([^/]+)", target)
+    return m.group(1) if m else target
+
+
+def check_plan_destination(ctx: Context) -> Outcome:
+    """Where the built-in provider sends a ChatGPT plan login when nothing redirects it: the hosts it resolves and
+    asks the (refusing) proxy to reach. A tunnel hides the path, so the fact is the host and port, and any plain-HTTP
+    URL in full. The relay's route table is checked against this fact."""
+    proxy = Recorder(403)
+    try:
+        home = plan_home(ctx, "plan-destination", None)
+        env = {"HTTPS_PROXY": proxy.url, "https_proxy": proxy.url, "HTTP_PROXY": proxy.url, "http_proxy": proxy.url,
+               "NO_PROXY": "", "no_proxy": "", REFRESH_VAR: proxy.url + "/oauth/token"}
+        run = plan_turn(ctx, home, env, 45)
+    finally:
+        proxy.close()
+    hosts = sorted({_target_host(h) for h in proxy.hits})
+    fact = {"hosts": hosts, "plain_http": sorted({str(h["target"]) for h in proxy.hits if h["method"] != "CONNECT"}),
+            "websocket_attempted": any(h["upgrade"] == "websocket" for h in proxy.hits),
+            "path_measured": False, **run}
+    ok = bool(hosts)
+    return Outcome(PASS if ok else FAIL, {"login.plan_destination": fact},
+                   [] if ok else ["no destination was seen: the binary tried no host through the proxy"])
+
+
+def check_plan_synthetic(ctx: Context) -> Outcome:
+    """The relay's plan route as the adapter will run it: a custom provider with ``requires_openai_auth`` at a
+    loopback route that answers 401, the synthetic login, the refresh pointed at a loopback port that refuses, and the
+    side calls off behind a refusing proxy. The bearer must be the sentinel, the refresh must go only to the override,
+    and nothing may go anywhere else."""
+    route, refresh, proxy = Recorder(401, {"models": []}), Recorder(400), Recorder(403)
+    try:
+        provider = ('[model_providers.aewplan]\nname = "AEW plan route"\n'
+                    f'base_url = "{route.url}/backend-api/codex"\nwire_api = "responses"\n'
+                    "requires_openai_auth = true\nsupports_websockets = false\nrequest_max_retries = 0\n"
+                    "stream_max_retries = 0")
+        home = plan_home(ctx, "plan-synthetic", provider)
+        env = {"HTTPS_PROXY": proxy.url, "https_proxy": proxy.url, "HTTP_PROXY": proxy.url, "http_proxy": proxy.url,
+               REFRESH_VAR: refresh.url + "/oauth/token"}
+        run = plan_turn(ctx, home, env, 45)
+    finally:
+        for r in (route, refresh, proxy):
+            r.close()
+    calls = [h for h in route.hits if h["method"] != "CONNECT"]
+    fact = {"route_paths": sorted({f"{h['method']} {str(h['target']).split('?')[0]}" for h in calls}),
+            "bearer_is_sentinel": bool(calls) and all(h["bearer_is_sentinel"] for h in calls),
+            "account_id_header": any(h["account_id_header"] for h in calls),
+            "compressed": any(h["content_encoding"] for h in calls),
+            "websocket_attempted": any(h["upgrade"] == "websocket" for h in calls),
+            "refresh_attempts": len(refresh.hits), "side_calls": sorted({_target_host(h) for h in proxy.hits}),
+            "side_switches_off": [f for f in ("plugins", "remote_plugin", "apps")
+                                  if f in features(ctx)["lockdown_off"]], **run}
+    notes = [n for ok, n in ((bool(calls), "nothing reached the plan route: the synthetic login was not used"),
+                             (fact["bearer_is_sentinel"] or not calls, "a bearer other than the sentinel was sent"),
+                             (not fact["side_calls"], f"side calls tried: {', '.join(fact['side_calls'])}"),
+                             (not fact["compressed"], "a compressed body was sent"),
+                             (not fact["websocket_attempted"], "a websocket was tried")) if not ok]
+    return Outcome(FAIL if notes else PASS, {"login.plan_synthetic": fact}, notes)
+
+
 def check_model_list(ctx: Context) -> Outcome:
     llm = scripted.start("responses", [])
     try:
@@ -874,6 +1063,12 @@ class CodexPack:
                   says="a shell call's item carries command, exit code and output; token usage maps field by field"),
             Check("thread.resume", check_resume, measures=("thread.resume",),
                   says="a thread resumed on a restarted server carries its first turn"),
+            Check("login.plan_destination", check_plan_destination, measures=("login.plan_destination",),
+                  says="where the built-in provider sends a synthetic ChatGPT plan login with nothing redirecting it "
+                       "(the host the relay's plan route must match)"),
+            Check("login.plan_synthetic", check_plan_synthetic, measures=("login.plan_synthetic",),
+                  says="a custom provider with requires_openai_auth sends the synthetic login's sentinel, refreshes "
+                       "only at the override, uncompressed, no websocket, and makes no side call"),
             Check("models.list", check_model_list, ("read_model_list",), measures=("models.list",),
                   says="model/list answers, and whether from the configured provider or Codex's bundled catalog"),
             Check("attach.listen_unix", check_listen, ("attach_to_operator_session",),

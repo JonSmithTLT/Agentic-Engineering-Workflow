@@ -5,6 +5,7 @@ binary (tests/fixtures/codex/README.md)."""
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 from pathlib import Path
@@ -59,12 +60,17 @@ def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_r
     assert facts["features.list"]["lockdown_unknown"] == ["agent_message_board", "unbounded_connection_retries"]
     assert facts["tools.lockdown"]["skills"] == {"listed": ["skill-creator"], "refused": [], "list_error": False}
     assert facts["tools.request_user_input_switch"]["removes_request_user_input"] is False
+    assert facts["login.plan_destination"]["hosts"] == ["chatgpt.com:443"]
+    plan = facts["login.plan_synthetic"]
+    assert plan["route_paths"] == ["POST /backend-api/codex/responses"]
+    assert plan["bearer_is_sentinel"] is True and plan["refresh_attempts"] == 1 and plan["side_calls"] == []
+    assert plan["side_switches_off"] == ["plugins", "remote_plugin", "apps"]
 
 
 def test_a_codex_run_records_no_key_and_no_host_path(full_run, tmp_path):
     record, diff, fixtures, adopt, _pack, _where = full_run
     text = json.dumps(core.document(record, diff, fixtures, adopt), default=str)
-    assert CX.SYNTHETIC_KEY not in text
+    assert CX.SYNTHETIC_KEY not in text and CX.PLAN_SENTINEL not in text
     assert "Bearer" not in text
     facts = json.dumps(record.facts)
     assert str(Path.home()) not in facts
@@ -87,6 +93,8 @@ def test_the_fixtures_a_codex_run_writes_are_its_pin_on_the_next_run(full_run, t
     ({"inject_as_user": True}, "input.inject_developer", "reached the model as 'user'"),
     ({"never_compact": True}, "compaction.declared_window", "no compaction at the declared window"),
     ({"web_search_builtin": True}, "tools.lockdown", "offered beyond the lockdown: <web_search>"),
+    ({"plan_wrong_bearer": True}, "login.plan_synthetic", "a bearer other than the sentinel was sent"),
+    ({"plan_side_call": True}, "login.plan_synthetic", "side calls tried: aew-qualify-placeholder.invalid:443"),
 ])
 def test_each_unsafe_codex_reading_fails_its_check(tmp_path, behaviour, check, says):
     record, *_ = qualify(tmp_path, [check], **behaviour)
@@ -132,3 +140,13 @@ def test_the_codex_pack_keys_its_checks_by_the_capabilities_codex_declares():
     named = {cap for c in pack.checks() for cap in c.capabilities}
     assert named <= set(CODEX), sorted(named - set(CODEX))
     assert set(pack.declared()) == set(CODEX)
+
+
+def test_the_synthetic_plan_login_is_no_credential_and_carries_only_the_plan_type():
+    auth = CX.synthetic_auth()
+    tokens = auth["tokens"]
+    assert auth["auth_mode"] == "chatgpt" and tokens["refresh_token"] == "" and tokens["account_id"] is None
+    assert tokens["access_token"] == CX.PLAN_SENTINEL and tokens["access_token"].count(".") == 0  # not a JWT
+    head, claims, _sig = tokens["id_token"].split(".")
+    payload = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))
+    assert payload == {"https://api.openai.com/auth": {"chatgpt_plan_type": CX.PLAN_TYPE}}

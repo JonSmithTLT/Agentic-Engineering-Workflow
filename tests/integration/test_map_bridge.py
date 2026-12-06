@@ -5,7 +5,9 @@ the Lead's read at the same basis."""
 from __future__ import annotations
 
 import dataclasses
+import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +23,7 @@ from aew.harness import bridge, runlog
 from aew.harness import contract as K
 from aew.harness.supervisor import bridge_tables
 from aew.knowledge import evidence as E
-from aew.maps import EVIDENCE_CLASS, query, store
+from aew.maps import EVIDENCE_CLASS, python_index, query, store
 from aew.util import dump_yaml
 
 MAPS = Path(".aew") / store.MAPS_REL
@@ -197,9 +199,10 @@ def test_worker_syntax_reads_use_the_launch_basis_and_reject_an_override(tmp_pat
         invocation = lab.lead("work", "dispatch", ticket)["invocation"]
         project.lead("work", "transition", ticket, "--to", "RUNNING")
         base = Engine.discover(project.root).store.read()["invocations"][invocation]["snapshot"]["base_revision"]
-        if profile == "python-ast":
-            indexed = project.lead("map", "generate", "--commit", base, "--json")["symbol_index"]
-            assert indexed["status"] == "built" and indexed["commit"] == base
+        if profile == "python-ast":  # the dispatch built the base's snapshot: no Lead step before the launch
+            with closing(sqlite3.connect(project.root / ".aew" / python_index.REL)) as db:
+                indexed = dict(zip(("commit", "root"), db.execute(
+                    "SELECT revision, digest FROM snapshot WHERE revision = ?", (base,)).fetchone(), strict=True))
         lab.script(invocation, [{"do": "aew", "args": ["map", "symbol", "add", "--json"]},
                                 {"do": "aew", "args": ["map", "outline", "calc/core.py", "--json"]},
                                 {"do": "aew", "args": ["map", "outline", "calc/core.py", "--commit", "HEAD"]}])

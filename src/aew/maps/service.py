@@ -163,9 +163,12 @@ def generate(engine: Any, *, token: str, commit: str | None = None, select: bool
 INIT_ACTOR = {"kind": "operator", "id": "aew init", "generation": None}
 
 
-def refresh_symbol_index(engine: Any, *, commit: str | None = None,
-                         authorize: Callable[[], object] | None = None) -> dict[str, Any]:
-    """Build derived index data at init or on explicit generation, outside dispatch and read paths."""
+def refresh_symbol_index(engine: Any, *, commit: str | None = None, authorize: Callable[[], object] | None = None,
+                         seconds: float | None = None) -> dict[str, Any]:
+    """The Python index's snapshot of ``commit`` (default: the authoritative head), built or found stored: at init, by
+    ``aew map generate``, and by a Lead's dispatch for the work's base (``seconds``: its bound there). Never raises:
+    anything that stops it is one ``unavailable`` answer with its reason, so init, generation and the dispatch go on.
+    No read path builds it."""
     from aew.maps import python_index
 
     start = time.monotonic()
@@ -174,7 +177,8 @@ def refresh_symbol_index(engine: Any, *, commit: str | None = None,
         revision = revision or engine.authoritative_commit()
         if not revision:
             return {"status": "unavailable", "reason": "no_commit"}
-        return python_index.build(engine.aew_root, engine.repo_root, revision, authorize=authorize)
+        return python_index.build(engine.aew_root, engine.repo_root, revision, authorize=authorize,
+                                  **({"seconds": seconds} if seconds is not None else {}))
     except Exception as exc:  # optional map work must leave init and the structural artifact usable
         timed_out = (isinstance(exc, python_index.TimeBudget)
                      or (getattr(exc, "details", None) or {}).get("reason") == "timeout")

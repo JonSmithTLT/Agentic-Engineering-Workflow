@@ -118,13 +118,14 @@ def _reused(existing: tuple[Any, ...], tree: gitobjects.TrackedTree, started: fl
             "other_sources": existing_root.get("other_sources", 0), "seconds": round(time.monotonic() - started, 3)}
 
 
-def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], object] | None = None) -> dict[str, Any]:
+def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], object] | None = None,
+          seconds: float = SECONDS) -> dict[str, Any]:
     """Build one complete snapshot of eligible paths. Parsed units are committed in batches as the walk goes, so a build
     that runs out of time (:class:`TimeBudget`) keeps them for the next one. The snapshot and its members publish in one
     transaction after ``authorize``: a refused or failed publication publishes nothing, and earlier snapshots stay
     queryable."""
     started = time.monotonic()
-    deadline = started + SECONDS
+    deadline = started + seconds
     destination = aew_root / REL
     destination.parent.mkdir(parents=True, exist_ok=True)
     snapshot_query = "SELECT digest, root FROM snapshot WHERE extractor = ? AND revision = ?"
@@ -142,7 +143,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
             try:
                 for entry in tree.entries:
                     if time.monotonic() >= deadline:
-                        raise TimeBudget(f"the Python index build ran out of its {SECONDS:g} s after parsing "
+                        raise TimeBudget(f"the Python index build ran out of its {seconds:g} s after parsing "
                                          f"{parsed} files, which are kept")
                     if not entry.path.endswith((".py", ".pyi")):
                         other += int(PurePosixPath(entry.path).suffix in OTHER_SUFFIXES)
@@ -169,7 +170,7 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
                                "source_revision": tree.commit, "source_tree": tree.tree, "extractor": EXTRACTOR,
                                "units": units, "omitted": dict(omitted), "other_sources": other})
             if time.monotonic() >= deadline:
-                raise TimeBudget(f"the Python index build ran out of its {SECONDS:g} s before publishing")
+                raise TimeBudget(f"the Python index build ran out of its {seconds:g} s before publishing")
             with db:  # the publication: members and snapshot together, after authorize, or nothing
                 db.execute("BEGIN IMMEDIATE")
                 existing = db.execute(snapshot_query, (KEY, tree.commit)).fetchone()
@@ -189,6 +190,12 @@ def build(aew_root: Path, repo: Path, commit: str, *, authorize: Callable[[], ob
         return result
 
 
+def missing(commit: str) -> str:
+    """The cause a read at a commit with no stored snapshot gives: the step is the Lead's, at that commit."""
+    return (f"no Python index is stored for commit {commit}; the Lead builds it with "
+            f"aew map generate --commit {commit}")
+
+
 def definitions(aew_root: Path, commit: str, tree: str, *, path: str | None = None,
                 name: str | None = None, scope: tuple[str, ...] = ()) -> Symbols:
     """Look up a committed snapshot in read-only mode, filtering membership before returning matches."""
@@ -196,7 +203,7 @@ def definitions(aew_root: Path, commit: str, tree: str, *, path: str | None = No
         return Symbols([], cause="the requested path is outside the Ticket scope")
     uri = (aew_root / REL).absolute().as_uri() + "?mode=ro"
     if not (aew_root / REL).is_file():
-        return Symbols([], cause="no Python index is stored for this commit; run aew map generate")
+        return Symbols([], cause=missing(commit))
     deadline = time.monotonic() + QUERY_SECONDS
     try:
         with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
@@ -208,7 +215,7 @@ def definitions(aew_root: Path, commit: str, tree: str, *, path: str | None = No
             snapshot = db.execute("SELECT digest, build FROM snapshot "
                                   "WHERE extractor = ? AND revision = ? AND tree = ?", (KEY, commit, tree)).fetchone()
             if snapshot is None:
-                return Symbols([], cause="no Python index is stored for this commit; run aew map generate")
+                return Symbols([], cause=missing(commit))
             other = int(json.loads(snapshot[1]).get("other_sources") or 0)
             result = _lookup(db, commit, path=path, name=name, other=other)
             return replace(result, provider=EXTRACTOR, index_root=str(snapshot[0]))

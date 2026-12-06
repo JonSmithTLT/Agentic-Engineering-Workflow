@@ -8,7 +8,9 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from aewflow import create_investigation, sample_project
 from conftest import Project, git, make_git_repo
+from fake_harness import POLICY, HarnessLab
 from test_map_query import ctx
 
 from aew.engine.api import Engine
@@ -68,7 +70,10 @@ def test_refresh_reuses_unchanged_units_and_keeps_the_old_root(tmp_path):
     git("add", "src/edit.py", cwd=repo)
     git("commit", "-qm", "edit one definition", cwd=repo)
     pending = project.ok("map", "symbol", "new", "--json")
-    assert pending["terminal"] == "NOT_SUPPORTED" and "no Python index" in pending["coverage"]["cause"]
+    head = git("rev-parse", "HEAD", cwd=repo)
+    assert pending["terminal"] == "NOT_SUPPORTED"  # the step is the Lead's, at the commit read
+    assert pending["coverage"]["cause"] == python_index.missing(head)
+    assert f"the Lead builds it with aew map generate --commit {head}" in pending["coverage"]["cause"]
 
     new = project.lead("map", "generate", "--json")["symbol_index"]
     assert (new["status"], new["parsed"], new["reused"]) == ("built", 1, 1)
@@ -152,3 +157,23 @@ def test_python_ast_names_only_what_it_reads_and_answers_a_c_name_as_not_support
         operations=["map.show", "map.search", "map.symbol", "map.outline"], pack_path="/p", pack_sha256="1" * 64,
         pack_text="PACK", continuation=None, run_dir="/r", extra={K.MAP_SYMBOLS: "python-ast"}, scratch="/r/s")))
     assert "stored Python definitions and outlines" in rules and "C/C++" not in rules
+
+
+def test_a_dispatch_builds_its_bases_snapshot_and_a_failed_build_never_fails_the_dispatch(tmp_path):
+    lab = HarnessLab.create(sample_project(tmp_path), tmp_path, policy={
+        **POLICY, "maps": {"reads": "structural", "symbols": "python-ast"},
+    })
+    try:
+        project = lab.project
+        store_path = project.root / ".aew" / python_index.REL
+        store_path.mkdir(parents=True)  # a directory where the store goes: every build there fails
+        blocked = create_investigation(project, tmp_path)
+        assert lab.lead("work", "dispatch", blocked)["invocation"]
+        store_path.rmdir()
+        ticket = create_investigation(project, tmp_path)
+        invocation = lab.lead("work", "dispatch", ticket)["invocation"]
+        base = Engine.discover(project.root).store.read()["invocations"][invocation]["snapshot"]["base_revision"]
+        with closing(sqlite3.connect(store_path)) as db:
+            assert db.execute("SELECT revision FROM snapshot").fetchall() == [(base,)]
+    finally:
+        lab.cleanup()

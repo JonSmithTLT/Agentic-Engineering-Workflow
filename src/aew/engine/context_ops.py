@@ -212,6 +212,8 @@ class ContextPacks:
             policy, _ = self.k.execution_policy()
         except Exception:  # an unreadable policy turns nothing on: a map never changes a pack by default
             return None, None
+        if lead is not None and base:
+            self._symbol_index(policy, base)
         if not slices.wanted(role_def, policy):
             return None, None
         if lead is None:
@@ -221,6 +223,18 @@ class ContextPacks:
         except Exception:  # no head to compare with: the refresh stores and pins, and selects nothing
             head = None
         return slices.pin(self.k.aew_root, self.k.repo_root, base, scope_paths, lead=lead, head=head)
+
+    def _symbol_index(self, policy: dict[str, Any] | None, base: str) -> None:
+        """A Lead's dispatch builds the Python index's snapshot of the work's base when the project's syntax profile is
+        python-ast, so the worker's symbol and outline reads at that base find it. It runs in the dispatch's
+        transaction, under the Lead it authenticated, bounded by the dispatch's map refresh bound
+        (``service.REFRESH_S``), and never fails the dispatch: a build that stops leaves the reads saying which commit
+        has no snapshot and the Lead's step for it. Files parsed before a stop are kept for the next build."""
+        from aew.maps import service
+        from aew.policy import execution as X
+
+        if X.symbol_profile(policy) == X.MAPS_SYMBOLS_PYTHON:
+            service.refresh_symbol_index(self.k, commit=base, seconds=service.REFRESH_S)
 
     # ---- register F36: the recovery section of an invocation that replaces one (operator, 2026-11-26)
 

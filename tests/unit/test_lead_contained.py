@@ -1097,6 +1097,23 @@ def test_the_lead_denies_reading_env_files_with_the_invocations_own_three_rules_
         assert effect(lead_rules, "read", (tmp_path / name).as_posix()) == want, name
 
 
+@pytest.mark.parametrize("card_capabilities", [[], ["documentation_lookup"]], ids=["no-web", "web"])
+@pytest.mark.parametrize("skills", [[], ["test-design"]], ids=["no-skills", "skills"])
+def test_a_worker_run_denies_execute_and_the_browser_by_name_after_every_allow(card_capabilities, skills):
+    """A worker never runs OpenCode's code-mode `execute` or the desktop `browser`, whatever its card, skills or web
+    access: each is denied by name, after every allow, so no later rule of AEW's reopens it and no harness default is
+    what keeps it closed (the Lead's rules state `browser` the same way)."""
+    at = projection.skills_at("/runs/R-INV-0001-1/opencode", "/") if skills else None
+    for role in ("implementer", "reviewer", "investigator"):
+        rules = projection.permissions(SimpleNamespace(extra={"card_capabilities": card_capabilities}, role=role),
+                                       skills, skills_dir=at)
+        for action in ("execute", "browser"):
+            named = [i for i, r in enumerate(rules) if r == projection.rule(action, "deny")]
+            assert named and effect(rules, action) == "deny", (role, action)
+            assert not [r for r in rules[named[-1]:] if r["effect"] != "deny"
+                        and fnmatch.fnmatchcase(action, r["action"])], (role, action)
+
+
 def test_the_leads_git_reads_that_write_a_file_or_run_a_program_ask_and_the_plain_reads_stay_allowed():
     """The Lead's auto-allowed git reads no longer cover options that write files or run a configured program:
     `--output` and `--ext-diff` ask wherever they follow the subcommand, as one argument or two (the designer,

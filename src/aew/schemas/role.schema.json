@@ -38,6 +38,14 @@
     },
     "prohibited": {"type": "array", "items": {"type": "string"},
                    "description": "Additional prohibitions (narrowing)"},
+    "independence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Narrowing only: archetypes whose invocations on the same unit may not be this card's run, added to the archetype's own (aew.roles.distinct_from)",
+      "properties": {
+        "requires_distinct_invocation_from": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      }
+    },
     "notes": {"type": ["string", "null"]}
   }
 }

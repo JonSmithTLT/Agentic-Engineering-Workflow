@@ -115,6 +115,7 @@ their findings into blocking conditions or obligations.
 - `def paths_in`: Tracked files matched by both ``patterns`` and ``scope``, plus literal patterns that ``scope`` covers.
 - `def plan_lint`: Deterministic plan lint (v0.4 §18): ``[{code, severity, message, paths?}]``; errors block dispatch.
 - `def protected_overlap`: *No docstring.*
+- `def sibling_overlaps`: Open mutating Tickets of one parent whose accepted plans' affected paths can name a common path (the conflict check's glob intersection; ``fold`` for a case-insensitive repository), with no dependency ordering either one after the other: each pair is a warning, since running them in parallel would edit the same files.
 - `def subject_measure`: How much of the tracked tree ``scope`` covers, against the Class 0 bound. A glob whose first segment is ``**`` (``**``, ``**/*.py``) is never a bounded subject, whatever it matches today.
 
 ## `aew.engine.assurance_ops`
@@ -812,6 +813,7 @@ the core only: a test derives the list from the marks.
 - `def document`: The guide for a project's policy: its core and its sections, from one source ({id}). ``plan_assessment``: the typed route that dispatches an assessor of a unit's accepted plan, as the surface names it ({id} slice 2b; the engine never imports the surface), or None where the profile offers none; the core's map of the tools carries it.
 - `class Guide`: *No docstring.*
 - `class Move`: One move on a mutating Ticket's path: its shell command, which is its fallback when a stage covers it.
+- `def planner_text`: When the Lead staffs a planner rather than writing a plan itself: a Story or Epic to split into Tickets, or a plan that would rest on code the Lead has not read. Advice, not a gate: an independent plan assessor checks the plan whoever writes it. The card is the planner archetype's default, and the adopt command is the one ``aew plan adopt`` takes.
 - `def render`: The guide's core: what the Lead's system text carries on every request.
 - `class Rule`: An authority or safety rule: a "never" line, a refusal, an operator-only act, what text or a flag can never authorise, or a containment fact ({id}; the operator, 2026-11-25: "frontload the entire truly important things"). The core carries every rule on every request, and no section repeats one. It is marked here, where it is written, so the test that keeps the rules in the core derives the list (:attr:`Guide.rules`) instead of restating it.
 - `class Section`: A part of the guide that is read on demand, with ``aew guide \<name>``; the core points to it in one line.

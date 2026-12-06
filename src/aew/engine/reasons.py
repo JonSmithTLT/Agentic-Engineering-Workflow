@@ -87,6 +87,16 @@ REASONS: dict[str, Reason] = {
                                              failure_class="ACCEPTANCE_CONDITION_MUTATION", blocking=False),
     "LINT_NO_ACCEPTANCE_MECHANISM": Reason("a mutating Ticket states no goal and no acceptance check",
                                            failure_class="ACCEPTANCE_UNDERSPECIFICATION", blocking=False),
+    # A Story's or Epic's decomposition lint: warnings only.
+    "LINT_SIBLING_OVERLAP_UNORDERED": Reason(
+        "two open sibling Tickets' accepted plans can change a common path and no dependency orders them",
+        blocking=False),
+    "LINT_SIBLING_OVERLAP_UNKNOWN": Reason(
+        "an open sibling Ticket has no accepted plan naming affected paths, so its overlap is unknown", blocking=False),
+    "LINT_REQUIREMENT_UNCOVERED": Reason("no Ticket's current trace names an objective's requirement", blocking=False),
+    "LINT_CHILD_UNTRACED": Reason("an open Ticket below the parent traces no requirement", blocking=False),
+    "LINT_CHILD_TRACE_STALE": Reason("an open Ticket below the parent has a trace that is no longer current",
+                                     blocking=False),
 }
 
 

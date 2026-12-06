@@ -439,8 +439,8 @@ class Guide(NamedTuple):
                           *(s.pointer() for s in self.sections.values())]) + "\n"
 
 
-# The words `aew guide` takes: the core, and the sections' names. A section empty for a project (no staffing line) is
-# not offered.
+# The words `aew guide` takes: the core, and the sections' names. A section empty for a project is not offered (no
+# shipped section is empty today: staffing always carries the planner passage).
 CORE = "core"
 SECTION_NAMES = ("classes", "setup", "steps", "staffing", "recovery", "non-mutating", "stories", "maps",
                  "history")
@@ -520,10 +520,25 @@ def _steps(stages: Sequence[Stage], post_verify: bool) -> Section:
                    "a tool refuses, or you take a step from the shell", tuple(lines))
 
 
+def planner_text() -> str:
+    """When the Lead staffs a planner rather than writing a plan itself: a Story or Epic to split into Tickets, or a
+    plan that would rest on code the Lead has not read. Advice, not a gate: an independent plan assessor checks the
+    plan whoever writes it. The card is the planner archetype's default, and the adopt command is the one
+    ``aew plan adopt`` takes."""
+    from aew import roles
+
+    card = roles.default_card("planner")
+    return (f"Staff a planner (a non-mutating Ticket, `--card {card}`) when the work is a Story or Epic to split "
+            "into Tickets, or the plan would rest on code you have not read (or an investigator first); say which in "
+            "the plan. Then `aew plan adopt <unit> --evidence <id> --from <T>`, with the plan's assurance, and accept "
+            "it. Otherwise write the plan yourself.")
+
+
 def _staffing() -> Section:
     staffing = staffing_text()
-    return Section("staffing", "Staffing the implementer", "Which implementer card to staff",
-                   "you choose a Ticket's `card`", (staffing,) if staffing else ())
+    return Section("staffing", "Staffing: a planner, and the implementer", "Whom to staff",
+                   "you plan a Story or Epic, or choose a Ticket's `card`",
+                   (planner_text(), *(("", staffing) if staffing else ())))
 
 
 def _recovery() -> Section:

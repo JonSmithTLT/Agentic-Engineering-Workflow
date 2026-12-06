@@ -105,7 +105,7 @@ evidence stays byte-identical.
 - `def read`: *No docstring.*
 - `def ref_review_binding`: The engine's part of a ref review whose attempt pinned ``pin`` (``execution.ref_pin``): the submitted ``ref_review`` section checked, its blocker and major findings made required (``mark_required``), the ``verdict`` they give, and ``reviewed_ref``, the pin less what it noticed about uncommitted work. Findings never fail the record: its ``result`` says whether the review was done, so a review with a blocker is a complete one.
 - `def scan`: All sealed evidence for a work unit in recording order, plus integrity problems found.
-- `def seal`: *No docstring.*
+- `def seal`: The sealed record text. Its body's line breaks are stored as line feeds, a carriage return that no line feed follows included: :func:`read` reads the file with universal newlines, which turns such a carriage return into a line feed, so a seal made over it would never verify again.
 - `def served_by_operation`: Each capability that one of ``operations`` serves, with that operation (``OPERATION_CAPABILITIES``).
 - `def submit_operations`: ``operations`` less each ``submit.\<kind>`` an invocation of ``role`` at ``scope`` (pinned to ``expected``, for a non-mutating executor) may not use (``kinds_for``): what a pack lists and a run's bridge offers, so a reviewer of a change is never told it may submit a plan assessment. The grant itself is the archetype's; this narrows only what is offered.
 

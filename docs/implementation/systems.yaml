@@ -1404,16 +1404,9 @@ systems:
     gaps closed. The other four rules stay in shadow until the operator decides. No product surface: it is done when CI
     fails on a new violation of an enforced rule.'
   remaining:
-  - slice: 'E140''s last condition after the O-CMD flip: each pull request open at the flip runs once on the flipped base
-      before it merges, and the first nightly on the flipped base shows neither rule new or stale'
-    row: E140
-    estimate: no PR (the runs themselves)
   - slice: 'E141: scan the worker preamble, role cards, MCP text and readable.py, and judge a bare command named in a sentence'
     row: E141
     estimate: 1-2 PRs (estimate, census)
-  - slice: O-SECRET's one canonical prohibition (D2's canonical form), with E155's hand path and E119 §1's wording (designer-decisions-2026-11-06-d2-o-secret-canonical-prohibition.md)
-    row: E169
-    estimate: 1 PR (estimate)
   decision: 'decided: frozen whole by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md),
     item 6 (stays in shadow); then O-SECRET enforced alone and the D2 machinery kept, on the operator''s decisions: E140
     (2026-11-04, "enforce those two") and 2026-11-19 (triage the discovery rules once, then switch them on). The nightly
@@ -1424,22 +1417,22 @@ systems:
   recommendation: freeze
   who: operator (E140, 2026-11-04; 2026-11-19), every rule's mode; the Lead builds each flip
   reason: 'The operator''s order is on the record: "enforce those two" (docs/implementation/future-work.yaml (row E140,
-    at c11a61ea)). E140 PR 2 has merged, so only the flip is left of E140. It has no product surface and no reference record
+    at c11a61ea)). E140 closed on 2026-12-06 with both flips in. It has no product surface and no reference record
     (test tooling), so wired and as_built are empty. Some failures already hold in shadow: allow-list growth, a lowered
     mode without the operator-merge label, and a capture error.'
   evidence:
-  - 'state: O-SECRET enforces from 2026-11-19 and O-CMD follows with E140''s remaining slice; board_state stays built_off
-    until that flip, so the state moves once'
-  - 'tests/helpers/discovery/modes.py:18-25: O-SECRET enforce (:23), the other five shadow; :1-8 a mode changes only by the
-    operator''s decision'
+  - 'state: O-SECRET enforces from 2026-11-19 and O-CMD from its flip after its triage (2026-11-25); board_state still reads built_off,
+    which E141''s note of 2026-12-06 leaves for the Lead to reconsider'
+  - 'tests/helpers/discovery/modes.py:18-25: O-CMD (:20) and O-SECRET (:23) enforce, the other four shadow; :1-8 a mode
+    changes only by the operator''s decision'
   - 'tools/ci/discovery_ratchet.py:1-25: what fails in every mode (list growth, a lowered mode, capture errors) and what
     fails only in enforce'
   - '.github/workflows/ci.yml, the `assurance` job''s step "D2: no new violation of an enforced output rule, and the
     allow-list only shrinks": the ratchet on every run; .github/workflows/discovery.yml:3-7: the static-text
     lane, collected by no required job'
   - 'tests/conftest.py:27,38,49: the capture plugin'
-  - 'tests/helpers/discovery/allowed.yaml:199-217: 18 O-CMD keys, after the triage removed the 10 that nine full-tier
-    main runs no longer observed; no O-SECRET section (was 55 and 4 at 5625b8e1)'
+  - 'tests/helpers/discovery/allowed.yaml: no O-CMD and no O-SECRET key since O-CMD''s flip removed its last 18 (was 55 and
+    4 at 5625b8e1)'
   - docs/implementation/future-work.yaml (row E140, at c11a61ea) (E140); its Notes still say the tooling is open, which
     merged as abfa0727 (stale, BOARD v2 §6); row E141; the Now list names E140
   - 'docs/implementation/future-work.yaml (row F47.6, at c11a61ea): F47.6 closed 2026-10-24, held in HOLD-02; :375 lists
@@ -4056,9 +4049,6 @@ systems:
       the waiver refusal, and the operator's dismissal
     row: E160
     estimate: about 1 PR (estimate; same source)
-  - slice: the Lead's staffing text (one passage beside E127's staffing line) and engine enforcement of `requires_distinct_invocation_from`
-    row: E160
-    estimate: about 1 PR (estimate; same source)
   decision: 'decided: waits until the limit''s count is under N = 12; build slots go to finishing, switching on and testing
     whole features first (operator, 2026-11-06, relayed by the Lead; design workspace record 2026-11-06-operator-board-decisions-concurrency-steering-maps-knowledge.md,
     pointer on item 4)'
@@ -4073,6 +4063,9 @@ systems:
   - 2026-11-06-operator-Lead-leeway-Lead-change-planner-and-tooling.md items 5 and 8
   - 'E160 slice 1: the `plan_assessment` kind, its schema and the revision binding (`aew.knowledge.evidence`);
     a plan assessor dispatched with `aew plan assess` (E160 slice 2a) submits one, and no gate reads it yet'
+  - 'E160 slice 4: the staffing section says when to staff a planner and how its proposal becomes the plan
+    (`guide.planner_text`), and the engine refuses a submission by a run its role names in
+    `requires_distinct_invocation_from` (`EvidenceCommands._require_distinct_invocation`)'
   - 'src/aew/roles/archetypes/reviewer.yaml:30: `requires_distinct_invocation_from` is card data; no Python module in src/
     or tests/ reads it'
   - 'src/aew/knowledge/manifest.py:29-39: no class path carries a plan assessment gate'

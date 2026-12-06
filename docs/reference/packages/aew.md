@@ -292,6 +292,7 @@ This module is the one place a command gets the credential from the operator.
 - `def session_kind`: ``"lead"`` inside a Lead session (its broker's coordinates, or the contained Lead's marker), ``"worker"`` inside a worker's run (its credential or bridge: the rest of ``contract.CREDENTIAL_ENV``, the Lead credential itself apart), None outside any AEW session.
 - `def take_prompted`: What this process's prompt took, handed over once and forgotten (a Lead session's broker holds it from then).
 - `def token_value_refusal`: ``--token`` with a value: refused before anything runs, since the value is already on the command line.
+- `def unset_forms`: The line that removes ``name`` from the shell, one per shell: what ends a block a guide shows for a role played by hand, after :func:`forms` set it, so the shell's next commands are not read as that role's run (:func:`session_kind`).
 
 ## `aew.operator`
 

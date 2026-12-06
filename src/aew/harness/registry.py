@@ -18,6 +18,9 @@ from aew.harness.models import ModelIdentity
 
 ENV = "AEW_HARNESS_ADAPTERS"
 BUILTIN = {"opencode": "aew.harness.opencode.adapter:OpenCodeAdapter"}
+# The harness the Lead runs on (``aew opencode``). Only the Lead projection's refusal reads it so far: the Lead's
+# command, its projection (``engine.api``) and its launcher still name ``aew.harness.opencode.lead`` directly.
+LEAD_HARNESS = "opencode"
 
 
 def specs() -> dict[str, str]:

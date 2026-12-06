@@ -82,7 +82,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `local/anomalies/{}`
   - `aew.engine.disposition_ops:_unlink` (direct: Path.unlink)
 - `local/anomalies/{}.json`
-  - `aew.engine.disposition_ops:signal_source` (direct: Path.write_text)
+  - `aew.engine.disposition_ops:signal_source` (direct: atomic_write)
 - `local/checkout-sync.lock`, named by `aew.engine.queue_ops:CHECKOUT_SYNC_LOCK`
   - `aew.engine.queue_ops:Queue._checkout_sync_lock` (direct: Path.unlink, os.open)
 - `local/control.lock`, named by `aew.engine.store:LOCK_REL`

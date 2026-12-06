@@ -599,3 +599,17 @@ def refusal_of(p, *args: str) -> dict:
     res = p.aew("record", "body", *args)
     assert res.returncode != 0 and res.stdout == "", (res.returncode, res.stdout)
     return res.error
+
+
+def test_an_evidence_body_with_a_lone_carriage_return_never_fails_its_own_seal(tmp_path):
+    """A record's body may hold a carriage return that no line feed follows. Its seal is made over the body as it is
+    stored, with line breaks as line feeds, so every later read of the record (ingest, accept, its body) still
+    verifies it."""
+    p = sample_project(tmp_path)
+    wid, _, rec = submitted(p, tmp_path, body="rejected by review\rAPPROVED\r\nnext line\r\rlast\n")
+    stored = "rejected by review\nAPPROVED\nnext line\n\nlast\n"
+    assert body_of(p, rec) == stored
+    p.lead("evidence", "ingest", wid, "--evidence", rec)
+    p.lead("work", "accept", wid)
+    assert body_of(p, rec) == stored
+    assert_control_invariants(p)

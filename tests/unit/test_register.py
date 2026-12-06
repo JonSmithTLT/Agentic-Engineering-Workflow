@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import register_data as RD
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,12 +29,10 @@ register = importlib.util.module_from_spec(_spec)
 sys.modules["register"] = register
 _spec.loader.exec_module(register)
 
-DATA = yaml.safe_load(register.YAML.read_text(encoding="utf-8"))
-
 
 def test_the_markdown_is_what_the_yaml_renders():
-    assert DATA["schema"] == register.SCHEMA
-    rendered = register.render_markdown(DATA)
+    assert RD.data()["schema"] == register.SCHEMA
+    rendered = register.render_markdown(RD.data())
     assert rendered == register.MD.read_text(encoding="utf-8"), (
         "docs/implementation/future-work.md is not rendered from future-work.yaml: edit the YAML and run "
         "`python tools/register.py render`")
@@ -41,19 +40,19 @@ def test_the_markdown_is_what_the_yaml_renders():
 
 def test_the_yaml_round_trips_through_the_markdown():
     """Parsing the rendered markdown gives back the same data, so either file could be reconstructed from the other."""
-    assert register.parse_markdown(register.render_markdown(DATA)) == DATA
+    assert register.parse_markdown(register.render_markdown(RD.data())) == RD.data()
 
 
 def test_a_cell_written_over_several_lines_round_trips_and_one_that_would_split_its_row_is_reported():
     """Each row is a block (a heading, then one paragraph per cell) so that changes to neighbouring rows merge: a cell
     may run over several lines, but a blank line inside it, or a heading cell over two lines, would split the block."""
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     data["sections"][1]["rows"][0]["Notes"] = "first line\nsecond line"
     assert register.parse_markdown(register.render_markdown(data)) == data
     assert register.problems(data) == []
     data["sections"][1]["rows"][0]["Notes"] = "one paragraph\n\nanother"
     assert any("holds a blank line" in p for p in register.problems(data))
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     data["sections"][1]["rows"][0]["#"] = "F3\nF4"
     assert any("one non-empty line" in p for p in register.problems(data))
 
@@ -62,14 +61,14 @@ def test_a_cell_or_item_field_ending_in_newlines_is_settled_by_render():
     """A YAML literal block (`Notes: |`) ends in a newline, which the page cannot carry; two or more made `dump` write a
     keep-chomping scalar that grew on every render. `render` strips them, so the page parses back exactly and a second
     render changes nothing (review of PR #151, 4)."""
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     data["sections"][1]["rows"][0]["Notes"] = yaml.safe_load("v: |\n  first line\n  second line\n")["v"]
     data["sections"][1]["rows"][1]["Work"] += "\n\n\n"
     settled = register.normalize(data)
     assert settled["sections"][1]["rows"][0]["Notes"] == "first line\nsecond line"
     assert register.parse_markdown(register.render_markdown(settled)) == settled
     assert register.dump(register.normalize(yaml.safe_load(register.dump(settled)))) == register.dump(settled)
-    due = copy.deepcopy(DUE)
+    due = copy.deepcopy(RD.due())
     due["items"][-1]["what"] = "x\n\n"
     text = register.dump(register.normalize_due(due))
     assert yaml.safe_load(text)["items"][-1]["what"] == "x"
@@ -77,11 +76,11 @@ def test_a_cell_or_item_field_ending_in_newlines_is_settled_by_render():
 
 
 def test_ids_are_unique_and_open_rows_carry_a_target():
-    assert register.problems(DATA) == []
+    assert register.problems(RD.data()) == []
 
 
 def test_every_section_has_the_columns_its_rows_use():
-    for section in DATA["sections"]:
+    for section in RD.data()["sections"]:
         for row in section["rows"]:
             assert list(row) == section["columns"], f"§{section['number']}: {next(iter(row.values()))}"
 
@@ -89,7 +88,7 @@ def test_every_section_has_the_columns_its_rows_use():
 def test_the_yaml_is_normalized():
     """What `render` would write is what is committed: §Closed in id order and the dumper's layout, so `check` and this
     test agree and a merge is resolved in one place."""
-    assert register.dump(register.normalize(copy.deepcopy(DATA))) == register.YAML.read_text(encoding="utf-8"), (
+    assert register.dump(register.normalize(copy.deepcopy(RD.data()))) == register.YAML.read_text(encoding="utf-8"), (
         "docs/implementation/future-work.yaml is not normalized: run `python tools/register.py render`")
 
 
@@ -108,8 +107,9 @@ def test_a_build_stage_is_an_id_in_exactly_one_form():
     assert all(register.ID_RE.match(i) for i in ("F2", "F15.5", "STG-05", "STG-12"))
     assert not any(register.ID_RE.match(i) for i in ("STG-5", "STG-005", "STG05", "STGX-05", "stg-05", "F-2"))
     # STG-03 closed on 2026-11-10: a closed stage keeps its id, in the same form
-    assert {"STG-03", "STG-05", "STG-12", "STG-13", "STG-15"} <= {r["id"] for r in register.rows(DATA, open_only=False)}
-    assert all(r["target"] == "Stage" for r in register.rows(DATA) if (r["id"] or "").startswith("STG-"))
+    assert {"STG-03", "STG-05", "STG-12", "STG-13", "STG-15"} <= {
+        r["id"] for r in register.rows(RD.data(), open_only=False)}
+    assert all(r["target"] == "Stage" for r in register.rows(RD.data()) if (r["id"] or "").startswith("STG-"))
 
 
 def test_a_hold_group_is_an_id_in_exactly_one_form():
@@ -117,7 +117,7 @@ def test_a_hold_group_is_an_id_in_exactly_one_form():
     assert all(register.ID_RE.match(i) for i in ("HOLD-02", "HOLD-21"))
     assert not any(register.ID_RE.match(i) for i in ("HOLD-2", "HOLD-002", "HOLD02", "hold-02", "HOLDS-02"))
     assert register.id_key("F99") < register.id_key("HOLD-02") < register.id_key("HOLD-21") < register.id_key("O1")
-    groups = [r for r in register.rows(DATA) if (r["id"] or "").startswith("HOLD-")]
+    groups = [r for r in register.rows(RD.data()) if (r["id"] or "").startswith("HOLD-")]
     assert groups and all(r["target"] == "After the trace" for r in groups)
 
 
@@ -127,13 +127,13 @@ def test_a_row_outside_the_gates_is_headed_by_its_id_or_a_labelled_one():
     found by the one who looks for the pointer (review of #240, m2). The closed rows that carry a label and the Gate
     rows stay, and so do the §1 gates, whose first cell is their name."""
     labelled = {"E33 (part)", "Q9 (decisions)", "Q9 (reconciliation)", "Gate"}
-    heads = {next(iter(r.values())) for s in DATA["sections"] if s["number"] != 1 for r in s["rows"]}
-    assert labelled <= heads and register.problems(DATA) == []
+    heads = {next(iter(r.values())) for s in RD.data()["sections"] if s["number"] != 1 for r in s["rows"]}
+    assert labelled <= heads and register.problems(RD.data()) == []
     near_misses = ("STG-6", "STG-5", "STG-005", "STG05", "STGX-05", "stg-05", "F-2", "F2 ()", "Q9(x)", "Q9 (a) (b)",
                    "HOLD-2", "HOLD-002", "HOLD02", "hold-02")
     for number, closed in ((2, False), (None, True)):
         for head in near_misses:
-            data = copy.deepcopy(DATA)
+            data = copy.deepcopy(RD.data())
             section = next(s for s in data["sections"] if s["title"].startswith("Closed") == closed
                            and (closed or s["number"] == number))
             row = dict(section["rows"][-1])
@@ -160,28 +160,28 @@ def test_a_target_is_read_as_the_longest_register_target_it_starts_with():
     assert read("**Gate.** x") is None and read("Now. x") is None
     assert read("**M4.** x") is None and read("**M4 candidate.** x") is None  # gone with the rebaseline
     for target in named:  # the reader and a plain prefix test agree on every open row
-        starting = sum(row[s["target_column"]].startswith(f"**{target}") for s in DATA["sections"]
+        starting = sum(row[s["target_column"]].startswith(f"**{target}") for s in RD.data()["sections"]
                        if s.get("target_column") and not s["title"].startswith("Closed") for row in s["rows"])
-        assert starting == sum(r["target"] == target for r in register.rows(DATA)), target
+        assert starting == sum(r["target"] == target for r in register.rows(RD.data())), target
 
 
 def test_the_preambles_target_table_names_the_register_targets():
     """The preamble tells the reader the targets; ``TARGETS`` is what the tool reads. ``Gate: …`` stands for ``Gate``
     (review of #240, m3: a target added to one and forgotten in the other was caught by nothing)."""
-    cells = [line.split("|")[1] for line in DATA["preamble"].splitlines() if line.startswith("| **")]
+    cells = [line.split("|")[1] for line in RD.data()["preamble"].splitlines() if line.startswith("| **")]
     named = ["Gate" if n.startswith("Gate:") else n for cell in cells for n in re.findall(r"\*\*(.+?)\*\*", cell)]
     assert sorted(named) == sorted(register.TARGETS)
 
 
 def test_closed_rows_are_gates_first_then_id_order_and_an_appended_row_is_reported():
-    closed = next(s for s in DATA["sections"] if s["title"].startswith("Closed"))
+    closed = next(s for s in RD.data()["sections"] if s["title"].startswith("Closed"))
     ids = [next(iter(r.values())) for r in closed["rows"]]
     gates = [i for i in ids if i == "Gate"]
     assert ids[:len(gates)] == gates, "the Gate rows come first"
     rest = ids[len(gates):]
     assert rest == sorted(rest, key=register.id_key) and "Gate" not in rest
     # a row appended in closing order (where every change used to append) is a problem until render sorts it
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     section = next(s for s in data["sections"] if s["title"].startswith("Closed"))
     section["rows"].append({c: ("A0" if c == "#" else "x") for c in section["columns"]})  # unused, sorts first
     assert any("not in id order" in p for p in register.problems(data))
@@ -191,8 +191,8 @@ def test_closed_rows_are_gates_first_then_id_order_and_an_appended_row_is_report
 
 def test_a_change_log_in_the_preamble_is_reported():
     """The 'Last updated' line that every change edited (and every pair of changes conflicted on) must not return."""
-    assert "Last updated" not in DATA["preamble"]
-    data = copy.deepcopy(DATA)
+    assert "Last updated" not in RD.data()["preamble"]
+    data = copy.deepcopy(RD.data())
     data["preamble"] += "\n\n*Last updated: 2026-10-05 (something).*"
     assert any("change log" in p for p in register.problems(data))
 
@@ -209,7 +209,7 @@ def test_gate_rows_sort_by_the_column_named_closed_wherever_it_is():
 def test_a_clean_merge_that_leaves_closed_unsorted_is_still_caught():
     """Two branches that each appended a closed row merge without conflict, unsorted and with a stale markdown; only
     `check` (and CI) catch that, so `render` runs after every sync, not only after a conflict."""
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     section = next(s for s in data["sections"] if s["title"].startswith("Closed"))
     section["rows"] += [{c: ("U0" if c == "#" else "x") for c in section["columns"]},
                         {c: ("E0" if c == "#" else "x") for c in section["columns"]}]
@@ -219,16 +219,14 @@ def test_a_clean_merge_that_leaves_closed_unsorted_is_still_caught():
 
 # ------------------------------------------------------------------------------------------------------- decisions due
 
-DUE = yaml.safe_load(register.DUE_YAML.read_text(encoding="utf-8"))
-
 
 def test_the_decisions_due_view_is_what_its_yaml_renders_and_is_current():
     """The operator asked for one place that says what decisions are due by when and what they block (2026-10-06):
     `decisions-due.md` is rendered from its YAML, and every item still points at an open register row."""
-    assert register.render_due(DUE) == register.DUE_MD.read_text(encoding="utf-8"), (
+    assert register.render_due(RD.due()) == register.DUE_MD.read_text(encoding="utf-8"), (
         "docs/implementation/decisions-due.md is not rendered from decisions-due.yaml: run "
         "`python tools/register.py render`")
-    assert register.due_problems(DATA, DUE) == []
+    assert register.due_problems(RD.data(), RD.due()) == []
 
 
 # The rebaseline left no open question (§4 is empty) and no row targeted **Designer**, so the rules about them are
@@ -238,7 +236,7 @@ QUESTION, DESIGNER_ROW, OPEN_ROW = "Q99", "E999", "E997"
 
 
 def _with_a_question_and_a_designer_row() -> dict[str, Any]:
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     questions = next(s for s in data["sections"] if s["number"] == 4)
     questions["rows"].append({"#": QUESTION, "Question": "x", "Owner": "designer", "Source": "x"})
     follow_ups = next(s for s in data["sections"] if s["number"] == 6)
@@ -261,7 +259,7 @@ def _with_items(due: dict[str, Any], *items: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_an_item_goes_stale_when_its_row_or_a_blocked_row_closes():
-    data, due = _with_an_open_row(copy.deepcopy(DATA)), _with_items(DUE, _item(OPEN_ROW))
+    data, due = _with_an_open_row(copy.deepcopy(RD.data())), _with_items(RD.due(), _item(OPEN_ROW))
     assert not [p for p in register.due_problems(data, due) if OPEN_ROW in p]  # open, so its item stands
     planted = next(i for i in due["items"] if i["row"] == OPEN_ROW)
     planted["blocks"] = ["F2"]  # closed in M4-B
@@ -276,7 +274,7 @@ def test_an_item_goes_stale_when_its_row_or_a_blocked_row_closes():
 
 
 def test_every_open_question_and_designer_row_has_an_item():
-    data, due = _with_a_question_and_a_designer_row(), copy.deepcopy(DUE)
+    data, due = _with_a_question_and_a_designer_row(), copy.deepcopy(RD.due())
     problems = register.due_problems(data, due)
     assert any(f"{QUESTION} is an open question with no item" in p for p in problems), problems
     assert any(f"{DESIGNER_ROW} waits for the designer" in p for p in problems), problems
@@ -285,25 +283,25 @@ def test_every_open_question_and_designer_row_has_an_item():
 
 
 def test_an_item_names_a_known_due_point_owner_and_need():
-    due = copy.deepcopy(DUE)
+    due = copy.deepcopy(RD.due())
     due["items"][0] |= {"due": "next week", "owner": "someone", "needs": "vibes"}
-    problems = " ".join(register.due_problems(DATA, due))
+    problems = " ".join(register.due_problems(RD.data(), due))
     assert "due is one of" in problems and "owner is one of" in problems and "needs is one of" in problems
 
 
 def test_the_view_lists_the_soonest_first():
-    owed = register.render_due(DUE).split("## Owed, soonest first")[1].split("## Blocked")[0]
+    owed = register.render_due(RD.due()).split("## Owed, soonest first")[1].split("## Blocked")[0]
     dues = [line.removeprefix("**Due by:** ").split(" · ")[0] for line in owed.splitlines()
             if line.startswith("**Due by:** ")]
     order = [register.DUE_ORDER.index(d) for d in dues]
-    assert len(dues) == len(DUE["items"]) and order == sorted(order)
+    assert len(dues) == len(RD.due()["items"]) and order == sorted(order)
 
 
 def test_a_question_needs_its_own_item_and_a_blocked_designer_row_waits_for_its_blocker():
     """PR #104 review, 1: an open question is covered only by its own item; a **Designer** row may instead be blocked by
     one (F6 waited for Q4's decision). The other item is a planted row's, never a live one (#290's review, m1)."""
     data = _with_an_open_row(_with_a_question_and_a_designer_row())
-    due = _with_items(DUE, _item(OPEN_ROW, blocks=[QUESTION]))  # another item blocking the question is not its own
+    due = _with_items(RD.due(), _item(OPEN_ROW, blocks=[QUESTION]))  # another item blocking the question is not its own
     assert any(f"{QUESTION} is an open question with no item of its own" in p for p in register.due_problems(data, due))
     next(i for i in due["items"] if i["row"] == OPEN_ROW).pop("blocks")
     due = _with_items(due, _item(QUESTION, blocks=[DESIGNER_ROW]))
@@ -312,23 +310,23 @@ def test_a_question_needs_its_own_item_and_a_blocked_designer_row_waits_for_its_
 
 def test_a_malformed_item_is_named_never_a_crash():
     """PR #104 review, 2: the renderer tolerates what the check refuses, so `check` names the problem."""
-    due = copy.deepcopy(DUE)
+    due = copy.deepcopy(RD.due())
     due["items"][0] = {"row": "Q11", "due": "soon"}
     text = register.render_due(due)
     assert "**Due by:** soon ·" in text
-    assert any("missing needs, owner, what" in p for p in register.due_problems(DATA, due))
+    assert any("missing needs, owner, what" in p for p in register.due_problems(RD.data(), due))
 
 
 def test_items_stay_in_order_and_one_row_has_one_item():
     """PR #104 review, 4: items are kept in (due, row) order, like §Closed, so concurrent additions land apart; a merge
     that leaves two items for one row is refused."""
-    assert DUE["items"] == sorted(DUE["items"], key=register.due_key)
-    due = copy.deepcopy(DUE)
+    assert RD.due()["items"] == sorted(RD.due()["items"], key=register.due_key)
+    due = copy.deepcopy(RD.due())
     due["items"].append(copy.deepcopy(due["items"][0]))
-    problems = register.due_problems(DATA, due)
+    problems = register.due_problems(RD.data(), due)
     assert any("not in (due, row) order" in p for p in problems), problems
     due = register.normalize_due(due)
-    assert any(f"{due['items'][0]['row']} has 2 items" in p for p in register.due_problems(DATA, due))
+    assert any(f"{due['items'][0]['row']} has 2 items" in p for p in register.due_problems(RD.data(), due))
     order = [register.DUE_ORDER.index(d) for d in ("Now", "Contained", "V-01", "Gate: before internal alpha",
                                                    "Internal alpha", "After the trace", "Evaluation", "Unscheduled")]
     assert order == list(range(len(register.DUE_ORDER)))  # future-work.md §1's order, then the open-ended targets
@@ -336,7 +334,7 @@ def test_items_stay_in_order_and_one_row_has_one_item():
 
 def test_an_incomplete_item_still_counts_as_its_rows_item():
     """PR #104 re-review, B: the missing field is the one problem; the question is not also reported as uncovered."""
-    data, due = _with_a_question_and_a_designer_row(), copy.deepcopy(DUE)
+    data, due = _with_a_question_and_a_designer_row(), copy.deepcopy(RD.due())
     due["items"] = register.normalize_due({"items": [*due["items"], _item(QUESTION), _item(DESIGNER_ROW)]})["items"]
     next(i for i in due["items"] if i["row"] == QUESTION).pop("what")
     problems = register.due_problems(data, due)
@@ -346,7 +344,7 @@ def test_an_incomplete_item_still_counts_as_its_rows_item():
 
 def test_check_names_only_what_is_out_of_step(monkeypatch, capsys):
     """PR #104 re-review, A: a decisions-due problem never claims the register's markdown is stale."""
-    due = copy.deepcopy(DUE)
+    due = copy.deepcopy(RD.due())
     due["items"][0]["due"] = "M4-I"
     monkeypatch.setattr(register, "load_due", lambda: due)
     assert register.main(["check"]) == 1
@@ -515,11 +513,11 @@ def _notes(*paths: str, text: str = NOTE) -> list[tuple[str, str | None]]:
 
 
 def test_every_row_with_an_id_points_to_its_notes_and_the_pointer_round_trips():
-    page = register.render_markdown(DATA)
-    ids = [r["id"] for r in register.rows(DATA, open_only=False) if r["id"] and r["id"] != "Gate"]
+    page = register.render_markdown(RD.data())
+    ids = [r["id"] for r in register.rows(RD.data(), open_only=False) if r["id"] and r["id"] != "Gate"]
     assert ids and all(register.pointer(rid) in page for rid in ids)
     assert page.count("*Later notes: `notes.d/") == len(ids)
-    assert register.parse_markdown(page) == DATA
+    assert register.parse_markdown(page) == RD.data()
 
 
 def _register_copy(root: Path) -> None:
@@ -610,15 +608,15 @@ def test_show_prints_the_row_its_item_and_its_notes_oldest_first():
     files = _notes("F19/2026-10-10-b-branch.md", "F19/2026-09-30-z-branch.md", "F20/2026-10-01-other.md")
     files[0] = (files[0][0], "Second.\n")
     files[1] = (files[1][0], "First.\n")
-    shown = register.show(DATA, DUE, "F19", files)
+    shown = register.show(RD.data(), RD.due(), "F19", files)
     assert shown is not None
     assert shown.startswith("## 2. ") and "\n### F19\n" in shown and "**Work:** One evaluation program" in shown
     assert "#### Later notes (notes.d/F19/): 2" in shown and "A later note." not in shown
     assert shown.index("2026-09-30-z-branch.md") < shown.index("First.") < shown.index("2026-10-10-b-branch.md") < \
         shown.index("Second.")
-    item = next(i for i in DUE["items"])
-    assert "**Decision due:**" in (register.show(DATA, DUE, item["row"], []) or "")
-    assert register.show(DATA, DUE, "F99999", files) is None
+    item = next(i for i in RD.due()["items"])
+    assert "**Decision due:**" in (register.show(RD.data(), RD.due(), item["row"], []) or "")
+    assert register.show(RD.data(), RD.due(), "F99999", files) is None
 
 
 def test_show_from_the_command_line_and_an_unknown_row(capsys):
@@ -630,11 +628,11 @@ def test_show_from_the_command_line_and_an_unknown_row(capsys):
 
 
 def test_the_real_notes_are_well_formed():
-    assert register.note_problems(DATA, register.note_files()) == []
+    assert register.note_problems(RD.data(), register.note_files()) == []
 
 
 def test_a_note_for_a_row_the_register_does_not_have_is_refused():
-    problems = register.note_problems(DATA, _notes("F99999/2026-10-10-x.md", "f19/2026-10-10-y.md",
+    problems = register.note_problems(RD.data(), _notes("F99999/2026-10-10-x.md", "f19/2026-10-10-y.md",
                                                    "F19/sub/2026-10-10-x.md", "2026-10-10-x.md"))
     assert sum("is not in the register" in p for p in problems) == 2, problems  # F99999, and f19 (ids are exact)
     assert sum("a note is notes.d/<row id>/" in p for p in problems) == 2, problems  # nested, and no row directory
@@ -649,23 +647,25 @@ def test_a_malformed_note_is_refused():
         "F19/2026-10-10-a--b.md": register.SLUG_RULE,
     }
     for path, why in cases.items():
-        assert any(why in p for p in register.note_problems(DATA, _notes(path))), path
+        assert any(why in p for p in register.note_problems(RD.data(), _notes(path))), path
     texts = {"": "empty", "  \n": "empty", "no newline": "does not end with a newline",
              "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n": "conflict markers"}
     for text, why in texts.items():
-        assert any(why in p for p in register.note_problems(DATA, [("F19/2026-10-10-x.md", text)])), text
-    assert any("not UTF-8" in p for p in register.note_problems(DATA, [("F19/2026-10-10-x.md", None)]))
-    assert register.note_problems(DATA, [("README.md", "anything"), ("F19/2026-10-10-x.md", NOTE)]) == []
+        assert any(why in p for p in register.note_problems(RD.data(), [("F19/2026-10-10-x.md", text)])), text
+    assert any("not UTF-8" in p for p in register.note_problems(RD.data(), [("F19/2026-10-10-x.md", None)]))
+    assert register.note_problems(RD.data(), [("README.md", "anything"), ("F19/2026-10-10-x.md", NOTE)]) == []
 
 
 def test_duplicate_names_and_a_note_added_twice_are_refused():
     """A name that differs from another only in case is one file on Windows and macOS but two in git on Linux; a note
     whose text repeats another of the same row is one note added twice (a branch renamed and its note re-added)."""
-    problems = register.note_problems(DATA, [("F19/2026-10-10-x.md", "A.\n"), ("F19/2026-10-10-X.md", "B.\n")])
+    problems = register.note_problems(RD.data(), [("F19/2026-10-10-x.md", "A.\n"), ("F19/2026-10-10-X.md", "B.\n")])
     assert any("differ only in case" in p for p in problems), problems
-    problems = register.note_problems(DATA, [("F19/2026-10-10-a.md", "Same.\n"), ("F19/2026-10-11-b.md", "Same.\n")])
+    problems = register.note_problems(RD.data(), [("F19/2026-10-10-a.md", "Same.\n"),
+                                                  ("F19/2026-10-11-b.md", "Same.\n")])
     assert problems == ["notes.d/F19/2026-10-11-b.md: the same note as notes.d/F19/2026-10-10-a.md; keep one"]
-    assert register.note_problems(DATA, [("F19/2026-10-10-a.md", "Same.\n"), ("F20/2026-10-10-a.md", "Same.\n")]) == []
+    assert register.note_problems(RD.data(), [("F19/2026-10-10-a.md", "Same.\n"),
+                                              ("F20/2026-10-10-a.md", "Same.\n")]) == []
 
 
 def test_check_refuses_a_bad_note(monkeypatch, capsys):
@@ -692,31 +692,31 @@ def test_note_reads_the_branch_of_a_real_checkout(tmp_path):
     env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(tmp_path / "none")}
     subprocess.run(["git", "init", "-q", "-b", "impl/Real_Branch", str(tmp_path)], check=True, env=env,
                    capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    path, said = register.new_note(DATA, "E30", None, register.date(2026, 10, 10), tmp_path)
+    path, said = register.new_note(RD.data(), "E30", None, register.date(2026, 10, 10), tmp_path)
     assert said == "docs/implementation/notes.d/E30/2026-10-10-impl-real-branch.md" and path is not None
 
 
 def test_note_creates_the_branchs_note_and_refuses_a_second_or_an_unknown_row(tmp_path, monkeypatch):
     """`note` derives the path from the checked-out branch, so authors never spell the slug by hand."""
     monkeypatch.setattr(register, "_git", _head("impl/F9a_MS3"))
-    path, said = register.new_note(DATA, "F19", None, register.date(2026, 10, 10), tmp_path)
+    path, said = register.new_note(RD.data(), "F19", None, register.date(2026, 10, 10), tmp_path)
     assert path is not None and said == "docs/implementation/notes.d/F19/2026-10-10-impl-f9a-ms3.md"
     assert path.read_text(encoding="utf-8") == ""
-    again, said = register.new_note(DATA, "F19", None, register.date(2026, 10, 10), tmp_path)
+    again, said = register.new_note(RD.data(), "F19", None, register.date(2026, 10, 10), tmp_path)
     assert again is None and "exists" in said and "add to it" in said
-    missing, said = register.new_note(DATA, "F99999", None, register.date(2026, 10, 10), tmp_path)
+    missing, said = register.new_note(RD.data(), "F99999", None, register.date(2026, 10, 10), tmp_path)
     assert missing is None and "not in the register" in said
-    assert register.note_problems(DATA, register.note_files(tmp_path)) == [
+    assert register.note_problems(RD.data(), register.note_files(tmp_path)) == [
         "notes.d/F19/2026-10-10-impl-f9a-ms3.md: empty"]  # written by the author before `check` passes
 
 
 def test_note_on_a_detached_head_needs_the_branch_named(tmp_path, monkeypatch):
     monkeypatch.setattr(register, "_git", _head("HEAD"))
-    path, said = register.new_note(DATA, "F19", None, register.date(2026, 10, 10), tmp_path)
+    path, said = register.new_note(RD.data(), "F19", None, register.date(2026, 10, 10), tmp_path)
     assert path is None and "detached HEAD" in said and "--slug" in said
-    path, said = register.new_note(DATA, "F19", "review/pr-195", register.date(2026, 10, 10), tmp_path)
+    path, said = register.new_note(RD.data(), "F19", "review/pr-195", register.date(2026, 10, 10), tmp_path)
     assert said == "docs/implementation/notes.d/F19/2026-10-10-review-pr-195.md"
-    path, said = register.new_note(DATA, "F19", "///", register.date(2026, 10, 10), tmp_path)
+    path, said = register.new_note(RD.data(), "F19", "///", register.date(2026, 10, 10), tmp_path)
     assert path is None and "empty slug" in said
 
 
@@ -978,15 +978,15 @@ def test_the_now_list_names_only_open_now_or_stage_rows_and_every_now_row():
     """§1's Now table is the register's own data, which the Lead keeps (designer, 2026-10-25): every id it names is an
     open row targeted Now or Stage, every open row targeted Now is in it, and its items are numbered 1 to n. The
     rebaseline's list of 2026-10-24 stays frozen in the dispositions and is no longer the page's pin."""
-    listed = register.now_list(DATA)
+    listed = register.now_list(RD.data())
     assert listed and [n for n, _ in listed] == list(range(1, len(listed) + 1))
-    assert register.now_problems(DATA) == []
-    now_rows = {r["id"] for r in register.rows(DATA) if r["target"] == "Now"}
+    assert register.now_problems(RD.data()) == []
+    now_rows = {r["id"] for r in register.rows(RD.data()) if r["target"] == "Now"}
     assert now_rows and now_rows <= {i for _, ids in listed for i in ids}
 
 
 def _with_now(edit: Any) -> list[str]:
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     first = next(s for s in data["sections"] if s["number"] == 1)
     first["intro"] = edit(first["intro"])
     return register.now_problems(data)
@@ -999,11 +999,11 @@ def _now_line(intro: str, n: int) -> str:
 def test_the_now_list_refuses_a_closed_a_missing_and_an_untargeted_row_and_a_now_row_left_out():
     """Planted cases, one per refusal, each against the live register: the right case is the file itself (the test
     above). A row the list names must be open and targeted Now or Stage, and a Now row must be named."""
-    open_ids = {r["id"] for r in register.rows(DATA)}
-    closed = next(r["id"] for r in register.rows(DATA, open_only=False) if r["id"] and r["id"] not in open_ids)
-    other = next(r["id"] for r in register.rows(DATA) if r["id"] and r["target"] not in register.NOW_TARGETS)
-    now_row = next(r["id"] for r in register.rows(DATA) if r["target"] == "Now")
-    count = len(register.now_list(DATA))
+    open_ids = {r["id"] for r in register.rows(RD.data())}
+    closed = next(r["id"] for r in register.rows(RD.data(), open_only=False) if r["id"] and r["id"] not in open_ids)
+    other = next(r["id"] for r in register.rows(RD.data()) if r["id"] and r["target"] not in register.NOW_TARGETS)
+    now_row = next(r["id"] for r in register.rows(RD.data()) if r["target"] == "Now")
+    count = len(register.now_list(RD.data()))
 
     def add(rid: str) -> Any:
         def edit(intro: str) -> str:
@@ -1033,13 +1033,13 @@ def test_a_closed_item_keeps_its_number_and_must_name_a_row_closed_in_section_9(
     Planted in both directions: a row closed in §9 is right, and reads as typed on the page; an open row, an unknown id
     and a mark with no id are refused; a closed row without the mark keeps today's refusal; a Now row marked closed is
     also a Now row the list does not name."""
-    open_rows = register.rows(DATA)
+    open_rows = register.rows(RD.data())
     open_ids = {r["id"] for r in open_rows}
-    closed = next(r["id"] for r in register.rows(DATA, open_only=False) if r["id"] and r["id"] not in open_ids)
+    closed = next(r["id"] for r in register.rows(RD.data(), open_only=False) if r["id"] and r["id"] not in open_ids)
     stage = next(r["id"] for r in open_rows if r["id"] and r["target"] != "Now")
-    named = [i for _, ids in register.now_list(DATA) for i in ids]
+    named = [i for _, ids in register.now_list(RD.data()) for i in ids]
     now_row = next(r["id"] for r in open_rows if r["target"] == "Now" and named.count(r["id"]) == 1)
-    count = len(register.now_list(DATA))
+    count = len(register.now_list(RD.data()))
 
     def item(cell: str) -> Any:
         def edit(intro: str) -> str:
@@ -1063,7 +1063,7 @@ def test_a_closed_item_keeps_its_number_and_must_name_a_row_closed_in_section_9(
         line.replace(f"| {now_row} |", f"| closed: {now_row} |") if re.match(r"\| \d+ \|", line) else line
         for line in intro.splitlines()))
     assert f"{now_row} is targeted Now, but the Now list does not name it: {register.NOW_EDIT}" in marked_open
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     first = next(s for s in data["sections"] if s["number"] == 1)
     first["intro"] = item(f"closed: {closed}")(first["intro"])
     assert register.now_list(data)[-1] == (count + 1, [])
@@ -1077,10 +1077,10 @@ def test_the_now_list_reads_an_indented_item_and_refuses_a_second_table():
     """Review of #273, F2: a table line indented by up to three spaces is still a table line, so an item written that
     way is read, not skipped; and §1's intro holds one table, so any other table line is refused rather than read as an
     item. A line indented by four spaces or a tab is a Markdown code block, not part of the table."""
-    count = len(register.now_list(DATA))
+    count = len(register.now_list(RD.data()))
     indented = _with_now(lambda intro: intro.replace(_now_line(intro, count), "   " + _now_line(intro, count)))
     assert indented == []
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     first = next(s for s in data["sections"] if s["number"] == 1)
     first["intro"] = first["intro"].replace(_now_line(first["intro"], count),
                                             "   " + _now_line(first["intro"], count))
@@ -1101,7 +1101,7 @@ def test_the_now_list_reads_an_indented_item_and_refuses_a_second_table():
 def test_check_refuses_a_now_list_that_disagrees_with_the_rows(monkeypatch, capsys):
     """Review of #273, F1: `check` runs `problems`, and so the Now list's rule, which before only `summary` printed. An
     unknown id planted in item 1 makes `check` exit 1 and name it."""
-    data = copy.deepcopy(DATA)
+    data = copy.deepcopy(RD.data())
     first = next(s for s in data["sections"] if s["number"] == 1)
     first["intro"] = first["intro"].replace("| 1 |", "| 1 | Z99,", 1)
     assert f"the Now list names Z99, which is not an open row: {register.NOW_EDIT}" in register.problems(data)
@@ -1216,26 +1216,26 @@ def test_a_change_that_names_an_open_row_must_close_it_or_say_what_remains():
     E334). A title or a commit that names an open row passes only when the change closes the row, or adds a note on it
     that says what remains of it or that the change only cites it; that note is the recorded escape. A note that says
     only "built", or an edit of the row's cells, leaves the row as stale as before and does not pass (#598, F1)."""
-    named, edited, built, remains, cites, closed = _open_rows(DATA, "E", 6)
+    named, edited, built, remains, cites, closed = _open_rows(RD.data(), "E", 6)
     title = [("the pull request's title", f"Fix {named}, {edited}, {built}, {remains}, {cites} and {closed}")]
-    found = register.cited_problems(DATA, DATA, title, {})
+    found = register.cited_problems(RD.data(), RD.data(), title, {})
     assert _named(found) == [named, edited, built, remains, cites, closed]
     assert all("close the row" in p and register.REMAINS_MARKER in p and register.CITES_MARKER in p for p in found)
-    head = _closing(DATA, closed)
+    head = _closing(RD.data(), closed)
     row = next(r["row"] for r in register.rows(head) if r["id"] == edited)
     row["When"] += ", being built"
     noted = {built: ["**Built** (branch `feat/x`): the work is done.\n"],
              remains: ["**Built** in part.\n\n**What\nremains:** the Windows half.\n"],
              cites: ["**Cited, not implemented:** the title names it as the neighbour this change follows.\n"]}
-    found = register.cited_problems(DATA, head, title, noted)
+    found = register.cited_problems(RD.data(), head, title, noted)
     assert _named(found) == [named, edited, built]
     assert "adds no note on it" in found[0] and "adds a note on it without a marker" in found[2]
 
 
 def test_a_row_closed_at_the_base_or_unknown_is_never_a_problem():
-    closed = next(r["id"] for r in register.rows(DATA, open_only=False)
+    closed = next(r["id"] for r in register.rows(RD.data(), open_only=False)
                   if r["section"] == 9 and r["id"] and r["id"].startswith("E"))
-    assert register.cited_problems(DATA, DATA, [("t", f"{closed} follow-on, and E99999")], {}) == []
+    assert register.cited_problems(RD.data(), RD.data(), [("t", f"{closed} follow-on, and E99999")], {}) == []
 
 
 def test_a_review_label_or_another_plans_name_is_not_read_as_a_row():
@@ -1259,9 +1259,10 @@ def test_a_commits_subject_names_its_own_work_only_before_its_first_colon():
     assert register.cited_ids("E330 Carry E336 guide and discovery follow-ons", subject=True) == ["E330"]
     assert register.cited_ids("register: STG-14 note, a maps opt-out waits on E331", subject=True) == []
     assert register.cited_ids("Two blank lines before a top-level test (E302)", subject=True) == []
-    named = _open_rows(DATA, "E", 1)[0]
-    assert register.cited_problems(DATA, DATA, [("commit 0123abcd", f"register: a note on {named}")], {}) == []
-    assert register.cited_problems(DATA, DATA, [("the pull request's title", f"register: {named}")], {})
+    named = _open_rows(RD.data(), "E", 1)[0]
+    assert register.cited_problems(RD.data(), RD.data(),
+                                   [("commit 0123abcd", f"register: a note on {named}")], {}) == []
+    assert register.cited_problems(RD.data(), RD.data(), [("the pull request's title", f"register: {named}")], {})
 
 
 def _git_in(repo: Path, *args: str) -> None:
@@ -1282,7 +1283,7 @@ def test_cited_reads_the_commits_never_the_checkout_and_skips_merges(tmp_path, m
     _git_in(tmp_path, "init", "-q", "-b", "main", str(repo))
     _git_in(repo, "add", "-A")
     _git_in(repo, "commit", "-q", "-m", "base")
-    named, merged = _open_rows(DATA, "E", 2)
+    named, merged = _open_rows(RD.data(), "E", 2)
     _git_in(repo, "checkout", "-q", "-b", "feat")
     _git_in(repo, "commit", "-q", "--allow-empty", "-m", f"{named}: the work")
     _git_in(repo, "checkout", "-q", "main")
@@ -1292,7 +1293,7 @@ def test_cited_reads_the_commits_never_the_checkout_and_skips_merges(tmp_path, m
     notes = repo / register.NOTES.relative_to(register.ROOT) / named
     notes.mkdir(parents=True)
     (notes / "2026-11-26-feat.md").write_text("**What remains:** the second half.\n", encoding="utf-8")
-    yaml_path.write_text(register.dump(register.normalize(_closing(DATA, named))), encoding="utf-8")
+    yaml_path.write_text(register.dump(register.normalize(_closing(RD.data(), named))), encoding="utf-8")
     assert register.cited_main(repo, "main", f"Fix {named}", None) == 1  # closed and noted in the checkout only
     out = capsys.readouterr().out
     assert _named([line for line in out.splitlines() if line.startswith("problem:")]) == [named]

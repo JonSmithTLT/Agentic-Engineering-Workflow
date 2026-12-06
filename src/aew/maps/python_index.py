@@ -21,15 +21,17 @@ from typing import Any
 
 from aew.maps import gitobjects, store
 from aew.maps.canonical import canonical_json, render_text, seal, sha256
-from aew.maps.semantic import Symbols
+from aew.maps.semantic import LFS_PREFIX, MAX_BLOB_BYTES, MAX_ROWS, Symbols
 from aew.policy.execution import MAPS_SYMBOLS_PYTHON
 from aew.util import glob_any
 
 VERSION = 1
+# One build at init or `aew map generate`, end to end. Measured on Windows: 1,137 Python files (19.5 MB) in 7.5 s,
+# about 2.6 MB/s, so 30 s covers about 78 MB of Python source on a cold store.
 SECONDS = 30.0
+# One read's SQLite work (the progress handler's deadline). Chosen, not measured: a read that needs longer answers
+# EXHAUSTED_BUDGET rather than holding the caller.
 QUERY_SECONDS = 2.0
-MAX_BLOB_BYTES = 256 * 1024
-MAX_ROWS = 512
 REL = f"{store.MAPS_REL}/semantic/python-ast.sqlite3"
 EXTRACTOR = {"id": MAPS_SYMBOLS_PYTHON, "version": str(VERSION), "runtime": sys.implementation.name,
              "python": ".".join(map(str, sys.version_info[:3]))}
@@ -73,7 +75,7 @@ def _declarations(tree: ast.Module) -> Iterator[tuple[str, str, str, str, int, i
 
 
 def _extract(source: bytes) -> tuple[list[tuple[str, str, str, str, int, int]], str | None]:
-    if source.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
+    if source.startswith(LFS_PREFIX):
         return [], "lfs_pointer"
     try:
         return list(_declarations(ast.parse(source))), None

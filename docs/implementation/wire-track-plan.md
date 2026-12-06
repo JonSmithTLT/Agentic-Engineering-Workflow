@@ -35,7 +35,12 @@
     2026-12-05 (#687/#693)".
 - **The designer's build order** (WD §C): Slice 1 (four typed-surface PRs, §2), then Slice 2: wave 1 with WD's
   re-cuts (§6), then the critical path (§4).
-- **Still with the designer** (§7): STG-37 (the D-01 0.3.5 revision), O-01's next revision, and the drafts listed in §7.
+- **The read wire is D-01 0.3.5** (the operator's adoption of 2026-12-06 (A-65; D-01 0.3.5, tag `STG-37-d01-0.3.5`); the decision record is not in the repository, and A-65's files are
+  published to `docs/contracts/` by the Lead's publication PR, §8). It is selected beside O-01 0.11 for commands. A-22's
+  capabilities-and-runs extension was selected with it, and the 2026-11-06 hold on that extension is lifted. Each
+  content hold (A-53 CRD-04) lifts only when its read is built, served and passes its conformance cases. D1 indexes the
+  24 new routes as `D01-0.3.5/GET …`.
+- **Still with the designer** (§7): O-01's next revision, and the drafts listed in §7.
 
 ## History
 
@@ -44,7 +49,8 @@
   2026-11-26 as Appendix A.
 - **Revision 4 (2026-12-06), this one:** rebuilt from the designer's wire design (revision 3), the operator's answers
   R1 to R10, A-59 to A-64 and the designer's ruling of 2026-12-06 on what this plan owns. §7 is now a pointer table.
-  Restated designs are cut. Appendix A keeps only the two tables the register cites, as history.
+  Restated designs are cut. Appendix A keeps only the two tables the register cites, as history. A follow-up commit
+  of the same day plans STG-37 (D-01 0.3.5, A-65) and its deployment items, after the operator adopted and selected it.
 
 **Contents:** 1 What governs; 2 Every increment, classified; 3 STG-14 in detail; 4 The graph and the critical path;
 5 Lanes and files; 6 Wave 1; 7 The designer's items; 8 The later PRs; 9 Risks and questions; 10 Facts and owners;
@@ -63,7 +69,8 @@ Appendix A (history).
   registry and refusal map, and A-39 0.8's.
 - **Amendments on I-6's actions:** A-43 (I-7), A-56 SMP (whose three SET_STEERING_MODE leaves are on the wire since
   0.10; the persistent raise itself is E230, unbuilt), A-46 U-01, A-52 RHC, and A-59, A-60 and A-61 above.
-- **The rest of the wire:** A-19, A-24/A-25 (D-01 0.3.4), A-28 (I-1), A-34 (I-2), A-30 (I-3), A-31 (I-4), A-29 (I-5),
+- **The read wire:** D-01 0.3.5 (A-65), succeeding A-24/A-25's 0.3.4, which the product vendors today.
+- **The rest of the wire:** A-19, A-24/A-25, A-28 (I-1), A-34 (I-2), A-30 (I-3), A-31 (I-4), A-29 (I-5),
   A-26/A-37 (G3), A-51 (AP5), A-49 (TB01), A-12 (D-01).
 - **The binding model (E329):** `docs/design/scoped-control-bindings-amendment-2026-11-25.md`;
   `aew.engine.approval.prior`.
@@ -117,8 +124,8 @@ no register row yet (the Lead's register PR, §6).
 |---|---|---|---|
 | **Slice 1:** E374, E378, E380, E373 (4 PRs, no wire) | per WD §C | **NOW** (V-01 fixes under the freeze). No PR or remote branch | WD A9, A10, A11, A7; E163 closes with no build in the E373 PR (WD A8) |
 | **STG-14 / SYS-29** (I-6) | 12, 13 | **WAVE 1:** A1, B1a, C1a, D1. **FREEZE:** A2 (unless additive), A3, B2, C2, C3, D2. **AFTER STG-26 PR 2 and C2:** E1. **AFTER the enum bytes and A3:** E2 | §3 |
-| **E356** (retire STG-02) | none | **AFTER** A3, F1, F3, E393, STG-37's deployment items, and the web developer | §3.2 A4 |
-| **E181** (D-01 0.3.4 production reads) | 3, 8, 10 | **WAVE 1:** E181-R1 (confirmed 2026-11-30). R2 and R3 stay on 0.3.4; the 0.3.5 reads **WAIT ON THE DESIGNER** (STG-37) | A-12, A-25 |
+| **E356** (retire STG-02) | none | **AFTER** A3, F1, F3, E393, STG-37's version set and web client (§8), and the web developer | §3.2 A4 |
+| **E181** (D-01 production reads) | 3, 8, 10 | **WAVE 1:** E181-R1 (confirmed 2026-11-30), on the accessor's version (0.3.4 until STG-37's re-vendor). R2 and R3 are built at 0.3.5 once the re-vendor merges | A-12, A-25, A-65 |
 | **E393** (the four reads STG-02 serves) | 10 | **AFTER** E181's framework | WD A13: D-01 0.3.4's shape |
 | **E381** ATTACH_LEAD + F31's record | 3 | **AFTER** the successor origin (WD A4). One PIN per act until SSC is built | answer R1, WD A12, A-59, A-63 |
 | **E382** REATTACH_LEAD | 10 | **AFTER** E381 and the reopen reads | answers R1, R9b, R9d; A-59; A-63; the operator's record of 2026-12-05 on V2's reaffirm (not in the repo; note owed) |
@@ -131,7 +138,7 @@ no register row yet (the Lead's register PR, §6).
 | **A-64's product PR** (the read-only Lead base) | 6, 7 | **ROW OWED** (with LBS-B1 to LBS-B3); when it starts under the freeze is the operator's question (§9.3) | A-64, briefed from LBS-07 |
 | **The A-59 SSC build** (`seat_attach`, HEB's seat-setup hold SSC-14, the G3 current-key file SSC-R12) | 3, 10 | **ROW OWED.** Its `HEB_ALREADY_FENCED` wording **WAITS ON THE DESIGNER** (O-01's next revision) | A-59 |
 | **ADC's transition classifier** (ADC-02.l) | 10 | **ROW OWED** | the operator's record of 2026-12-05 on V2's reaffirm (not in the repo) |
-| **STG-37** D-01 0.3.5 | 7 (W09) | **ROW OWED; WAITS ON THE DESIGNER:** not planned or sized until the operator selects it | §7 |
+| **STG-37** D-01 0.3.5 and its deployment items | 7 (W09), 8, 10 | **ROW OWED; NOW** (adopted and selected 2026-12-06): the Lead's publication PR first, then the increments in §8. When its build starts under the freeze is the operator's question (§9.3) | A-65 |
 | **G3 owner enum** (g3-0.6.2) | 5, 7, 13 | Content adopted (answer R7); bytes held on E390's decision-due item; then one PR in A3's batched reinstall | answer R7; A-59 SSC-R12 |
 | **SYS-46** | none | `register: []`; W0 files E181 and the Lead's register PR the rest | - |
 | **E97, E98; E308; E230** | none | After STG-14; Unscheduled; Unscheduled | - |
@@ -302,8 +309,7 @@ Tests: I6-X05; I6-07.c. IDs: I6-07, .a to .e, I6-R03.
 - **Delete:** `stg02/commands.py`, `server.py`, `ledger.py`, `world.py`, `worlds/`, and `reads.py` once E393 serves its
   reads; retire `g3_overlay.py` and `overlay/` (after A3).
 - **Keep:** `adopted.py`, `adopted/`, `wire.py` (re-export), `outage.py`, `outage_host.py`, `outage_store.py`.
-- **Do not change `web/`.** The retirement of the STG-02 producer and version constant also waits on STG-37's selection
-  and its deployment items (waits on the designer).
+- **Do not change `web/`.** A4 comes after STG-37's version set and the web developer's move to 0.3.5 (§8).
 - **Tests:** the ported conformance cases on the real route; `test_no_module_imports_the_retired_carrier`.
 
 **STG-14 total:** 13 PRs (A1, A2, A3, A4, B1a, B2, C1a, C2, C3, D1, D2, E1, E2). Four are in wave 1 (A1, B1a, C1a, D1),
@@ -331,7 +337,8 @@ it. No lift is recorded.
  [capture verification] -> [instruction record + aew instruct] -> [E391]                         => step 4
  [enum bytes + A3] + [F8 cut-over (A-60)] -> [E390]                                               => step 5
  [ADC grant store + delegated issuer] + STG-26 -> [E392]                                          => step 6
- STG-26 + A-64 + [AEV TB01] + [packages/assurance reads] + [CNI with A3] + STG-37 -> [E383]       => step 7
+ [A-65 publication] -> [0.3.5 re-vendor + version set] -> [0.3.5 reads] + [readers, G3 message] ; [web client]
+ STG-26 + A-64 + [AEV TB01] + [packages/assurance reads] + [CNI with A3] + STG-37's reads -> [E383]  => step 7
  E406: after V-01
 ```
 
@@ -339,7 +346,8 @@ it. No lift is recorded.
 0. Slice 1;
 1. wave 1's approved eight (none started);
 2. the operator's freeze lift;
-3. STG-26's four PRs with the operator's acts on the operator's Rocky 8 VM, A-64's product PR, and STG-37 (waits on the designer);
+3. STG-26's four PRs with the operator's acts on the operator's Rocky 8 VM, A-64's product PR, and STG-37's re-vendor
+   and the reads W09 needs (§8);
 4. APPROVE_INTEGRATION, then V1 green;
 5. the instruction record, then E391, then E390 at F8's cut-over;
 6. ATTACH, the SSC build and REATTACH, then V2 green.
@@ -363,7 +371,7 @@ One builder per lane. A file under "shared" is merged by risks R1 to R6 and R13.
 | **B. R-01 steering** | B1a; then B2 | `steering.py` (B1a adds functions only), `src/aew/o01/owners/r01_steering.py`, `tests/unit/test_steering_generation_record.py`; B2 also WD A6's readers (`api.py`, `presentation.py`, `errors.py`, `surface/contract.py`) and `g3_adapter.py` | `control.schema.json` (`steering`), `execution.schema.json` (B2), `invariants.py`, `docs/reference/*`, `surface-map.yaml` (B2) | nothing (B1a); the lift, A2 (B2) |
 | **C. IF-13 settings** | C1a; then C2, C3; E1 after V-01 | `engine/if13.py`, `policy/setting_types.py`, `schemas/profile-revision.schema.json`, `tests/unit/test_if13*.py`; C2 `o01/owners/if13.py`, `operator_adopt.py`; C3 `settings_change.py`, `cli/settings_commands.py` | `schemas/__init__.py`, `control.schema.json` (if control state), `invariants.py`; C2 also `config_paths.py`, `configuration.py`, `engine/base.py`, `api.py`, `policy/execution.py`; reads `harness/containment/routes.py` (`feature/post-uat`); C3 also `lead_broker.py`, `surface-map.yaml` | nothing (C1a); the lift, A2, D2 (C2); C2, F2 (C3); C2, STG-26 PR 2 (E1) |
 | **D. Issuer** | D1; then D2 | `policy/issuer.py`, `schemas/standing-policy.schema.json`, `tests/unit/test_issuer*.py`; D2 `o01/owners/issuer.py` | `schemas/__init__.py`, `invariants.py`; D2 also `policy/execution.py`, `harness/usage.py`, `harness/usage_live.py` (read), `api.py` | nothing (D1); the lift, A2 (D2) |
-| **E. D-01 reads** | R1; then R2, R3 | `src/aew/d01/**`, `tests/unit/test_d01_*.py`, `tests/integration/test_d01_*.py` | `dashboard/server.py` (the switch only), `process_kind.py`, the hosts' ADR | nothing (R1); F3, the lift (R2); R2 (R3) |
+| **E. D-01 reads** | R1; then R2, R3; STG-37's re-vendor and version set, its reads and the capability-status readers | `src/aew/d01/**`, `tests/unit/test_d01_*.py`, `tests/integration/test_d01_*.py` | `dashboard/server.py` (the switch only), `process_kind.py`, the hosts' ADR | nothing (R1); F3, the lift (R2); R2 (R3) |
 | **F. Vertical instrument** | F1, F2, F3 | `tests/helpers/vertical/*`, `tests/acceptance/test_vertical_path.py` | `v01-burn-down.md`; never `vertical-uat.md` | nothing (F1, F2); F1 (F3) |
 | **G. Host assessor** | STG-26 PRs 1 to 4 | `aew.host_assessment` and its install (A-61) | `g3/install.sh`'s pattern (read), HEB's launch path, doctor | the operator's word on the freeze (PR 1); each PR on the one before |
 | **L. Lead base** | A-64's product PR | per LBS-07 | the Lead's launch and containment | its register row; the operator's word on the freeze |
@@ -372,7 +380,7 @@ One builder per lane. A file under "shared" is merged by risks R1 to R6 and R13.
 **No wave-1 PR imports a module another wave-1 PR adds** (AGENTS.md §3). B1a, C1a and D1 import nothing from `aew.o01`;
 their handlers are B2, C2 and D2. F3 reads `aew.d01` through a reference reader tolerant of its absence.
 
-**Lanes G and L, and STG-37 once selected, open new systems.** Starting any of them while wave 1 is open needs the
+**Lanes G and L, and STG-37, open new systems.** Starting any of them while wave 1 is open needs the
 operator's `wip_allowance` with a cap (`systems.yaml:14`).
 
 ---
@@ -407,6 +415,7 @@ freeze. A PR merges its base only when it conflicts.
      `wip_allowance` only if the chosen base needs one (risk R9).
    - **Done already:** the wave-1 list, E181's lift, the freeze exception (#683); C4 and E329 (#634).
    - **Its neighbour, the Lead's register PR for the 2026-12-01 and 2026-12-05 answers:** rows for STG-37, the
+     follow-on rows A-65 names (O-02's move to 0.3.5, the IF-13 run-record format, G3 starter roles, SSC's owner note), the
      instruction record and `aew instruct`, its capture verification, the SSC build, ADC's transition classifier, A-64's
      product PR and LBS-B1 to LBS-B3, and I5-08's `source.owner` question; notes for the 2026-12-05 adoptions and the
      ten 2026-12-01 operator records the adopted positions name; E382's case list; closing or narrowing decisions-due
@@ -433,8 +442,8 @@ freeze. A PR merges its base only when it conflicts.
      latest at the base).
 5. **B1a, C1a, D1** (§3.2).
 6. **E181-R1: the D-01 framework, unmounted by default (M; lane E).** `src/aew/d01/`: the version header, no-store,
-   nondisclosing 404s, recipient entitlement and the problem matrix, read from `aew.stg02.adopted` at D-01 0.3.4 (no
-   second copy). It takes its version and schema from the adopted accessor, so 0.3.5 is a re-vendor. It serves no read
+   nondisclosing 404s, recipient entitlement and the problem matrix, read from `aew.stg02.adopted` (no second copy), at
+   whatever version the accessor holds: 0.3.4 today, 0.3.5 after STG-37's re-vendor (§8). It names no version itself. It serves no read
    and is mounted only behind an off-by-default switch. It creates the hosts' ADR.
    - **Must not change:** the default dashboard's routes, headers or security surface, `web/`, `aew read`.
    - **Tests:** `test_the_default_dashboard_serves_exactly_todays_routes`;
@@ -459,7 +468,7 @@ The designer's records rule; this table only points. "Waits on the designer" ite
 | 6 | The first standing policy | answer R8 | Answered | C2, D2 |
 | 7 | An owner the deployment does not serve | WD A5 | Answered (the final form for V-01) | A2 |
 | 8 | SMP's leaves and the wire target | A-62, A-63 | Answered: O-01 0.11 carries A-56's leaves | A1, A3, B2 |
-| 9 | D-01 additions | STG-37 (D-01 0.3.5) | **Waits on the designer:** the operator's adoption and selection. No 0.3.5 build or deployment item is planned before it | E383 (W09), A4, E181's later reads |
+| 9 | D-01 additions | A-65, D-01 0.3.5 (tag `STG-37-d01-0.3.5`): the operator's adoption of 2026-12-06 (A-65), in `docs/contracts/` once the publication PR lands | Answered: adopted and selected; built per §8 | E383 (W09), A4, E181's R2 and R3 |
 | 10 | Steering's on-switch and lapse | WD A6 | Answered | B1a, B2, C1a |
 | 11 | Confirmations | WD A13 | Answered; whether A-52 RHC releases step 6a is checked in E392's brief | E393, E392, A2 |
 | - | O-01's next revision (`HEB_ALREADY_FENCED`'s meaning, the seat-target items) | A-59 SSC-05 | **Waits on the designer** | the SSC build's wording, E382 |
@@ -496,10 +505,17 @@ register PR.
 | AEV readiness with TB01 + CNI packages | 2-3 | L | W09's prerequisites |
 | E383 APPROVE_INTEGRATION | 1-2 | L | step 7 lands; V1 strict green |
 | G3 enum (g3-0.6.2), in A3's reinstall | 1 | S | `test_g3_consumes_for_wis_cni_r01` |
-| STG-37 (D-01 0.3.5) | - | - | **waits on the designer; not sized until selection** |
+| STG-37 step 1: A-65's publication (its three wire files, `MANIFEST.json` and the README, by `tools/publish_contracts.py --out`, checked with `--check`) | 1 | S | the Lead opens it, outside #632 |
+| STG-37: the 0.3.5 re-vendor into `aew.stg02.adopted`, and STG-02's single `D01_VERSION` (`stg02/wire.py:27`) split into a version set | 1 | M | 0.3.4 and 0.3.5 bodies each validate at their own version; `capability/status.py`'s `D01_SCHEMA` (`:40`) reads the set, never a second constant. **Design choice not in the records:** whether the producer serves both versions during the move, or only 0.3.5 |
+| STG-37: the 24 new reads, and A-22's capabilities-and-runs extension selected with them | about 6-8, grouped by owner | M each | each read built, served and passing its conformance cases, which lifts its A-53 CRD-04 hold; W09's reads first |
+| STG-37: the capability-status readers | 1 | S-M | `aew read` and `capability/status.py` report 0.3.5 |
+| STG-37: the web client (`web/src/stg02/`) | 1 | M | the web developer's, not this plan's builders: listed for order only |
+| STG-37: G3's recovery message | 1 | S | **design choice:** its wording and where it shows are not in the repository; the Lead asks the designer if the adoption's deployment list does not fix them |
+| STG-37: a G4 re-record | 0-1 | S | only if the outage reader (`aew.stg02.outage`) moves. This plan's A4 keeps it in place, so none is planned |
 | E406 batched publishing | - | - | after V-01, not in the totals |
 
-**Totals:** STG-14 13 PRs; Slice 1 4; STG-26 4; the rest of V-01's subset about 25-35 PRs; STG-37 unsized.
+**Totals:** STG-14 13 PRs; Slice 1 4; STG-26 4; STG-37 about 10-13 (the web client and the publication outside them);
+the rest of V-01's subset about 25-35 PRs.
 
 **CI and proof lanes:** every PR has `assurance` green at its head, and its touched tests run locally with an absolute
 `PYTHONPATH`. Action PRs cite a `vertical` dispatch run (shadow, not a gate) at the head. G3-touching PRs (A3, B2, the
@@ -511,7 +527,7 @@ enum PR) run `tests/integration/test_g3_endpoint_adapter.py` and say that hosts 
 
 ### 9.1 Settled, and the as-built notes that stand
 
-**Settled** (each was a contradiction in the draft): the wire target (A-63); the first standing policy (answer R8);
+**Settled** (each was a contradiction in the draft): the wire target (A-63 for commands, A-65 for reads); the first standing policy (answer R8);
 steering's default and lapse (WD A6, with B2 carrying the split and the migration).
 
 **Standing as-built notes:**
@@ -559,8 +575,8 @@ steering's default and lapse (WD A6, with B2 carrying the split and the migratio
 ### 9.3 Open questions for the operator
 
 1. **The base of the wave-1 code PRs:** `main` (under the dormant exception) or `feature/post-uat`.
-2. **Whether F3 and A2 (if additive) join wave 1**, or wait for the lift; and **whether STG-26 and A-64's product PR start
-   under the freeze** (each opens a new system) or wait for the lift.
+2. **Whether F3 and A2 (if additive) join wave 1**, or wait for the lift; and **whether STG-26, A-64's product PR and
+   STG-37's build start under the freeze** (each opens a new system) or wait for the lift.
 3. **The freeze lift,** in the operator's own words; every cut-over waits for it.
 4. **A `wip_allowance`** with a cap, if the base is `feature/post-uat` or if lanes G and L open while wave 1 is open.
 5. **The dashboard's write door** (with the designer, §7 item 5).
@@ -579,7 +595,8 @@ steering's default and lapse (WD A6, with B2 carrying the split and the migratio
 | Targets and `wire_version` | `o01-command-0.11.schema.json` via `aew.o01.adopted.schema()` | carrier validation, G3 render limits, B2/C2/D2 |
 | Canonical bytes and the set digest | `aew.stg02.wire` until A3; `aew.o01.wire` (O-01 0.11) from A3 | carrier, G3, `aew read` |
 | The set-level problem table | `aew.stg02.adopted.set_problems()` (WD A13), kept by E356 | A2 |
-| The D-01 0.3.4 schema and problem matrix | `aew.stg02.adopted`, kept by E356 | E181-R1, R2, R3, F3 |
+| The D-01 schema and problem matrix (0.3.4 today; 0.3.5, A-65, after the re-vendor) | `aew.stg02.adopted`, kept by E356 | E181-R1, R2, R3, F3, STG-37's reads |
+| The D-01 versions served | STG-37's version set, replacing `aew.stg02.wire.D01_VERSION` | the producer, `capability/status.py`, `aew read` |
 | What the D-01 producer serves | its route table, via a reference reader | the oracle |
 | G3 standing | `aew.g3standing.standing` | carrier origin, `g3_adapter.choose` |
 | The G3 owner enum | `g3/aew_g3/g3-wire.schema.json` (pinned) | A3, E2 |

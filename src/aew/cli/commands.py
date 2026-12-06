@@ -100,9 +100,9 @@ def register(sub: argparse._SubParsersAction, *, recall_search: bool = False,
     p.add_argument("--name")
     p.add_argument("--branch", help="authoritative branch (default: current branch)")
     p.add_argument("--workspaces-root", help="where Ticket workspaces are created (relative to repo root)")
-    from aew.engine.first_configuration import MAP_SYMBOLS
+    from aew.policy.execution import INIT_MAPS_SYMBOLS  # not the engine's: building the parser imports no engine
 
-    p.add_argument("--map-symbols", choices=MAP_SYMBOLS,
+    p.add_argument("--map-symbols", choices=INIT_MAPS_SYMBOLS,
                    help="build and store a Python AST index for the authoritative commit at setup")
     # The first configuration: written before the pin, on `init` only (register E119). Changing any of them later takes
     # the Lead credential and an adopt.

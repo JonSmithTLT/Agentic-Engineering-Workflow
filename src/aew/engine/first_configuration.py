@@ -31,8 +31,7 @@ from aew.util import dump_yaml
 # The flags, by the parser's dest: their one owner. `lead_broker.refuses_locally` refuses them in a Lead session.
 FLAGS = {"check_command": "--check-command", "check_timeout": "--check-timeout", "model": "--model",
          "provider": "--provider", "map_symbols": "--map-symbols"}
-# The syntax profiles `--map-symbols` sets: the stored one only, since it is built at setup.
-MAP_SYMBOLS = (X.MAPS_SYMBOLS_PYTHON,)
+MAP_SYMBOLS = X.INIT_MAPS_SYMBOLS  # the profiles `--map-symbols` sets
 CHECK_ID, PROFILE = "unit", "default"  # `unit` is the only check these flags set, and the profile's one name
 CHECKS_REL = "policy/checks.yaml"
 # The profile's hard deadline (A1 §3.2: Run never auto-starts a run without one), so a raise to Run needs nothing more

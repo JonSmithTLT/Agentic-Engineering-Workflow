@@ -126,6 +126,23 @@ class HarnessAdapter(ABC):
         where the adapter's step and call lifetime reporting is qualified (``reports_steps``, checked again at use)."""
         return False
 
+    # Prefixes of the harness's own configuration variables, which AEW sets itself: a provider variable never carries
+    # one (``agentenv.harness_prefixes``, every built-in adapter's).
+    ENV_PREFIXES: tuple[str, ...] = ()
+
+    @classmethod
+    def binary_path(cls) -> str | None:
+        """The harness binary a run of this adapter starts, or None where none is found (the launch then refuses on its
+        own). Every contained layout keeps it visible (``layout.for_run``)."""
+        return None
+
+    @classmethod
+    def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
+        """Where the operator's own state for this harness is (its logins and configuration), as ``(path, what names
+        it, what it is)`` read from ``env``: masked from every contained run, whatever that run's harness
+        (``layout._env_masks``). The default is none."""
+        return []
+
     @classmethod
     def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:
         """The exact configuration a run of ``contract`` would receive, for ``aew harness config`` (read-only; it

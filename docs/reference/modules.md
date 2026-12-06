@@ -1582,6 +1582,7 @@ None.
 - `aew.harness.bridge`
 - `aew.harness.containment.netns`
 - `aew.harness.contract`
+- `aew.harness.registry`
 - `aew.lead_credential`
 
 ### `aew.harness.base`
@@ -1659,8 +1660,8 @@ None.
 - `aew.errors`
 - `aew.g3client`
 - `aew.harness.containment.client_cert`
-- `aew.harness.opencode.adapter`
 - `aew.harness.opencode.login`
+- `aew.harness.registry`
 - `aew.hoststate`
 - `aew.knowledge.evidence`
 - `aew.roles`

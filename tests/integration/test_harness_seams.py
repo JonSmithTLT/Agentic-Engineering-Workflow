@@ -95,3 +95,43 @@ def test_harness_config_refuses_a_harness_the_invocation_is_not_pinned_to(lab, t
     assert res.error["code"] == "USAGE"
     assert res.error["details"] == {"reason": "other_harness", "harness": "fake"}
     assert f"aew harness config fake {inv}" in res.error["message"]
+
+
+def _second_builtin(tmp_path, monkeypatch, body: str) -> None:
+    """Register a second built-in adapter, written from ``body``, beside OpenCode."""
+    other = tmp_path / "second_harness.py"
+    other.write_text("from aew.harness.base import HarnessAdapter\nclass Second(HarnessAdapter):\n"
+                     "    name = 'second'\n" + body)
+    monkeypatch.setitem(registry.BUILTIN, "second", f"{other}:Second")
+
+
+def test_every_builtin_harnesss_operator_state_is_masked_from_every_run(tmp_path, monkeypatch):
+    from aew.harness.containment import layout as L
+
+    secret = tmp_path / "second-home"
+    _second_builtin(tmp_path, monkeypatch, "    @classmethod\n    def operator_state(cls, env):\n"
+                    f"        return [({str(secret)!r}, 'SECOND_HOME', 'the second harness login')]\n")
+    masks = L._env_masks({"HOME": str(tmp_path)})
+    assert (str(secret), "SECOND_HOME", "the second harness login") in masks
+    assert any(what == "OpenCode's own directory" for _, _, what in masks)  # OpenCode's own, as before
+
+
+def test_a_builtin_harnesss_own_variables_are_never_provider_variables(tmp_path, monkeypatch):
+    from aew.harness import agentenv
+
+    _second_builtin(tmp_path, monkeypatch, "    ENV_PREFIXES = ('SECOND_',)\n")
+    assert agentenv.harness_prefixes() == ("OPENCODE_", "SECOND_")
+    env = {"SECOND_CONFIG": "x", "OPENCODE_CONFIG": "x"}
+    assert agentenv.provider_env_problem("SECOND_CONFIG", env) == agentenv.HARNESS_VARIABLE
+    assert agentenv.provider_env_problem("OPENCODE_CONFIG", env) == agentenv.HARNESS_VARIABLE
+
+
+def test_every_builtin_harness_binary_is_kept_visible(tmp_path, monkeypatch):
+    from aew.harness.containment import layout as L
+
+    binary = tmp_path / "second-bin"
+    binary.write_text("")
+    _second_builtin(tmp_path, monkeypatch, "    @classmethod\n    def binary_path(cls):\n"
+                    f"        return {str(binary)!r}\n")
+    monkeypatch.setattr(OpenCodeAdapter, "binary_path", classmethod(lambda cls: None))
+    assert L._harness_binary() == (L._real(str(binary)),)

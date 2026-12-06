@@ -337,6 +337,8 @@ def catalog_routes(catalog: list[dict[str, Any]], table: U.SemanticsTable) -> di
 class OpenCodeAdapter(HarnessAdapter):
     SYSTEM_RULES = True  # the agent's system text (``projection.system_text``) sends them
     name = "opencode"
+    # OpenCode reads a built-in provider's key by an ``OPENCODE_`` name too (``agentenv.provider_env_problem``).
+    ENV_PREFIXES = ("OPENCODE_",)
     # Use the local HTTP socket-operation timeout as the heartbeat bound. The whole call can take longer.
     STEERING_BOUND_S = REQUEST_TIMEOUT_S
     coordination_live = True
@@ -462,6 +464,26 @@ class OpenCodeAdapter(HarnessAdapter):
         """On a platform where some tested version's lifetimes are qualified (:func:`waits.qualified`); the started
         binary's own version is checked again at use (``reports_steps``)."""
         return any(qualified(platform, version) for version in capabilities.TESTED_VERSIONS)
+
+    @classmethod
+    def binary_path(cls) -> str | None:
+        try:
+            return binary_command()[-1]
+        except HarnessIncompatible:
+            return None
+
+    @classmethod
+    def operator_state(cls, env: Mapping[str, str]) -> list[tuple[str, str, str]]:
+        """Every place AEW's host side reads the operator's OpenCode from (``login.operator_masks`` and
+        ``operator_files``, their one owner): the Lead's view holds no operator credential."""
+        from aew.harness.opencode import login
+
+        out = [(str(path), " and ".join(variables) or "the operator's OpenCode", "OpenCode's own directory")
+               for path, variables in login.operator_masks(env).items()]
+        out += [(str(path), " and ".join(variables) or "the operator's OpenCode",
+                 "OpenCode's configuration file" if variables == ("OPENCODE_CONFIG",) else "OpenCode's login database")
+                for path, variables in login.operator_files(env).items()]
+        return out
 
     @classmethod
     def describe_projection(cls, contract: LaunchContract, state_dir: str) -> dict[str, Any]:

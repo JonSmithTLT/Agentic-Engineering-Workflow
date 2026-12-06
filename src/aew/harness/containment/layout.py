@@ -1279,12 +1279,11 @@ def _env_masks(env: Mapping[str, str]) -> list[tuple[str, str, str]]:
     names it and what it is: the file ``XAUTHORITY`` names
     (CB-04), the history file ``HISTFILE`` names (CS-4 addendum 12; never one under ``/dev`` or ``/proc``, which the
     sandbox has its own of: ``HISTFILE=/dev/null`` is how a shell keeps none), git's credential cache and store-helper
-    file under a custom ``XDG_CACHE_HOME`` or ``XDG_CONFIG_HOME``, and every place AEW's host side reads the operator's
-    OpenCode from (``opencode.login.operator_masks`` and ``operator_files``, their one owner: STG-05 CS-4, outcome 2,
-    the Lead's view holds no operator credential). Read in the process that makes the layout: a run's supervisor, whose
-    environment is the launching CLI's without AEW's own credentials (``harness_ops.supervisor_env``), or the CLI
-    itself."""
-    from aew.harness.opencode import login
+    file under a custom ``XDG_CACHE_HOME`` or ``XDG_CONFIG_HOME``, and every built-in harness's operator state
+    (``HarnessAdapter.operator_state``: for OpenCode, every place AEW's host side reads the operator's OpenCode
+    from). Read in the process that makes the layout: a run's supervisor, whose environment is the launching CLI's
+    without AEW's own credentials (``harness_ops.supervisor_env``), or the CLI itself."""
+    from aew.harness import registry  # registry -> base -> containment -> this module
 
     out = [(env["XAUTHORITY"], "XAUTHORITY", SECRET_WHAT[".Xauthority"])] if env.get("XAUTHORITY") else []
     histfile = os.path.expanduser(env.get("HISTFILE") or "")
@@ -1296,12 +1295,8 @@ def _env_masks(env: Mapping[str, str]) -> list[tuple[str, str, str]]:
     if env.get("XDG_CONFIG_HOME"):
         out.append((os.path.join(env["XDG_CONFIG_HOME"], "git", "credentials"), "XDG_CONFIG_HOME",
                     SECRET_WHAT[".config/git/credentials"]))
-    for path, variables in login.operator_masks(env).items():
-        out.append((str(path), " and ".join(variables) or "the operator's OpenCode", "OpenCode's own directory"))
-    for path, variables in login.operator_files(env).items():
-        out.append((str(path), " and ".join(variables) or "the operator's OpenCode",
-                    "OpenCode's configuration file" if variables == ("OPENCODE_CONFIG",) else
-                    "OpenCode's login database"))
+    for name in sorted(registry.BUILTIN):
+        out += registry.load(name).operator_state(env)
     return [(os.path.expanduser(p), source, secret) for p, source, secret in out]
 
 
@@ -1847,14 +1842,20 @@ def _tool_fields(run: Path, tools: tuple[Any, ...] | None, hide_host: tuple[str,
 
 
 def _harness_binary() -> tuple[str, ...]:
-    """The harness binary a run starts, at its real path, from its owner (``opencode.adapter.binary_command``), so a
-    `.env` link's target is never that binary; none where there is none, as the launch then refuses on its own."""
-    from aew.harness.opencode.adapter import binary_command
+    """The harness binaries a run may start, at their real paths, from each built-in adapter
+    (``HarnessAdapter.binary_path``), so a `.env` link's target is never one; none for an adapter that has none, as its
+    launch then refuses on its own."""
+    from aew.harness import registry  # registry -> base -> containment -> this module
 
-    try:
-        return (_real(binary_command()[-1]),)
-    except (AEWError, OSError):
-        return ()
+    out = []
+    for name in sorted(registry.BUILTIN):
+        try:
+            path = registry.load(name).binary_path()
+            if path:
+                out.append(_real(path))
+        except (AEWError, OSError):
+            continue
+    return tuple(dict.fromkeys(out))
 
 
 def for_run(*, role: str, scope: str, workspace: str | os.PathLike[str], run_dir: str | os.PathLike[str],

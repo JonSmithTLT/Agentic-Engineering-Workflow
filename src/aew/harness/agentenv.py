@@ -116,10 +116,15 @@ def provider_env_problems(names: list[str], env: Mapping[str, str]) -> list[tupl
 AEW_VARIABLE, UNSET, HOLDS_AEW_CREDENTIAL = "aew_variable", "unset", "holds_aew_credential"
 HARNESS_VARIABLE = "harness_variable"
 PROVIDER_ENV_PROBLEMS = (UNSET, AEW_VARIABLE, HARNESS_VARIABLE, HOLDS_AEW_CREDENTIAL)
-# A harness's own variables configure the harness, which AEW configures itself (its projection, its state, both of
-# OpenCode's project-config switches): none is ever a provider variable, apart from a built-in provider's key
-# (``netns.PROVIDER_KEY_ENV``, its owner), which OpenCode reads by an ``OPENCODE_`` name for its own provider.
-HARNESS_PREFIXES = ("OPENCODE_",)
+
+
+def harness_prefixes() -> tuple[str, ...]:
+    """Every built-in adapter's own variable prefixes (``HarnessAdapter.ENV_PREFIXES``). A harness's own variables
+    configure the harness, which AEW configures itself (its projection, its state, its project-config switches): none
+    is ever a provider variable, apart from a built-in provider's key (``netns.PROVIDER_KEY_ENV``, its owner)."""
+    from aew.harness import registry  # registry -> base -> containment -> this module
+
+    return tuple(dict.fromkeys(p for name in sorted(registry.BUILTIN) for p in registry.load(name).ENV_PREFIXES))
 
 
 def provider_env_problem(name: str, env: Mapping[str, str]) -> str | None:
@@ -132,7 +137,7 @@ def provider_env_problem(name: str, env: Mapping[str, str]) -> str | None:
     folded = name.upper()
     if folded.startswith("AEW_"):
         return AEW_VARIABLE
-    if folded.startswith(HARNESS_PREFIXES) and folded not in {key.upper() for key in PROVIDER_KEY_ENV.values()}:
+    if folded.startswith(harness_prefixes()) and folded not in {key.upper() for key in PROVIDER_KEY_ENV.values()}:
         return HARNESS_VARIABLE
     if not value:
         return UNSET

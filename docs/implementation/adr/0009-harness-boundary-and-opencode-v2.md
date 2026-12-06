@@ -2584,3 +2584,13 @@ showed.
   for that harness's runs, on its route. A profile on another harness is refused at admission, and a relay asked to
   carry such a login is refused before anything is sent, both with reason `login_route_mismatch`, naming
   `credential: api_key` as the way on.
+
+## Amendment 2026-12-06 — every built-in adapter declares its operator state, binary and own variables
+
+Containment hid only OpenCode's operator state, kept only OpenCode's binary visible, and treated only `OPENCODE_`
+variables as a harness's own. Each adapter now declares them (`HarnessAdapter.operator_state`, `binary_path`,
+`ENV_PREFIXES`), and containment takes them from every built-in adapter: every harness's operator logins and
+configuration are masked from every contained run whatever its harness, every harness binary stays visible, and a
+variable with any built-in harness's prefix is never a provider variable. OpenCode's declarations are what was
+hard-coded before. The refusal of a mask that would hide what a run needs still words OpenCode's own directories;
+a second adapter's remedy texts come with that adapter.

@@ -338,7 +338,9 @@ class Server:
             item = {"type": "commandExecution", "id": c["call_id"], "command": args.get("cmd"), "cwd": os.getcwd(),
                     "status": "inProgress"}
             self.note("item/started", {"threadId": tid, "turnId": turn["id"], "item": item})
-            p = subprocess.run(["sh", "-c", str(args.get("cmd"))], capture_output=True, text=True, timeout=30)
+            shell = ["cmd", "/c"] if sys.platform == "win32" else ["sh", "-c"]
+            p = subprocess.run([*shell, str(args.get("cmd"))], capture_output=True, text=True, timeout=30,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.note("item/completed", {"threadId": tid, "turnId": turn["id"], "item": {
                 **item, "status": "completed", "aggregatedOutput": p.stdout, "exitCode": p.returncode,
                 "durationMs": 1}})

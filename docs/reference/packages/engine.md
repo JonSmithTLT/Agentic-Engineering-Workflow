@@ -1125,13 +1125,21 @@ acknowledged by the Lead for the current authoritative commit (``freshness``).
 ## `aew.engine.operator_decisions`
 
 ```text
-The operator's confirmation of a plan acceptance and of a publish (the operator's ruling of 2026-11-26; {id}).
+The operator's confirmation of a publish, and of the plan acceptances that are still the operator's.
 
-Accepting a Ticket's plan and publishing its candidate are the operator's decisions. In the operator's words: "Its me
-basically approving a plan fits requirements and final verification of the outputs actually does what I want it to".
-So when a Lead session carries one out, through its broker's relay, its typed tools or its steering loop, the commit
-needs the operator's confirmation, given through the operator endpoint's challenge, the out-of-band path `aew lead mode
-raise` uses ({id} §1.1):
+Publishing a candidate is the operator's decision, and so is accepting a Story's or an Epic's plan. A Ticket's plan is
+the Lead's to accept ({id} {id}): its acceptance is the Lead's own act, attributed to its generation and bound to the
+plan revision and its SHA-256, and AEW posts its summary into the Lead's chat (:mod:`aew.engine.plan_summary`), where
+the operator can tell the Lead to stop. A Ticket plan still needs the operator when it hits a hard trigger
+(``RequirementIntake.plan_confirmation_trigger``: a protected path, a mutating Ticket with no declared scope, or a
+newest assessment that does not say ``requires_g3: false``), and where the Lead's acceptance could not be backed (no
+summary reaches the chat, or no assessment is required: ``WorkCommands.confirmation_needed``). A plan the Lead
+accepted alone whose assessment then does not say ``requires_g3: false`` waits on the operator before dispatch
+(``plan_assurance.waits_for_operator``): their confirmation of that revision, then the Lead's `plan accept` of it
+again, clears the wait, and the acceptance stays the Lead's. When a Lead session carries out a decision that is the
+operator's,
+through its broker's relay, its typed tools or its steering loop, the commit needs the operator's confirmation, given
+through the operator endpoint's challenge, the out-of-band path `aew lead mode raise` uses ({id} §1.1):
 
 1. The operator runs `aew operator confirm plan <T>` or `aew operator confirm publish <T>` at their own terminal.
 2. The endpoint previews the decision here (:func:`preview`): the exact plan revision and its SHA-256, or the exact
@@ -1161,18 +1169,20 @@ both the contained and the uncontained Lead session, so this one check covers bo
 never asks again. The operator's own `aew plan accept` or `aew integrate publish`, at their own terminal with the Lead
 credential, is the decision itself and asks nothing more.
 
-**Interim** ({id}): the wire track replaces the typed code with DECIDE_WORK_PROPOSAL and APPROVE_INTEGRATION as
+**Interim**: the wire track replaces the typed code with DECIDE_WORK_PROPOSAL and APPROVE_INTEGRATION as
 G3-protected {id} actions. A consumed G3 approval would then stand in for the code at the endpoint, as it does for the
 steering raise (`g3_adapter.BINDINGS`), and the binding and consumption here stay as they are.
 ```
 
 - `def command`: The operator's command for a confirmation: the one owner of its words, which every refusal and text uses.
 - `def confirm`: The operator endpoint's record of a confirmation it challenged for, as :func:`preview` bound it. Refused when the plan or candidate moved since the operator was shown it. A newer confirmation of the same decision and unit replaces an older one. Written under the control lock, and no control commit (the module's note).
-- `def consume`: In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the operator's own (:func:`required`): it is the decision itself, so a confirmation still standing for it is dropped with it, never left for a later call.
+- `def consume`: In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the operator's own (:func:`required`), or when ``needed`` is None (a Ticket plan with no hard trigger, the Lead's own act): then a confirmation still standing for it is dropped with it, never used and never left for a later call. ``needed`` otherwise says why the decision is the operator's, and the refusal carries it as ``needs``.
 - `def preview`: What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its challenge, and :func:`confirm` refuses if it moved.
+- `def require_shown`: Refuse, as stale, a held confirmation of ``work_id``'s plan that was not given for the wait that stands now (``shown``, :func:`wait_shown`): one given before the assessment that counts now, or for another one.
 - `def required`: Whether the call in progress needs the operator's confirmation: a Lead session carries it.
 - `def standing`: The confirmations not yet used, oldest first.
-- `def subject`: What a confirmation of ``decision`` on ``work_id`` binds now, or the refusal that says why there is nothing to confirm: a plan's revision, path and SHA-256 (the proposed revision named, else the newest proposed one), or a publish's candidate commit and base.
+- `def subject`: What a confirmation of ``decision`` on ``work_id`` binds now, or the refusal that says why there is nothing to confirm: a plan's revision, path and SHA-256 (the proposed revision named, else the newest proposed one), or a publish's candidate commit and base. The plan a Lead session accepted alone is offered only while it waits on the operator (``hold``, ``PlanAssurance.operator_hold``), and its subject binds that wait (:func:`wait_shown`).
+- `def wait_shown`: What a confirmation of a waiting plan binds besides the plan: why it waits, and the assessment that says so (its id and integrity, and its risk line as the operator is shown it), or none where the wait names none.
 
 ## `aew.engine.outbox`
 
@@ -1215,7 +1225,7 @@ older engine can never commit over the chain without extending it (ADR-0012 {id}
 - `def marker`: The ``outbox`` key for a commit at ``revision``: kept once present, else the chain starts here.
 - `def matches`: The record narrowed to ``kinds``; None when it has no event of those kinds.
 - `def newest_transitions`: Walk backward from the committed head, resolving sealed copies and checking each link as it is read. With ``events`` false, each record is yielded without resolving its complete events (an overflow's sidecar is not read): for a reader that needs only the chain and what a record itself holds, so a sidecar it never uses cannot refuse it (the review of #650, {id}).
-- `def operator_checkpoints`: A bounded page of operator-visible workflow milestones from the committed transition chain.
+- `def operator_checkpoints`: A bounded page of operator-visible workflow milestones from the committed transition chain, each with AEW's summary where it has one (``plan_summary``: rendered once in its commit, posted as recorded, never again):
 - `def overflow_path`: *No docstring.*
 - `def payload_events`: The complete events of an overflow ``record`` from the payload bytes ``raw`` (a sidecar's, or a segment's copy): their digest, revision and count must be the ones the transition committed ({id}), else the payload is corrupt. ``schema`` also validates the payload against ``aew/transition-events/v1`` (sealing and segment checks).
 - `def previous_h`: The head the next record chains from: the newest record's ``h``, or genesis when the chain starts now.
@@ -1259,6 +1269,37 @@ commits is bound to the digests shown, never to a copy.
 ```
 
 - `class PlanAssurance`: *No docstring.*
+- `def waits_for_operator`: Whether ``unit``'s accepted plan, which a Lead session accepted alone (``lead_alone``), waits on the operator because ``record``, the assessment that counts for it, does not say ``requires_g3: false``. A plan with no such mark (the operator's own acceptance, one they confirmed, a parent's, or one accepted before the mark existed) never waits here.
+
+## `aew.engine.plan_summary`
+
+```text
+The summaries AEW posts into the Lead's chat about a Ticket's plan ({id} {id}): of each plan acceptance, and of an
+assessment that leaves a plan the Lead accepted alone waiting on the operator.
+
+AEW writes them, never the Lead: :func:`render` takes only what the acceptance's own transaction read from committed
+records (the unit and its record, the plan revision and its SHA-256, the policy's plan lint, and the assessments that
+count for this revision and for the accepted plan it replaces), and returns the text and its SHA-256.
+``plan accept`` renders it once, inside its commit. The text is the decision record's body (:func:`body`), and its
+SHA-256 is on the commit's ``work.binding`` event (``summary_sha256``). The wake reads
+the text from the decision record and posts it only while it matches the event's SHA-256 (:func:`from_body`), so a
+retried post or a resumed session shows the same bytes, and nothing re-renders it.
+
+:func:`render_wait` is the other. A worker's submission seals the assessment and commits no control state, so no
+commit can carry it: the Lead broker's wake renders it from committed state and the sealed assessment, both fixed
+once sealed, so every render of one wait gives the same bytes, and posts each wait once.
+
+Every value that someone other than AEW wrote (a title, a scope glob, a check name, a finding as the assessor wrote
+it) is put on one line by the one-line rule the surface shares (``contract.one_line``: control and format characters
+removed, line breaks spaced, and a long value cut with a visible ellipsis), so no value can add a line of its own.
+```
+
+- `def body`: The decision record's body for a summary: its text, then its SHA-256 on a line of its own.
+- `def from_body`: The summary text a decision record's body holds (:func:`body`) when it still matches ``sha256``, the digest another record (the acceptance's event) carries; else None. Two records, so a body changed after its commit is caught; nothing a Lead wrote enters either.
+- `def one_line`: ``value`` as one line, by the shared one-line rule (``contract.one_line``), at most :data:`ROWS` rows long.
+- `def render`: The summary of accepting ``plan`` (its ``revision`` and ``sha256``) on ``work_id``, and its SHA-256.
+- `def render_wait`: The checkpoint for an assessment that leaves ``unit``'s plan, which the Lead accepted alone, waiting on the operator (``plan_assurance.waits_for_operator``): what was assessed, the risk and the findings as the assessor wrote them, and the operator's command that clears the wait (``ask_operator``). Its SHA-256 beside it.
+- `def risk_line`: *No docstring.*
 
 ## `aew.engine.ports`
 
@@ -2069,6 +2110,7 @@ Work graph operations: Epic/Story/Ticket records, plan revisions, Lead transitio
 - `def awaiting_acceptance`: The proposed plan revisions of ``unit`` that ``plan accept`` would take now, oldest first: in a state that may accept a plan, and proposed against the plan accepted now (``plan_accept``'s own refusals). The action projection offers each as the operator's PLAN decision (register {id}).
 - `def entry_refused`: A refused entry into ``to`` through ``hub``: what was refused and why (``why``, and the guard's own refusal, ``refused``), and what the Lead may do instead, in the message and in ``details["instead"]``: meet what the guard requires and try again, take another phase the hub admits now, or leave the hub (``WorkUnits.hub_alternatives``).
 - `def plan_accept_states`: The states in which ``unit`` may accept a plan: a Ticket's ({id}), or any non-terminal state of a parent.
+- `def summary_reaches_lead`: Whether AEW's summary of a plan acceptance reaches the current Lead's chat, where the operator reads it: never on Windows, whatever the wake policy says, so a Ticket plan there stays the operator's; elsewhere, AEW posts wakes on this platform under the adopted execution policy (``execution.wakes_post_here``), and the current Lead generation's broker is live and posting them (``wake_queue.broker_posts``). Anything unread is no.
 - `class WorkCommands`: Lead commands on work units and plans: create, propose, accept, transition, reconcile, show, list.
 - `class WorkUnits`: The work graph's core: unit lookup, the single state-change point (its hooks are explicit), guard resolution by unit kind, plan and dispatch bindings, and the readiness/derivation pass every Lead commit runs.
 

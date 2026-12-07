@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from aew.engine.approval import promotion_value, role_plan_digest
-from aew.errors import IntegrityError, ValidationFailed
+from aew.errors import AEWError, IntegrityError, ValidationFailed
 from aew.history.manifest import canonical_json
 from aew.schemas import validate
 from aew.util import IS_WINDOWS, dump_yaml, load_yaml, sha256_bytes
@@ -480,7 +480,19 @@ def read_transitions(aew_root: Path, since: int, through: int, *, outbox: dict[s
 
 
 def operator_checkpoints(aew_root: Path, state: Mapping[str, Any], after: int) -> tuple[int, list[dict[str, Any]]]:
-    """A bounded page of operator-visible workflow milestones from the committed transition chain."""
+    """A bounded page of operator-visible workflow milestones from the committed transition chain, each with AEW's
+    summary where it has one (``plan_summary``: rendered once in its commit, posted as recorded, never again):
+
+    - each plan acceptance, its summary read from the acceptance's decision record and posted only while it matches
+      the SHA-256 the event carries;
+    - each Ticket completed.
+
+    A plan waiting on the operator is not here: no commit seals its assessment (``PlanAssurance.operator_waits``).
+
+    A summary that no longer matches its SHA-256 is withheld (``summary_withheld``), never posted."""
+    from aew.engine import plan_summary  # local: the summary's owner, read only here
+    from aew.knowledge.records import read_record
+
     if state.get("outbox") is None:
         return state["revision"], []
     through = min(state["revision"], after + 64)
@@ -488,14 +500,28 @@ def operator_checkpoints(aew_root: Path, state: Mapping[str, Any], after: int) -
     found = []
     for record in records:
         for event in record.get("events") or []:
+            sha256, summary = None, None
             if event["kind"] == "work.binding" and event.get("field") == "accepted_plan":
                 change, next_step = "Plan accepted", "Check admission and start ready work."
+                sha256 = event.get("summary_sha256")
+                if sha256 is not None:
+                    try:
+                        body = read_record(aew_root / "decisions" / f"{event['decision']}.md", "decision").body
+                    except (AEWError, OSError, KeyError, ValueError):
+                        body = ""
+                    summary = plan_summary.from_body(body, sha256)
             elif event["kind"] == "work.state" and event.get("unit") == "ticket" and event.get("to") == "DONE":
                 change, next_step = "Ticket completed", "Continue with ready work or close the parent."
             else:
                 continue
             found.append({"work_id": event["id"], "change": change, "next": next_step,
                           "revision": record["revision"]})
+            if sha256 is not None:
+                found[-1]["summary_sha256"] = sha256
+                if summary is None:
+                    found[-1]["summary_withheld"] = True
+                else:
+                    found[-1]["summary"] = summary
         if len(found) >= 16:
             return record["revision"], found
     return through, found

@@ -727,7 +727,10 @@ class Engine:
         branch: str | None = None,
         workspaces_root: str | None = None,
         first_configuration: FirstConfiguration | None = None,
+        gates: dict[str, Any] | None = None,
     ) -> Engine:
+        """A new project in ``repo_root``, its policy pinned. ``gates`` is the gate policy to pin in place of the
+        default, for a caller that prepares a project of its own (the seeded kit); `aew init` takes none."""
         repo_root = repo_root.resolve()
         top = git.toplevel(repo_root)
         if top is None or top.resolve() != repo_root:
@@ -763,15 +766,15 @@ class Engine:
             "knowledge/OPEN-QUESTIONS.md": open_questions_template() + discovery.open_questions_for(candidates),
             "policy/guardrails.yaml": dump_yaml(DEFAULT_GUARDRAILS),
             "policy/checks.yaml": dump_yaml(DEFAULT_CHECKS),
-            "policy/gates.yaml": dump_yaml(DEFAULT_GATES),
+            "policy/gates.yaml": dump_yaml(DEFAULT_GATES if gates is None else gates),
             "policy/pricing.yaml": (table or b"").decode("utf-8"),
             X.REL_PATH: X.TEMPLATE,
             "roles/README.md": roles_readme(),
         }
         if table is None:
             del files["policy/pricing.yaml"]
-        if first_configuration is not None:  # written before the pin, so checked before the pin (register E119)
-            files.update(first_configuration.files())
+        if first_configuration is not None or gates is not None:  # written before the pin, so checked before it
+            files.update(first_configuration.files() if first_configuration is not None else {})
             names = {rel: name for name, rel in manifest["policy"].items()}
             for rel in policy_files(manifest):
                 if rel in files:  # the bytes that are pinned below, checked as an adoption would check them
@@ -1337,6 +1340,21 @@ class Engine:
                     binding: str | None = None) -> dict[str, Any]:
         return self._work.plan_accept(token=token, work_id=work_id, revision=revision,
                                       binding=binding)
+
+    def plan_operator_waits(self, state: dict[str, Any]) -> list[dict[str, Any]]:
+        """The plans the Lead accepted alone that wait on the operator now, as checkpoints
+        (``PlanAssurance.operator_waits``)."""
+        return PlanAssurance(self._k).operator_waits(state)
+
+    def plan_operator_hold(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """Why ``work_id``'s accepted plan waits on the operator, and the assessment that says so if one does, or None
+        (``PlanAssurance.operator_hold``)."""
+        return PlanAssurance(self._k).operator_hold(state, work_id)
+
+    def plan_confirmation_needed(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> str | None:
+        """Why a Lead session's acceptance of ``plan`` on ``work_id`` waits for the operator's confirmation, or None
+        when it is the Lead's own act (``WorkCommands.confirmation_needed``)."""
+        return self._work.confirmation_needed(state, work_id, plan)
 
     def plan_adopt(self, *, token: str, work_id: str, evidence_id: str, source: str,
                    reason: str | None = None, review: list[str] | None = None, verify: list[str] | None = None,

@@ -295,3 +295,22 @@ def test_the_scripted_lead_fills_a_decisions_judgment_inputs_choosing_an_option_
     assert tool == "resolve" and arguments["choice"] == "continue" and arguments["subject"] == "SI-0002"
     assert isinstance(arguments["rationale"], str) and arguments["rationale"].strip()
     assert [e["inputs"] for e in lead.events() if e["kind"] == "judgment"] == [["choice", "rationale"]]
+
+
+def test_where_the_start_waits_on_a_plan_assessment_the_lead_resolves_its_offered_dispatch_once(tmp_path):
+    """The start of a Ticket whose accepted plan is not yet assessed is BLOCKED, and the projection offers the
+    assessor's dispatch as a primitive (``plan.assess``), which no offered call takes: the Lead calls ``resolve`` with
+    its subject and choice and a rationale of its own, a counted gap, once for that projection."""
+    lead = _Lead(tmp_path, steering=False)
+    start = {"action": "ticket_start", "kind": "stage", "availability": "BLOCKED", "callable": True,
+             "arguments": {"work_id": T}, "reason_codes": ["PLAN_ASSESSMENT_REQUIRED"]}
+    move = {"action": "plan.assess", "kind": "primitive", "availability": "AVAILABLE", "callable": False,
+            "arguments": {"subject": f"{T}#plan", "choice": "assess_plan"}}
+    proj = {**_ticket(start, move), "state": "READY"}
+    assert lead.gap({"result": {}}, proj) is True
+    [(tool, arguments, mechanical)] = lead.calls
+    assert (tool, mechanical) == ("resolve", False)
+    assert {k: arguments[k] for k in ("subject", "choice")} == move["arguments"] and arguments["rationale"].strip()
+    assert [e.get("gap") for e in lead.events() if e["kind"] == "gap"] == ["plan_assessment"]
+    lead.gap({"result": {}}, proj)  # the same projection again: not resolved a second time
+    assert [c[0] for c in lead.calls].count("resolve") == 1

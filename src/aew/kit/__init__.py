@@ -17,6 +17,7 @@ from aew.engine.api import Engine
 from aew.errors import UsageError
 from aew.harness import models
 from aew.harness.opencode import lead
+from aew.knowledge.manifest import DEFAULT_GATES
 from aew.maps.service import first_map
 from aew.policy.checks import PYTEST_CACHES
 from aew.util import utc_now
@@ -33,6 +34,10 @@ OPENING_REQUEST = (
     "Add a regression test for each fix. If validation reveals an affected file outside its Ticket's scope, "
     "tell me what needs to change and why."
 )
+# The kit's gate policy: the default, with the independent plan assessment required before dependent dispatch from
+# Class 1 (``plan_assurance``, which skips Class 0; the built-in `plan_assessor` card assesses). The Lead accepts its
+# Ticket plans, so the assessment is the check before their work runs.
+GATES = {**DEFAULT_GATES, "require_plan_assessment": True}
 RECEIPT_READER = (
     "Copy alpha-receipt.json into a directory. From an AEW source checkout with tests/helpers on PYTHONPATH, "
     "run python -m vertical.report <directory>."
@@ -86,7 +91,7 @@ def prepare(dest: Path, model: str | None, lead_model: str | None, provider: str
     git(repo, "add", "--all")
     git(repo, "-c", "core.hooksPath=.git/no-hooks", "-c", "commit.gpgSign=false", "commit", "-m", "Seed the ledger kit")
 
-    engine = Engine.initialize(repo, project_id="ledger", first_configuration=configuration)
+    engine = Engine.initialize(repo, project_id="ledger", first_configuration=configuration, gates=GATES)
     mapped = first_map(engine)
     if mapped.get("selected") is not True:
         raise UsageError(f"the kit's first map was not selected: {mapped.get('reason', 'reason not recorded')}. "

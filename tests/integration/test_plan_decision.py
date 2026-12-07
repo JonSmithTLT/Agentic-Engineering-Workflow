@@ -1,6 +1,8 @@
-"""A plan awaiting acceptance is the operator's PLAN decision (register E351; the kind's name is the operator's ruling
-of 2026-11-26), offered like every other decision: in the action projection, with its owner, the command that carries
-it out and the operator's confirmation a Lead session's call waits for (#618, ``aew.engine.operator_decisions``).
+"""A plan awaiting acceptance that is the operator's is their PLAN decision, offered like every other decision: in the
+action projection, with its owner, the command that carries it out and the operator's confirmation a Lead session's
+call waits for (``aew.engine.operator_decisions``). A Ticket's plan is the operator's only on a hard trigger, so the
+Tickets here plan a change that reaches a protected path; a Ticket plan with none is the Lead's
+(``test_lead_accepts_ticket_plans``).
 
 Each printed step is followed to its outcome (review guide §5): the Lead session's run of the offered command is
 refused until the operator confirms with the command the decision names, and then accepts the plan; the operator's own
@@ -26,6 +28,7 @@ from aew.surface import run as R
 from aew.surface.context import SurfaceContext
 
 CTX = SurfaceContext.outside_session()
+PROTECTED = ".aew/knowledge/PROJECT.md"  # a plan reaching it stays the operator's (a hard trigger)
 
 
 def _ticket(p, title: str = "Add subtract()") -> str:
@@ -33,11 +36,12 @@ def _ticket(p, title: str = "Add subtract()") -> str:
                   "--scope", "calc/**", "--scope", "tests/**")["id"]
 
 
-def _propose(p, tmp_path: Path, wid: str, text: str, *extra: str) -> int:
+def _propose(p, tmp_path: Path, wid: str, text: str, *extra: str, protected: bool = True) -> int:
     plan = tmp_path / f"{wid}-{abs(hash(text))}.md"
     plan.write_text(text, encoding="utf-8")
+    reach = ("--affected", PROTECTED) if protected else ()
     return p.lead("plan", "propose", "--assurance", "none", wid, "--file", str(plan), "--affected", "calc/core.py",
-                  *extra)["revision_number"]
+                  *reach, *extra)["revision_number"]
 
 
 def _status(p, wid: str) -> dict[str, Any]:
@@ -161,7 +165,7 @@ def test_a_revision_proposed_while_the_ticket_is_past_ready_is_offered_only_once
     """The state half (review of #628, m1): a replan proposed while the Ticket is ASSIGNED is one `plan accept` refuses,
     so no decision is offered; once the Ticket is REPLAN_REQUIRED, the decision appears and its command accepts it."""
     wid = _ticket(project)
-    _propose(project, tmp_path, wid, "1. First.\n")
+    _propose(project, tmp_path, wid, "1. First.\n", protected=False)  # dispatchable: it reaches no protected path
     project.lead("plan", "accept", wid, "--revision", "1")
     project.lead("work", "assign", wid)  # ASSIGNED, no harness launched
     two = _propose(project, tmp_path, wid, "1. Second.\n", "--reason", "the plan missed a step")

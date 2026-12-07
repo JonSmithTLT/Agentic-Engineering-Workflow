@@ -1178,6 +1178,9 @@ None.
 - `aew.engine.base`
 - `aew.engine.dispatch`
 - `aew.engine.outbox`
+- `aew.engine.plan_assurance`
+- `aew.engine.plan_summary`
+- `aew.engine.requirement_ops`
 - `aew.engine.steering`
 - `aew.errors`
 - `aew.knowledge.records`
@@ -1186,8 +1189,10 @@ None.
 ### `aew.engine.outbox`
 
 - `aew.engine.approval`
+- `aew.engine.plan_summary`
 - `aew.errors`
 - `aew.history.manifest`
+- `aew.knowledge.records`
 - `aew.schemas`
 - `aew.util`
 
@@ -1204,9 +1209,16 @@ None.
 - `aew.engine.dispatch`
 - `aew.engine.gates`
 - `aew.engine.hierarchy`
+- `aew.engine.operator_decisions`
+- `aew.engine.plan_summary`
 - `aew.engine.requirement_ops`
 - `aew.errors`
 - `aew.knowledge.evidence`
+
+### `aew.engine.plan_summary`
+
+- `aew.harness.contract`
+- `aew.util`
 
 ### `aew.engine.ports`
 
@@ -1508,6 +1520,7 @@ None.
 ### `aew.engine.work_ops`
 
 - `aew.engine.approval`
+- `aew.engine.assurance`
 - `aew.engine.base`
 - `aew.engine.dependencies`
 - `aew.engine.dispatch`
@@ -1516,6 +1529,8 @@ None.
 - `aew.engine.guards`
 - `aew.engine.hierarchy`
 - `aew.engine.operator_decisions`
+- `aew.engine.plan_assurance`
+- `aew.engine.plan_summary`
 - `aew.engine.ports`
 - `aew.engine.priority`
 - `aew.engine.ref_review`
@@ -1526,8 +1541,10 @@ None.
 - `aew.engine.transitions`
 - `aew.errors`
 - `aew.harness.contract`
+- `aew.harness.wake_queue`
 - `aew.knowledge.evidence`
 - `aew.knowledge.records`
+- `aew.policy.execution`
 - `aew.profile`
 - `aew.util`
 - `aew.workspace.git`

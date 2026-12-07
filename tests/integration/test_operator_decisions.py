@@ -1,10 +1,11 @@
-"""Plan acceptance and publish are the operator's decisions, confirmed through the operator endpoint (the operator's
-ruling of 2026-11-26, delivering part of register E350; ``aew.engine.operator_decisions``).
+"""Publish, and a plan acceptance that is the operator's, are confirmed through the operator endpoint
+(``aew.engine.operator_decisions``). A Ticket's plan is the operator's only on a hard trigger, so the Tickets here plan
+a change that reaches a protected path; a Ticket plan with none is the Lead's (``test_lead_accepts_ticket_plans``).
 
-A Lead session's `plan accept` and publish (its broker's relay and its typed tools) are refused until the operator has
-confirmed exactly that plan or candidate with `aew operator confirm`, through the endpoint's challenge, and go through
-once with it. Nothing the Lead passes counts as the confirmation. The operator's own call at their own terminal is the
-decision itself and needs nothing more."""
+A Lead session's `plan accept` of such a plan and its publish (its broker's relay and its typed tools) are refused
+until the operator has confirmed exactly that plan or candidate with `aew operator confirm`, through the endpoint's
+challenge, and go through once with it. Nothing the Lead passes counts as the confirmation. The operator's own call
+at their own terminal is the decision itself and needs nothing more."""
 
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ from aew.surface.errors import AdapterInputError
 from aew.surface.validate import check_call
 
 LEAD_CHANNELS = tuple(sorted(lead_broker.INGRESS_CHANNEL.values()))  # a Lead session's own channels
+PROTECTED = ".aew/knowledge/PROJECT.md"  # a plan reaching it stays the operator's (a hard trigger)
 
 
 @pytest.fixture
@@ -52,7 +54,7 @@ def _propose(p, tmp_path: Path, wid: str, text: str) -> int:
     plan = tmp_path / f"{wid}-{abs(hash(text))}.md"
     plan.write_text(text, encoding="utf-8")
     return p.lead("plan", "propose", "--assurance", "none", wid, "--file", str(plan),
-                  "--affected", "calc/core.py")["revision_number"]
+                  "--affected", "calc/core.py", "--affected", PROTECTED)["revision_number"]
 
 
 def _session_cli(p, argv: list[str], channel: str = "lead_broker") -> dict[str, Any]:

@@ -444,20 +444,20 @@ def test_record_body_prints_a_decision_without_a_body_as_its_recorded_fields(tmp
     """Most decisions hold what was decided in their fields alone, and the Lead has no dashboard: such a decision
     answers with its record as written, under the same pin."""
     p = sample_project(tmp_path)
-    wid = create_investigation(p, tmp_path)
-    path = next(d for d in sorted((p.root / ".aew" / "decisions").glob("D-*.md"))
-                if "plan_acceptance" in d.read_text(encoding="utf-8") and wid in d.read_text(encoding="utf-8"))
-    decision, recorded = path.stem, path.read_text(encoding="utf-8")
+    wid = create_unit(p, "ticket", "Not needed", extra=("--scope", "calc/**"))
+    decision = p.lead("work", "transition", wid, "--to", "CANCELLED", "--reason", "not needed")["decision"]
+    path = p.root / ".aew" / "decisions" / f"{decision}.md"
+    recorded = path.read_text(encoding="utf-8")
     assert recorded.startswith("---\n") and recorded.endswith("---\n")  # fields only: no body after them
     assert body_of(p, decision) == recorded  # its fields in the file's own order and format
     found = p.ok("record", "body", decision, "--json")
     assert {k: found[k] for k in ("id", "kind", "work_unit", "archived", "decision_type", "record")} == {
-        "id": decision, "kind": "decision", "work_unit": wid, "archived": False, "decision_type": "plan_acceptance",
+        "id": decision, "kind": "decision", "work_unit": wid, "archived": False, "decision_type": "cancellation",
         "record": recorded}
     assert found["fields"]["id"] == decision and found["fields"]["summary"] == found["summary"]
     assert "body" not in found
     # And it is held to its pin like any other: changed, it is refused.
-    path.write_text(recorded.replace("plan_acceptance", "operator_override"), encoding="utf-8", newline="\n")
+    path.write_text(recorded.replace("cancellation", "operator_override"), encoding="utf-8", newline="\n")
     assert damaged(p, decision, "not_pinned")["details"]["path"] == f"decisions/{decision}.md"
 
 

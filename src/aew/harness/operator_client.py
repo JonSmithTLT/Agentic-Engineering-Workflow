@@ -384,7 +384,12 @@ def confirmation_lines(bound: dict[str, Any]) -> list[str]:
     s = bound["subject"]
     lines = [f"  ticket              : {bound['work_id']}" + (f" ({bound['title']})" if bound.get("title") else "")]
     if bound["decision"] == "plan":
-        return [*lines, f"  plan                : .aew/{s['path']}", f"  plan SHA-256        : {s['sha256']}"]
+        lines += [f"  plan                : .aew/{s['path']}", f"  plan SHA-256        : {s['sha256']}"]
+        waits = s.get("waits_on")
+        if waits:  # an accepted plan that waits on the operator: why, and the assessor's risk line
+            lines += [f"  waits on            : {str(waits['needs']).replace('_', ' ')}",
+                      f"  assessment          : {waits.get('assessment') or 'none'}: {waits['risk']}"]
+        return lines
     paths = s.get("changed_paths") or []
     shown = ", ".join(paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
     return [*lines, f"  candidate commit    : {s['candidate']}", f"  over base           : {s['base']}",

@@ -115,6 +115,8 @@ def test_prepare_pins_the_model_check_and_slices_and_owns_seed_identity(tmp_path
     [profile] = policy["profiles"].values()
     assert profile["model"] == MODEL
     assert engine.policy("gates")["mutating_concurrency"] == 2
+    # The Lead accepts the kit's Ticket plans, so their independent assessment gates dependent dispatch (from Class 1).
+    assert engine.policy("gates")["require_plan_assessment"] is True
     unit = engine.policy("checks")["checks"]["unit"]
     assert unit["command"] == CHECK_COMMAND.split()
     assert unit["command"] == ["{python}", "-m", "pytest", "-q", "tests/unit"]

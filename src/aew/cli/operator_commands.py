@@ -40,12 +40,14 @@ def register(sub: argparse._SubParsersAction) -> None:
                         "needs a typed code shows it in the endpoint's own window on Windows; on Linux, with no "
                         "terminal, it says to run this without --background, and stops so that can start")
     q.set_defaults(handler=_serve)
-    q = osub.add_parser("confirm", help="confirm, at the operator endpoint, that the Lead may accept a Ticket's plan "
-                                        "or publish its candidate: its console shows exactly what, and a code to "
-                                        "type here (the operator's ruling of 2026-11-26)")
+    q = osub.add_parser("confirm", help="confirm, at the operator endpoint, a plan acceptance or a publish that is "
+                                        "yours: a Story's or Epic's plan, a Ticket plan on a hard trigger or one the "
+                                        "Lead accepted that waits on you, or a candidate. Its console shows exactly "
+                                        "what, and a code to type here")
     q.add_argument("decision", choices=["plan", "publish"], help="plan: its acceptance; publish: the candidate's")
     q.add_argument("work_id")
-    q.add_argument("--revision", type=int, help="the plan revision (default: the newest one proposed)")
+    q.add_argument("--revision", type=int,
+                   help="the plan revision (default: the newest one proposed, else the accepted one that waits on you)")
     _add_json(q)
     q.set_defaults(handler=_confirm)
     q = osub.add_parser("ping", help="whether this project's operator endpoint answers, and its guarantee label")

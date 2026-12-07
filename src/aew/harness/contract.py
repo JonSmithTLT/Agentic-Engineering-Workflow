@@ -15,6 +15,8 @@ messages with (``REDACTION_FORMS``). No other module in ``src/`` holds a credent
 from __future__ import annotations
 
 import re
+import textwrap
+import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any, NamedTuple
@@ -143,6 +145,34 @@ def scrub_credentials(env: dict[str, str]) -> dict[str, str]:
 
 def redact(text: str) -> str:
     return CREDENTIAL_RE.sub("aew1.<redacted>", text)
+
+
+# The one-line rule for a value someone other than AEW wrote, shown in the Lead's view or posted into its chat: the
+# typed surface's readable text and AEW's plan summaries share it.
+ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, beside its sidebar (watched, 2026-11-04)
+ROWS = 3  # a value takes at most this many, so one long value cannot fill the view: room for why a call stopped, or a
+#           hint (one ran to five rows, 362 characters, in the sizing corpus); the JSON keeps all of it
+_BREAKS = ("Cc", "Zl", "Zp")  # a control character or a line separator: a space, so the words either side stay apart
+
+
+def one_line(value: Any, rows: int | None = ROWS) -> str:
+    """``value`` on one line, as it will be shown, shortened to what wraps to ``rows`` (``None``: never, for a call or a
+    command that must run as printed). Authored text can hold anything: a line break or a terminal control in it would
+    forge a line of this text or reach the person's terminal raw (JSON used to escape them), and a fenced command some
+    messages end in would not run on one line. The JSON has all of it."""
+    whole = str(value)
+    words = whole if rows is None else whole.split("```", 1)[0]
+    fenced = rows is not None and bool(whole[len(words) + 3:].strip())  # the cut removed text: say so
+    words = " ".join("".join(" " if unicodedata.category(c) in _BREAKS else "" if unicodedata.category(c)[0] == "C"
+                             else c for c in words).split())
+    text = redact(words)
+    wrapped = textwrap.wrap(text, ROW)
+    if rows is None or len(wrapped) <= rows:
+        return text + "…" if fenced else text
+    kept = text[:sum(len(line) for line in wrapped[:rows]) + rows - 2].rstrip()
+    if kept.count("`") % 2:  # half of a printed command would read as a whole one
+        kept = kept[:kept.rindex("`")].rstrip(" `")
+    return kept + "…"
 
 
 SECRET_KEYS = frozenset({"token", "invocation_token", "offer", "secret", "credential"})
@@ -565,9 +595,11 @@ WAKE_GUIDE: dict[str, Wake] = {
         act="read `aew requirements show <unit>` for the objective and reconsider the affected work",
         tell="which question was answered and what it changes"),
     OPERATOR_CHECKPOINT: Wake(
-        means="AEW recorded a plan acceptance or a completed Ticket",
-        act="read the committed `checkpoints` in this wake",
-        tell="each work item, what changed, and what happens next in one short chat line"),
+        means="AEW recorded a plan acceptance, with its summary, a plan that waits on the operator, or a completed "
+              "Ticket",
+        act="read the committed `checkpoints` in this wake. A plan's summary there is AEW's, already in the chat for "
+            "the operator: never restate or reword it",
+        tell="each work item and what happens next, adding nothing in place of a plan's summary"),
 }
 WHY: tuple[str, ...] = tuple(WAKE_GUIDE)
 WAITED_ON: tuple[str, ...] = (RUN_ENDED, TEST_FAILED, OUT_OF_SCOPE, WORKER_IDLE)

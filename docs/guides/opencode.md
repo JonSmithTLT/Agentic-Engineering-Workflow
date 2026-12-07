@@ -167,6 +167,12 @@ one.
 its own. On Linux it cannot show one: your first `aew operator confirm` is refused, and the background endpoint stops so
 that `aew operator serve --dev` can start (it is refused while that endpoint is live). Start it then, and confirm again.
 
+The endpoint writes JSON start and stop records to `.aew/local/operator/endpoint-lifecycle.jsonl`. This journal grows
+without bound. Background startup output goes to `endpoint.log`. Use the `instance_id` in a confirmation to find its
+start record.
+A PID alone cannot identify a listener. If its start record is missing, the log cannot account for that confirmation.
+A forced process exit can leave a start without a stop.
+
 The Lead's permissions: reading and searching, `aew`, and `git status|diff|log|show` are allowed; editing files and subagents are denied; any other shell command or tool asks you.
 
 ### When AEW's default for a switch has moved
@@ -228,6 +234,26 @@ aew harness config opencode --lead     # the Lead's (the same as `aew opencode -
 - the TUI runs on a terminal AEW relays: what you type and what it draws pass unchanged, and your terminal gets its settings back however the session ends.
 
 **Elsewhere** (Windows) AEW provides **workdir separation only**: each run has its own workspace, private harness state and scratch directory. It does **not** contain the filesystem. An agent's shell runs as you, and can read and write anything your account can. Every run record says `containment: workdir_separation_only`, and `aew doctor` warns about it. There, use AEW with models on scratch repositories and clones, not on your only copy of something that matters.
+
+### Provider relay records
+
+Each relayed Lead launch or worker run has a host-side `relay-requests.jsonl` in its run directory under
+`.aew/local/harness/runs/`. The journal's `request_id` names the relay exchange. A model call's `model` is the
+safe identifier named in its JSON request or Gemini model path. The kit receipt's `lead_requested_models` lists the
+distinct requested models with recorded 2xx Lead replies. It also counts those replies without a recordable model
+and flags partial journal evidence. The provider can serve a different model from the one requested.
+
+For a complete 2xx response, the relay can observe uncompressed server-sent events up to 64 KiB, or up to 256 KiB
+on the Responses route, where the completion also carries the output and tool declarations. The `usage`
+field contains only the final recognized usage event's token categories and, when present, its model and response ID.
+The recorded categories can overlap. A missing figure or an oversized, unsupported, incomplete or unreadable observation reads
+`unavailable`. The figures are unpriced `USAGE_OBSERVED_COOPERATIVE` diagnostics, scoped to the launch by its
+journal. They do not change exposure or feed Ticket, parent or project totals. Request bodies, successful response
+text and credentials are excluded from these fields.
+
+`ended: client_gone` means the client connection went away before the relay could account for the full upstream
+response by its length, last chunk or EOF. The operator cannot infer a cancelled turn or a provider outcome from
+this field alone.
 
 ## When something goes wrong
 

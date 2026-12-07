@@ -213,6 +213,18 @@ def credential_shaped(text: str) -> bool:
     return CREDENTIAL_SHAPED.search(text) is not None
 
 
+def credential_secret(value: str) -> str:
+    """The secret portion of a known credential, excluding the public HTTP scheme and key type marker."""
+    words = value.split(None, 1)
+    if len(words) == 2 and words[0].lower() in ("basic", "bearer"):
+        value = words[1]
+    for prefix in ("sk-ant-api03-", "sk-ant-", "sk-proj-", "sk-", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-",
+                   "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "AKIA", "AIza"):
+        if value.startswith(prefix):
+            return value[len(prefix):]
+    return value
+
+
 def mixes_case_and_digits(token: str) -> bool:
     """The long-token form's predicate: a random key mixes upper case, lower case and digits; a model id, a git sha, a
     UUID, a request id or a path does not (PR #165 re-review, finding 1)."""

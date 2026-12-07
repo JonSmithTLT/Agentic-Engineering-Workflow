@@ -543,6 +543,8 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.harness.operator_endpoint:OperatorEndpoint._claim` (direct: Path.mkdir)
 - `local/operator/confirmations.json`, named by `aew.engine.operator_decisions:REL`
   - `aew.engine.operator_decisions:_write` (direct: atomic_write)
+- `local/operator/endpoint-lifecycle.jsonl`
+  - `aew.harness.operator_endpoint:OperatorEndpoint._lifecycle` (direct: Path.open)
 - `local/operator/endpoint.json`, named by `aew.harness.operator_client:LOCATOR_REL`
   - `aew.harness.operator_client:no_session_left` (direct: Path.unlink)
   - `aew.harness.operator_client:withdraw_locator` (direct: Path.unlink)

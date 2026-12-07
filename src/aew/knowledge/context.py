@@ -233,7 +233,7 @@ class PackInputs:
     diffstat: str = ""
     check_results: list[dict[str, Any]] = field(default_factory=list)
     implementation_summary: dict[str, Any] | None = None
-    open_findings: list[dict[str, Any]] = field(default_factory=list)
+    open_findings: list[dict[str, Any]] = field(default_factory=list)  # open, then noted (not required)
     failure_evidence: dict[str, Any] | None = None
     card: dict[str, Any] | None = None
     # Hierarchy, pinned inputs, the record under review, parent children.
@@ -525,7 +525,10 @@ def _launch_contract(p: PackInputs, delivered: set[str]) -> list[str]:
                            "goal-backwards and contract claims are both reported"
                            if p.scope in {"ticket", "observation", "parent"}
                            else "post-integration checks are re-run on the integrated candidate",
-                           "failures are reported with evidence; the Lead decides what happens next"])
+                           "failures are reported with evidence; the Lead decides what happens next",
+                           *(["the review findings listed are context, not claims you verify: one marked noted: not "
+                              "required never fails verification on its own"] if "open-findings" in delivered
+                             else [])])
     return lines
 
 
@@ -635,8 +638,10 @@ def _checks(p: PackInputs) -> list[str]:
 
 def _findings(p: PackInputs) -> list[str]:
     lines = ["## Open review findings", ""]
-    # The summary and location are a reviewer's recorded text: quoted, whole (no bound yet).
-    lines += [f"- `{f['id']}` [{f['severity']}{', required' if f['required'] else ''}] "
+    # The summary and location are a reviewer's recorded text: quoted, whole (no bound yet). A noted finding is listed
+    # too, marked as such: recorded, not required, and no gate waits on it.
+    lines += [f"- `{f['id']}` [{f['severity']}{', required' if f['required'] else ''}"
+              f"{', noted: not required' if f.get('status') == 'noted' else ''}] "
               + _quoted({"text": str(f["summary"])})
               + (f" ({_quoted({'text': str(f['location'])})})" if f.get("location") else "")
               for f in p.open_findings] or ["- none"]
@@ -1067,6 +1072,7 @@ def sections(p: PackInputs) -> list[Section]:
         s = p.implementation_summary or {}
         out.append(_lines_section("implementation-facts", EVIDENCE, [
             "", "## Implementation facts (structured fields only; implementer reasoning is excluded)", "",
+            *([f"- Report: `{s['report']}`"] if s.get("report") else []),
             "- Files changed: " + (", ".join(map(recorded, s.get("files_changed", []))) or "not reported"),
             "- Checks run: " + (", ".join(map(recorded, s.get("checks_run", []))) or "not reported"),
             "- Declared deviations from plan: "
@@ -1090,7 +1096,8 @@ def sections(p: PackInputs) -> list[Section]:
         out.append(_lines_section("implementation-revision", EVIDENCE, [
             "", "## Implementation revision", "", *_fenced("text", p.diffstat.rstrip(), "(no changes)"), "",
             "Implementer claims (NOT evidence — establish each outcome yourself):",
-            *_bullets([f"files changed: {', '.join(map(recorded, s.get('files_changed', []))) or 'not reported'}",
+            *_bullets([*([f"report: `{s['report']}`"] if s.get("report") else []),
+                       f"files changed: {', '.join(map(recorded, s.get('files_changed', []))) or 'not reported'}",
                        f"checks run: {', '.join(map(recorded, s.get('checks_run', []))) or 'not reported'}"])],
             cuttable=True))
     head, blocks, labels = _open_questions(p)

@@ -442,6 +442,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.harness.operator_client:sessions_lock`
     - `aew.harness.operator_client:withdraw_locator`
     - `aew.harness.operator_endpoint:OperatorEndpoint._claim`
+    - `aew.harness.operator_endpoint:OperatorEndpoint._lifecycle`
     - `aew.harness.operator_endpoint:OperatorEndpoint._release`
     - `aew.harness.operator_endpoint:OperatorEndpoint._write_locator`
 - `local/operator/sessions` (git-ignored, masked by containment); named by `aew.harness.operator_client`: `SESSIONS_REL`; read by `aew.harness.operator_client`: `session_holders_live`, `unname_session`

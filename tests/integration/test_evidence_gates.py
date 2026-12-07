@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from aewflow import (
 )
 from conftest import run_aew
 
+from aew.knowledge import evidence as E
 from aew.knowledge.evidence import CHECK_CAPABILITY
 from aew.util import dump_yaml, load_yaml
 
@@ -252,6 +254,53 @@ def test_blocking_findings_fail_review_and_must_be_resolved(calc, tmp_path):
     calc.lead("work", "transition", wid, "--to", "REVIEW_PENDING")
     good = review(calc, wid, resolved=[f"{bad}#F1"])
     assert calc.lead("review", "ingest", wid, "--evidence", good)["transition"]["to"] == "REVIEW_PASSED"
+
+
+def _pack(p, out: dict) -> tuple[str, set[str]]:
+    """A dispatched invocation's pack text and the evidence ids its sources pin."""
+    text = (p.root / ".aew" / out["pack"]["path"]).read_text(encoding="utf-8")
+    return text, {s["name"].removeprefix("evidence:") for s in out["pack"]["sources"]
+                  if s["name"].startswith("evidence:")}
+
+
+def _named(p, wid: str, text: str) -> set[str]:
+    """The unit's evidence records the pack's text names: by id, or as the source of a finding it lists."""
+    return {e["id"] for e in E.scan(p.root / ".aew", wid)[0] if re.search(rf"`{re.escape(e['id'])}[`#]", text)}
+
+
+def test_a_noted_finding_reaches_the_next_packs_and_resume_and_a_pack_pins_only_what_it_shows(calc, tmp_path):
+    """A finding the reviewer did not require is recorded as noted; the next implementer, the next reviewer and the
+    Lead's resume each show it, marked as not required. Each pack's sources pin exactly the evidence records its text
+    names: the implementer's pack names the review behind its findings, not the earlier report and check result on
+    the same snapshot; the reviewer's names the latest report and the snapshot's check results, never the report the
+    rework superseded."""
+    wid = create_planned_ticket(calc, tmp_path)
+    implement(assign(calc, wid))
+    calc.lead("work", "transition", wid, "--to", "REVIEW_PENDING")
+    bad = review(calc, wid, disposition="changes_required", findings=[
+        {"id": "F1", "severity": "major", "summary": "missing negative test", "required": True},
+        {"id": "F2", "severity": "minor", "summary": "name the helper", "required": False}])
+    calc.lead("review", "ingest", wid, "--evidence", bad)
+    calc.lead("work", "transition", wid, "--to", "RUNNING")
+    resume = calc.ok("resume", "--json")
+    assert {(f["id"], f["status"]) for f in resume["open_review_findings"]} == {(f"{bad}#F1", "open"),
+                                                                              (f"{bad}#F2", "noted")}
+    assert f"- {bad}#F2 [minor, noted: not required] name the helper" in calc.aew("resume").stdout
+
+    out = calc.lead("invoke", "create", wid, "--role", "implementer")
+    text, pinned = _pack(calc, out)
+    assert f"`{bad}#F2` [minor, noted: not required]" in text and f"`{bad}#F1` [major, required]" in text
+    assert pinned == _named(calc, wid, text) == {bad}
+
+    impl = Role(calc, out["invocation_token"], Path(calc.ok("work", "show", wid)["control"]["workspace"]["path"]))
+    implement(impl)  # the same files: the same snapshot, so the first report is on it too, superseded
+    calc.lead("work", "transition", wid, "--to", "REVIEW_PENDING")
+    out = calc.lead("invoke", "create", wid, "--role", "reviewer")
+    text, pinned = _pack(calc, out)
+    reports = [e["id"] for e in E.scan(calc.root / ".aew", wid)[0] if e["kind"] == "implementation_report"]
+    checks = [e["id"] for e in E.scan(calc.root / ".aew", wid)[0] if e["kind"] == "check_result"]
+    assert len(reports) == 2 and f"`{bad}#F2` [minor, noted: not required]" in text
+    assert pinned == _named(calc, wid, text) == {reports[-1], bad, *checks}
 
 
 def test_guardrail_trigger_requires_specialist_review(tmp_path):

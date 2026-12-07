@@ -440,6 +440,8 @@ def timeout_measurement(ctx: Context) -> dict[str, Any]:
                         "completed", "error")) for m in opencode._messages(server, sid)
                     for p in m.get("content") or [] if isinstance(p, dict)), "the shell timeout result", seconds=175)
                 observed[name + "_seconds"] = round(time.monotonic() - start, 2)
+                # Named for the retained records: it means the call ended before the command completed (the marker
+                # was absent when the call ended), never that the command was stopped. From OpenCode 2.3.1 it runs on.
                 observed[name + "_stopped_before_completion"] = not completed.exists()
                 until(lambda sid=sid: sid not in ((server.client.get("/api/session/active") or {}).get("data") or {}),
                       "the timeout turn end")

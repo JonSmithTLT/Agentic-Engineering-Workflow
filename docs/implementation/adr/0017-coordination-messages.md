@@ -487,3 +487,32 @@ The [MS5b amendment](#amendment-of-2026-11-25-report-finality-and-turn-end-deliv
 This amends D1 and D2 (CMG-02). Lead and worker messaging validate authority and thread admission under the control lock. A message records the observed control revision without advancing it. A duplicate remains scoped to the sender and thread. Repair, durability, seals, recipient checks and message finality are unchanged.
 
 [Adopted control-binding amendment](../../design/scoped-control-bindings-amendment-2026-11-25.md).
+
+## Amendment of 2026-12-06: a shell command past its timeout (D8)
+
+This amends D8's premise and its residuals, by the designer's ruling of 2026-12-06 on the OpenCode 2.4.5 pin. The rule
+D8 states is unchanged: the wait binding follows the call's events, so a wait whose call ended returns with no
+delivery.
+
+- **The premise.** D8 says OpenCode's shell tool "kills a foreground command" at its timeout. The call ends at the
+  timeout (120,000 ms by default). From OpenCode 2.3.1 the command was alive at the call's end: measured once, with a
+  1 s timeout, on 2.4.5 on Linux, its command and its shell were both alive (on 2.2.6 both were dead). By OpenCode's
+  release note it runs on. The run's end kills it where AEW holds the whole tree; the qualifier's post-kill leg on the
+  contained route measures that.
+- **"Whether a shell-timeout kill also ends the shell's children"** is answered the same way: at a 1 s timeout they
+  were not killed at the call's end (one reading). How long they live is the post-kill leg's measurement.
+- **Two more residuals, accepted.** Both are message misdelivery inside one run; neither affects authority,
+  containment or evidence.
+  - **R1, the latency window.** On 2.2.6 a timed-out client was killed, so the connection check was a second guard;
+    from 2.3.1 the client lives. Within the event stream's latency between the timeout and its end frame, a reply can
+    reach a client the model no longer reads and be recorded `DELIVERED`. It is reachable only when the model gives a
+    shell call a shorter timeout than the wait, which the wait's help tells it not to. Follow-up: a fake-harness case
+    for a message sent before the end frame.
+  - **R2, a background command's wait.** A command moved to the background that later runs `aew message wait` can
+    bind to an unrelated open foreground call, since the binding does not tie a wait to its caller. It needs a long
+    command chained before the wait (against the help), an open call, and a Lead message in the same window, and its
+    `DELIVERED` then names output the model may read late or never. Follow-up: bind a worker wait to its own call,
+    through 2.4.5's shell and job events, with a fake-harness test.
+- **The measured figures.** `wait_binding.MAX_WAIT_S` (88 s) still fits 2.4.5: its foreground default is 120.01 s and
+  its measured safe maximum 89 s. The qualifier's `*_stopped_before_completion` facts mean only that the call ended
+  before the command completed, not that the command was stopped.

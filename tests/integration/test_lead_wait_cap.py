@@ -270,12 +270,13 @@ def test_on_a_no_wake_route_the_typed_cli_transport_is_capped_and_mcp_keeps_its_
     monkeypatch.setattr(Engine, "harness_wait", harness_wait)
 
     def checks() -> Callable[[], str | None]:
-        """The broker's per-observation hook: a wait given more than about a second is stopped at its third check."""
+        """The broker's per-observation hook: a wait given more than several seconds (an observation is at least every
+        2 s) is stopped at its sixth check."""
         seen = [0]
 
         def cancelled() -> str | None:
             seen[0] += 1
-            return "the wait outlived the time it was given" if seen[0] > 2 else None
+            return "the wait outlived the time it was given" if seen[0] > 5 else None
         return cancelled
 
     cli = surface_run.run_tool(e, typed_context("cli"), "harness_wait", {"runs": [RUN]}, token=None,

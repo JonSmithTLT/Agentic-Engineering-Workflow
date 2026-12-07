@@ -43,6 +43,7 @@ from aew.engine.base import POLICY_PINS, V2
 from aew.engine.store import Transition
 from aew.errors import (
     AEWError,
+    ChangedSinceRead,
     IllegalTransition,
     MigrationRequired,
     PermissionDenied,
@@ -55,6 +56,8 @@ from aew.knowledge.records import format_id
 from aew.util import utc_now
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from aew.engine.base import Kernel
 
 MODES = ("crawl", "walk", "run")
@@ -64,6 +67,7 @@ RANK = {None: 0, "crawl": 0, "walk": 1, "run": 2}
 GUARANTEE = "dev"  # until F18.6: the only label any operator record carries in M4-E (plan v3 §2.1, §7)
 MAX_REQUESTS = 8
 RECORDS_DIR = "records/steering"
+_GENERATION_REF_PREFIX = "gen:"
 RECORD_SCHEMA = "aew/steering-record/v1"
 
 
@@ -183,6 +187,56 @@ def effective(state: dict[str, Any]) -> dict[str, Any]:
     if override:
         out["ended"] = {"mode": override["mode"], "generation": override["generation"], "record": override["record"]}
     return out
+
+
+def generation_start(state: dict[str, Any]) -> dict[str, Any]:
+    """Allocate a Crawl record for the current generation in the caller's working state.
+
+    The inherited slot is reserved for the mission admission check, which refuses a mission while an inherited mode
+    is in force. A generation starts without inherited mode.
+    """
+    counters = state["counters"]
+    version = counters["steering_mode_version"] = counters.get("steering_mode_version", 0) + 1
+    return {
+        "generation": state["lead"]["generation"],
+        "mode": "crawl",
+        "mode_version": f"mode:{version}",
+        "by": "R-01",
+        "rev": state["revision"] + 1,
+        "inherited": None,
+    }
+
+
+def put_generation_start(state: dict[str, Any]) -> None:
+    """Place a fresh generation record in memory when steering is already present."""
+    if "steering" in state:
+        state["steering"]["generation_record"] = generation_start(state)
+
+
+def owner_check(state: dict[str, Any], target: dict[str, Any], *, project_ref: str, root: Path) -> str | None:
+    """Return the first refusal for a mode change against the current generation and its record."""
+    lead = state.get("lead")
+    if not isinstance(lead, dict) or type(lead.get("generation")) is not int or "status" not in lead:
+        return "LEAD_STATE_UNAVAILABLE"
+    project_id = str(state["project_id"])
+    project = "".join(c if c.isascii() and (c.isalnum() or c in "._/-") else "-" for c in project_id)[:96]
+    if project_ref != f"project:{project}":
+        return "PROJECT_MISMATCH"
+    generation = lead["generation"]
+    if lead["status"] == "vacant" or target["lead_generation_ref"] != f"{_GENERATION_REF_PREFIX}{generation}":
+        return "GENERATION_NOT_CURRENT"
+    record = (state.get("steering") or {}).get("generation_record")
+    if not record or record["generation"] != generation or target["current_mode"].lower() != record["mode"]:
+        return "MODE_STALE"
+    version = record["mode_version"]
+    try:
+        approval.prior("steering.set_mode", "Lead steering", "mode record", target.get("mode_version"), version,
+                       root=root, state=state, record=version)
+    except ChangedSinceRead:
+        return "MODE_STALE"
+    if target["mode"] == target["current_mode"]:
+        return "MODE_UNCHANGED"
+    return None
 
 
 # ---------------------------------------------------------------------------------------------- the loop's policy (E7b)

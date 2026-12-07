@@ -52,10 +52,10 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 18 | closed: E127 | Delivering the first four skills, labelled unevaluated, and `optional_skills` on the card, closed by #342 |
 | 19 | closed: E130 | What the Lead is told points at its typed tools and cannot go stale, closed by #331 |
 | 20 | closed: E139 | Worker packs made true, each finding with a guard, closed by #333 (its review's follow-ons are E198) |
-| 21 | E140 | Enforcing the discovery layer's O-CMD and O-SECRET, in three PRs: the tooling merged as #332, the rules as #335, and the flip as #502 (O-SECRET) and #555 (O-CMD); what is left is the first runs on the flipped base |
+| 21 | closed: E140 | Enforcing the discovery layer's O-CMD and O-SECRET, closed by #332, #335, #502 and #555, with the nightly and #562's run on the flipped base |
 | 22 | closed: E143 | The relay route's model-family check and its follow-on (one allowlist function, row 1's list and the check on the status line), closed by #338 and #339 |
 | 23 | closed: E142 | Serving `security-review` and `c-review`, after E127, closed by #457 |
-| 24 | E136 | Serving the other eleven skills, batched, after E142 (unfrozen by the operator, 2026-11-11) |
+| 24 | closed: E136 | Serving the other eleven skills, batched, after E142, closed by #557, #574, #611, #619 and #643 |
 | 25 | closed: E137 | A publish that stops stale after its first commit, and the stranded stages like it, closed by #437 |
 | 26 | closed: E156 | Refuse a launch with no provider key, close the Lead's OpenCode provider, and Lead permission tightening, closed by #340 |
 | 27 | closed: E157 | `report_write`, its separate store and explicit CLI read. The dashboard goes to the frontend build |
@@ -68,7 +68,7 @@ The targets were reset by the register rebaseline (operator, 2026-10-24).
 | 34 | closed: E167 | The `technical_writer` card, and `technical-writing` on `code_reviewer`, with E136's batches, closed by #611 |
 | 35 | E170 | A command that prints a record's text as written |
 | 36 | E168 | A review of any branch or ref, with `branch_reviewer` |
-| 37 | E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept |
+| 37 | closed: E169, E155 | O-SECRET's one canonical prohibition, with E155's hand path kept, closed by #700 |
 | 38 | closed: E171 | The tool-consent prompt, CAP-1's follow-on, with `aew capability fetch`, closed by #343 |
 | 39 | closed: E182 | The systems generator: `systems.yaml` and its check (PR 1), then the rendered board (PR 2), then state read from the code with the N = 12 check (PR 3), closed by #346, #415, #421 and #430 |
 | 40 | E175 | Lead-worker messaging, placed by the operator (2026-11-10): MS3 (E131, closed by #422), MS4+MS6, MS5, then MS5b with default-on |
@@ -1618,30 +1618,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E135/`, oldest first (`python tools/register.py show E135`).*
 
-### E136
-
-**Work:** Serve the other eleven candidate skills from AEW's install, unevaluated, alpha only and labelled: `agent-security-review`, `security-control-validation`, `codebase-investigation`, `debugging-root-cause-analysis`, `test-design`, `engineering-planning`, `requirements-clarification`, `empirical-evaluation`, `ci-evidence-triage`, `mechanical-enumeration`, `technical-writing`. Each goes on the cards it fits as `optional_skills`, in explicit re-hash PRs that can be batched as each clears the checks. Fit includes one foundational skill, in `skills:`, for each role whose job has a method, its cost measured since it loads in every run of that card; and `python-development` and `c-development` as `optional_skills` on `code_reviewer`, with the `c_reviewer` card kept as it is
-
-**Source:** The operator, 2026-11-04: "Yes, serve them"; the designer's decisions of 2026-11-04, section 4; the designer's decision of 2026-11-06, the Lead's skills and MCP servers, and documents and branch reviews as work (v2), the Lead's two items
-
-**When:** **Now.** Item 24 of the Now list, after E142. Unfrozen by the operator, 2026-11-11: "yes serve the skills"; about three batched PRs, each with the per-skill public-text check
-
-**Notes:** Filed by the Lead. Fit is the Lead's reading, judged in each PR's review. `frontend-design` and `delegation-handoffs` have no card that can reach them and wait. That these PRs do not gate first use is the designer's reading
-
-*Later notes: `notes.d/E136/`, oldest first (`python tools/register.py show E136`).*
-
-### E140
-
-**Work:** Enforce the discovery layer's O-CMD and O-SECRET, in three PRs: the tooling (stale keys judged on completeness, a readable failure, safe removal, a lowered mode counted as growth), then the rules' precision and the text they fire on, then the flip, after `main` and a nightly show neither rule in new or stale
-
-**Source:** The operator, 2026-11-04: "enforce those two"; a measurement over 22 full-tier runs, where the flip alone turned every PR and `main` red
-
-**When:** **Now.** Item 21 of the Now list. The tooling merged as #332 (`abfa0727`), the rules as #335 (`a16f8a60`), and the flip of both rules is in (O-SECRET on 2026-11-19, O-CMD after its triage). What is left: each pull request open at the flip runs once on the flipped base before it merges, and the first nightly on the flipped base
-
-**Notes:** Filed by the Lead, and already being built. After the merge, each open PR needs a run on the flipped base before it merges. `aew-reviewer` reviews each
-
-*Later notes: `notes.d/E140/`, oldest first (`python tools/register.py show E140`).*
-
 ### E141
 
 **Work:** Follow-ons to E140: which text the discovery layer scans (the worker preamble, role cards, MCP text and `readable.py` are outside it), and a bare command named in a sentence, which `test_printed_commands_parse.py` passes and O-CMD fails
@@ -1762,18 +1738,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E154/`, oldest first (`python tools/register.py show E154`).*
 
-### E155
-
-**Work:** `docs/guides/quickstart.md`'s hand-driven path tells the operator to give an implementer its credential, while `cli/credentials.py` tells them to keep it out of any agent's reach. Decide which holds, then make both say it
-
-**Source:** Found while making packs true, 2026-11-04
-
-**When:** **Now.** Item 37 of the Now list, carried by E169
-
-**Notes:** Filed by the Lead
-
-*Later notes: `notes.d/E155/`, oldest first (`python tools/register.py show E155`).*
-
 ### E158
 
 **Work:** The consult: one typed tool, `consult`, spawns a non-mutating card (investigator, researcher, planner, and `branch_reviewer` once built) on a question in one call. AEW creates a non-mutating Ticket with `mode: consult` at class 0, writes and accepts its plan, dispatches, and returns the Ticket and run ids at once. Its own gate path in the gates policy holds no assurance gate (no plan assessment, review or verification); the engine gate `execute_record`, which every non-mutating class carries, stays. The Lead's explicit read, `consult_show`, returns the body framed as data, does the ingest, and completes the consult in that call where the guard allows (A-58 `CL-R03`); the wake carries only fields the engine sets, in both deliveries. A consult's record is refused by `consumes`, proves no other unit's obligation, stays out of packs and derived knowledge, and is cited by any plan that draws on it. Steps and deadline are always bounded, from the profile or the consult policy, with measured defaults whose source is stated in the code; the Lead may ask for less, never more. Two PRs: the mode, gate path, tool, `consult_show` with the ingest, and the wake; then the bounds and allow-list, the isolation tests, `resume`'s list of unread records and the Lead's text
@@ -1893,18 +1857,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 **Notes:** Filed by the Lead. One to two PRs, the designer's reading. The review is retrieved as E170 prints it
 
 *Later notes: `notes.d/E168/`, oldest first (`python tools/register.py show E168`).*
-
-### E169
-
-**Work:** O-SECRET reads one canonical prohibition and stops parsing negation: "Never", one ask verb or two joined by "or", up to three words, the credential, then an ending from a closed list or none, at a sentence start, with code spans opaque and wrapped markdown lines joined. The negation constants and functions go, with their limits and tests, and the ablation and corpus scripts are rewritten; literal and unmasked values get no excuse. The non-ask guards and the safe path stay. The PR counts what the check flags on `main` and rewords each to the form or the safe path, naming any residual. With it, E155: the hand path stays, each role's block reading `AEW_INVOCATION_TOKEN` in the per-session hidden-input form and unsetting it at the end, and `_assignment`'s three placeholder carve-outs go
-
-**Source:** The designer's decision of 2026-11-06, O-SECRET reads one fixed prohibition and stops parsing negation (D2); the operator, 2026-11-06, on #335's review rounds
-
-**When:** **Now.** Item 37 of the Now list, at normal priority behind the chain; #335 and E140's flip, which it follows, have both merged
-
-**Notes:** Filed by the Lead. Best effort over the ask surface, not over English: one full review, then a confirm-only check, and a gap found later is a follow-on. If the rewording costs more than the machinery it replaces, it stops at #335's rules and the designer is told. O-CMD is unchanged. #335's last quick check left notes for it
-
-*Later notes: `notes.d/E169/`, oldest first (`python tools/register.py show E169`).*
 
 ### E170
 
@@ -4018,18 +3970,6 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 *Later notes: `notes.d/E393/`, oldest first (`python tools/register.py show E393`).*
 
-### E399
-
-**Work:** An evidence record whose body holds a lone carriage return (one not followed by a line feed) is accepted at `submit`, and then its seal fails on every read. Later `evidence ingest` and `work accept` on that unit are refused too, also for a clean second record, until the file is removed by hand. The place to fix is the shared seal read, `knowledge.evidence.read`: it reads the file with universal newlines, so the carriage return comes back as a line feed and the text no longer matches the seal made at `submit`. Either the read keeps the bytes it sealed, or `submit` refuses or normalises such a body; a carriage return and line feed pair is unaffected. With a test that submits such a body and then ingests and accepts on the same unit
-
-**Source:** Found while building E170's CLI half (#623); the later refusals were found and confirmed by its review (m6), which asked for this row
-
-**When:** **Unscheduled**; the operator places it
-
-**Notes:** Filed by #623, which does not fix it: the seal read is shared. That pull request's carriage-return test goes through a work unit's body, which is read as bytes
-
-*Later notes: `notes.d/E399/`, oldest first (`python tools/register.py show E399`).*
-
 ### E401
 
 **Work:** Bound recorded text in the pack sections that E198's quoting pass left unbounded or as they were, as #614 does for recovery items: an open finding's summary and location (quoted and whole since that pass; the implementer's, reviewer's and verifier's packs, where the section is mandatory and a bound needs a way to the whole finding first), and quote and bound a work unit's title in the requirement, hierarchy, request and child-work sections. The documents those sections print whole as Markdown by design (a requirement's body and acceptance criteria, an ancestor's, the accepted plan) are decided in the same pass: fenced as the record under review is, or left as they are with the reason. Done when `tests/unit/test_pack_truth.py`'s recorded-text guard plants in each of them, bounded
@@ -4976,6 +4916,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E133/`, oldest first (`python tools/register.py show E133`).*
 
+### E136
+
+**Was:** Serve the other eleven candidate skills from AEW's install, unevaluated, alpha only and labelled, on the cards they fit
+
+**Closed:** 2026-12-06
+
+**By:** The batches #557, #574, #611 and #619 (public text #563 and #642), and #643's delivery of the reviewed security candidates; the row's note of 2026-11-27 records the requested deliveries complete. What is left lives on its own rows: E395 (the frontend card), E135 (qualification) and E161 (the Lead's live follow-up)
+
+*Later notes: `notes.d/E136/`, oldest first (`python tools/register.py show E136`).*
+
 ### E137
 
 **Was:** `integration_publish` can stop STALE_REVISION after its first commit, when another commit lands before it finishes. The ref does not move, but the Ticket stays `publishing`, a second publish is refused with a misleading reason, typed calls are refused, the lease blocks other integrations, and the only exit is shell `aew integrate reconcile`. The result says none of this. Other judgment stages also strand at their last committed step. Suspected, not confirmed: the custody worker's registration, which takes no expected revision
@@ -5005,6 +4955,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** #333 (`c4874f7b`). P6 is met by E127's system text. Its review's M4 and `_input_summaries` follow-on, in this row's note of 2026-11-06, are E198. The notes on what the Lead is told that were owed here are on E162
 
 *Later notes: `notes.d/E139/`, oldest first (`python tools/register.py show E139`).*
+
+### E140
+
+**Was:** Enforce the discovery layer's O-CMD and O-SECRET, in three PRs: the tooling, the rules' precision, then the flip
+
+**Closed:** 2026-12-06
+
+**By:** The tooling #332, the rules #335, O-SECRET's flip #502 and O-CMD's #555; the last condition met: the nightly 45698876718 on the flipped base decided neither rule new or stale, and #562, the last pull request open at the flip, ran on the flipped base (run 46093518359 at `8ebd6af3`, green) and merged on 2026-11-28
+
+*Later notes: `notes.d/E140/`, oldest first (`python tools/register.py show E140`).*
 
 ### E142
 
@@ -5046,6 +5006,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 
 *Later notes: `notes.d/E153/`, oldest first (`python tools/register.py show E153`).*
 
+### E155
+
+**Was:** `docs/guides/quickstart.md`'s hand-driven path tells the operator to give an implementer its credential, while `cli/credentials.py` tells them to keep it out of any agent's reach. Decide which holds, then make both say it
+
+**Closed:** 2026-12-06
+
+**By:** #700, with E169: the hand path stays (the designer, 2026-11-06), and each role's block in the quickstart reads `AEW_INVOCATION_TOKEN` in the per-session hidden-input form, runs its commands with no prefix and ends by removing it (`lead_credential.unset_forms`), so the credential stays out of any agent's reach as `cli/credentials.py` says
+
+*Later notes: `notes.d/E155/`, oldest first (`python tools/register.py show E155`).*
+
 ### E156
 
 **Was:** Refuse a launch that can't work for want of a provider key (`provider_key_missing`), close the Lead's OpenCode `opencode` and `opencode-go` providers, record refused proxy targets in the run record only, and Lead permission tightening
@@ -5075,6 +5045,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** #611, E136's third batch: `technical-writing` ships from AEW's install, labelled unevaluated; the `technical_writer` card extends the implementer archetype with it in `skills:`, and `code_reviewer` offers it in `optional_skills` (ADR-0006, amendment 2026-11-26; the row's note of 2026-11-26). A project's document checks stay its own configuration. No model has run the card: a real run that ends with a document the operator reads is SYS-45's finish line, and qualification stays owed (E135)
 
 *Later notes: `notes.d/E167/`, oldest first (`python tools/register.py show E167`).*
+
+### E169
+
+**Was:** O-SECRET reads one canonical prohibition and stops parsing negation, with E155's hand path, and `_assignment`'s three placeholder carve-outs go
+
+**Closed:** 2026-12-06
+
+**By:** #700: `rules.canonical_prohibition` is the one excuse beside the non-ask guards and the safe path; the negation constants, functions, limits and tests are gone, and the ablation and corpus scripts are rewritten. The count on the base: one static key, the quickstart's three placeholder lines, reworded to the safe path; no residual
+
+*Later notes: `notes.d/E169/`, oldest first (`python tools/register.py show E169`).*
 
 ### E171
 
@@ -5545,6 +5525,16 @@ Entries leave the tables above when their work is accepted or another entry abso
 **By:** PR #643 and ADR-0006's 2026-11-27 delivery amendment. `plan-review` 0.1.0 ships as the `plan_assessor` v4 foundation, from the public text reviewed in #642. The assessor uses its existing read-only operations and needs no execution.
 
 *Later notes: `notes.d/E398/`, oldest first (`python tools/register.py show E398`).*
+
+### E399
+
+**Was:** An evidence record whose body held a lone carriage return was accepted at `submit` and then failed its seal on every read, refusing later `evidence ingest` and `work accept` on its unit
+
+**Closed:** 2026-12-06
+
+**By:** Closed by #701: `knowledge.evidence.seal` stores the body's line breaks as line feeds before sealing it (E399's note of 2026-12-06)
+
+*Later notes: `notes.d/E399/`, oldest first (`python tools/register.py show E399`).*
 
 ### F1
 

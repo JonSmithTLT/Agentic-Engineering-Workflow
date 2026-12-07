@@ -445,7 +445,7 @@
                 "maps": {
                   "description": "The worker map-reads switch's immutable launch snapshot (register F15.8); absent on old runs and on runs launched with it off.",
                   "type": "object", "additionalProperties": false, "required": ["reads"],
-                  "properties": {"reads": {"const": "structural"}, "symbols": {"const": "ctags"}}
+                  "properties": {"reads": {"const": "structural"}, "symbols": {"enum": ["ctags", "python-ast"]}}
                 },
                 "provider_key_admission": {
                   "description": "Stored credential admission metadata. API keys carry the SQLite row ID and update time. Plan logins carry their kind.",
@@ -578,7 +578,8 @@
           "mutating": {"type": ["boolean", "null"]},
           "state": {"enum": ["DONE", "CANCELLED"]},
           "refs": {"type": "integer", "minimum": 0},
-          "bundle_sha256": {"$ref": "#/$defs/sha256"}
+          "bundle_sha256": {"$ref": "#/$defs/sha256"},
+          "mode": {"enum": ["consult"]}
         }
       }
     },
@@ -1208,6 +1209,10 @@
         },
         "mutating": {
           "type": "boolean"
+        },
+        "mode": {
+          "description": "A non-mutating Ticket's mode: `consult` is one the Lead started with the typed `consult` tool, for its own question. Its record is never evidence for another unit (A-58 CL-R03).",
+          "enum": ["consult"]
         },
         "review_ref": {
           "description": "Register E168: the full name of the local ref a non-mutating Ticket reviews, fixed at creation (refs/heads/, refs/tags/ or refs/remotes/); each attempt pins its commit (execution.ref_pin).",

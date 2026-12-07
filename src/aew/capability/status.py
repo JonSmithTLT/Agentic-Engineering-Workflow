@@ -119,13 +119,17 @@ def harness_identity() -> str | None:
     harness version is a new binary); None where there is none. Not its ``--version``: every read of a status would
     start it.
 
-    The limit: this follows the reading process's environment (the adapter's ``AEW_OPENCODE_BIN``), not a
-    host fact with one owner, so a process that would launch another harness than the check's reads it STALE, and the
-    cause says it is the harness this process would launch."""
-    from aew.harness.opencode.adapter import binary_command
+    The limit: this follows the reading process's environment (the default harness's adapter, for example OpenCode's
+    ``AEW_OPENCODE_BIN``), not a host fact with one owner, so a process that would launch another harness than the
+    check's reads it STALE, and the cause says it is the harness this process would launch."""
+    from aew.harness import registry
+    from aew.policy.execution import DEFAULT_HARNESS
 
     try:
-        path = Path(binary_command()[-1]).resolve()
+        found = registry.load(DEFAULT_HARNESS).binary_path()
+        if found is None:
+            return None
+        path = Path(found).resolve()
         st = path.stat()
     except (AEWError, OSError):
         return None

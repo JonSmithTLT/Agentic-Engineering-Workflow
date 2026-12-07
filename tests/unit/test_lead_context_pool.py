@@ -79,7 +79,7 @@ def approved_ceiling(record: dict) -> int:
     allocations = record["allocations"]
     # These names are operator-approved. A new name needs an operator decision recorded with the allocation.
     assert set(allocations) == {"E157", "E158", "E160", "E162", "messaging_guide_line", "E176", "maps_guide_entry",
-                                "F15.8_map_tool", "operator_reserve"}
+                                "F15.8_map_tool", "classes_and_gates_in_core", "operator_reserve"}
     for name, entry in allocations.items():
         assert type(entry["bytes"]) is int, name
         assert entry["kind"] in {"estimate", "measured", RESERVE} and entry["source"].strip(), name

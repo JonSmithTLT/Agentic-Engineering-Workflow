@@ -102,8 +102,8 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.history.index:HistoryIndex._db`
     - `aew.history.index:HistoryIndex._rebuild`
     - `aew.history.index:HistoryIndex.sync`
-    - `aew.maps.service:_remember_failure`
     - `aew.maps.store:_append_log`
+    - `aew.maps.store:remember_refresh_failure`
     - `aew.switch_offer:_remember_no`
 - `local/anomalies` (git-ignored, masked by containment); named by `aew.engine.disposition_ops`: `SPOOL_REL`; read by `aew.engine.disposition_ops`: `Dispositions._signalled_entry`, `Dispositions.finalize`, `signal_source`
   - Written by
@@ -419,11 +419,15 @@ Both lists are lower bounds. The writes the writers family could not place, and 
   - Written by
     - `aew.engine.lock:FileLock._join_queue`
     - `aew.engine.lock:FileLock._open`
-    - `aew.maps.service:_remember_failure`
-    - `aew.maps.service:forget_failure`
     - `aew.maps.store:_append_log`
+    - `aew.maps.store:forget_refresh_failure`
+    - `aew.maps.store:index_writer`
+    - `aew.maps.store:remember_refresh_failure`
     - `aew.maps.store:select`
     - `aew.maps.store:write_artifact`
+- `local/maps/index` (git-ignored, masked by containment); named by `aew.maps.store`: `INDEX_REL`; read by `aew.maps.python_index`: `definitions`
+  - Written by
+    - `aew.maps.store:index_writer`
 - `local/maps/structural` (git-ignored, masked by containment); named by `aew.maps.store`: `STRUCTURAL_REL`; read by `aew.dashboard.reader`: `MapsReader.roots`; `aew.maps.store`: `find_structural`, `lstat_regular`, `read_bounded`
   - Written by
     - `aew.maps.store:write_artifact`
@@ -583,15 +587,18 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.engine.coordination_ops:Coordination._write`
     - `aew.engine.hierarchy_ops:Hierarchy.work_close`
     - `aew.engine.integration_ops:Integration._finish_publish`
-    - `aew.engine.nonmutating_ops:NonMutating.work_accept`
+    - `aew.engine.nonmutating_ops:NonMutating.complete_in`
     - `aew.engine.requirement_ops:RequirementIntake.propose`
+    - `aew.engine.work_ops:WorkCommands.clear_debris`
     - `aew.engine.work_ops:WorkUnits.propose`
     - `aew.harness.containment.layout:_withheld_evidence`
     - `aew.history.store:History.write_record`
     - `aew.history.store:prewrite`
 - `work/{}-{}` (kept in git); read by none
   - Written by
+    - `aew.engine.consult_ops:Consults.consult_start`
     - `aew.engine.hierarchy_ops:Hierarchy._create_promoted`
+    - `aew.engine.work_ops:WorkCommands.clear_debris`
     - `aew.engine.work_ops:WorkCommands.work_create`
 - `work/{}/annotations` (kept in git); read by none
   - Written by
@@ -627,7 +634,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 
 - `aew.capability.bind`: `_tool` (Path.exists)
 - `aew.capability.consent`: `offers` (Path.exists)
-- `aew.capability.ops`: `_acquire` (Path.exists), `_add_downloads` (Path.exists), `_apply_add` (Path.exists), `_bundle_files` (Path.is_dir), `_bundle_files` (Path.is_file), `_bundle_files` (Path.iterdir), `_check_here` (Path.exists), `_match_bundle` (Path.stat), `_match_bundle` (open), `absent` (Path.exists), `fetch` (Path.exists)
+- `aew.capability.ops`: `_acquire` (Path.exists), `_add_downloads` (Path.exists), `_apply_add` (Path.exists), `_bundle_files` (Path.is_dir), `_bundle_files` (Path.is_file), `_bundle_files` (Path.iterdir), `_check_here` (Path.exists), `_match_bundle` (Path.stat), `_match_bundle` (open), `_payload_here` (Path.exists), `absent` (Path.exists), `failures` (Path.exists), `fetch` (Path.exists)
 - `aew.capability.payload`: `discard` (Path.is_dir), `discard` (Path.iterdir), `install` (Path.exists), `member` (Path.is_dir), `member` (Path.open), `verify` (open)
 - `aew.capability.status`: `aew_copy` (Path.exists), `file_sha256` (open), `find_host_copy` (os.path.exists), `harness_identity` (Path.stat)
 - `aew.cli.capability_commands`: `_add` (open)
@@ -685,7 +692,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.harness.file_notifier`: `append` (Path.exists), `append` (Path.stat), `problem` (Path.exists), `problem` (Path.is_dir), `problem` (os.lstat)
 - `aew.harness.model_list`: `cache_key` (Path.open)
 - `aew.harness.notify`: `_lines` (Path.read_text), `_lines` (os.lstat)
-- `aew.harness.opencode.adapter`: `OpenCodeAdapter._seed_plan_login` (Path.exists), `OpenCodeAdapter._seed_plan_login` (Path.is_file), `OpenCodeAdapter._seed_plan_login` (shutil.copyfile), `binary_command` (Path.exists), `default_binary` (Path.exists)
+- `aew.harness.opencode.adapter`: `OpenCodeAdapter._seed_plan_login` (Path.exists), `OpenCodeAdapter._seed_plan_login` (Path.is_file), `OpenCodeAdapter._seed_plan_login` (shutil.copyfile), `OpenCodeAdapter.host_check` (Path.is_file), `binary_command` (Path.exists), `default_binary` (Path.exists)
 - `aew.harness.opencode.lead`: `ContainedLead._seed_models` (Path.is_file), `ContainedLead._seed_models` (Path.read_text), `ContainedLead._seed_models` (Path.stat), `operator_mcp_servers` (Path.is_file), `operator_mcp_servers` (Path.read_text), `operator_preferences` (Path.is_file), `operator_preferences` (Path.read_text)
 - `aew.harness.opencode.lead_wake`: `url_of` (Path.read_text)
 - `aew.harness.opencode.login`: `StoredLogin._deciding_row` (Path.stat), `own_store` (os.lstat), `stored` (Path.is_file), `worker_keys` (Path.is_file)
@@ -697,6 +704,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.harness.weaker_register`: `_ensure_created` (Path.exists), `_entries` (Path.glob), `_entries` (Path.read_bytes), `read` (Path.exists)
 - `aew.history.store`: `History._check` (Path.read_bytes), `History.unreferenced` (Path.is_file)
 - `aew.kit`: `prepare` (Path.exists), `prepare` (Path.read_bytes)
+- `aew.kit.__main__`: `_receipt_failure` (Path.read_text)
 - `aew.kit.receipt`: `_commit` (Path.exists), `_commit` (Path.is_file), `_commit` (Path.read_text)
 - `aew.knowledge.evidence`: `read` (Path.read_text)
 - `aew.knowledge.records`: `read_record` (Path.read_text)

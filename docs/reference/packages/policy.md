@@ -22,6 +22,7 @@ placeholder ``{python}`` expands to the running interpreter.
 - `def current_definitions`: Each check id's definition digest under the policy now in force. An unconfigured check has none.
 - `def definition_digest`: What a result of this check proves: the definition that ran (independent audit {id}). For a configured check, its command, working directory and timeout (a description is not part of it); for the builtin guardrails check, the guardrails policy it evaluated.
 - `def failure_output`: A bounded diagnostic view, scrubbed for AEW's credential form, with original newline-based line numbers.
+- `def failure_output_cut`: The smallest tool-output cut a built-in harness declares, as ``(bytes, source, harness title)``. Raises ``HarnessIncompatible`` when none declares one: the excerpt has no bound to keep.
 - `def proves_current_definition`: A check result counts only for the check as it is defined now (decision (a), independent audit {id}). A result recorded without a definition, or for a check no longer configured, proves nothing about the current one.
 - `def resolve`: *No docstring.*
 - `def run`: Substitute the declared file channels. A check without known selection gets the project's full-scope marker.
@@ -162,6 +163,7 @@ A profile's model is written exactly as the harness lists it (``provider/model``
 - `def resolve`: The execution pin for a new invocation, or None when nothing selects one (unconfigured policy). ``identity`` is the harness adapter's model identity (:data:`ModelIdentityFn`).
 - `def route`: (profile name, the rule that selected it) for a configured policy.
 - `def semantic_problems`: The policy's semantic problems, as structure: ``(location, code, target)`` with the location as keys from the document's root, the code (``NO_SUCH_PROFILE``, ``NO_DEFAULT_ROUTE``) and the route's target profile name (None for a missing default). For a schema-valid policy. ``check_semantics`` words them; the configuration projection (register {id}, proposal §7 rule 1) shows them without the values.
+- `def symbol_profile`: The syntax profile a policy selects: ``ctags`` or ``python-ast`` when map reads are ``structural``, else ``off``.
 - `def wakes_post_here`: Whether AEW posts wakes for this policy on this platform: ``lead.push_wake`` is on, and it isn't Windows. Windows is a declared gap (register {id}'s note of 2026-11-08): its launch was run for real, a wake never has been, so the Lead there waits with `harness_wait`, whatever the policy says.
 
 ## `aew.policy.guardrails`

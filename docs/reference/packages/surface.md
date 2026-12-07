@@ -121,6 +121,7 @@ the stages over the StageIntent journal (§12.5): M4-E E5a builds ``ticket_draft
 - `def catalog`: Select rows independently of their descriptions; standard always means uncompacted text.
 - `def choices_running`: The `resolve` choices whose call runs one of ``primitives`` (every choice, with none), in catalog order.
 - `def exposed`: The tools a transport offers on ``profile``: built ones, in catalog order.
+- `def map_symbol_profile`: The syntax profile a map read context takes from a session's switches: ``python-ast``, else whether the ``ctags`` profile is on.
 - `def switches_from_env`: MCP's presentation snapshot, never authority. The broker checks its own independent snapshot.
 - `class Tool`: *No docstring.*
 - `def tool`: *No docstring.*
@@ -265,6 +266,7 @@ row needs a person to see, add a function to ``_SECTIONS``. A summary needed on 
 ``render`` itself, so it survives a whole-line JSON cut and is repeated where the view lands.
 ```
 
+- `def cut_bytes`: The Lead harness's tool-output cut, as its built-in adapter declares it (``tool_output_cut``): over it, the JSON's line does not arrive. Read on first use, not at import, so the transport loads no harness adapter until a result is rendered. Raises ``HarnessIncompatible`` (``no_tool_output_cut``) when the adapter declares none, so ``render`` raises; the Lead's MCP transport then logs the failure and sends the result as JSON alone.
 - `def for_the_lead`: The result without what no Lead call takes, what it acts on first. It leaves the projection and the stop whole, so a digest there stays. In the payload a named field holding a digest goes, except under ``arguments``, which a call may be made from.
 - `def render`: The ``text`` block for one result.
 

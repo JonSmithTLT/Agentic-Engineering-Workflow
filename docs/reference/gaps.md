@@ -38,8 +38,8 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 ## modules
 
 - `aew.doctor:_modules`: __import__ with a computed module name
-- `aew.harness.registry:load`: importlib.import_module with a computed module name
-- `aew.harness.registry:load`: importlib.util.spec_from_file_location loads code by file path or name
+- `aew.harness.registry:_load`: importlib.import_module with a computed module name
+- `aew.harness.registry:_load`: importlib.util.spec_from_file_location loads code by file path or name
 
 ## sqlite-tables
 
@@ -50,6 +50,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.harness.opencode.adapter`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
 - `aew.harness.opencode.lead`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
 - `aew.harness.opencode.login`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
+- `aew.maps.python_index`: imports sqlite3 and holds no DDL: this reading cannot show that it creates no table
 
 ## states
 
@@ -93,6 +94,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.capability.store:require_writable`: Path.mkdir of a path this reading cannot place: a relative path, `aew/capability`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.capability.store:write`: Path.mkdir of a path this reading cannot place: `root` is bound by `with store.locked(directory)`; `root` is bound by `with store.locked(directory, short=True)`; a relative path, `aew/capability`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.capability.store:write`: atomic_write of a path this reading cannot place: `root` is bound by `with store.locked(directory)`; `root` is bound by `with store.locked(directory, short=True)`; a relative path, `aew/capability/register.json`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
+- `aew.engine.consult_ops:Consults.consult_start`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.context_ops:ContextPacks.build_pack`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.coordination_ops:Coordination._ensure_marker`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.coordination_ops:Coordination._write`: no static call chain from any entry point's declaring function reaches this writer
@@ -108,7 +110,7 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.engine.lock:FileLock._open`: Path.mkdir of a path this reading cannot place: `run_dir` of `HarnessAdapter.__init__` is not passed at a call; a relative path, `aew/capability`, with no root this reading can name; a relative path, `aew/weaker-contexts`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.engine.lock:FileLock._open`: open of a path this reading cannot place: `run_dir` of `HarnessAdapter.__init__` is not passed at a call; a relative path, `aew/capability/register.lock`, with no root this reading can name; a relative path, `aew/weaker-contexts/register.lock`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.engine.migrate_ops:Migration.discard_unreachable`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
-- `aew.engine.nonmutating_ops:NonMutating.work_accept`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.engine.nonmutating_ops:NonMutating.complete_in`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.queue_ops:Queue._checkout_sync_lock`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.reports:Reports.write`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.requirement_ops:RequirementIntake.propose`: no static call chain from any entry point's declaring function reaches this writer
@@ -116,6 +118,8 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.engine.stage_intents:StageIntents._end`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.store:ControlStore._commit_unprofiled`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.store:ControlStore._remove_temp_files`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.discard_written_now`: Path.unlink of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.write_now`: write_file of a path this reading cannot place: under `.aew`, but its first directory or file name is computed
 - `aew.engine.usage_ops:write_pricing_snapshot`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.engine.validation_ops:Validation.establish`: shutil.rmtree of a path this reading cannot place: the attribute `layout.net_dir` is not a value this reading can follow
 - `aew.engine.work_ops:WorkUnits.propose`: no static call chain from any entry point's declaring function reaches this writer
@@ -145,8 +149,8 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.harness.containment.shim:start_server`: os.open of a path this reading cannot place: a relative path, `{}.tmp`, with no root this reading can name
 - `aew.harness.containment.shim:start_server`: os.replace of a path this reading cannot place: `serve['url_file']`, from a value that is not a dict literal
 - `aew.harness.event_spool:Reader.retire`: no static call chain from any entry point's declaring function reaches this writer
+- `aew.harness.file_notifier:_open_appending`: os.open of a path this reading cannot place: the attribute `a.path` is not a value this reading can follow
 - `aew.harness.file_notifier:append`: Path.mkdir of a path this reading cannot place: the attribute `a.path` is not a value this reading can follow
-- `aew.harness.file_notifier:append`: Path.open of a path this reading cannot place: the attribute `a.path` is not a value this reading can follow
 - `aew.harness.file_notifier:append`: os.replace of a path this reading cannot place: the attribute `a.path` is not a value this reading can follow
 - `aew.harness.lead_broker:lead_run_dir`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.lead_broker:record_label`: no static call chain from any entry point's declaring function reaches this writer
@@ -168,12 +172,8 @@ Everything the generator could not resolve, by family: each distinct unresolved 
 - `aew.harness.opencode.lead:ContainedLead._seed_models`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.lead:deliver_lead_skills`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.lead:serve_spec`: no static call chain from any entry point's declaring function reaches this writer
-- `aew.harness.opencode.login:StoredLogin._deciding_row`: sqlite3.connect of a path this reading cannot place: a relative path, `{}?mode=ro`, with no root this reading can name
 - `aew.harness.opencode.login:clear_aew_logins`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.opencode.login:clear_saved_permissions`: no static call chain from any entry point's declaring function reaches this writer
-- `aew.harness.opencode.login:stored`: sqlite3.connect of a path this reading cannot place: a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:surviving_login_providers`: sqlite3.connect of a path this reading cannot place: a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:worker_keys`: sqlite3.connect of a path this reading cannot place: a relative path, `{}?mode=ro`, with no root this reading can name
 - `aew.harness.operator_client:session_holders_live`: Path.unlink of a path this reading cannot place: a loop variable over `files`, a list this reading cannot read
 - `aew.harness.operator_client:withdraw_locator`: no static call chain from any entry point's declaring function reaches this writer
 - `aew.harness.runlog:_open_append`: no static call chain from any entry point's declaring function reaches this writer

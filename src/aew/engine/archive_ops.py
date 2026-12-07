@@ -597,6 +597,8 @@ class Archive:
             out["integration_frontier"] = unit["integration_frontier"]
         if unit.get("completion_sha256"):
             out["completion_sha256"] = unit["completion_sha256"]
+        if unit.get("mode"):
+            out["mode"] = unit["mode"]
         return out
 
     def _join(self, state: dict[str, Any], parent: str | None, unit: dict[str, Any], *, subtree: bool) -> None:

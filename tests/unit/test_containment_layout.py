@@ -135,6 +135,18 @@ def test_argv_binds_the_root_read_only_first_then_writable_roots_then_read_only_
     assert flags[pos["--chdir"] + 1] == "/w1"
 
 
+@pytest.mark.parametrize("network", [L.SHARED, L.PROXY_ONLY])
+def test_a_sandbox_argv_never_leaves_the_launchers_capabilities_to_the_contained_process(network):
+    """bubblewrap keeps a root launcher's capabilities unless it is told to drop them: every sandbox drops them all,
+    before the command, and nothing after puts one back."""
+    layout = C.Layout(role="implementer", access="write", bwrap="/usr/bin/bwrap", writable=("/w1",), readonly=(),
+                      network=network)
+    argv = C.bwrap_argv(layout, ["agent"], cwd="/w1")
+    flags = argv[:argv.index("--")]
+    drop = next(i for i in range(len(flags) - 1) if flags[i:i + 2] == ["--cap-drop", "ALL"])
+    assert drop > 0 and "--cap-add" not in flags
+
+
 def test_every_archetype_has_a_layout_the_lead_included_and_an_unknown_role_has_none(tmp_path, fake_bwrap):
     from aew.roles import ARCHETYPES
 
@@ -371,6 +383,36 @@ def test_a_providers_client_certificate_and_key_are_left_out_of_every_run_and_it
     assert real(files["ca"]) not in layout.left_out and real(certs / "ca.pem") in layout.put_back
     assert real(certs) in layout.left_out_of
     assert not {real(files["cert"]), real(files["key"])} & set(C.bwrap_argv(layout, ["true"]))
+
+
+def test_every_named_credential_store_present_in_the_home_directory_never_reaches_a_sandbox(tmp_path, fake_bwrap,
+                                                                                            tmp_unmasked):
+    """Each of :data:`L.SECRET_DIRS` is an empty tmpfs and each of :data:`L.SECRET_FILES` is left out of its directory,
+    whichever tool keeps it there: none is bound into a sandbox."""
+    for rel in ("~/.boto", "~/.cargo/credentials.toml", "~/.terraform.d/credentials.tfrc.json", "~/.vault-token",
+                "~/.cache/huggingface/token", "~/.huggingface/token", "~/.config/containers/auth.json",
+                "~/.local/share/keyrings", "~/.docker", "~/.password-store", "~/.npmrc", "~/.pypirc", "~/.netrc",
+                "~/.git-credentials", "~/.config/gh"):
+        assert rel[2:] in (*L.SECRET_DIRS, *L.SECRET_FILES), rel
+    home = tmp_path / "home"
+    for rel in L.SECRET_DIRS:
+        (home / rel).mkdir(parents=True)
+        (home / rel / "secret").write_text("s")
+    for rel in L.SECRET_FILES:
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / rel).write_text("s")
+    (home / ".cargo" / "bin").mkdir()  # an ordinary entry beside a secret file is put back
+    layout = run_layout(tmp_path, "reviewer", home=str(home))
+    real = os.path.realpath
+    flags = C.bwrap_argv(layout, ["true"])
+    dirs = {real(home / rel) for rel in L.SECRET_DIRS}
+    files = {real(home / rel) for rel in L.SECRET_FILES}
+    assert dirs <= set(layout.hide_dirs), sorted(dirs - set(layout.hide_dirs))
+    assert files <= set(layout.left_out), sorted(files - set(layout.left_out))
+    assert not files & {*layout.put_back, *layout.hide_files} and not files & set(flags)
+    for d in dirs:
+        assert flags[flags.index(d) - 1] == "--tmpfs", d
+    assert real(home / ".cargo" / "bin") in layout.put_back
 
 
 def pairs(flags: list[str], flag: str) -> list[str]:

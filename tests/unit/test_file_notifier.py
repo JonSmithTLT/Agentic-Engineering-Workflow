@@ -6,12 +6,16 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from aew.cli.main import main
 from aew.engine import steering
+from aew.errors import CapabilityUnavailable
 from aew.harness import desktop_notifier as D
 from aew.harness import file_notifier as F
 from aew.harness import notify, procs
@@ -78,3 +82,27 @@ def test_it_is_recognised_by_its_argv_with_one_path(tmp_path):
     assert F.matches(["aew", "notify", "file", str(Path(tmp_path))])
     assert F.matches(["/usr/local/bin/aew", "notify", "file", "/x"]) and not F.matches(["aew", "notify", "file"])
     assert not F.matches(["aew", "notify", "desktop", "/x"])
+
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="the platform has no O_NOFOLLOW")
+def test_a_link_that_appears_after_the_check_is_never_written_through(tmp_path, monkeypatch):
+    other = tmp_path / "other.txt"
+    other.write_text("the operator's file\n", encoding="utf-8")
+    path = tmp_path / "events.jsonl"
+    os.symlink(other, path)
+    monkeypatch.setattr(F, "problem", lambda _path: None)  # the check ran before the link was there
+    with pytest.raises(CapabilityUnavailable) as refused:
+        F.append(EVENT, str(path))
+    assert refused.value.details["reason"] == "not_writable" and "cannot be opened as a regular file" in str(
+        refused.value.message)
+    assert other.read_text(encoding="utf-8") == "the operator's file\n"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="the platform has no FIFOs")
+def test_a_fifo_that_appears_after_the_check_never_blocks_the_notifier(tmp_path, monkeypatch):
+    path = tmp_path / "events.jsonl"
+    os.mkfifo(path)
+    monkeypatch.setattr(F, "problem", lambda _path: None)  # the check ran before the FIFO was there
+    with pytest.raises(CapabilityUnavailable) as refused:
+        F.append(EVENT, str(path))
+    assert refused.value.details["reason"] == "not_writable"

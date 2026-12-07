@@ -58,11 +58,11 @@ DEFERRED_FILES = frozenset(path for path, _ in DEFERRED)  # B3's: the one-owner 
 
 # Sites whose command the finder cannot judge from the source, each with why and the test that checks it instead.
 EXEMPT = {
-    "src/aew/harness/contract.py:246": "the frame's owner (fields_block): its command and keys are each caller's, "
+    "src/aew/harness/contract.py:266": "the frame's owner (fields_block): its command and keys are each caller's, "
                                        "checked at each call",
     "src/aew/engine/custody_ops.py:158": "the command word comes from a value: test_operator_terminal_refusals_parse",
     "src/aew/engine/custody_ops.py:159": "the command word comes from a value: test_operator_terminal_refusals_parse",
-    "src/aew/cli/capability_commands.py:145": "the command word comes from a value: "
+    "src/aew/cli/capability_commands.py:147": "the command word comes from a value: "
                                               "test_each_capability_change_names_a_capability_command",
 }
 

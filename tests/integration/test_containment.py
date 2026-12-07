@@ -190,6 +190,25 @@ def test_secrets_are_hidden_and_a_secret_file_is_left_out_of_its_directory(lab):
     assert done.stdout.strip() == "ABSENT"
 
 
+def test_no_named_credential_store_in_the_home_directory_is_readable_inside(lab):
+    """Every credential store the layout names (:data:`L.SECRET_DIRS`, :data:`L.SECRET_FILES`), present on the host,
+    lists empty or is not there inside, and an ordinary file beside one is still read."""
+    files = (*L.SECRET_FILES, ".boto", ".cargo/credentials.toml", ".vault-token", ".cache/huggingface/token",
+             ".config/containers/auth.json", ".terraform.d/credentials.tfrc.json")
+    dirs = (*L.SECRET_DIRS, ".local/share/keyrings")
+    for rel in dirs:
+        (lab.home / rel).mkdir(parents=True, exist_ok=True)
+        (lab.home / rel / "token").write_text("SECRET-DIR\n")
+    for rel in files:
+        (lab.home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (lab.home / rel).write_text("SECRET-FILE\n")
+    (lab.home / ".cargo" / "config.toml").write_text("ordinary\n")
+    paths = " ".join(shlex.quote(str(lab.home / rel)) for rel in (*dirs, *files))
+    done = lab.sh(lab.layout(), f"for p in {paths}; do cat \"$p\" \"$p\"/* 2>/dev/null; done; "
+                                f"cat {lab.home}/.cargo/config.toml")
+    assert "SECRET" not in done.stdout and done.stdout == "ordinary\n", done.stdout + done.stderr
+
+
 @pytest.mark.parametrize("role", ["implementer", "reviewer"])
 def test_containment_hides_the_projects_env_files_from_a_worker_that_sees_the_project(lab, role):
     """Every worker's sandbox shows the project read-only, so containment hides the project's `.env` files there too,
@@ -1476,6 +1495,41 @@ def test_an_implementer_and_a_sandbox_with_no_unit_withhold_nothing_and_row_7_sa
         assert lab.sh(layout, f"cat {unit / (REPORT + '.md')}").stdout.endswith("Why I chose this design.\n")
         row = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)["rows"]["7"]
         assert row["ok"] and row["claim"] == f"none: the {layout.role}'s run withholds no evidence"
+
+
+def test_a_root_launch_never_keeps_capabilities_inside_the_sandbox(lab):
+    """Whoever launches it, the contained process holds no capability, so it cannot remount a read-only bind writable
+    or unmount a mask: the kernel refuses both. Run as root (a dev container, a CI job, a cloud VM) this is the case
+    bubblewrap would otherwise leave every capability in; run as another user it holds none either way."""
+    layout = lab.layout()
+    res = lab.sh(layout, f"grep -E '^Cap(Inh|Prm|Eff|Amb):' /proc/self/status; "
+                         f"mount -o remount,bind,rw {lab.repo} 2>/dev/null && echo remounted; "
+                         f"umount {lab.home / '.ssh'} 2>/dev/null && echo unmasked; "
+                         f"(printf x > {lab.repo}/f.txt) 2>/dev/null || echo read-only")
+    caps = dict(line.split(":\t") for line in res.stdout.splitlines() if line.startswith("Cap"))
+    assert set(caps) == {"CapInh", "CapPrm", "CapEff", "CapAmb"} and all(int(v, 16) == 0 for v in caps.values()), (
+        res.stdout + res.stderr)
+    assert res.stdout.splitlines()[-1] == "read-only" and "remounted" not in res.stdout
+    assert "unmasked" not in res.stdout and (lab.repo / "f.txt").read_text() == "base\n"
+    assert lab.sh(layout, f"ls -A {lab.home / '.ssh'}").stdout == ""
+    assert probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)["rows"]["8"]["ok"] is True
+
+
+def test_row_8_fails_a_sandbox_whose_process_holds_a_capability(lab, monkeypatch):
+    """The row reads the sandbox, not the argv: a sandbox that hands its process every capability (``--cap-add ALL``
+    after the layout's drop, in a user namespace of its own when the launcher is not root) fails the self-test."""
+    layout = lab.layout()
+    argv = probe.bwrap_argv
+
+    def granting(*args, **kw):
+        out = argv(*args, **kw)
+        at = out.index("--")
+        return [*out[:at], "--cap-add", "ALL", *out[at:]]
+
+    monkeypatch.setattr(probe, "bwrap_argv", granting)
+    test = probe.self_test(layout, sentinel_dir=lab.outside, sibling_dir=lab.root)
+    assert test["ok"] is False and "row 8 (capabilities)" in test["reason"], test["reason"]
+    assert "holds capabilities (CapEff" in test["rows"]["8"]["reason"]
 
 
 def test_row_7_fails_a_reviewers_layout_that_shows_its_units_records(lab):

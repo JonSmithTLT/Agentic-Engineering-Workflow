@@ -96,6 +96,16 @@
       "resource": "*"
      },
      {
+      "action": "execute",
+      "effect": "deny",
+      "resource": "*"
+     },
+     {
+      "action": "browser",
+      "effect": "deny",
+      "resource": "*"
+     },
+     {
       "action": "external_directory",
       "effect": "allow",
       "resource": "/r/harness/xdg-data/opencode/tool-output/*"
@@ -246,6 +256,16 @@
     "resource": "*"
    },
    {
+    "action": "execute",
+    "effect": "deny",
+    "resource": "*"
+   },
+   {
+    "action": "browser",
+    "effect": "deny",
+    "resource": "*"
+   },
+   {
     "action": "external_directory",
     "effect": "allow",
     "resource": "/r/harness/xdg-data/opencode/tool-output/*"
@@ -385,6 +405,16 @@
    },
    {
     "action": "external_directory",
+    "effect": "deny",
+    "resource": "*"
+   },
+   {
+    "action": "execute",
+    "effect": "deny",
+    "resource": "*"
+   },
+   {
+    "action": "browser",
     "effect": "deny",
     "resource": "*"
    },

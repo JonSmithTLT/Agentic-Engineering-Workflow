@@ -21,6 +21,7 @@ behind a stopped holder, the lock itself is free: look for the process holding `
 
 from __future__ import annotations
 
+import errno
 import os
 import sys
 import time
@@ -28,9 +29,13 @@ from pathlib import Path
 from types import TracebackType
 
 from aew import profile
-from aew.errors import LockTimeout
+from aew.errors import LockTimeout, Unavailable
 
 DEFAULT_TIMEOUT_S = 60.0  # a FileLock's wait when its caller names none
+# The errors a non-blocking take raises when another holder has the lock: ``flock`` raises EWOULDBLOCK (EAGAIN), and
+# ``msvcrt.locking`` raises EACCES, or EDEADLOCK where the C runtime reports that. Any other error is not contention.
+HELD_ERRNOS = frozenset({errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK,
+                         getattr(errno, "EDEADLOCK", errno.EDEADLK)})
 
 
 class FileLock:
@@ -75,13 +80,21 @@ class FileLock:
         return queue
 
     def _wait(self, fh, deadline: float) -> None:  # type: ignore[no-untyped-def]
-        """Lock ``fh``, polling until ``deadline``; past it, close ``fh`` and raise ``LockTimeout``."""
+        """Lock ``fh``, polling until ``deadline`` while another holder has it; past it, close ``fh`` and raise
+        ``LockTimeout``. Any other error from the take (``ENOLCK`` on a file system without locks) closes ``fh`` and
+        raises ``Unavailable`` with reason ``lock_unsupported`` and the error's name, at once."""
         while True:
             try:
                 self._try_lock(fh)
                 return
-            except OSError:
-                pass
+            except OSError as exc:
+                if exc.errno not in HELD_ERRNOS:
+                    fh.close()
+                    name = errno.errorcode.get(exc.errno, str(exc.errno)) if exc.errno is not None else "unknown"
+                    raise Unavailable(
+                        f"could not lock {self.path}: the file system refused the lock ({name}: {exc.strerror}), so "
+                        f"it does not support the advisory locks AEW needs. Keep the project on a local disk.",
+                        reason="lock_unsupported", errno=name, path=str(self.path)) from exc
             if time.monotonic() > deadline:
                 fh.close()
                 raise LockTimeout(f"could not lock {self.path} within {self.timeout}s") from None

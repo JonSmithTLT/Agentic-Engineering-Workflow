@@ -161,6 +161,15 @@
       },
       "description": "gate paths for non-mutating Tickets (ADR-0008)"
     },
+    "consult_path": {
+      "x-aew-class": "legality_affecting",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "the gate path of a consult, the Lead's typed `consult` (A-58 CL-R03), at every class; default [execute_record]"
+    },
     "parent_paths": {
       "x-aew-class": "legality_affecting",
       "type": "object",

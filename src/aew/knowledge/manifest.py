@@ -45,6 +45,9 @@ DEFAULT_GATES: dict[str, Any] = {
         "3": ["accepted_plan", "execute_record"],
         "4": ["accepted_plan", "execute_record"],
     },
+    # A consult (the Lead's typed `consult`, A-58 CL-R03): its own path, whatever its class. The executor's record is
+    # the gate that takes it in; no plan assessment, review or verification. The operator may add gates here.
+    "consult_path": ["execute_record"],
     # Story/Epic closeout: children complete does not prove parent acceptance (WC §7.2, §8).
     "parent_paths": {
         "0": ["children_complete"],

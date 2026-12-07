@@ -85,7 +85,7 @@
     "src/aew/harness/containment/client_cert.py": 11,
     "src/aew/harness/containment/egress.py": 16,
     "src/aew/harness/containment/http1.py": 1,
-    "src/aew/harness/containment/layout.py": 46,
+    "src/aew/harness/containment/layout.py": 45,
     "src/aew/harness/containment/netns.py": 24,
     "src/aew/harness/containment/peer.py": 4,
     "src/aew/harness/containment/probe.py": 22,
@@ -102,7 +102,7 @@
     "src/aew/harness/model_list.py": 11,
     "src/aew/harness/models.py": 10,
     "src/aew/harness/notify.py": 15,
-    "src/aew/harness/opencode/adapter.py": 46,
+    "src/aew/harness/opencode/adapter.py": 44,
     "src/aew/harness/opencode/capabilities.py": 4,
     "src/aew/harness/opencode/client.py": 2,
     "src/aew/harness/opencode/lead.py": 38,
@@ -118,7 +118,7 @@
     "src/aew/harness/supervisor.py": 50,
     "src/aew/harness/tool_calls.py": 7,
     "src/aew/harness/usage.py": 4,
-    "src/aew/harness/usage_live.py": 17,
+    "src/aew/harness/usage_live.py": 15,
     "src/aew/harness/wait_binding.py": 1,
     "src/aew/harness/wake_queue.py": 4,
     "src/aew/harness/weaker_register.py": 16,
@@ -159,6 +159,6 @@
     "src/aew/surface/stage.py": 86,
     "src/aew/surface/validate.py": 6,
     "src/aew/switch_offer.py": 3,
-    "src/aew/workspace/git.py": 8
+    "src/aew/workspace/git.py": 7
   }
 }

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +127,8 @@ def _wants_refresh(entry: dict[str, Any]) -> bool:
 
 
 def pin(aew_root: Path, repo_root: Path, base_commit: str | None, scope_paths: list[str], *,
-        lead: dict[str, Any] | None = None, head: str | None = None) -> tuple[dict[str, Any], list[str]]:
+        lead: dict[str, Any] | None = None, head: str | None = None, deadline: float | None = None,
+        index: Callable[[float], dict[str, Any] | None] | None = None) -> tuple[dict[str, Any], list[str]]:
     """For a pack being built: the entry its ``sources`` pins, with the slice body it rendered (``slice``, bounded by
     ROWS, HINTS and SLICE_MAX_BYTES), and the section's lines. Never raises.
 
@@ -134,16 +136,37 @@ def pin(aew_root: Path, repo_root: Path, base_commit: str | None, scope_paths: l
     is a STALE or absent map refreshed for the work's base first (``service.refresh_at_dispatch``), and selected when
     the base is ``head``. Anything else (the integration custodian, a regenerated pack) uses the selected map as it
     is, so nothing a worker or a run starts writes a map. The refresh's outcome is a line inside the pinned body (or
-    the pinned ``unavailable`` reason), so a regenerated pack renders it unchanged."""
+    the pinned ``unavailable`` reason), so a regenerated pack renders it unchanged.
+
+    ``deadline`` (``time.monotonic``; default ``service.REFRESH_S`` from now) bounds the dispatch's map work: the
+    refresh, then ``index``, the Python index's build at the dispatch, called with the seconds left. When that build
+    neither published nor found the base's snapshot, its line (``service.index_note``) follows the refresh's; the
+    caller pins its answer (:func:`index_source`)."""
+    from aew.maps import service
+
+    deadline = time.monotonic() + service.REFRESH_S if deadline is None else deadline
     entry, record = _selected(aew_root, repo_root, base_commit)
     note = None
+    unknown = False
     if lead is not None and base_commit and _wants_refresh(entry):
         try:
-            entry, record, note = _refreshed(aew_root, repo_root, base_commit, entry, record, lead=lead, head=head)
+            entry, record, note = _refreshed(aew_root, repo_root, base_commit, entry, record, lead=lead, head=head,
+                                             limit=max(0.0, deadline - time.monotonic()))
         except Exception:  # never raise; pinned as unavailable, so a regenerated pack renders the same line
-            return _unknown(), _unavailable("unknown")
+            unknown = True
+    indexed = None
+    if index is not None:
+        try:
+            indexed = index(max(0.0, deadline - time.monotonic()))
+        except Exception:  # never raise: the build's own answer says why it stopped; this only keeps the pack
+            indexed = {"status": "unavailable", "reason": "unknown", "seconds": 0}
+    index_line = service.index_note(indexed)
+    if unknown:
+        entry, record = _unknown(), None
     if record is None:
-        return entry, _unavailable(str(entry["unavailable"]))
+        reason = str(entry["unavailable"]) + (f"; {index_line}" if index_line else "")
+        return {**entry, "unavailable": reason}, _unavailable(reason)
+    note = "; ".join(n for n in (note, index_line) if n) or None
     try:
         rows = body(record, entry["freshness"], scope_paths, note=note,
                     scoped=scoped_rows(repo_root, record, scope_paths))
@@ -152,12 +175,27 @@ def pin(aew_root: Path, repo_root: Path, base_commit: str | None, scope_paths: l
     return {**entry, **({"refresh": note} if note else {}), "slice": rows}, frame(rows)
 
 
+# The pack source that tells the Lead a Python index build at dispatch did not publish or find the base's snapshot.
+INDEX_SOURCE = "python_index"
+
+
+def index_source(answer: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The sources entry a dispatch pins for its Python index build (``answer``, ``service.refresh_symbol_index``'s),
+    so its result tells the Lead why and the step; None when the build published or found the snapshot, or none ran."""
+    from aew.maps import service
+
+    if service.index_note(answer) is None:
+        return None
+    return {"name": INDEX_SOURCE, "path": None, "sha256": None, "symbol_index": answer}
+
+
 def _refreshed(aew_root: Path, repo_root: Path, base: str, entry: dict[str, Any], record: dict[str, Any] | None, *,
-               lead: dict[str, Any], head: str | None) -> tuple[dict[str, Any], dict[str, Any] | None, str]:
+               lead: dict[str, Any], head: str | None,
+               limit: float | None = None) -> tuple[dict[str, Any], dict[str, Any] | None, str]:
     """:func:`pin`'s refresh at dispatch: the entry and record the pack uses, and the line that says what happened."""
     from aew.maps import service
 
-    got = service.refresh_at_dispatch(aew_root, repo_root, base, actor=lead, select=base == head)
+    got = service.refresh_at_dispatch(aew_root, repo_root, base, actor=lead, select=base == head, limit=limit)
     if "failed" in got:
         # A failure says its time, since that is what failed it. One read back from an earlier dispatch says so, and
         # its time is the one recorded then, so equal dispatches still pin equal lines.

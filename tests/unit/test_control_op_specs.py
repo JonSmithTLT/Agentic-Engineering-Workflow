@@ -141,7 +141,7 @@ def _static_entries():
 def test_control_op_specs_match_static_entry_sites():
     entries = _static_entries()
     assert entries == P.CONTROL_OP_SPECS.keys()
-    assert len(entries) == 75
+    assert len(entries) == 77
 
 
 def test_the_request_index_accepts_exactly_the_create_ops_that_declare_request_ids():
@@ -185,12 +185,20 @@ def test_control_op_specs_keep_the_scoped_primitive_declarations():
     # E157 adds one primitive, appended like the checkpoint. The pre-existing primitives must still match the snapshot.
     intake = {"requirements.propose": "objective_draft", "requirements.trace": "requirements_digest_and_plan",
               "requirements.ask": "requirements_digest_and_question_ids"}
-    previous = {name: spec for name, spec in declared.items() if name not in {"report.write", *intake}}
+    consult = {"consult.start": P.PrimitiveSpec(
+                   "consult.start", P.JUDGMENT_BEARING, ("consult_question",), P.POLICY, (),
+                   "control_state+workspace+credential", "active_attempt", "work.dispatch"),
+               "consult.show": P.PrimitiveSpec(
+                   "consult.show", P.MECHANICAL, (), ("gates",), (), "control_state+credential+harness_process",
+                   "current_attempt_record", None)}
+    previous = {name: spec for name, spec in declared.items() if name not in {"report.write", *intake, *consult}}
     digest = hashlib.sha256(json.dumps(previous, sort_keys=True).encode()).hexdigest()
     assert digest == "0801cc392ce0606707867dede8debc09f61e4ab20e338523a03985288726cdb7"
     assert declared["report.write"] == P.PrimitiveSpec(
         "report.write", P.MECHANICAL, (), (), (), "control_state", "append", None,
     )
+    for name, spec in consult.items():  # the Lead's consult (A-58 CL-R03): two primitives, added together
+        assert declared[name] == spec
     for name, binding in intake.items():
         assert declared[name] == P.PrimitiveSpec(
             name, P.JUDGMENT_BEARING, ("requirements_intake",), (), (), "control_state", binding, None,
@@ -206,6 +214,7 @@ def test_control_op_specs_keep_the_scoped_primitive_declarations():
 # stops at the transaction boundary, before any handler can mutate state.
 TRANSACTION_HANDLERS = {
     ("api", "ProjectAdmin"): "authority_accept authority_reject manifest_adopt",
+    ("consult_ops", "Consults"): "consult_start consult_show",
     ("disposition_ops", "Dispositions"): "dispose",
     ("evidence_ops", "EvidenceCommands"): (
         "_invoke_request _invoke_ticket invoke_cancel _ingest_ticket_review _ingest_ticket_verification "
@@ -252,6 +261,8 @@ HANDLER_CASES = {
     "manifest_adopt": [{"authorization": {"authorized_by": "operator-tty"}, "token": "synthetic"},
                        {"authorization": {"authorized_by": "operator-tty"}, "token": None}],
     "dispose": [{"choice": "accept_risk", "follow_up": None}],
+    "consult_start": [{"card": "investigator", "question": "Where is the lock taken?"}],
+    "consult_show": [{"work_id": "C-1"}],
     "waive": [{"gate": "gate"}],
     "work_depend": [{"add": ["T-0002"]}],
     "work_create": [{"kind": "epic", "risk_class": 1}],
@@ -284,7 +295,7 @@ def _call_handler(handler, supplied):
 
 
 def test_control_op_specs_match_runtime_transaction_entries(monkeypatch, tmp_path):
-    from aew.engine import api, history_ops, migrate_ops, validation_ops
+    from aew.engine import api, consult_ops, history_ops, migrate_ops, validation_ops
     from aew.engine.base import V2
 
     seen = set()
@@ -296,7 +307,8 @@ def test_control_op_specs_match_runtime_transaction_entries(monkeypatch, tmp_pat
     state = {
         "schema": V2, "revision": 1,
         "cold": {"root": {"count": 0, "head_h": "root"}},
-        "work": {"synthetic": {"queue_entry": "Q-1"}},
+        "work": {"synthetic": {"queue_entry": "Q-1"},
+                 "C-1": {"mode": "consult", "state": "RUNNING", "execution": {"record": {"id": "EV-1"}}}},
         "queue": {"entries": {"Q-1": {"work": "synthetic"}}, "lease": {"entry": "Q-1", "reconcile": True}},
     }
     session = SimpleNamespace(state=state, revision=1)
@@ -314,6 +326,10 @@ def test_control_op_specs_match_runtime_transaction_entries(monkeypatch, tmp_pat
                 entries=0, records=0, problems=[], damaged=[]))
         if cls is migrate_ops.Migration:
             obj.archive = SimpleNamespace(legacy_units=lambda state: ["old"])
+        if cls is consult_ops.Consults:  # the card and the record it shows are read before the transaction
+            catalog = SimpleNamespace(get=lambda _: SimpleNamespace(id="investigator", archetype="investigator"))
+            obj.roles = SimpleNamespace(role_catalog=lambda catalog=catalog: catalog)
+            obj._shown = lambda work_id, evidence_id: {"id": evidence_id}
         for method in methods.split():
             for case in HANDLER_CASES.get(method, [{}]):
                 values = {"who": validation_ops.Principal(validation_ops.LEAD, "synthetic"), **case}

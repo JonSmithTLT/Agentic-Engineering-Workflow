@@ -16,8 +16,10 @@ their findings into blocking conditions or obligations.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from aew.engine.conflicts import overlapping_scopes
 from aew.policy.guardrails import ALWAYS_PROTECTED
 from aew.util import glob_any
 
@@ -119,6 +121,24 @@ def plan_lint(*, meta: dict[str, Any], affected: list[str], guardrails: dict[str
     if mutating and not (acceptance.get("goal_backwards") or acc_checks):
         out.append({"code": "LINT_NO_ACCEPTANCE_MECHANISM", "severity": "warning",
                     "message": "a mutating Ticket with no goal (--goal) and no acceptance check (--acceptance-check)"})
+    return out
+
+
+def sibling_overlaps(affected: Mapping[str, list[str]], ordered: Callable[[str, str], bool], *,
+                     fold: bool = False) -> list[dict[str, Any]]:
+    """Open mutating Tickets of one parent whose accepted plans' affected paths can name a common path (the conflict
+    check's glob intersection; ``fold`` for a case-insensitive repository), with no dependency ordering either one
+    after the other: each pair is a warning, since running them in parallel would edit the same files."""
+    out: list[dict[str, Any]] = []
+    ids = sorted(affected)
+    for i, first in enumerate(ids):
+        for second in ids[i + 1:]:
+            pairs = overlapping_scopes(affected[first], affected[second], fold=fold)
+            shared = sorted({path for pair in pairs for path in pair})
+            if shared and not ordered(first, second) and not ordered(second, first):
+                out.append({"code": "LINT_SIBLING_OVERLAP_UNORDERED", "severity": "warning",
+                            "message": f"{first} and {second} both change {shared} and neither depends on the other",
+                            "work_ids": [first, second], "paths": shared})
     return out
 
 

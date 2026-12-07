@@ -99,6 +99,21 @@ fetch lazily is refused outright (``partial_clone``).
 - `def resolve`: ``(commit, tree, object_format)`` for ``rev``; ``MAP_CURRENTNESS_UNPROVEN`` (``unknown_commit``) when it does not resolve to a commit.
 - `class TrackedTree`: One commit's listing, and its blobs through a tracked read. ``fetch`` returns a blob's bytes by object id, or None when the object is missing; tests give an in-memory one, ``open_tree`` gives the batch process.
 
+## `aew.maps.python_index`
+
+```text
+A repository snapshot backed by reusable Python AST facts.
+
+The local SQLite store publishes a commit and its path membership in one transaction.
+The sealed root lists the exact paths and fact hashes. The relational projection lets
+map reads find definitions without running the parser or rewriting the root.
+```
+
+- `def build`: Build one complete snapshot of eligible paths through the store's index writer (:func:`aew.maps.store.index_writer`). Parsed units are committed in batches as the walk goes, so a build that runs out of time (:class:`TimeBudget`) keeps them for the next one. The snapshot and its members publish in one transaction after ``authorize``: a refused or failed publication publishes nothing, and earlier snapshots stay queryable. A snapshot already stored for a full ``commit`` id is answered before anything the time bounds, so it is ``reused`` even with no time left.
+- `def definitions`: Look up a committed snapshot in read-only mode, filtering membership before returning matches.
+- `def missing`: The cause a read at a commit with no stored snapshot gives: the step is the Lead's, at that commit.
+- `class TimeBudget`: A build that ran out of its time. The facts it parsed are kept, so the next build continues from them.
+
 ## `aew.maps.query`
 
 ```text
@@ -173,6 +188,7 @@ Bounded syntax facts from the Git tree, through the pinned Ctags bundle.
 ```
 
 - `def definitions`: A fresh, disposable extraction. Results are approximate syntax and qualify only the named tree.
+- `class ExtractorFailed`: The contained Ctags process exited non-zero. ``reason`` is bubblewrap's own last line of complaint, when it wrote one (for example an option it does not know), else the exit status.
 - `class Symbols`: *No docstring.*
 
 ## `aew.maps.service`
@@ -198,9 +214,14 @@ What the ``aew map`` commands do (plan §4.4; ADR-0015). The CLI only parses and
 - `def forget_failure`: *No docstring.*
 - `def generate`: *No docstring.*
 - `def identity`: *No docstring.*
+- `def index_note`: The pack's map line for a Python index build at dispatch that did not publish or find the base's snapshot, or None when it did (or none ran).
 - `def lead_actor`: A Lead as the map registry's log names it, from ``require_lead``'s actor.
+- `def lead_still_seated`: The dispatch's re-check before the Python index publishes: ``lead`` (``require_lead``'s actor, the Lead the dispatch's transaction authenticated) still holds the seat in the committed control state, by its credential and generation. Raises ``STALE_AUTHORITY`` otherwise.
+- `def pins_unchanged`: Init's re-check before the Python index publishes: the pins ``aew init`` wrote (``policy_pins``) are still the ones in force in the committed control state. Raises ``STALE_POLICY`` otherwise.
+- `def policy_pins`: The project's pins in a control state: the manifest's and each policy file's (an adopt moves them).
 - `def read_context`: The Lead's and the operator's map read context (register {id}): ``commit``, else the authoritative head, and with ``work`` that Ticket's scope paths. ``aew map show --scope ticket``, ``aew map search`` and the Lead's typed ``map`` tool (PR {id}) all read here, so they answer at the same basis; a worker's basis is its invocation's (``harness_ops.map_read_basis``). ``arguments``: how its refusals name an argument (``query.argument``).
 - `def refresh_at_dispatch`: The map of ``base``, made for a pack whose selected map is STALE or absent (ADR-0015, amended 2026-11-11 for register {id}/{id}: refreshed at use, never at publish). Only a Lead's dispatch calls it, under the control lock the dispatch holds, with ``actor`` the Lead its transaction authenticated: it writes the artifact and, with ``select`` (the base is the authoritative head), selects it as that Lead. A base that is not the head is stored and pinned only, so the project's selection never moves back to an older commit and two bases never trade it. A map already stored for ``base`` by this generator is used as it is (``store.find_structural``): a base that is not the head is never selected, so the next dispatch at it, in any process, finds its map there instead of making it again.
+- `def refresh_symbol_index`: The Python index's snapshot of ``commit`` (default: the authoritative head), built or found stored: at init, by ``aew map generate``, and by a Lead's dispatch for the work's base (``seconds``: its share of the dispatch's bound). ``authorize`` is the caller's re-check, run inside the publication: it refuses by raising, and what it returns is ignored. Never raises: anything that stops it is one ``unavailable`` answer with its reason, recorded at ``INDEX_FAILED_REL``, so init, generation and the dispatch go on. No read path builds it.
 - `def select_architecture`: Record ``evidence_id`` as the architecture navigation reference (plan §5.2): it must exist and be discovery evidence; nothing else about it is checked or asserted.
 - `def show`: *No docstring.*
 
@@ -243,6 +264,7 @@ context names ``codebase_map``. A result that gives a pack to the Lead carries t
 - `def for_lead`: A pack as a result gives it to the Lead: the map's pinned entry keeps its path, hashes and freshness, and its slice body becomes ``slice_bytes``, the UTF-8 bytes of the section the worker reads. A result stays in the Lead's context for every later request, and the body is the worker's navigation, not the Lead's. The pin in control state keeps the body: a regenerated pack is rendered from it (:func:`lines`). Any other pack, or none, is returned as it is.
 - `def frame`: The section around a slice body: the heading, the notice, and a fence longer than any backtick run inside. It names no command: the pack's readers are workers, and `aew map show` is the operator's and the Lead's ({id} review, 2026-11-08).
 - `def in_scope`: *No docstring.*
+- `def index_source`: The sources entry a dispatch pins for its Python index build (``answer``, ``service.refresh_symbol_index``'s), so its result tells the Lead why and the step; None when the build published or found the snapshot, or none ran.
 - `def lines`: The slice for a pinned ``entry``, as the pack was built with it: the slice body the entry pinned, else (an entry pinned without one) rendered from the pinned record, stored or rebuilt, and the pinned freshness. Never raises.
 - `def pin`: For a pack being built: the entry its ``sources`` pins, with the slice body it rendered (``slice``, bounded by ROWS, HINTS and SLICE_MAX_BYTES), and the section's lines. Never raises.
 - `def pinned`: The map entry a built pack recorded, if any (none when the switch was off).
@@ -262,11 +284,13 @@ context names ``codebase_map``. A result that gives a pack to the Lead carries t
 ```text
 The closed writer of ``.aew/local/maps/`` (ADR-0015; design v0.5 §3.1 to §3.3; plan §4.1, §4.2).
 
-This module is the only code that writes under ``local/maps/``: the artifacts (design §3.2's ``map.artifact.*``
+This module owns writes of structural artifacts under ``local/maps/`` (design §3.2's ``map.artifact.*``
 family) and the registry with its log (``map.registry.*``). The Lead's synchronous ``aew map`` commands and
 ``aew init``'s first map call it today; {id}'s ``map_service`` will call the same functions under its own
 principal (ADR-0015 reconciles §3.2: adoption goes through this closed path, and the principal in front of
-it is what {id} adds).
+it is what {id} adds). It also owns every write of the python-ast index (``map.index.*``, ``index/``):
+``aew init`` (the operator), ``aew map generate`` (the Lead) and a Lead's dispatch (the dispatching Lead) build it
+through :func:`index_writer`, each behind its own ``authorize`` re-check.
 
 * **Placement.** ``.aew/local/`` is git-ignored, rebuildable data (KC §5.3, ``AEW_GITIGNORE``): a committed artifact
   would change the very path listing it describes. Deleting ``local/maps/`` means "no selection", which is safe
@@ -286,6 +310,9 @@ it is what {id} adds).
 - `class Available`: *No docstring.*
 - `def file_identity`: What says a file is the same file: device, inode (Windows: the file index), size, modification time and change time. A freed inode is reused at once, and ``mtime`` has the kernel clock's coarse tick (about 1 ms), so a file rewritten at the same size within one tick keeps the other four; ``ctime`` also moves on an ``os.utime`` restore of ``mtime`` (review of #178, finding A). POSIX only: on Windows ``st_ctime`` is the creation time from ``lstat`` but the change time from ``fstat`` (Python 3.13), so it would never match itself, and an NTFS file id carries a sequence number, so a freed one is not reused at once.
 - `def find_structural`: A stored artifact made from ``source_revision`` by ``generator`` (``{name, version, ruleset_sha256}``), as ``(artifact_sha256, record)``, or None. Reads and writes nothing else: no index, so the store keeps its two kinds of file (register {id} review {id}; ADR-0015, amended 2026-11-11). Reads at most ``newest`` artifacts, newest first by modification time, and none once ``deadline`` (``time.monotonic``) has passed. A file is matched on the two fields' canonical bytes, then read strictly (``parse_artifact``), so a damaged artifact is passed over, never returned. Never raises.
+- `def forget_refresh_failure`: Remove the failure record at ``rel`` (``service.REFRESH_FAILED_REL`` or ``service.INDEX_FAILED_REL``), after an attempt that succeeded.
+- `def index_writer`: The only way anything writes ``PYTHON_INDEX_REL``: its directory, its schema and its rows. ``lock_wait_s`` bounds each wait for another writer's transaction, and ``deadline`` (``time.monotonic``) bounds them all: no wait runs past it. Units added and not yet committed are kept when the writer closes, so a build stopped by its time budget leaves them for the next one.
+- `class IndexWriter`: The index's one write connection (:func:`index_writer`). Units are added as they are parsed and kept by :meth:`keep` (or when the writer closes, whatever stopped the build); a snapshot and its members publish together, after the caller's ``authorize``, or not at all.
 - `def lstat_regular`: ``lstat`` of a regular file of at most ``cap`` bytes, before any ``open``: a symlink, a FIFO, a device or a directory is refused without being opened (``NotARegularFile``); a missing file is ``FileNotFoundError``.
 - `class NotARegularFile`: The bounded read's refusal of a path that is not a regular file of at most its cap (``reason``).
 - `def parse_artifact`: The strict reader's checks on an artifact's bytes: canonical JSON of a valid record whose identity is ``sha``, or ``MAP_ARTIFACT_CORRUPT`` with the reason (``not_json``, ``not_a_record``, ``not_canonical``, ``hash_mismatch``, ``schema``).
@@ -295,6 +322,7 @@ it is what {id} adds).
 - `def read_bounded`: A regular file's bytes, at most ``cap``, read lock-free and never blocking (the change note §4.1 and §4.2):
 - `def read_registry`: The registry, or None when there is none; ``MAP_REGISTRY_INVALID`` when it is malformed.
 - `def read_selected`: The selected structural map, never raising (plan §5.3): whatever is wrong with ``local/maps/`` becomes a typed ``Unavailable`` reason, so a consumer can never be refused or broken by a map ({id}).
+- `def remember_refresh_failure`: Write a failure record at ``rel``: the last failed structural refresh at dispatch (``service.REFRESH_FAILED_REL``) or the last Python index build that did not publish (``service.INDEX_FAILED_REL``). A record that can't be written only means the next attempt tries again, or the Lead is not told by it.
 - `def revision_of`: The registry's revision as ``--expect-map-rev`` takes it: ``\<epoch>:\<map_revision>``, or ``none:0``.
 - `def select`: Select ``entry`` for ``capability`` (``structural`` or ``architecture``): compare-and-set on the registry's epoch and revision, under the registry's own lock. ``authorize`` is called under that lock, after the compare and before anything is written, and refuses by raising: the writer's authority is proven at the moment of the write, not only when its command began (ADR-0015 {id}). Appends the log line, then replaces the registry atomically. Returns the new registry. One revision domain covers every capability: a selection of either moves ``map_revision``.
 - `def select_structural`: Select ``entry`` as the structural map (``select``).

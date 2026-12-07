@@ -82,7 +82,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `local/anomalies/{}`
   - `aew.engine.disposition_ops:_unlink` (direct: Path.unlink)
 - `local/anomalies/{}.json`
-  - `aew.engine.disposition_ops:signal_source` (direct: Path.write_text)
+  - `aew.engine.disposition_ops:signal_source` (direct: atomic_write)
 - `local/checkout-sync.lock`, named by `aew.engine.queue_ops:CHECKOUT_SYNC_LOCK`
   - `aew.engine.queue_ops:Queue._checkout_sync_lock` (direct: Path.unlink, os.open)
 - `local/control.lock`, named by `aew.engine.store:LOCK_REL`
@@ -99,7 +99,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.lock:FileLock._open` (direct: Path.mkdir)
 - `local/dashboard/control.key`, named by `aew.dashboard.service:KEY_REL`
   - `aew.dashboard.service:Service._remove_endpoint` (direct: Path.unlink)
-  - `aew.dashboard.service:Service._write_endpoint` (direct: os.open)
+  - `aew.dashboard.service:Service._write_endpoint` (direct: atomic_write)
 - `local/dashboard/endpoint.lock`, named by `aew.dashboard.service:LOCK_REL`
   - `aew.engine.lock:FileLock._open` (direct: open)
 - `local/dashboard/endpoint.lock.queue`
@@ -508,11 +508,18 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `local/maps`, named by `aew.maps.store:MAPS_REL`
   - `aew.engine.lock:FileLock._join_queue` (direct: Path.mkdir)
   - `aew.engine.lock:FileLock._open` (direct: Path.mkdir)
-  - `aew.maps.service:_remember_failure` (direct: Path.mkdir)
   - `aew.maps.store:_append_log` (direct: Path.mkdir)
+  - `aew.maps.store:remember_refresh_failure` (direct: Path.mkdir)
+- `local/maps/index`, named by `aew.maps.store:INDEX_REL`
+  - `aew.maps.store:index_writer` (direct: Path.mkdir)
+- `local/maps/index-failed.json`
+  - `aew.maps.store:forget_refresh_failure` (direct: Path.unlink)
+  - `aew.maps.store:remember_refresh_failure` (direct: atomic_write)
+- `local/maps/index/python-ast.sqlite3`, named by `aew.maps.python_index:REL`, `aew.maps.store:PYTHON_INDEX_REL`
+  - `aew.maps.store:index_writer` (direct: sqlite3.connect)
 - `local/maps/refresh-failed.json`, named by `aew.maps.service:REFRESH_FAILED_REL`
-  - `aew.maps.service:_remember_failure` (direct: atomic_write)
-  - `aew.maps.service:forget_failure` (direct: Path.unlink)
+  - `aew.maps.store:forget_refresh_failure` (direct: Path.unlink)
+  - `aew.maps.store:remember_refresh_failure` (direct: atomic_write)
 - `local/maps/registry-log.jsonl`, named by `aew.maps.store:LOG_REL`
   - `aew.maps.store:_append_log` (direct: open)
 - `local/maps/registry.json`, named by `aew.maps.store:REGISTRY_REL`
@@ -722,10 +729,16 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `work/{}`
   - `aew.history.store:prewrite` (direct: Path.mkdir)
 - `work/{}-{}/epic.md`
+  - `aew.engine.consult_ops:Consults.consult_start` (store-transaction: session.write)
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkCommands.work_create` (store-transaction: session.write)
 - `work/{}-{}/story.md`
+  - `aew.engine.consult_ops:Consults.consult_start` (store-transaction: session.write)
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkCommands.work_create` (store-transaction: session.write)
 - `work/{}-{}/ticket.md`
+  - `aew.engine.consult_ops:Consults.consult_start` (store-transaction: session.write)
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkCommands.work_create` (store-transaction: session.write)
 - `work/{}-{}/{}`
   - `aew.engine.hierarchy_ops:Hierarchy._create_promoted` (store-transaction: session.write)
@@ -738,7 +751,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
   - `aew.engine.hierarchy_ops:Hierarchy.work_close` (store-transaction: session.write)
 - `work/{}/completion.md`
   - `aew.engine.integration_ops:Integration._finish_publish` (store-transaction: session.write)
-  - `aew.engine.nonmutating_ops:NonMutating.work_accept` (store-transaction: session.write)
+  - `aew.engine.nonmutating_ops:NonMutating.complete_in` (store-transaction: session.write)
 - `work/{}/coordination`
   - `aew.engine.coordination_ops:Coordination._write` (direct: Path.mkdir)
   - `aew.harness.containment.layout:_withheld_evidence` (direct: Path.mkdir)
@@ -754,6 +767,7 @@ A sibling of a path (`with_name`, `with_suffix`, `with_stem`) is a path of its o
 - `work/{}/gate-corrections/{}.yaml`
   - `aew.engine.gate_ops:GateRepair._write` (store-transaction: session.write)
 - `work/{}/plan-v{}.md`
+  - `aew.engine.work_ops:WorkCommands.clear_debris` (direct: Path.unlink)
   - `aew.engine.work_ops:WorkUnits.propose` (store-transaction: session.write)
 - `work/{}/requirements-v{}.json`
   - `aew.engine.requirement_ops:RequirementIntake.propose` (store-transaction: session.write)
@@ -793,7 +807,7 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 
 - `writers_flow.DEPTH` = 32: the calls and parameters one value is followed through; source: measured over the whole render, held to twice the deepest question; past it (a marked item): the value is unknown, with the reason `resolution depth limit` and this cap; the keys of a mapping a callback returns are unknown with the same reason. The largest in this render: 15.
 - `writers_flow.CALLERS` = 64: the call sites of one function whose parameter, mapping keys or callback is read; source: chosen; past it (a marked item): the parameter is unknown, with a reason that says `more than N call sites` and names this cap (the roles reader counts the registration as run by every role).
-- `writers_flow.VALUES` = 128: the distinct values one expression may take; source: measured over the whole render, held to twice the largest; past it (a marked item): the expression is unknown, with a reason that says `more than N possible values` and names this cap. The largest in this render: 35.
+- `writers_flow.VALUES` = 128: the distinct values one expression may take; source: measured over the whole render, held to twice the largest; past it (a marked item): the expression is unknown, with a reason that says `more than N possible values` and names this cap. The largest in this render: 36.
 - `writers_flow.TYPING_DEPTH` = 24: the receivers typed through receivers (`self.a.b.run()`); source: measured over the whole render, held to twice the deepest typing; past it (fails check): a dropped call edge would read as an unknown receiver and can carry no mark, so the reading stops: `check` and `render` fail with an error that names this cap, its source and its bound. The largest in this render: 11.
 - `writers_flow.MRO_DEPTH` = 6: the base classes followed from a class to find where an attribute or a method is defined; source: measured over the whole render, held to twice the longest chain; past it (fails check): a list of classes can carry no mark, so the reading stops: `check` and `render` fail with an error that names this cap, its source and its bound, and a tree test warns before the tree needs half of it. The largest in this render: 3.
 - `writers_flow.FSTRING_LIMIT` = 8: the alternatives of one f-string piece that are expanded into templates; source: measured over the whole render, held to twice the largest; past it (a marked item): the expression is unknown, with a reason that says `more than N alternatives of one f-string piece` and names this cap. The largest in this render: 4.
@@ -828,6 +842,8 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.engine.lock:FileLock._open` (direct: open): `run_dir` of `HarnessAdapter.__init__` is not passed at a call; a relative path, `aew/capability/register.lock`, with no root this reading can name; a relative path, `aew/weaker-contexts/register.lock`, with no root this reading can name; the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.engine.migrate_ops:Migration.discard_unreachable` (direct: Path.unlink): under `.aew`, but its first directory or file name is computed
 - `aew.engine.store:ControlStore._remove_temp_files` (direct: Path.unlink): under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.discard_written_now` (direct: Path.unlink): under `.aew`, but its first directory or file name is computed
+- `aew.engine.store:Session.write_now` (direct: write_file): under `.aew`, but its first directory or file name is computed
 - `aew.engine.validation_ops:Validation.establish` (direct: shutil.rmtree): the attribute `layout.net_dir` is not a value this reading can follow
 - `aew.g3records:Writer._write` (direct: Path.mkdir): the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
 - `aew.g3records:Writer._write` (direct: atomic_write): the result of `Path.home(...)`, a callee this reading cannot name; the result of `os.environ.get(...)`, a callee this reading cannot name
@@ -852,8 +868,8 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.harness.containment.shim:start_server` (direct: os.open): a relative path, `{}.tmp`, with no root this reading can name
 - `aew.harness.containment.shim:start_server` (direct: os.replace): `serve['url_file']`, from a value that is not a dict literal
 - `aew.harness.containment:establish` (direct: Path.unlink): `InvocationsPort.invocation_workspace` returns no expression; `integ['workspace']`, from a value that is not a dict literal; the attribute `contract.workspace` is not a value this reading can follow
+- `aew.harness.file_notifier:_open_appending` (direct: os.open): the attribute `a.path` is not a value this reading can follow
 - `aew.harness.file_notifier:append` (direct: Path.mkdir): the attribute `a.path` is not a value this reading can follow
-- `aew.harness.file_notifier:append` (direct: Path.open): the attribute `a.path` is not a value this reading can follow
 - `aew.harness.file_notifier:append` (direct: os.replace): the attribute `a.path` is not a value this reading can follow
 - `aew.harness.model_list:read` (direct: Path.mkdir): the attribute `contract.scratch` is not a value this reading can follow; the attribute `contract.workspace` is not a value this reading can follow
 - `aew.harness.opencode.adapter:OpenCodeAdapter._seed_plan_login` (direct: Path.mkdir): `run_dir` of `HarnessAdapter.__init__` is not passed at a call
@@ -867,10 +883,6 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 - `aew.harness.opencode.client:Server.start` (direct: Path.open): `run_dir` of `HarnessAdapter.__init__` is not passed at a call
 - `aew.harness.opencode.lead:ContainedLead._inside` (direct: Path.mkdir): `directory` is bound by a `with`, an unpacking or an `except`
 - `aew.harness.opencode.lead:ContainedLead._retire` (direct: shutil.rmtree): the attribute `layout.net_dir` is not a value this reading can follow
-- `aew.harness.opencode.login:StoredLogin._deciding_row` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:stored` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:surviving_login_providers` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
-- `aew.harness.opencode.login:worker_keys` (direct: sqlite3.connect): a relative path, `{}?mode=ro`, with no root this reading can name
 - `aew.harness.operator_client:session_holders_live` (direct: Path.unlink): a loop variable over `files`, a list this reading cannot read
 - `aew.harness.runlog:_open_append` (direct: os.open): `directory` of `end_supervisor`, which no static call binds; `directory` of `read_live`, which no static call binds; `root` of `OutageStore.__init__`, which no static call binds; `run_dir` of `HarnessAdapter.__init__` is not passed at a call; `state_path` of `OpenCodeMeter`, which no static call binds
 - `aew.harness.runlog:write_live` (direct: atomic_write): `run_dir` of `HarnessAdapter.__init__` is not passed at a call
@@ -906,7 +918,7 @@ Each cap bounds how far one thing is followed, and names where its number comes 
 
 Write sites whose destination this reading follows to a place outside `.aew`: each is a record, `outside:<module>:<symbol>:<primitive>`, with its root, so that nothing is dropped unseen. A site that also writes a path under `.aew` is a record there too.
 
-- a temporary directory: `aew.capability.bind:_write_entry` (Path.unlink), `aew.capability.bind:_write_entry` (Path.write_bytes), `aew.capability.bind:_write_entry` (os.replace), `aew.capability.bind:_write_entry` (os.symlink), `aew.capability.bind:place` (Path.mkdir), `aew.capability.bind:place` (Path.write_bytes), `aew.capability.bind:place` (shutil.rmtree), `aew.capability.status:health` (Path.write_bytes), `aew.engine.history_ops:HistoryCommands.history_reindex` (Path.unlink), `aew.harness.bridge:stop_listener` (shutil.rmtree), `aew.harness.containment:_doctor` (Path.mkdir), `aew.harness.containment:_doctor` (shutil.rmtree), `aew.harness.containment:establish` (shutil.rmtree), `aew.harness.containment:tool_checks` (Path.mkdir), `aew.harness.containment.layout:for_run` (Path.mkdir), `aew.harness.containment.layout:for_run` (Path.write_bytes), `aew.harness.containment.layout:for_run` (os.makedirs), `aew.harness.containment.layout:private_git` (Path.mkdir), `aew.harness.containment.layout:private_git` (shutil.copy2), `aew.harness.containment.netns:RunNetwork.close` (shutil.rmtree), `aew.harness.containment.probe:_control` (shutil.rmtree), `aew.harness.containment.probe:_markers` (Path.write_bytes), `aew.harness.containment.probe:_self_test` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.write_text), `aew.harness.containment.probe:new_sentinel` (Path.write_bytes), `aew.harness.operator_endpoint:OperatorEndpoint.close` (shutil.rmtree), `aew.history.index:HistoryIndex._db` (Path.mkdir), `aew.history.index:HistoryIndex._db` (sqlite3.connect), `aew.history.index:HistoryIndex._rebuild` (Path.unlink), `aew.history.index:HistoryIndex._use_private_copy` (shutil.copy2), `aew.history.index:HistoryIndex.sync` (Path.unlink), `aew.maps.semantic:_extract` (Path.mkdir), `aew.maps.semantic:_extract` (Path.write_bytes), `aew.maps.semantic:definitions` (Path.write_bytes), `aew.policy.checks:run` (Path.write_text), `aew.policy.checks:validate_caches` (Path.write_text), `aew.snapshot.fingerprint:_staged_index` (shutil.copy2), `aew.snapshot.fingerprint:_staged_index` (shutil.rmtree), `aew.snapshot.fingerprint:_working_index` (shutil.copy2), `aew.snapshot.fingerprint:_working_index` (shutil.rmtree), `aew.snapshot.fingerprint:untracked_caches` (Path.write_text)
+- a temporary directory: `aew.capability.bind:_write_entry` (Path.unlink), `aew.capability.bind:_write_entry` (Path.write_bytes), `aew.capability.bind:_write_entry` (os.replace), `aew.capability.bind:_write_entry` (os.symlink), `aew.capability.bind:place` (Path.mkdir), `aew.capability.bind:place` (Path.write_bytes), `aew.capability.bind:place` (shutil.rmtree), `aew.capability.status:health` (Path.write_bytes), `aew.engine.history_ops:HistoryCommands.history_reindex` (Path.unlink), `aew.harness.bridge:stop_listener` (shutil.rmtree), `aew.harness.containment:_doctor` (Path.mkdir), `aew.harness.containment:_doctor` (shutil.rmtree), `aew.harness.containment:establish` (shutil.rmtree), `aew.harness.containment:tool_checks` (Path.mkdir), `aew.harness.containment.layout:for_run` (Path.mkdir), `aew.harness.containment.layout:for_run` (Path.write_bytes), `aew.harness.containment.layout:for_run` (os.makedirs), `aew.harness.containment.layout:private_git` (Path.mkdir), `aew.harness.containment.layout:private_git` (shutil.copy2), `aew.harness.containment.netns:RunNetwork.close` (shutil.rmtree), `aew.harness.containment.probe:_control` (shutil.rmtree), `aew.harness.containment.probe:_markers` (Path.write_bytes), `aew.harness.containment.probe:_self_test` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.write_text), `aew.harness.containment.probe:new_sentinel` (Path.write_bytes), `aew.harness.operator_endpoint:OperatorEndpoint.close` (shutil.rmtree), `aew.history.index:HistoryIndex._db` (Path.mkdir), `aew.history.index:HistoryIndex._db` (sqlite3.connect), `aew.history.index:HistoryIndex._rebuild` (Path.unlink), `aew.history.index:HistoryIndex._use_private_copy` (shutil.copy2), `aew.history.index:HistoryIndex.sync` (Path.unlink), `aew.maps.semantic:_extract` (Path.mkdir), `aew.maps.semantic:_extract` (Path.write_bytes), `aew.maps.semantic:_run` (Path.open), `aew.maps.semantic:definitions` (Path.write_bytes), `aew.policy.checks:run` (Path.write_text), `aew.policy.checks:validate_caches` (Path.write_text), `aew.snapshot.fingerprint:_staged_index` (shutil.copy2), `aew.snapshot.fingerprint:_staged_index` (shutil.rmtree), `aew.snapshot.fingerprint:_working_index` (shutil.copy2), `aew.snapshot.fingerprint:_working_index` (shutil.rmtree), `aew.snapshot.fingerprint:untracked_caches` (Path.write_text)
 - an absolute path: `aew.cli.credentials:_open_terminal` (os.open), `aew.harness.containment:establish` (Path.unlink), `aew.harness.containment.layout:for_run` (Path.mkdir), `aew.harness.containment.probe:_self_test` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.write_text), `aew.harness.containment.probe:new_sentinel` (Path.write_bytes), `aew.operator:_ask_posix` (os.open), `aew.operator:_discard_posix` (os.open), `aew.operator:has_terminal` (os.open)
 - an in-memory database: `aew.engine.recall:_Matcher.__init__` (sqlite3.connect), `aew.engine.recall:fts5_available` (sqlite3.connect)
 - the Windows console: `aew.cli.credentials:_open_terminal` (open), `aew.harness.operator_window:BackgroundConsole._write_windows` (open), `aew.harness.operator_window:BackgroundConsole.problem` (open), `aew.operator:_ask_windows` (open)
@@ -914,4 +926,4 @@ Write sites whose destination this reading follows to a place outside `.aew`: ea
 - the repository's working tree: `aew.harness.containment:establish` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.write_text), `aew.harness.containment.probe:new_sentinel` (Path.write_bytes), `aew.workspace.integration:_prune_empty_parents` (Path.rmdir), `aew.workspace.integration:sync_worktree` (Path.unlink)
 - the task workspaces' directory: `aew.harness.check_changes:remove_copy` (shutil.rmtree), `aew.harness.check_changes:run_copy` (Path.mkdir), `aew.harness.check_changes:run_copy` (shutil.copyfile), `aew.harness.containment:establish` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.unlink), `aew.harness.containment.probe:_self_test` (Path.write_text), `aew.harness.containment.probe:new_sentinel` (Path.write_bytes), `aew.workspace.worktrees:_clear_orphan` (shutil.rmtree), `aew.workspace.worktrees:allocate` (Path.mkdir), `aew.workspace.worktrees:allocate_detached` (Path.mkdir), `aew.workspace.worktrees:remove` (shutil.rmtree)
 
-The `.aew` directory itself (a directory is created or its parent listed, not a path under it): `aew.engine.store:store_dirs` (Path.mkdir), `aew.harness.supervisor:own_pack` (Path.mkdir)
+The `.aew` directory itself (a directory is created or its parent listed, not a path under it): `aew.engine.store:Session.discard_written_now` (Path.rmdir), `aew.engine.store:Session.write_now` (Path.mkdir), `aew.engine.store:store_dirs` (Path.mkdir), `aew.harness.supervisor:own_pack` (Path.mkdir)

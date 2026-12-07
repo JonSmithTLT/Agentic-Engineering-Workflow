@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -12,7 +13,18 @@ from aew import process_kind
 from aew.errors import AEWError
 from aew.harness.operator_client import lead_session_problem
 from aew.kit import OPENING_REQUEST, RECEIPT_READER, launch_argv, prepare
-from aew.kit.receipt import write_receipt
+from aew.kit.receipt import FAILED, write_receipt
+
+
+def _receipt_failure(path: Path) -> str | None:
+    """The written receipt's failure line, or None when its verdict is not ``failed``."""
+    outcome = json.loads(path.read_text(encoding="utf-8")).get("outcome") or {}
+    if outcome.get("verdict") != FAILED:
+        return None
+    runs = outcome.get("runs") or {}
+    shown = "; ".join(f"{run}: {facts.get('status')}, model check {facts.get('model_check')}"
+                      for run, facts in sorted(runs.items()))
+    return f"FAILED: {outcome.get('why')}." + (f" Runs: {shown}." if shown else "")
 
 
 def main() -> int:
@@ -40,8 +52,12 @@ def main() -> int:
                     except EOFError:
                         answer = ""
                     readable = {"y": "yes", "yes": "yes", "n": "no", "no": "no"}.get(answer)
-                print(write_receipt(args.dest, readable=readable))
+                path = write_receipt(args.dest, readable=readable)
+                print(path)
                 print(RECEIPT_READER)
+                if failure := _receipt_failure(path):
+                    print(failure, file=sys.stderr)
+                    return 1
                 return 0
             provider_env = tuple(args.provider_env)
             prepare(args.dest, args.model, args.lead_model, lead_provider_env=provider_env)

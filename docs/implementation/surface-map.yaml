@@ -495,7 +495,8 @@ commands:
     users: [lead, operator]
     journeys: []
     mutates: "no"
-    mutates_basis: "reads the committed objective, its requirements revisions, and question dependencies"
+    mutates_basis: "reads the committed objective, its requirements revisions, question dependencies, and the coverage
+      its Tickets' traces give, archived Tickets included"
     probe: [requirements, show, T-0001]
     refusals: [INTEGRITY_ERROR, NOT_FOUND, PROJECT_NOT_FOUND, USAGE]
   - name: requirements approve
@@ -1824,7 +1825,9 @@ commands:
     keep_out_probe: [capability, check, --offline]
     refusals: [LOCK_TIMEOUT, NOT_FOUND, PERMISSION_DENIED, USAGE]
     note: "changes no record or setting, so it changes no authority (CAPR-05); NOT_FOUND: an unknown selector;
-      PERMISSION_DENIED (register_not_writable): the register cannot be written here, as in a contained run"
+      PERMISSION_DENIED (register_not_writable): the register cannot be written here, as in a contained run. Exits
+      non-zero when a tool it downloaded or checked is not on this host serving (`failed`): 6 for a pin refusal, 10
+      for a failed download, else 1"
   - name: capability fetch
     home: operator-admin
     users: [operator]
@@ -1841,7 +1844,8 @@ commands:
     refusals: [LOCK_TIMEOUT, NOT_FOUND, PERMISSION_DENIED, USAGE]
     note: "the operator's decision of 2026-11-05: AEW downloads no tool unless the operator chooses it. NOT_FOUND: an
       unknown tool; PERMISSION_DENIED (operator_only): an agent's own `aew`; USAGE (no_terminal): no tool named and no
-      terminal to ask at"
+      terminal to ask at. Exits non-zero when a tool it was to get is not on this host serving (`failed`), as `capability
+      check` does"
   - name: capability import
     home: operator-admin
     users: [operator]
@@ -2084,6 +2088,24 @@ tools:
     owner: lead
     refusals: [PERMISSION_DENIED, STALE_AUTHORITY, USAGE, INTEGRITY_ERROR, MIGRATION_REQUIRED]
     note: "records a session-bounded Lead report and returns its explicit read command"
+  - name: consult
+    home: product
+    users: [lead]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: contract.Tool.mutates
+    owner: lead
+    refusals: [PERMISSION_DENIED, STALE_AUTHORITY, USAGE, NOT_FOUND, INTEGRITY_ERROR, MIGRATION_REQUIRED]
+    note: "creates a non-mutating consult, accepts its AEW-written plan on the consult gate path and launches its card's run in one commit (A-58 CL-R03)"
+  - name: consult_show
+    home: product
+    users: [lead]
+    journeys: []
+    mutates: "yes"
+    mutates_basis: contract.Tool.mutates
+    owner: lead
+    refusals: [PERMISSION_DENIED, STALE_AUTHORITY, USAGE, NOT_FOUND, INTEGRITY_ERROR, MIGRATION_REQUIRED]
+    note: "returns a consult's answer framed as data; the read takes the record in and completes the consult where its gates allow"
   - name: steering
     home: product
     users: [lead]

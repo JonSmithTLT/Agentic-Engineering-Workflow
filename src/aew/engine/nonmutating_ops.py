@@ -123,7 +123,7 @@ class Inputs:
         for edge in H.effective_edges(state, work_id):
             u = H.upstream(state, edge["id"])  # an archived upstream keeps its accepted record in archived_refs (R4)
             rec = ((u or {}).get("execution") or {}).get("record")
-            if u and is_nm_ticket(u) and u["state"] == "DONE" and rec and rec["id"] not in seen:
+            if u and is_nm_ticket(u) and not H.is_consult(u) and u["state"] == "DONE" and rec and rec["id"] not in seen:
                 seen.add(rec["id"])
                 out.append({"id": rec["id"], "sha256": rec["sha256"], "kind": rec["kind"], "from": edge["id"],
                             "declared_on": edge.get("inherited_from") or work_id})
@@ -596,7 +596,7 @@ class NonMutating:
                 "pack": slices.for_lead(inv.get("pack")), "dispatch": decision.to_dict(),
                 "revision": ctx.session.committed_revision}
 
-    def _start_attempt(self, ctx: TxnContext, work_id: str, unit: dict[str, Any], facts: dict[str, Any],
+    def start_attempt(self, ctx: TxnContext, work_id: str, unit: dict[str, Any], facts: dict[str, Any],
                        commit: str) -> tuple[str, str]:
         """The mechanics of a new attempt, once its dispatch decision allowed it."""
         state = ctx.state
@@ -656,7 +656,7 @@ class NonMutating:
             unit = self.units.unit(state, work_id)
             decision = self.dispatch.decide_in(ctx, "work.dispatch", work_id, card_id=card)
             commit = decision.facts["base"]
-            inv_id, inv_token = self._start_attempt(ctx, work_id, unit, decision.facts, commit)
+            inv_id, inv_token = self.start_attempt(ctx, work_id, unit, decision.facts, commit)
             execution = unit["execution"]
             change = self.units.set_state(unit, "ASSIGNED", f"dispatched {inv_id} ({execution['card']['id']}, attempt "
                                      f"{execution['attempt']}, expects {execution['expected_kind']}, "
@@ -697,7 +697,7 @@ class NonMutating:
                      "or satisfy a gate of the new one.\n")
             self._end_attempt(state, unit, f"superseded ({record}): {reason}", "superseded",
                               reason=reason, decision=record)
-            inv_id, inv_token = self._start_attempt(ctx, work_id, unit, decision.facts, commit)
+            inv_id, inv_token = self.start_attempt(ctx, work_id, unit, decision.facts, commit)
             unit.setdefault("history", []).append(
                 {"from": unit["state"], "to": unit["state"], "at": utc_now(), "event": "attempt_superseded",
                  "reason": f"{reason} ({record}); attempt {unit['execution']['attempt']} = {inv_id}"})
@@ -773,20 +773,26 @@ class NonMutating:
         with self.k.lead_txn(token, "evidence.ingest") as ctx:
             ctx.events.append({"kind": "evidence.ingested", "work": work_id, "evidence_kind": "execute",
                                "ids": [evidence_id]})
-            state = ctx.state
-            unit = self.units.unit(state, work_id)
-            ev = self._check_execute_record(state, work_id, evidence_id)
-            execution = unit["execution"]
-            self.gates.pin_evidence(ctx, unit, ev)
-            execution["record"] = {"id": ev["id"], "sha256": ev["_sha256"], "kind": ev["kind"], "result": ev["result"]}
-            self.invocations.complete_invocation(state, ev["producer"]["invocation"])
-            execution.update(ended="completed", ended_at=utc_now(), end_reason=f"record {ev['id']} ingested")
-            ctx.refs.append(ev["_path"])
-            ctx.summary = f"{work_id} record {evidence_id} ingested ({ev['result']})"
+            record = self.ingest_in(ctx, work_id, evidence_id)
+            ctx.summary = f"{work_id} record {evidence_id} ingested ({record['result']})"
             self.units.before_commit(ctx)
         self.prune_observations()
-        return {"ok": True, "work_id": work_id, "record": execution["record"],
+        return {"ok": True, "work_id": work_id, "record": record,
                 "revision": ctx.session.committed_revision, **ctx.result_advisories()}
+
+    def ingest_in(self, ctx: TxnContext, work_id: str, evidence_id: str) -> dict[str, Any]:
+        """Take the current attempt's record ``evidence_id`` in, inside the caller's transaction: it is pinned as the
+        attempt's record and its executor ends (credential revoked, observation retired). The unit stays RUNNING."""
+        state = ctx.state
+        unit = self.units.unit(state, work_id)
+        ev = self._check_execute_record(state, work_id, evidence_id)
+        execution = unit["execution"]
+        self.gates.pin_evidence(ctx, unit, ev)
+        execution["record"] = {"id": ev["id"], "sha256": ev["_sha256"], "kind": ev["kind"], "result": ev["result"]}
+        self.invocations.complete_invocation(state, ev["producer"]["invocation"])
+        execution.update(ended="completed", ended_at=utc_now(), end_reason=f"record {ev['id']} ingested")
+        ctx.refs.append(ev["_path"])
+        return dict(execution["record"])
 
     def execute_record_status(self, state: dict[str, Any], work_id: str, records: dict[str, dict[str, Any]],
                               commit: str | None) -> dict[str, Any]:
@@ -925,26 +931,37 @@ class NonMutating:
                                       unmet={"execute_record": "MISSING"})
             approval.compare("work.accept", rec["id"] if rec else work_id, binding,
                              approval.execution_record_digest(rec) if rec else None, work_id=work_id)
-            rule = transitions.check(unit["state"], "DONE", "accept")
-            self.units.check_guard(rule.guard, ctx, work_id, unit, "DONE")
-            gc = ctx.accepted_gates  # type: ignore[attr-defined]
-            execution = unit["execution"]
-            decision = self.k.new_decision(
-                ctx, "evidence_acceptance", f"{work_id} record {execution['record']['id']} accepted", work_unit=work_id,
-                evidence_refs=[r["path"] for r in unit.get("evidence", []) if r["id"] == execution["record"]["id"]],
-                reason=reason, body=f"{execution['record']['id']}@record:{binding}\n" if binding else "")
-            path = f"work/{work_id}/completion.md"
-            text = self._evidence_only_completion(state, work_id, unit, gc, decision)
-            ctx.session.write(path, text)
-            ctx.refs.append(path)
-            unit["completion_record"] = path
-            unit["completion_sha256"] = sha256_text(text)
-            change = self.units.set_state(unit, "DONE", reason or f"record accepted ({decision})", state=state)
+            decision, path, change = self.complete_in(ctx, work_id, reason=reason, binding=binding)
             ctx.summary = f"{work_id} accepted -> DONE ({decision})"
             self.units.before_commit(ctx)
         self.prune_observations()
         return {"ok": True, "work_id": work_id, "decision": decision, "completion_record": path,
                 "transition": change, "revision": ctx.session.committed_revision}
+
+    def complete_in(self, ctx: TxnContext, work_id: str, *, reason: str | None = None,
+                    binding: str | None = None) -> tuple[str, str, dict[str, str]]:
+        """Accept the unit's ingested record and take it to DONE, inside the caller's transaction, where its guard
+        allows (every gate current, no open mandatory finding): the acceptance decision, the evidence-only completion
+        record and the transition, as (decision id, completion path, change). A refusal raises before anything
+        changes."""
+        state = ctx.state
+        unit = self.units.unit(state, work_id)
+        rule = transitions.check(unit["state"], "DONE", "accept")
+        self.units.check_guard(rule.guard, ctx, work_id, unit, "DONE")
+        gc = ctx.accepted_gates  # type: ignore[attr-defined]
+        execution = unit["execution"]
+        decision = self.k.new_decision(
+            ctx, "evidence_acceptance", f"{work_id} record {execution['record']['id']} accepted", work_unit=work_id,
+            evidence_refs=[r["path"] for r in unit.get("evidence", []) if r["id"] == execution["record"]["id"]],
+            reason=reason, body=f"{execution['record']['id']}@record:{binding}\n" if binding else "")
+        path = f"work/{work_id}/completion.md"
+        text = self._evidence_only_completion(state, work_id, unit, gc, decision)
+        ctx.session.write(path, text)
+        ctx.refs.append(path)
+        unit["completion_record"] = path
+        unit["completion_sha256"] = sha256_text(text)
+        change = self.units.set_state(unit, "DONE", reason or f"record accepted ({decision})", state=state)
+        return decision, path, change
 
     def _evidence_only_completion(self, state: dict[str, Any], work_id: str, unit: dict[str, Any],
                                   gc: dict[str, Any], decision: str) -> str:

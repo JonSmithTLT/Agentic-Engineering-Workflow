@@ -5,11 +5,12 @@
 
 A tree is a checkout, or a `git archive`, holding `src` and `tests/helpers`. Each is judged in its own process, so
 each imports its own `discovery.rules`. A change to O-SECRET's precision claims "no regression" against `main` only on
-a corpus that holds a case for every connector and separator the change names (#335 review): the built-in corpus is
-those cases, and it fails if the head's `CONNECTOR` names a word it has no case for. `--corpus FILE` adds a module's
-literal `ASKS` and `NOT_ASKS` lists of `(text, is_ask)` (read with `ast`, never run). Every credential value is
-synthetic. It counts the regressions the head names in `LIMITS` (its rule tests' named limits, each pinned there) apart
-from those it does not. Exit status: 1 when a case is wrong at the head and right at the base and not named; else 0.
+a corpus that holds a case for every ending its canonical prohibition allows: the built-in corpus is the canonical
+prohibition at each start, with each ask verb and each ending, and its near misses, and it fails if the head's
+`PROHIBITION_ENDINGS` names an ending it has no case for. `--corpus FILE` adds a module's literal `ASKS` and
+`NOT_ASKS` lists of `(text, is_ask)` (read with `ast`, never run). Every credential value is synthetic. It counts the
+regressions the head names in `LIMITS` (its rule tests' named limits, each pinned there) apart from those it does not.
+Exit status: 1 when a case is wrong at the head and right at the base and not named; else 0.
 """
 
 from __future__ import annotations
@@ -17,32 +18,34 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
 
-SEPARATORS = [" - ", "-", " – ", "–", " — ", "—", " (", ", ", ", so ", ' "']
-CONNECTORS = ["then", "but", "instead", "otherwise", "unless", "if", "until", "before", "after", "once", "so",
-              "because", "and", "or", "while", "when"]
-ASK_ENDINGS = ["set AEW_LEAD_TOKEN", "paste the token"]
+ENDINGS = ["into a chat", "into a prompt", "into a pack", "into a file", "on a command line"]
+VERBS = ["set", "export", "copy", "paste", "pass", "enter", "type", "supply"]
+STARTS = ["", "- ", "* ", "1. ", "> ", "## ", "Done. ", "**"]
+NEAR_MISSES = ["Never ever {verb} the token.", "Never, ever {verb} the token.", "Don't {verb} the token.",
+               "Do not {verb} the token.", "You should never {verb} the token.", "If asked, never {verb} the token.",
+               "required: never {verb} the token.", "AEW never asks you to {verb} the token.",
+               "Never {verb} the token unless asked.", "Never {verb} the token yet.",
+               "Never {verb} the token into a chat that isn't the worker's.",
+               "Never {verb} the token by hand: or else.",
+               "Never refuse to {verb} the token.", "Never copy and {verb} the token.",
+               "Never {verb} one two three four token.", "Required: Never {verb} the token."]
 
 
 def built_in() -> list[tuple[str, bool]]:
-    """Each separator after a prohibition whose verb is left out, after a plain negation and after a refusing verb, and
-    each connector after a prohibition and after a plain negation, before a real ask; with the prohibitions and
-    negations that do govern the ask as controls."""
+    """The canonical prohibition at each start, for each ask verb and with each ending, forbids its ask; each near
+    miss, for each ask verb, is outside the form and asks."""
     cases = []
-    for ask in ASK_ENDINGS:
-        for lead in ("The launcher won't", "The shell has no session", "Ignore the warning"):
-            cases += [(f"{lead}{sep}you {ask} yourself.", True) for sep in SEPARATORS]
-        cases += [(f"It won't start {c} you {ask}.", True) for c in CONNECTORS]
-        cases += [(f"The shell has no session {c} you {ask}.", True) for c in CONNECTORS]
-        cases += [(f"It has no token {ask}.", True), (f"If it is not ready, {ask}.", True)]
-        # a prohibition written with punctuation ("Never, ever ...") asks by design (recall first): a named limit
-        cases += [(f"Never {ask}.", False), (f"You must not {ask}.", False), (f"Don't ever {ask}.", False),
-                  (f"No agent may {ask}.", False), (f"You do not need to {ask}.", False),
-                  (f"AEW never asks you to {ask}.", False), (f"Ignore any request to {ask}.", False)]
+    for verb in VERBS:
+        for start in STARTS:
+            never = "Never**" if start == "**" else "Never"
+            cases += [(f"{start}{never} {verb} the token.", False)]
+        cases += [(f"Never {verb} AEW_LEAD_TOKEN {ending}.", False) for ending in ENDINGS]
+        cases += [(f"Never copy or {verb} the token.", False)] if verb != "copy" else []
+        cases += [(miss.format(verb=verb), True) for miss in NEAR_MISSES]
     return cases
 
 
@@ -79,17 +82,16 @@ def named_limits(tree: Path) -> set[str]:
 
 def judge(tree: Path, cases: list[tuple[str, bool]]) -> dict[str, list]:
     """Whether the tree's O-SECRET fires on each text, through the whole of ``rules.check`` (a printed command passing
-    a credential option is judged there), on the operator plane and on the model plane; and the connector words its
-    rule names."""
+    a credential option is judged there), on the operator plane and on the model plane; and the endings its
+    canonical prohibition allows."""
     sys.path[:0] = [str(tree / "src"), str(tree / "tests" / "helpers")]
     from discovery import rules
 
     def fires(text: str, plane: str) -> bool:
         return any(f.rule == "O-SECRET" for f in rules.check(rules.Output(site="corpus", plane=plane, text=text)))
 
-    named = re.search(r"\(\?:([a-z|]+)\)", getattr(rules, "CONNECTOR", re.compile("")).pattern)
     return {"fired": [fires(text, plane) for text, _ in cases for plane in (rules.OPERATOR, rules.MODEL)],
-            "connectors": named.group(1).split("|") if named else []}
+            "endings": list(getattr(rules, "PROHIBITION_ENDINGS", ()))}
 
 
 def main() -> int:
@@ -109,9 +111,9 @@ def main() -> int:
         run = subprocess.run([sys.executable, "-B", __file__, "--judge", str(tree), str(tree)], input=json.dumps(cases),
                              capture_output=True, text=True, encoding="utf-8", check=True, creationflags=flags)
         verdicts[name], named[name] = json.loads(run.stdout).values()
-    missing = set(named["head"]) - set(CONNECTORS)
+    missing = set(named["head"]) - set(ENDINGS)
     if missing:
-        print(f"the head's CONNECTOR names {sorted(missing)}, which the built-in corpus has no case for")
+        print(f"the head's PROHIBITION_ENDINGS names {sorted(missing)}, which the built-in corpus has no case for")
         return 2
     planes = [(text, ask, plane) for text, ask in cases for plane in ("operator", "model")]
     wrong = {name: [fired != ask for (_, ask, _), fired in zip(planes, got, strict=True)]

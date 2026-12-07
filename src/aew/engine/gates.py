@@ -438,7 +438,7 @@ def _no_evaluator(gate: str, utype: str) -> dict[str, Any]:
 
 
 def path_table(gates_policy: dict[str, Any], unit: dict[str, Any]) -> dict[str, list[str]]:
-    """The risk-path table for a unit's type: mutating Tickets (M1), non-mutating Tickets, or parents.
+    """The risk-path table for a unit's type: mutating Tickets (M1), non-mutating Tickets, consults, or parents.
 
     Projects created before M2 have no ``non_mutating_paths``/``parent_paths``; the built-in defaults apply.
     """
@@ -446,6 +446,9 @@ def path_table(gates_policy: dict[str, Any], unit: dict[str, Any]) -> dict[str, 
 
     if unit["kind"] != "ticket":
         return gates_policy.get("parent_paths") or DEFAULT_GATES["parent_paths"]
+    if H.is_consult(unit):  # a consult's own path, the same at every class (A-58 CL-R03)
+        path = list(gates_policy.get("consult_path") or DEFAULT_GATES["consult_path"])
+        return {str(cls): path for cls in range(5)}
     if not unit.get("mutating"):
         return gates_policy.get("non_mutating_paths") or DEFAULT_GATES["non_mutating_paths"]
     return gates_policy["risk_paths"]

@@ -28,21 +28,24 @@ None.
 
 - `aew.cli.main`
 
+### `aew.consult_bounds`
+
+None.
+
 ### `aew.doctor`
 
 - `aew`
 - `aew.capability.ops`
 - `aew.engine.api`
 - `aew.engine.readiness`
-- `aew.errors`
 - `aew.g3client`
 - `aew.g3standing`
 - `aew.harness.check_changes`
 - `aew.harness.containment.netns`
 - `aew.harness.doctor_relay`
 - `aew.harness.model_list`
-- `aew.harness.opencode.adapter`
-- `aew.harness.opencode.capabilities`
+- `aew.harness.registry`
+- `aew.policy.execution`
 - `aew.switch_offer`
 - `aew.util`
 
@@ -160,6 +163,7 @@ Imports from the groups:
 - `aew`
 - `aew.engine`
 - `aew.harness`
+- `aew.policy`
 - `aew.schemas`
 - `aew.stg02`
 
@@ -222,7 +226,8 @@ None.
 - `aew.capability.store`
 - `aew.errors`
 - `aew.harness.agentenv`
-- `aew.harness.opencode.adapter`
+- `aew.harness.registry`
+- `aew.policy.execution`
 - `aew.stg02.adopted`
 
 ### `aew.capability.store`
@@ -626,6 +631,7 @@ None.
 - `aew.engine.assurance_ops`
 - `aew.engine.base`
 - `aew.engine.configuration`
+- `aew.engine.consult_ops`
 - `aew.engine.context_ops`
 - `aew.engine.coordination_ops`
 - `aew.engine.coverage`
@@ -637,6 +643,7 @@ None.
 - `aew.engine.gate_ops`
 - `aew.engine.guards`
 - `aew.engine.harness_ops`
+- `aew.engine.hierarchy`
 - `aew.engine.hierarchy_ops`
 - `aew.engine.history_ops`
 - `aew.engine.integration_ops`
@@ -711,6 +718,7 @@ None.
 
 ### `aew.engine.assurance`
 
+- `aew.engine.conflicts`
 - `aew.policy.guardrails`
 - `aew.util`
 
@@ -789,6 +797,21 @@ None.
 
 - `aew.util`
 
+### `aew.engine.consult_ops`
+
+- `aew.consult_bounds`
+- `aew.engine.base`
+- `aew.engine.guards`
+- `aew.engine.hierarchy`
+- `aew.engine.nonmutating_ops`
+- `aew.engine.ports`
+- `aew.engine.transitions`
+- `aew.engine.work_ops`
+- `aew.errors`
+- `aew.harness.contract`
+- `aew.knowledge.evidence`
+- `aew.maps.slices`
+
 ### `aew.engine.context_ops`
 
 - `aew.engine.archive_ops`
@@ -802,7 +825,9 @@ None.
 - `aew.knowledge.context`
 - `aew.knowledge.evidence`
 - `aew.knowledge.records`
+- `aew.maps.service`
 - `aew.maps.slices`
+- `aew.policy.execution`
 - `aew.process_kind`
 - `aew.roles`
 - `aew.skills`
@@ -821,6 +846,7 @@ None.
 - `aew.engine.store`
 - `aew.errors`
 - `aew.harness.contract`
+- `aew.harness.run_events`
 - `aew.harness.runlog`
 - `aew.harness.told_messages`
 - `aew.harness.wake_queue`
@@ -915,6 +941,7 @@ None.
 - `aew.maps.slices`
 - `aew.policy.checks`
 - `aew.policy.guardrails`
+- `aew.roles`
 - `aew.schemas`
 - `aew.snapshot.fingerprint`
 - `aew.util`
@@ -978,6 +1005,7 @@ None.
 - `aew.engine.workspace_ops`
 - `aew.errors`
 - `aew.harness.contract`
+- `aew.knowledge.evidence`
 - `aew.roles`
 - `aew.skills`
 
@@ -989,6 +1017,7 @@ None.
 - `aew.engine.base`
 - `aew.engine.dispatch`
 - `aew.engine.faults`
+- `aew.engine.hierarchy`
 - `aew.engine.nonmutating_ops`
 - `aew.engine.outbox`
 - `aew.engine.ports`
@@ -1001,10 +1030,9 @@ None.
 - `aew.harness.containment`
 - `aew.harness.contract`
 - `aew.harness.delivery`
-- `aew.harness.opencode.capabilities`
-- `aew.harness.opencode.projection`
 - `aew.harness.procs`
 - `aew.harness.progress`
+- `aew.harness.registry`
 - `aew.harness.runlog`
 - `aew.harness.wake_queue`
 - `aew.knowledge.context`
@@ -1262,7 +1290,11 @@ None.
 
 ### `aew.engine.ref_review`
 
+- `aew.engine.freshness`
+- `aew.engine.nonmutating_ops`
+- `aew.engine.transitions`
 - `aew.errors`
+- `aew.knowledge.evidence`
 - `aew.workspace.git`
 - `aew.workspace.worktrees`
 
@@ -1293,6 +1325,7 @@ None.
 - `aew.engine.dispatch`
 - `aew.engine.gates`
 - `aew.engine.hierarchy`
+- `aew.engine.ports`
 - `aew.engine.scope_ops`
 - `aew.errors`
 - `aew.knowledge.evidence`
@@ -1316,6 +1349,7 @@ None.
 - `aew.engine.ports`
 - `aew.engine.priority`
 - `aew.engine.queue_ops`
+- `aew.engine.ref_review`
 - `aew.engine.reports`
 - `aew.engine.scope_ops`
 - `aew.engine.seams`
@@ -1405,6 +1439,7 @@ None.
 - `aew.engine.attention`
 - `aew.engine.base`
 - `aew.engine.hierarchy`
+- `aew.engine.ref_review`
 - `aew.harness.notify`
 - `aew.harness.relay_status`
 - `aew.harness.wake_queue`
@@ -1535,6 +1570,7 @@ None.
 - `aew.harness.base`
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.netns`
+- `aew.harness.containment.routes`
 - `aew.harness.contract`
 - `aew.harness.registry`
 - `aew.harness.runlog`
@@ -1577,6 +1613,7 @@ None.
 - `aew.harness.bridge`
 - `aew.harness.containment.netns`
 - `aew.harness.contract`
+- `aew.harness.registry`
 - `aew.lead_credential`
 
 ### `aew.harness.base`
@@ -1584,6 +1621,7 @@ None.
 - `aew.errors`
 - `aew.harness.containment.netns`
 - `aew.harness.contract`
+- `aew.harness.harness_capabilities`
 - `aew.harness.models`
 - `aew.harness.procs`
 
@@ -1653,8 +1691,8 @@ None.
 - `aew.errors`
 - `aew.g3client`
 - `aew.harness.containment.client_cert`
-- `aew.harness.opencode.adapter`
 - `aew.harness.opencode.login`
+- `aew.harness.registry`
 - `aew.hoststate`
 - `aew.knowledge.evidence`
 - `aew.roles`
@@ -1668,6 +1706,7 @@ None.
 - `aew.harness.containment.egress`
 - `aew.harness.containment.layout`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.defects`
 - `aew.harness.opencode.lead`
 - `aew.harness.opencode.login`
@@ -1703,6 +1742,10 @@ None.
 - `aew.http_close`
 - `aew.knowledge.manifest`
 
+### `aew.harness.containment.routes`
+
+- `aew.errors`
+
 ### `aew.harness.containment.shim`
 
 None.
@@ -1727,6 +1770,7 @@ None.
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.defects`
 - `aew.harness.relay_status`
 - `aew.harness.runlog`
@@ -1794,7 +1838,7 @@ None.
 
 ### `aew.harness.harness_capabilities`
 
-- `aew.harness.opencode.adapter`
+- `aew.harness.registry`
 
 ### `aew.harness.lead_broker`
 
@@ -1840,6 +1884,7 @@ None.
 
 - `aew.engine.store`
 - `aew.errors`
+- `aew.harness.base`
 - `aew.harness.containment`
 - `aew.harness.containment.netns`
 - `aew.harness.contract`
@@ -1890,10 +1935,13 @@ None.
 - `aew.harness.opencode.capabilities`
 - `aew.harness.opencode.client`
 - `aew.harness.opencode.login`
+- `aew.harness.opencode.meter`
 - `aew.harness.opencode.model_pricing`
 - `aew.harness.opencode.projection`
+- `aew.harness.opencode.waits`
 - `aew.harness.procs`
 - `aew.harness.progress`
+- `aew.harness.run_events`
 - `aew.harness.runlog`
 - `aew.harness.usage`
 - `aew.harness.usage_live`
@@ -1923,6 +1971,7 @@ None.
 - `aew.harness.containment.egress`
 - `aew.harness.containment.netns`
 - `aew.harness.containment.relay`
+- `aew.harness.containment.routes`
 - `aew.harness.containment.shim`
 - `aew.harness.dashboard_autostart`
 - `aew.harness.lead_broker`
@@ -1960,9 +2009,21 @@ None.
 - `aew.harness.containment.relay`
 - `aew.harness.opencode.capabilities`
 
+### `aew.harness.opencode.meter`
+
+- `aew.harness.opencode.adapter`
+- `aew.harness.opencode.client`
+- `aew.harness.opencode.observations`
+- `aew.harness.usage`
+- `aew.harness.usage_live`
+
 ### `aew.harness.opencode.model_pricing`
 
 - `aew.harness.models`
+
+### `aew.harness.opencode.observations`
+
+- `aew.harness.progress`
 
 ### `aew.harness.opencode.projection`
 
@@ -1975,6 +2036,11 @@ None.
 - `aew.skills`
 - `aew.surface`
 - `aew.surface.contract`
+
+### `aew.harness.opencode.waits`
+
+- `aew.harness.opencode.capabilities`
+- `aew.harness.wait_binding`
 
 ### `aew.harness.operator_autostart`
 
@@ -2037,6 +2103,10 @@ None.
 - `aew.harness.containment.relay`
 - `aew.harness.defects`
 - `aew.harness.runlog`
+
+### `aew.harness.run_events`
+
+- `aew.harness.registry`
 
 ### `aew.harness.runlog`
 
@@ -2131,8 +2201,6 @@ None.
 
 ### `aew.harness.usage_live`
 
-- `aew.harness.opencode.adapter`
-- `aew.harness.opencode.client`
 - `aew.harness.progress`
 - `aew.harness.runlog`
 - `aew.harness.usage`
@@ -2140,7 +2208,8 @@ None.
 
 ### `aew.harness.wait_binding`
 
-- `aew.harness.opencode.capabilities`
+- `aew.errors`
+- `aew.harness.registry`
 
 ### `aew.harness.wake_queue`
 
@@ -2252,9 +2321,11 @@ Imports from the groups:
 - `aew.engine.harness_ops`
 - `aew.errors`
 - `aew.harness.containment.netns`
+- `aew.harness.contract`
 - `aew.harness.models`
 - `aew.harness.opencode.capabilities`
 - `aew.harness.runlog`
+- `aew.harness.usage`
 - `aew.kit`
 - `aew.maps.slices`
 - `aew.policy.execution`
@@ -2351,6 +2422,15 @@ None.
 - `aew.maps.canonical`
 - `aew.workspace.git`
 
+### `aew.maps.python_index`
+
+- `aew.maps.canonical`
+- `aew.maps.gitobjects`
+- `aew.maps.semantic`
+- `aew.maps.store`
+- `aew.policy.execution`
+- `aew.util`
+
 ### `aew.maps.query`
 
 - `aew.capability.ops`
@@ -2362,12 +2442,14 @@ None.
 - `aew.maps.canonical`
 - `aew.maps.freshness`
 - `aew.maps.gitobjects`
+- `aew.maps.python_index`
 - `aew.maps.reads`
 - `aew.maps.rules`
 - `aew.maps.semantic`
 - `aew.maps.slices`
 - `aew.maps.store`
 - `aew.maps.structural`
+- `aew.policy.execution`
 
 ### `aew.maps.reads`
 
@@ -2392,6 +2474,7 @@ None.
 ### `aew.maps.service`
 
 - `aew.engine.authority`
+- `aew.engine.base`
 - `aew.engine.freshness`
 - `aew.errors`
 - `aew.knowledge.evidence`
@@ -2399,10 +2482,12 @@ None.
 - `aew.maps.canonical`
 - `aew.maps.freshness`
 - `aew.maps.gitobjects`
+- `aew.maps.python_index`
 - `aew.maps.query`
 - `aew.maps.rules`
 - `aew.maps.store`
 - `aew.maps.structural`
+- `aew.policy.execution`
 - `aew.util`
 
 ### `aew.maps.slices`
@@ -2456,6 +2541,7 @@ None.
 - `aew.harness.containment.layout`
 - `aew.harness.contract`
 - `aew.harness.procs`
+- `aew.harness.registry`
 - `aew.workspace.git`
 
 ### `aew.policy.classes`
@@ -2475,9 +2561,11 @@ None.
 ### `aew.policy.execution`
 
 - `aew.errors`
+- `aew.harness.base`
 - `aew.harness.containment.netns`
+- `aew.harness.containment.routes`
 - `aew.harness.models`
-- `aew.harness.opencode.capabilities`
+- `aew.harness.registry`
 - `aew.schemas`
 - `aew.util`
 
@@ -2692,12 +2780,14 @@ None.
 
 ### `aew.surface.contract`
 
+- `aew.consult_bounds`
 - `aew.coordination.layout`
 - `aew.harness.bridge`
 - `aew.knowledge.evidence`
 - `aew.maps.reads`
 - `aew.maps.structural`
 - `aew.owners`
+- `aew.policy.execution`
 - `aew.priority_levels`
 - `aew.surface.context`
 - `aew.surface.presentation`
@@ -2758,7 +2848,9 @@ None.
 
 ### `aew.surface.readable`
 
+- `aew.errors`
 - `aew.harness.contract`
+- `aew.harness.registry`
 - `aew.owners`
 - `aew.surface.contract`
 - `aew.surface.scrubbing`
@@ -2848,5 +2940,5 @@ None.
 ## Dynamic imports this graph cannot follow
 
 - `aew.doctor:_modules`: __import__ with a computed module name
-- `aew.harness.registry:load`: importlib.import_module with a computed module name
-- `aew.harness.registry:load`: importlib.util.spec_from_file_location loads code by file path or name
+- `aew.harness.registry:_load`: importlib.import_module with a computed module name
+- `aew.harness.registry:_load`: importlib.util.spec_from_file_location loads code by file path or name

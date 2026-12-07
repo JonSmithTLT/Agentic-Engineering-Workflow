@@ -223,12 +223,30 @@ def flags_verdict(mod: F.Module, func: F.Func | None, node: ast.expr | None, see
     return WRITE if names & WRITE_FLAGS else UNREADABLE if unreadable else READ
 
 
+def _read_only_connect(func: F.Func | None, call: ast.Call) -> bool:
+    """Whether a `sqlite3.connect` opens its database read-only: `uri=True` with the literal `mode=ro` in the database
+    argument, or in what a local name it is passed is bound to. SQLite then refuses every write on the connection."""
+    uri = _keyword(call, "uri")
+    if not (isinstance(uri, ast.Constant) and uri.value is True):
+        return False
+    database = call.args[0] if call.args else _keyword(call, "database")
+    if database is None:
+        return False
+    exprs = [database]
+    if isinstance(database, ast.Name):
+        exprs = _bound_values(func, database.id) or []
+    return any(isinstance(node, ast.Constant) and isinstance(node.value, str) and "mode=ro" in node.value
+               for expr in exprs for node in ast.walk(expr))
+
+
 def primitive_of(mod: F.Module, call: ast.Call, func: F.Func | None = None) -> tuple[str, str, ast.expr] | None:
     """(the primitive's label, its mechanism, the destination expression) when the call is a write site, else None.
     A call whose mode or flags cannot be read has the label with `?` appended: whether it writes is not decided."""
     callee = mod.aliases.resolve(call.func)
     if callee is not None and (callee in mod.funcs or callee in mod.classes):
         callee = f"{mod.name}.{callee}"  # a function or class of this module, called by its bare name
+    if callee == "sqlite3.connect" and _read_only_connect(func, call):
+        return None  # a read: SQLite refuses every write on a read-only connection
     if callee in CALL_PRIMITIVES:
         label, index = CALL_PRIMITIVES[callee]
         if len(call.args) > index and not any(isinstance(a, ast.Starred) for a in call.args[: index + 1]):

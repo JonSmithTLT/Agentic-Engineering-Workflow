@@ -115,6 +115,7 @@ their findings into blocking conditions or obligations.
 - `def paths_in`: Tracked files matched by both ``patterns`` and ``scope``, plus literal patterns that ``scope`` covers.
 - `def plan_lint`: Deterministic plan lint (v0.4 §18): ``[{code, severity, message, paths?}]``; errors block dispatch.
 - `def protected_overlap`: *No docstring.*
+- `def sibling_overlaps`: Open mutating Tickets of one parent whose accepted plans' affected paths can name a common path (the conflict check's glob intersection; ``fold`` for a case-insensitive repository), with no dependency ordering either one after the other: each pair is a warning, since running them in parallel would edit the same files.
 - `def subject_measure`: How much of the tracked tree ``scope`` covers, against the Class 0 bound. A glob whose first segment is ``**`` (``**``, ``**/*.py``) is never a bounded subject, whatever it matches today.
 
 ## `aew.engine.assurance_ops`
@@ -294,6 +295,33 @@ Pure functions only; ``Assurance.guard_conflict`` gathers the inputs and turns a
 - `def live_mutating_tickets`: Mutating Tickets holding a live workspace, whatever their state (M4-C review {id}). The concurrency cap counts these, and the conflict check compares against them.
 - `class LiveTicket`: What the check needs of one live mutating Ticket.
 - `def overlapping_scopes`: Each pair ``[pattern of a, pattern of b]`` that can name a common path. With ``fold`` (a case-insensitive repository), two spellings of one path in different letter case are one path.
+
+## `aew.engine.consult_ops`
+
+```text
+The Lead's consult: a non-mutating agent for its own question, in one typed call ({id} {id}).
+
+A consult is a non-mutating Ticket with ``mode: consult``, at class 0. Every existing path works on it unchanged:
+dispatch, credential, containment and observation, archive, status and the concurrency cap. What differs:
+
+- **Its start is one transaction** (:meth:`Consults.consult_start`): the Ticket from the question, a plan of record
+  AEW writes from it and accepts itself, and the card's dispatch, with run 1 recorded for the run's supervisor. The
+  plan is AEW's own, so its acceptance is not the operator's decision that a Lead's plan acceptance is
+  (``operator_decisions``): the operator chose the consult gate path for it, and the decision record says
+  so. Nothing the Lead passes changes that: the plan's text is AEW's, from the question.
+- **Its gates are the gates policy's ``consult_path``** (``gates.path_table``): ``execute_record`` by default, the gate
+  that takes the record in, and no plan assessment, review or verification. The operator may add gates there.
+- **Its record is evidence for no other unit:** no dependency edge names a consult (``work_ops.parse_edges``), and an
+  accepted consult's record is never a consumed input (``nonmutating_ops.Inputs``).
+- **The Lead reads its answer with** :meth:`Consults.consult_show`, which commits ({id}): it always returns the
+  record's body framed as data, takes the record in (which ends the executor and frees its slot) and completes the
+  consult in the same transaction where the guard allows, a passing, fresh record with no gate pending. Otherwise the
+  consult stays ingested and not done, and the answer says why. Before a record exists it commits nothing.
+- **Its run's wake carries no words of the worker** (``harness.contract.CONSULT``): the answer arrives one way, through
+  the read, so the read is never skipped by accident.
+```
+
+- `class Consults`: *No docstring.*
 
 ## `aew.engine.context_ops`
 
@@ -589,11 +617,11 @@ in-process tests. With the variable unset this is a no-op.
 ```text
 What `aew init` takes in its one call, before it pins (register {id}; the designer's ruling of 2026-11-03, §1).
 
-First configuration is the check command, the workers' model and their provider, given at the console and written
-before the pin. Nothing is written after the pin except through adopt and the token, so no sibling of these flags
-exists anywhere else. They never reach ``containment``, ``network``, ``upstreams``, ``checks.*.network``, a ``harness``
-name, ``gates.yaml`` or ``guardrails.yaml``, and no flag takes a key. Nothing runs here: the check isn't run or probed,
-and the model is checked structurally only, since the listing needs a launch.
+First configuration is the check command, the workers' model and their provider, and the map's syntax profile, given at
+the console and written before the pin. Nothing is written after the pin except through adopt and the token, so no
+sibling of these flags exists anywhere else. They never reach ``containment``, ``network``, ``upstreams``,
+``checks.*.network``, a ``harness`` name, ``gates.yaml`` or ``guardrails.yaml``, and no flag takes a key. Nothing runs
+here: the check isn't run or probed, and the model is checked structurally only, since the listing needs a launch.
 
 This module only turns the flags into the text of the files: ``Engine.initialize`` checks those bytes and pins them.
 ```
@@ -734,7 +762,7 @@ Which evidence may satisfy a gate (review 2026-09-26 {id}; KC §7.2/§16):
 - `def gate_kind`: The kind ``gate`` is on ``utype``'s evaluator: the fixed name itself, or its prefix. None: no evaluator.
 - `def gate_kinds`: The kinds ``utype``'s evaluator has, as a refusal lists them: the fixed names, then each prefix and ``\<...>``.
 - `def open_required_findings`: *No docstring.*
-- `def path_table`: The risk-path table for a unit's type: mutating Tickets ({id}), non-mutating Tickets, or parents.
+- `def path_table`: The risk-path table for a unit's type: mutating Tickets ({id}), non-mutating Tickets, consults, or parents.
 - `def satisfiable_by`: The unit types under a unit of ``kind`` that can satisfy its mandatory ``gate``. Any at all means the gate has an evaluator, so changing it is the operator's decision (designer, ITEMS 55 addendum 5, on the operator's condition 2). Passing a gate through is not evaluating it: an undefined `check:\<id>` has no evaluator on a mutating Ticket, and a non-mutating Ticket's pass-through does not give it one.
 - `def stranded_by`: The unit types under a unit of ``kind`` that its mandatory ``gate`` binds and that can never satisfy it.
 - `def unit_type`: *No docstring.*
@@ -803,14 +831,17 @@ that tool first, with the shell command as its fallback.
 The guide is a short core and named sections ({id}; the operator, 2026-11-25: "harshly strip down anything given to
 agents all the time to just a simple table of contents or simple explanation with pointers to where the full verbose
 info is"). The core goes on every request: who the Lead is, every authority and safety rule, the typed tools and when
-to reach for each, and one pointer per section. A section is read on demand with ``aew guide <section>``. Both come
-from :func:`document`, so each fact has one owner. A rule is marked where it is written (:class:`Rule`) and goes in
+to reach for each, each risk class in a line with what each class requires in this project (a Lead reads them for
+every Ticket it drafts), and one pointer per section. A section is read on demand with ``aew guide <section>``. Both
+come from :func:`document`, so each fact has one owner. A rule is marked where it is written (:class:`Rule`) and goes in
 the core only: a test derives the list from the marks.
 ```
 
 - `def document`: The guide for a project's policy: its core and its sections, from one source ({id}). ``plan_assessment``: the typed route that dispatches an assessor of a unit's accepted plan, as the surface names it ({id} slice 2b; the engine never imports the surface), or None where the profile offers none; the core's map of the tools carries it.
 - `class Guide`: *No docstring.*
 - `class Move`: One move on a mutating Ticket's path: its shell command, which is its fallback when a stage covers it.
+- `def planner_text`: When the Lead staffs a planner rather than writing a plan itself: a Story or Epic to split into Tickets, or a plan that would rest on code the Lead has not read. Advice, not a gate: an independent plan assessor checks the plan whoever writes it. The card is the planner archetype's default, and the adopt command is the one ``aew plan adopt`` takes.
+- `def ref_review_text`: The card that executes a review of a named ref by default (``evidence.REF_REVIEW_CARD``), with its first ``use_when``: derived from the card, never restated here. The built-in card's, by intent: the guide is rendered once for every project, so a project's own override of the card does not reach it. Empty when the card is missing or has no ``use_when``.
 - `def render`: The guide's core: what the Lead's system text carries on every request.
 - `class Rule`: An authority or safety rule: a "never" line, a refusal, an operator-only act, what text or a flag can never authorise, or a containment fact ({id}; the operator, 2026-11-25: "frontload the entire truly important things"). The core carries every rule on every request, and no section repeats one. It is marked here, where it is written, so the test that keeps the rules in the core derives the list (:attr:`Guide.rules`) instead of restating it.
 - `class Section`: A part of the guide that is read on demand, with ``aew guide \<name>``; the core points to it in one line.
@@ -878,6 +909,7 @@ edge to an archived unit reads the facts kept in ``archived_refs`` through ``ups
 - `def effective_edges`: A unit's own dependency edges plus every edge declared on its ancestors (inherited).
 - `def find_cycle`: A cycle in the waits-for graph (direct, inherited and hierarchical waits), or None.
 - `def imposed`: What ``holder`` imposes on its descendants, each with the unit whose policy set it: its own ``policy``, then what a promotion carried onto it from the ancestors it left behind (``carried_obligations``; register {id}, ADR-0007's amendment of 2026-11-27). Both bind its descendants only, and both hold ``min_descendant_class`` and ``mandatory_gates``.
+- `def is_consult`: *No docstring.*
 - `def is_parent`: *No docstring.*
 - `def is_v2`: *No docstring.*
 - `def recompute_parents`: Bring every parent's stored (derived) state up to date. Part of every Lead commit.
@@ -1478,6 +1510,9 @@ branch, which an investigator Ticket observes, and AEW's own Ticket branches, wh
 Ticket's own review.
 ```
 
+- `def attempt_view`: What ``work show``, ``status`` and ``resume`` say of a ref review's current attempt: its pin (the ref, the pinned commit and merge-base) and the ref's freshness against it (``freshness.record_freshness``, the rule its record's freshness follows). When the ref has moved: how (``moved``), "the ref has moved since this review" (``detail``), and ``next``, the step that reviews the new commit (``next_step``). None for a Ticket that names no ref, or has no pinned attempt yet. A git that cannot be read leaves the status UNKNOWN with git's message.
+- `def moved_line`: ``attempt_view``'s one line when the ref has moved: the design's words, how it moved, the commit reviewed and the step that reviews the new one. None while the ref is where the attempt pinned it.
+- `def next_step`: The step that reviews a moved ref's new commit: a redispatch, which re-pins (``work redispatch``), from the states it starts from; none beyond the next dispatch from ``NEXT_DISPATCH_PINS``; from INTERRUPTED, the reconcile first; from ESCALATED, when the Ticket left a phase before RUNNING, the replan (a return from escalation goes no later than the phase it left); from another state, the Lead's edge back to RUNNING (from VERIFICATION_FAILED, the one classification that leads there), then the redispatch; for a DONE Ticket a new ref review Ticket, since a finished review stays the review of its commit. None when the ref is gone (a redispatch is refused until it exists again) or the Ticket is CANCELLED.
 - `def pack_view`: What a ref review's pack shows of its pin: the pin, and the diff from the merge-base to the pinned commit, whole up to ``REF_DIFF_MAX_BYTES``, otherwise its stat and changed paths. A pure function of two pinned commits, so a regenerated pack is the same.
 - `def pin`: The pin of a ref review's attempt (``execution.ref_pin``): the commit ``full`` points at now, its merge-base with the authoritative commit (the first ``git merge-base --all`` prints, with how many there are), the authoritative branch and commit it was judged against, and any uncommitted work where the branch is checked out (reported, never refused: the review is of the commit). Refused, with ``reason`` in the details: a partial clone on a git that could fetch lazily (``UNAVAILABLE``, ``lazy_fetch_possible``), the ref gone (``NOT_FOUND``, ``unknown_ref``), a ref that is not a commit or lacks its objects (``git.ref_commit``), no merge-base (``ILLEGAL_TRANSITION``, ``no_merge_base``) and a ref already in the authoritative branch (``ILLEGAL_TRANSITION``, ``ref_already_contained``).
 - `def refuse_unreviewable`: Refuse a full ref name AEW does not review: the authoritative branch (``USAGE``, ``authoritative_ref``) and an AEW Ticket branch (``PERMISSION_DENIED``, ``aew_managed_ref``), each saying what to do instead.
@@ -1854,7 +1889,7 @@ Model (ADR-0001):
 - `def retry_lock_free`: ``read()``, retried briefly on ``PermissionError`` (and on ``also``): on Windows a lock-free reader's open can collide with a writer's atomic replace for a moment (a sharing violation), as the writer's own ``replace_with_retry`` does on its side. The one owner of that retry, for every lock-free read of a file that may be replaced. The last attempt's error is raised. A longer budget applies to sharing refusals only. A missing-name retry can require evidence that publication is in progress.
 - `def serialize_control`: *No docstring.*
 - `class Session`: A locked, recovered view of control state that may commit at most once.
-- `def store_dirs`: Create ``directory`` (the store directory or one under it) and every missing directory between, each :data:`STORE_DIR_MODE`: ``mkdir`` is filtered by the umask, ``chmod`` is not. An existing directory keeps its mode (``_migrate_modes`` narrows a store written group-readable).
+- `def store_dirs`: Create ``directory`` (the store directory or one under it) and every missing directory between, each :data:`STORE_DIR_MODE`: ``mkdir`` is filtered by the umask, ``chmod`` is not. An existing directory keeps its mode (``_migrate_modes`` narrows a store written group-readable). Each one created is fsynced into its parent, so a record written into it later never survives a crash that loses the directory.
 - `def store_of`: The store directory of ``aew_root``, resolved itself (a ``state`` that is a link resolves to its target): what :func:`write_file` compares its resolved paths with, and what the migration and `aew doctor` walk.
 - `class Transition`: What a committed control transition records about itself.
 - `def write_file`: Write ``path`` atomically (``create_exclusive`` when ``exclusive``), owner-only like every file AEW writes. When it is in ``store`` (from :func:`store_of`), its missing directories are made with the store's mode (:func:`store_dirs`). Both are resolved paths, so a path that reaches the store through ``..`` or a link is in the store.
@@ -2066,6 +2101,7 @@ Work graph operations: Epic/Story/Ticket records, plan revisions, Lead transitio
 - `def awaiting_acceptance`: The proposed plan revisions of ``unit`` that ``plan accept`` would take now, oldest first: in a state that may accept a plan, and proposed against the plan accepted now (``plan_accept``'s own refusals). The action projection offers each as the operator's PLAN decision (register {id}).
 - `def entry_refused`: A refused entry into ``to`` through ``hub``: what was refused and why (``why``, and the guard's own refusal, ``refused``), and what the Lead may do instead, in the message and in ``details["instead"]``: meet what the guard requires and try again, take another phase the hub admits now, or leave the hub (``WorkUnits.hub_alternatives``).
 - `def plan_accept_states`: The states in which ``unit`` may accept a plan: a Ticket's ({id}), or any non-terminal state of a parent.
+- `def plan_path`: Where a unit's plan revision is recorded, under the store.
 - `class WorkCommands`: Lead commands on work units and plans: create, propose, accept, transition, reconcile, show, list.
 - `class WorkUnits`: The work graph's core: unit lookup, the single state-change point (its hooks are explicit), guard resolution by unit kind, plan and dispatch bindings, and the readiness/derivation pass every Lead commit runs.
 

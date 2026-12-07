@@ -66,6 +66,15 @@ def archived_summary(unit: dict[str, Any]) -> dict[str, Any]:
             **(unit.get("archived_children") or {})}
 
 
+# A non-mutating Ticket the Lead started with the typed `consult` tool, for its own question (A-58 CL-R03). Its gates
+# are the gates policy's `consult_path`, and its record is evidence for no other unit: no dependency edge names it.
+CONSULT = "consult"
+
+
+def is_consult(unit: dict[str, Any] | None) -> bool:
+    return (unit or {}).get("mode") == CONSULT
+
+
 def upstream(state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
     """The unit a dependency edge names: hot, or the facts ``archived_refs`` keeps for an archived one (R4), shaped like
     a unit for what edges read (kind, state, mutating, integration commit, accepted record, integration frontier)."""
@@ -79,7 +88,7 @@ def upstream(state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
             "integration": {"commit": ref["integration_commit"]} if ref.get("integration_commit") else None,
             "execution": {"record": ref["record"]} if ref.get("record") else None,
             "integration_frontier": ref.get("integration_frontier") or {},
-            "completion_sha256": ref.get("completion_sha256")}
+            "completion_sha256": ref.get("completion_sha256"), "mode": ref.get("mode")}
 
 
 def ancestors(state: dict[str, Any], work_id: str) -> list[str]:

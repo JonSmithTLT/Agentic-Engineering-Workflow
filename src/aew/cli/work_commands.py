@@ -373,7 +373,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.set_defaults(handler=lambda a: _engine(a).plan_propose(
         token=_lead_token(a), work_id=a.work_id, body=_read_text_arg(a.file),
         reason=a.reason, affected_paths=a.affected, **_assurance(a)))
-    q = psub.add_parser("lint", help="deterministic plan lint of a Ticket's accepted (or named) plan (read-only)")
+    q = psub.add_parser("lint", help="deterministic plan lint of a Ticket's accepted (or named) plan, or of a Story's "
+                                     "or Epic's decomposition (read-only)")
     q.add_argument("work_id")
     q.add_argument("--revision", type=int)
     _add_json(q)
@@ -580,7 +581,7 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     add_token(q)
     q.set_defaults(handler=lambda a: _engine(a).harness_interrupt(token=_lead_token(a), run=a.run))
     q = hsub.add_parser("config", help="print the exact projection a harness receives (read-only)")
-    q.add_argument("harness", choices=["opencode"])
+    q.add_argument("harness", help="a registered harness adapter, for example opencode")
     q.add_argument("invocation", nargs="?")
     q.add_argument("--lead", action="store_true", help="the Lead's TUI projection (`aew opencode`)")
     q.set_defaults(handler=lambda a: _engine(a).harness_config(a.harness, invocation=a.invocation, lead=a.lead))

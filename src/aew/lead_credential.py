@@ -59,6 +59,13 @@ def secure_forms(name: str = ENV) -> str:
     return "\n".join(f"  {shell}: {form}" for shell, form in shown.items())
 
 
+def unset_forms(name: str) -> dict[str, str]:
+    """The line that removes ``name`` from the shell, one per shell: what ends a block a guide shows for a role played
+    by hand, after :func:`forms` set it, so the shell's next commands are not read as that role's run
+    (:func:`session_kind`)."""
+    return {"bash": f"unset {name}", "PowerShell": f"Remove-Item Env:{name}"}
+
+
 def how_to_set() -> str:
     """What a refusal says the operator can do instead of passing the credential."""
     return (f"run the command at your own terminal and AEW asks for it at a hidden prompt; or set {ENV} "

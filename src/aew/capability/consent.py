@@ -298,15 +298,27 @@ def no_route(done: dict[str, list[str]], directory: Path | None = None) -> bool:
 
 def outcome(decision: Decision | None, done: dict[str, list[str]], left: list[Offer],
             directory: Path | None = None) -> dict[str, Any]:
-    """What a caller reports: what was downloaded, declined and still missing, each line in AEW's words."""
+    """What a caller reports: what was downloaded, declined and still missing, each line in AEW's words, and
+    ``failed``: each tool it was to get that is not on this host serving, with why (:func:`ops.failures`)."""
     out: dict[str, Any] = {"answer": decision.said if decision is not None else None,
                            "downloaded": {n: lines for n, lines in done.items()},
+                           "failed": ops.failures(list(done), directory) if done else {},
                            "declined": [o.report() for o in (decision.declined if decision is not None else ())],
                            "missing": [o.report() for o in left]}
     if done and no_route(done, directory):
         out["offline"] = (f"the download found no route from this host: `{status.IMPORT}` with your offline bundle's "
                           "path imports the tools instead")
     return out
+
+
+FAILED_SAID = {ops.PIN_MISMATCH: "refused: its payload does not match its pin",
+               ops.FETCH_FAILED: "the download failed", ops.NOT_INSTALLED: "it is not on this host",
+               ops.CHECK_FAILED: "its health check failed"}
+
+
+def failed_lines(failed: dict[str, str] | None) -> list[str]:
+    """One ``FAILED`` line per tool in a report's ``failed``."""
+    return [f"FAILED {name}: {FAILED_SAID.get(why, why)}" for name, why in sorted((failed or {}).items())]
 
 
 def declined_lines(directory: Path | None = None) -> list[str]:
@@ -466,6 +478,7 @@ def render(report: dict[str, Any]) -> str:
     for m in report.get("missing") or []:
         lines.append(f"missing {m['provider']} {m['version']}" + (" (needed)" if m["needed"] else " (optional)")
                      + f": `{status.FETCH} {m['provider']}` downloads it")
+    lines += failed_lines(report.get("failed"))
     if report.get("offline"):
         lines.append(report["offline"])
     if report.get("error"):

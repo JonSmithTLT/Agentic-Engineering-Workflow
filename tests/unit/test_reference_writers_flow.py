@@ -91,6 +91,8 @@ PRIMITIVES = [
     ("shutil.rmtree(d)", {"shutil.rmtree": 1}),
     ("shutil.copy2(a, b)", {"shutil.copy2": 1}),
     ("sqlite3.connect(p)", {"sqlite3.connect": 1}),
+    ("sqlite3.connect(f'{p.as_uri()}?mode=ro')", {"sqlite3.connect": 1}),  # without uri=True the text is a file name
+    ("sqlite3.connect(f'{p.as_uri()}?mode=rwc', uri=True)", {"sqlite3.connect": 1}),
     ("atomic_write(p, 'x')", {"atomic_write": 1}),
     ("create_exclusive(p, 'x')", {"create_exclusive": 1}),
     ("write_file(store, p, 'x')", {"write_file": 1}),
@@ -125,6 +127,8 @@ NOT_WRITES = [
     # a flags name is read in its own function: the write flags of another function's `flags` are not this one's
     "def a(p):\n    flags = os.O_WRONLY\n\ndef b(p):\n    flags = os.O_RDONLY\n    os.open(p, flags)",
     "os.open(p, os.O_RDONLY)",                   # a read
+    "sqlite3.connect(f'{p.as_uri()}?mode=ro', uri=True)",  # a read-only database: SQLite refuses its writes
+    "def f(p):\n    uri = p.absolute().as_uri() + '?mode=ro'\n    sqlite3.connect(uri, uri=True, timeout=0.25)",
     "os.write(fd, b'x')", "fh.write('x')", "out.write('x')",   # a descriptor or a stream, not a path
     "os.chmod(p, 0o700)", "fsync_dir(d)",        # permission and durability, not writes
     "p.read_text()", "p.exists()",

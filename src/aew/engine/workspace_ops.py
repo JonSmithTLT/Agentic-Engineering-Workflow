@@ -247,7 +247,7 @@ class Invocations:
         models, which refused a keyless contained worker), or whose provider needs a client certificate that only the
         relay presents, when the run would have no relay (register E123). The run's supervisor checks both again
         (``_contain``)."""
-        from aew.harness.containment import client_cert, netns
+        from aew.harness.containment import client_cert, netns, routes
 
         policy, _ = self.k.execution_policy()
         relayed = netns.relay_route(policy, provider_relay)
@@ -272,7 +272,7 @@ class Invocations:
                                               stored=stored is not None)
         if missing is not None:
             message = netns.provider_key_message(str(provider), missing, stored_detail=unavailable)
-            if profile.get("rule") == "lead:model" and provider in netns.REFRESHING_UPSTREAMS:
+            if profile.get("rule") == "lead:model" and routes.plan_upstream(str(profile.get("harness")), provider):
                 message += ". To use a plan login, dispatch with `--profile <a plan_login profile>`."
             raise HarnessIncompatible(message,
                                       reason=netns.PROVIDER_KEY_MISSING, variable=missing)

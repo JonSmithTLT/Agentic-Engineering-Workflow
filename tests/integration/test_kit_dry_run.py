@@ -135,7 +135,8 @@ def test_the_kit_reaches_its_first_ticket_with_a_fake_lead(tmp_path, offline_kit
     assert receipt["systems"]["SYS-08"]["stage_intents"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="AEW posts no wakes on Windows, so its plans stay the operator's")
+@pytest.mark.skipif(sys.platform == "win32", reason="A Ticket's plan stays the operator's on Windows "
+                    "(`summary_reaches_lead` says no there, whatever the wake policy)")
 def test_the_lead_accepts_the_kits_first_plan_and_has_it_assessed(tmp_path, offline_kit):
     """Wakes on, the kit's first Ticket plan is the Lead's: it accepts it with no operator step, the start waits on the
     kit's plan assessment, and the Lead dispatches the assessor the projection offers. The assessment is recorded,

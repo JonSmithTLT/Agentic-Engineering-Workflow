@@ -349,7 +349,7 @@ def _plan_decisions(part: dict[str, Any], engine: Any, state: dict[str, Any], wi
         n = int(plan["accepted"])
         part["decisions"].append({
             "decision": "PLAN", "tool": None, "arguments": None,
-            "evidence": [str(plan["path"]), *([str(waiting["assessment"]["id"])] if waiting["assessment"] else [])],
+            "evidence": [str(plan["path"]), *[str(a["id"]) for a in [waiting.get("assessment")] if a]],
             "availability": AVAILABLE, "ask_operator": OD.command(OD.PLAN, wid, n),
             "cli": approval.command("plan.accept", wid, str(plan["sha256"]), "--revision", str(n))})
 

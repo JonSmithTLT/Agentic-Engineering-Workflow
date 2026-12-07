@@ -41,6 +41,7 @@ from test_plan_assessment_dispatch import assess, assessment
 
 from aew import errors
 from aew.cli.main import build_parser
+from aew.engine import gates as G
 from aew.engine import hierarchy as H
 from aew.engine import operator_decisions as OD
 from aew.engine import outbox, plan_summary, work_ops
@@ -49,6 +50,7 @@ from aew.engine import requirement_ops as RO
 from aew.engine import scope_ops as SC
 from aew.engine.api import Engine
 from aew.engine.requirement_ops import RequirementIntake
+from aew.engine.store import Transition
 from aew.harness import contract as K
 from aew.harness import lead_broker, operator_client
 from aew.harness import wake_queue as W
@@ -419,11 +421,71 @@ def test_a_plan_the_lead_accepted_alone_waits_once_its_class_rises_where_no_asse
     _dispatch_free(p, wid)
     p.lead("work", "reclassify", wid, "--class", "2", "--reason", "more risk than thought")
     assert _waits(p, wid, RO.NO_PLAN_ASSESSMENT_GATE)["assessment"] is None
+    plan = load_control(p.root)["work"][wid]["plan"]
+    [decision] = [d for d in _status(p, wid)["projection"]["decisions_required"] if d["decision"] == "PLAN"]
+    assert decision["ask_operator"] == OD.command(OD.PLAN, wid, 1) and decision["evidence"] == [plan["path"]]
+    lines = operator_client.confirmation_lines(Engine.discover(p.root).operator_confirmation_preview("plan", wid, 1))
+    assert "  waits on            : no plan assessment gate" in lines
+    assert ("  assessment          : none: no assessment: its class in effect is 1 or more, and the gates require "
+            "none") in lines
     again = _accept_again(p, wid, 1)
     _refused(p, again, RO.NO_PLAN_ASSESSMENT_GATE)
     confirm(p.root, "plan", wid, revision=1)
     assert _session_cli(p, again)["result"]["operator_confirmation"].startswith("OC-")
     _dispatch_free(p, wid)
+
+
+def test_a_parents_minimum_class_puts_a_lead_alone_class_0_plan_in_wait_where_no_assessment_is_required(
+        tmp_path, channel_open):
+    p = sample_project(tmp_path)
+    story = create_unit(p, "story", "Objective")
+    wid = p.lead("work", "create", "ticket", "--title", "Add subtract()", "--class", "0", "--parent", story, "--goal",
+                 "calc.core.subtract(5, 3) == 2 through the public module", "--contract",
+                 "changes stay within calc/ and tests/", *CLASS0_ELIGIBLE, "--scope", "calc/**", "--scope",
+                 "tests/**")["id"]
+    _propose(p, tmp_path, wid)
+    _session_cli(p, _argv(p, wid))
+    _dispatch_free(p, wid)
+    engine = Engine.discover(p.root)
+    with engine.store.session() as session:  # the parent's minimum, raised after the child's acceptance
+        session.state["work"][story]["policy"] = {**(session.state["work"][story].get("policy") or {}),
+                                                  "min_descendant_class": 2}
+        session.commit(Transition(op="test.seed", actor={"kind": "test"}, summary="a parent's minimum class"))
+    state = load_control(p.root)
+    assert state["work"][wid]["risk_class"] == 0 and G.effective_class(state, wid) == 2
+    _waits(p, wid, RO.NO_PLAN_ASSESSMENT_GATE)
+
+
+def _damage_evidence(p, wid: str) -> None:
+    """A synthetic evidence record of ``wid`` that fails its integrity check."""
+    folder = p.root / ".aew" / "evidence" / wid
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "zz-damaged.md").write_bytes(b"---\nschema: nonsense\n---\nnot a sealed record\n")
+
+
+@pytest.mark.parametrize("gates", ["kit_class_0", "gate_off_class_2"])
+def test_unreadable_evidence_keeps_a_lead_alone_plan_waiting_and_says_so(tmp_path, channel_open, gates):
+    """An assessment that held the plan cannot be lifted, or hidden, by a record that fails its check: the wait stands
+    as the evidence's, at Class 0 under the kit's gates and at Class 2 with no assessment required, and the operator
+    is shown that the evidence cannot be read; their confirmation clears it."""
+    p = _project(tmp_path) if gates == "kit_class_0" else sample_project(tmp_path)
+    wid = _class0(p, tmp_path)
+    _session_cli(p, _argv(p, wid))
+    if gates == "gate_off_class_2":
+        p.lead("work", "reclassify", wid, "--class", "2", "--reason", "more risk than thought")
+    _assessed(p, wid, G3)
+    _waits(p, wid, RO.ASSESSMENT_REQUIRES_G3)
+    _damage_evidence(p, wid)
+    assert _waits(p, wid, RO.ASSESSMENT_UNREADABLE)["assessment"] is None
+    shown = Engine.discover(p.root).operator_confirmation_preview("plan", wid, 1)
+    assert shown["subject"]["waits_on"]["needs"] == RO.ASSESSMENT_UNREADABLE
+    assert ("  assessment          : none: its assessment evidence cannot be read: a record fails its integrity check"
+            in operator_client.confirmation_lines(shown))
+    again = _accept_again(p, wid, 1)
+    _refused(p, again, RO.ASSESSMENT_UNREADABLE)
+    confirm(p.root, "plan", wid, revision=1)
+    assert _session_cli(p, again)["result"]["operator_confirmation"].startswith("OC-")
+    assert "lead_alone" not in load_control(p.root)["work"][wid]["plan"]
 
 
 def test_the_operators_own_plan_accept_clears_a_wait(tmp_path, channel_open):
@@ -452,6 +514,7 @@ def test_a_confirmation_counts_only_for_the_wait_the_operator_was_shown(tmp_path
     shown = Engine.discover(p.root).operator_confirmation_preview("plan", wid, 1)
     assert shown["subject"]["waits_on"]["assessment"] == assessed
     lines = operator_client.confirmation_lines(shown)
+    assert "  waits on            : assessment requires g3" in lines
     assert f"  assessment          : {assessed}: minimum class 1, requires_g3: true; reason: a trust boundary" in lines
 
     q = sample_project(tmp_path / "gate-off")  # the default gates: no plan assessment required
@@ -471,6 +534,8 @@ def test_a_confirmation_counts_only_for_the_wait_the_operator_was_shown(tmp_path
         _session_cli(q, _accept_again(q, zero, 1))
     assert refused.value.details["reason"] == OD.STALE
     assert (refused.value.details["confirmed"], refused.value.details["current"]) == (None, later)
+    assert (refused.value.details["confirmed_needs"], refused.value.details["current_needs"]) == (
+        RO.NO_PLAN_ASSESSMENT_GATE, RO.ASSESSMENT_REQUIRES_G3)
     confirm(q.root, "plan", zero, revision=1)
     assert _session_cli(q, _accept_again(q, zero, 1))["result"]["operator_confirmation"].startswith("OC-")
     _dispatch_free(q, zero)
@@ -786,6 +851,7 @@ def test_a_value_cut_at_a_code_fence_shows_the_ellipsis():
     assert K.one_line("Run this:\n```\naew status\n```", 4) == "Run this:…"
     assert K.one_line("No fence here", 4) == "No fence here"
     assert K.one_line("Ends at a fence```", 4) == "Ends at a fence"
+    assert K.one_line("Ends at a fence```  \n", 4) == "Ends at a fence"
 
 
 def test_a_waits_findings_are_capped_with_how_many_more_the_record_holds():

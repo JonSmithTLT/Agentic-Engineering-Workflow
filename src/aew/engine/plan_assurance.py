@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING, Any
 
 from aew.engine import approval, gates, hierarchy, operator_decisions
 from aew.engine.dispatch import Blocker, GuardRegistration
-from aew.engine.requirement_ops import ASSESSMENT_REQUIRES_G3, NO_PLAN_ASSESSMENT_GATE, RequirementIntake
+from aew.engine.requirement_ops import (
+    ASSESSMENT_REQUIRES_G3,
+    ASSESSMENT_UNREADABLE,
+    NO_PLAN_ASSESSMENT_GATE,
+    RequirementIntake,
+)
 from aew.errors import GateUnsatisfied, NotFound, OperatorAuthorizationRequired, UsageError
 from aew.knowledge import evidence
 
@@ -86,13 +91,16 @@ class PlanAssurance:
 
     def operator_hold(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         """Why ``work_id``'s accepted plan, which a Lead session accepted alone, waits on the operator now, or None:
-        ``needs`` is ``assessment_requires_g3`` with the ``assessment`` that says so (:meth:`operator_wait`), or
-        ``no_plan_assessment_gate`` (no ``assessment``) where its class in effect rose to 1 or more after the
-        acceptance, by a reclassification or a parent's minimum, and the gates require no assessment that could
-        check it."""
+        ``needs`` is ``assessment_unreadable`` (no ``assessment``) while any of its evidence fails its integrity check,
+        so no assessment can be read to lift it; ``assessment_requires_g3`` with the ``assessment`` that says so
+        (:meth:`operator_wait`); or ``no_plan_assessment_gate`` (no ``assessment``) where its class in effect rose to 1
+        or more after the acceptance, by a reclassification or a parent's minimum, and the gates require no
+        assessment that could check it."""
         unit = state["work"][work_id]
         if (unit.get("plan") or {}).get("lead_alone") is not True:
             return None
+        if evidence.scan(self.k.aew_root, work_id)[1]:
+            return {"needs": ASSESSMENT_UNREADABLE, "assessment": None}
         record = self.operator_wait(state, work_id)
         if record is not None:
             return {"needs": ASSESSMENT_REQUIRES_G3, "assessment": record}
@@ -113,6 +121,9 @@ class PlanAssurance:
             why = "its assessment does not say requires_g3: false"
             details = {"assessment": record["id"], "plan_revision": record["plan_revision"],
                        "requires_g3": ((record["assessment"].get("risk_class") or {}).get("requires_g3"))}
+        elif hold["needs"] == ASSESSMENT_UNREADABLE:
+            why = "its assessment evidence cannot be read (a record fails its integrity check)"
+            details = {"assessment": None, "plan_revision": evidence.plan_binding(unit["plan"])}
         else:
             why = (f"it is Class {gates.effective_class(state, work_id)} in effect now and the gates require no plan "
                    "assessment that could check it")

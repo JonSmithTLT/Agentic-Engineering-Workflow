@@ -151,8 +151,9 @@ summary can reach the chat (wakes off, or Windows) or no assessment is required,
 yours. A plan the Lead accepted waits for you too, and no worker is dispatched on it, once its assessment does not say
 `requires_g3: false`: AEW posts that wait into the chat with the assessment's risk and its findings as the assessor
 wrote them (the first five, then how many more). It also waits if its class rises to 1 or more where no assessment is
-required. For each of
-these, answering in chat is not enough: the Lead's step is refused until you confirm it at your own terminal, through
+required, or while its assessment evidence cannot be read; those waits are not posted into the chat: they show in
+`aew status` as a plan decision that is yours, and in the refusal the Lead gets when it tries to start the work. For
+each of these, answering in chat is not enough: the Lead's step is refused until you confirm it at your own terminal, through
 the operator endpoint.
 
 ```bash

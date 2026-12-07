@@ -146,11 +146,14 @@ def wait_shown(hold: dict[str, Any]) -> dict[str, Any]:
     """What a confirmation of a waiting plan binds besides the plan: why it waits, and the assessment that says so
     (its id and integrity, and its risk line as the operator is shown it), or none where the wait names none."""
     from aew.engine import plan_summary  # local: read only for a waiting plan
+    from aew.engine.requirement_ops import ASSESSMENT_UNREADABLE
 
     record = hold.get("assessment")
     if record is None:
-        return {"needs": hold["needs"], "assessment": None, "assessment_integrity": None,
-                "risk": "no assessment: its class in effect is 1 or more, and the gates require none"}
+        risk = ("its assessment evidence cannot be read: a record fails its integrity check"
+                if hold["needs"] == ASSESSMENT_UNREADABLE else
+                "no assessment: its class in effect is 1 or more, and the gates require none")
+        return {"needs": hold["needs"], "assessment": None, "assessment_integrity": None, "risk": risk}
     return {"needs": hold["needs"], "assessment": record["id"], "assessment_integrity": record["integrity"],
             "risk": plan_summary.risk_line(record)}
 
@@ -177,7 +180,8 @@ def require_shown(k: Kernel, work_id: str, revision: int, shown: dict[str, Any])
             f"the operator's confirmation of {work_id}'s plan v{revision} was not given for the wait that stands now "
             f"({shown['needs'].replace('_', ' ')}, assessment {shown.get('assessment') or 'none'}): ask the operator "
             f"to run `{then}` again, so they see it, then call this again", reason=STALE, decision=PLAN,
-            work_id=work_id, confirmed=given.get("assessment"), current=shown.get("assessment"), ask_operator=then,
+            work_id=work_id, confirmed=given.get("assessment"), current=shown.get("assessment"),
+            confirmed_needs=given.get("needs"), current_needs=shown["needs"], ask_operator=then,
             needs=shown["needs"])
 
 

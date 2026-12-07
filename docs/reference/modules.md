@@ -1180,6 +1180,7 @@ None.
 - `aew.engine.outbox`
 - `aew.engine.plan_assurance`
 - `aew.engine.plan_summary`
+- `aew.engine.requirement_ops`
 - `aew.engine.steering`
 - `aew.errors`
 - `aew.knowledge.records`

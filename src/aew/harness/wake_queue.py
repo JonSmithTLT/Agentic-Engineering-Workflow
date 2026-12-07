@@ -262,6 +262,8 @@ def render(status_: Mapping[str, Any]) -> list[str]:
     lands is visible."""
     if status_.get("off"):
         return [f"Lead wakes: off, by {OFF_SWITCH}"]
+    if status_.get("posts_here") is False:
+        return ["Lead wakes: none post on this route, so the Lead waits with `harness_wait`"]
     last = status_.get("last_delivered") or status_.get("last_posted")
     said = "none posted yet"
     if last:

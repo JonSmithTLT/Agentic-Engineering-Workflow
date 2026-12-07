@@ -707,6 +707,12 @@ def test_the_status_line_shows_an_outstanding_wake(lab: Lab) -> None:
     assert lines[1] == "  ! outstanding wake wake-1: pending (out_of_scope)"
 
 
+def test_the_no_wake_route_renders_one_status_line() -> None:
+    assert Q.render({"posts_here": False}) == [
+        "Lead wakes: none post on this route, so the Lead waits with `harness_wait`",
+    ]
+
+
 def test_a_failed_pass_shows_in_the_status_line_and_the_next_pass_clears_it(lab: Lab) -> None:
     lab.live()
     q = lab.queue()

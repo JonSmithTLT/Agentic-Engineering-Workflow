@@ -823,12 +823,19 @@ class Resume:
             from aew.policy import execution as X
 
             try:
-                off = X.push_wake(self.k.execution_policy()[0]) == X.PUSH_WAKE_OFF
+                policy = self.k.execution_policy()[0]
             except AEWError:  # an edit not yet adopted: the status line's own failure says so
                 off = False
-            wakes = wake_queue.status(self.k.aew_root, generation=out["lead"]["generation"], off=off)
-            if wakes is not None:  # the operator always sees what the Lead is waiting on (steering design §1)
-                out["lead_wakes"] = wakes
+                here = X.wakes_post_here(None)
+            else:
+                off = X.push_wake(policy) == X.PUSH_WAKE_OFF
+                here = X.wakes_post_here(policy)
+            if off or here:
+                wakes = wake_queue.status(self.k.aew_root, generation=out["lead"]["generation"], off=off)
+                if wakes is not None:
+                    out["lead_wakes"] = wakes
+            else:
+                out["lead_wakes"] = {"posts_here": False}
         return out
 
     def _status_report(self, work_id: str | None) -> dict[str, Any]:

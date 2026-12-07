@@ -210,7 +210,8 @@ def test_the_bridge_key_is_not_a_lead_credential(held):
 
 def _fake_wait(engine, monkeypatch, seen, until=None):
     """A run that never ends, or that ends once ``until`` is set: each single check (timeout 0) reports it."""
-    def harness_wait(runs, *, timeout=600.0, any_=False, triggers=False, lead=False, message_after=None):
+    def harness_wait(runs, *, timeout=600.0, any_=False, triggers=False, lead=False, message_after=None,
+                     record_return=True, cap=None, lowered_from=None):
         assert lead, "the typed wait is the Lead's own"  # its end then needs no wake (record_told)
         assert message_after == {}, "a new project's typed wait observes the coordination lane"
         seen.append(timeout)

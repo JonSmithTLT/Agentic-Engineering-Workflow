@@ -50,6 +50,7 @@ from typing import Any
 from aew import process_kind
 from aew.errors import AEWError, ContainmentUnavailable, HarnessIncompatible, UsageError
 from aew.harness import agentenv, dashboard_autostart, lead_broker, operator_autostart
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import capabilities, login, projection
 from aew.harness.opencode.adapter import binary_command
 
@@ -66,11 +67,6 @@ CONFIG_FILES = ("config.json", "opencode.json", "opencode.jsonc")
 # A relayed login that expires within this many hours is named at the Lead's launch (the designer's addendum 2,
 # ruling 1: one working day's session). The operator's execution policy changes it: containment.lead.login_warning_h.
 LOGIN_WARNING_H = 24
-# What renews such a login before it expires (addendum 3, ruling 2). A refresh does not: OpenCode refreshes a login
-# only in its last 5 minutes. A fresh login does: OpenCode 2.0.18 stores it as a new row, active over the provider's
-# others, with a new expiry (`Credential.create`, read in the pinned bundle), and the relay reads the active row.
-RENEW_STEP = ("To renew it now, log in again at your own terminal (`opencode auth login {provider}`): your OpenCode "
-              "stores a fresh login, and the Lead's next request uses it, with no restart.")
 # The Lead's own row for such a login expires this far off, so the TUI never tries to refresh it (that needs the
 # operator's refresh token, which never goes inside).
 INSIDE_LOGIN_S = 365 * 86400
@@ -832,8 +828,9 @@ class LeadProviders:
             elif entry.kind != "key" and entry.integration in netns.REFRESHING_UPSTREAMS:
                 self.refreshing[entry.integration] = entry
                 self.lines.append(f"{entry.integration} ({entry.kind}): relayed as stored, {_left(entry)}; AEW never "
-                                  f"refreshes it: when it expires, `{login.REFRESH_COMMAND}` at your own terminal "
-                                  "refreshes it, and the Lead's next request works")
+                                  f"refreshes it. If the login expires, follow this recovery step. "
+                                  f"{PLAN_LOGIN_REMEDY.format(provider=entry.integration)} "
+                                  "The Lead's next request uses the new login without a restart.")
             elif entry.kind != "key":
                 self.lines.append(f"{entry.integration} ({entry.kind}): not relayed; of the refreshing logins, AEW "
                                   "serves those whose requests it has measured: "
@@ -910,13 +907,13 @@ class ContainedLead(LeadProviders):
             out.write(f"aew opencode: {name} is set in your environment: {_not_served(provider)}.\n")
         for entry in self.refreshing.values():  # addendum 2, ruling 1: it warns, and blocks nothing
             hours = (entry.expires / 1000 - time.time()) / 3600 if entry.expires is not None else 0.0
+            renew = PLAN_LOGIN_REMEDY.format(provider=entry.integration)
             if hours <= 0:
-                out.write(f"aew opencode: your stored {entry.integration} login has expired. "
-                          f"Run {login.REFRESH_STEP}.\n")
+                out.write(f"aew opencode: your stored {entry.integration} login has expired. {renew}\n")
             elif hours <= self.warning_h:
                 out.write(f"aew opencode: your stored {entry.integration} login expires in "
                           f"{_left(entry).removesuffix(' left')} (named when {self.warning_h} h or less is left: "
-                          f"containment.lead.login_warning_h). {RENEW_STEP.format(provider=entry.integration)}\n")
+                          f"containment.lead.login_warning_h). {renew}\n")
         if self.mcp:
             out.write(f"aew opencode: your OpenCode configuration is not loaded in the contained Lead; its MCP servers "
                       f"are left out: {', '.join(self.mcp)}.\n")

@@ -444,7 +444,7 @@ class Guide(NamedTuple):
 # The words `aew guide` takes: the core, and the sections' names. A section empty for a project (no staffing line) is
 # not offered.
 CORE = "core"
-SECTION_NAMES = ("classes", "setup", "steps", "staffing", "recovery", "non-mutating", "stories", "maps",
+SECTION_NAMES = ("classes", "steps", "staffing", "recovery", "non-mutating", "stories", "maps",
                  "history")
 
 
@@ -498,19 +498,6 @@ def _classes_core(paths: dict[str, Any], checks: str, post_verify: bool, unconfi
     if unconfigured:
         lines += ["", f"Checks not configured yet (their gates stay blocked): {', '.join(unconfigured)}."]
     return lines
-
-
-def _setup() -> Section:
-    lines = [
-        "- `aew init` lists documents that may govern the work (a README, contracts, schemas) as authority candidates, "
-        "and gives them no authority. Classifying them tells AEW which documents govern the work and which only orient "
-        "it, and it blocks nothing. The operator classifies at their own terminal, with no Lead credential, while you "
-        "work: your seat stays yours.",
-        "- The operator's own forms, refused here: `aew authority accept <candidate> --class "
-        "<contracts|decisions|schemas|source|orientation>` and `aew authority reject <candidate>`.",
-    ]
-    return Section("setup", "Before the first Ticket", "Authority candidates and the operator's classification",
-                   "you start work in a project, or the operator asks how to classify its documents", tuple(lines))
 
 
 def _steps(stages: Sequence[Stage], post_verify: bool) -> Section:
@@ -647,10 +634,10 @@ def _rules(gates_policy: dict[str, Any], post_verify: bool, post_checks: list[st
         Rule("Accepting a plan and publishing are the operator's decisions: each is refused until they confirm it at "
              f"their own terminal, `{OD.command(OD.PLAN, '<T>')}` or `{OD.command(OD.PUBLISH, '<T>')}`. Nothing you "
              "pass counts."),
-        Rule("Which documents govern the work is the operator's decision, made at their own terminal: `aew authority "
-             "list` shows the authority candidates `aew init` found; accepting or rejecting one is refused here. The "
-             "operator needs no Lead credential for it, and your seat stays yours, so you can ask them during the "
-             "session."),
+        Rule("`aew authority list` shows the authority candidates found at init. Only the operator can classify them "
+             "at their terminal with `aew authority accept <candidate> --class <contracts|decisions|schemas|source|"
+             "orientation>` or `aew authority reject <candidate>` (refused here). They need no Lead credential "
+             "and you keep working. Ask them during the session."),
         # The one place the Lead is told its free tools (E367); a test pins them to its rules' `LEAD_FREE_TOOLS`.
         Rule("Look at the project before you describe work in it. You cannot edit files, but you can read and search "
              "them with your read, glob and grep tools."),
@@ -692,7 +679,7 @@ def document(gates_policy: dict[str, Any], checks_policy: dict[str, Any], stages
     post = gates_policy.get("post_integration") or {}
     post_verify, post_checks = bool(post.get("verification")), list(post.get("checks") or [])
     unconfigured = [k for k, v in (checks_policy.get("checks") or {}).items() if not v.get("configured")]
-    built = [_classes(paths, checks, post_verify), _setup(), _steps(stages, post_verify),
+    built = [_classes(paths, checks, post_verify), _steps(stages, post_verify),
              _staffing(), _recovery(), _non_mutating(gates_policy, checks), _stories(), _maps(), _history()]
     assert [s.name for s in built] == list(SECTION_NAMES), "SECTION_NAMES is the sections' order"
     sections = {s.name: s for s in built if s.lines}

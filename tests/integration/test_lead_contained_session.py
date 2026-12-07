@@ -27,6 +27,7 @@ from aew import skills
 from aew.capability import ops as capability
 from aew.harness import procs, wake_queue
 from aew.harness.containment import netns, probe
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import lead, projection
 from aew.harness.opencode.capabilities import PROJECT_CONFIG_SWITCHES, TESTED_VERSIONS
 
@@ -288,10 +289,10 @@ def chatgpt(access: str, expires_s: float) -> dict[str, Any]:
 def test_the_chatgpt_login_is_relayed_as_stored_and_an_expired_one_says_what_refreshes_it(tmp_path):
     """Addendum 1, option (a): the operator's ChatGPT login (synthetic, and expired) gets a relay; the TUI uses its
     own login row, whose access token is the relay's sentinel. The first request is answered 401 with what to do
-    (`opencode auth list` at the operator's terminal, then the next request works). The operator's own OpenCode then
-    refreshes the login (the test writes the operator's row, as it would), and the next request, in the same session,
-    reaches the upstream with the new access token and the stored account id; so does the one after the next
-    refresh, read again. AEW wrote nothing of the operator's, and nothing of the operator's login is inside."""
+    (a fresh ChatGPT login in the operator's own OpenCode). The test replaces the operator's stored login, and the
+    next request in the same session reaches the upstream with the new access token and the stored account id.
+    The relay reads the next replacement again. AEW wrote nothing of the operator's, and the operator's login
+    stays outside the sandbox."""
     up = Upstream(path="/v1")
     try:
         lab, tui = make_lab(tmp_path)
@@ -321,15 +322,16 @@ def test_the_chatgpt_login_is_relayed_as_stored_and_an_expired_one_says_what_ref
             assert done["code"] == 0, done["stderr"][-3000:]
             assert "openai (oauth): relayed as stored, expired now" in done["stderr"]
             # addendum 2, ruling 1: the launch names it, and goes on
-            assert "aew opencode: your stored openai login has expired. Run `opencode auth list` at your own " \
-                   "terminal" in done["stderr"]
+            remedy = PLAN_LOGIN_REMEDY.format(provider="openai")
+            assert f"aew opencode: your stored openai login has expired. {remedy}" in done["stderr"]
             assert done["result"]["containment"]["network"]["provider_relays"] == {"openai": up.url}
             assert "lead_logins" in done["result"]["containment"]["start_s"]  # its rows are a stage of their own
             inside = json.loads((tui / "inside.json").read_text())
             status, body = inside["calls"]["openai"]
             assert status == 401, inside["calls"]
-            assert body.startswith("AEW: your stored openai login has expired") and "`opencode auth list`" in body
-            assert "the Lead's next request then works, with no restart" in body
+            assert body.startswith("AEW: your stored openai login has expired")
+            assert remedy in body
+            assert "The Lead's next request uses the new login without a restart." in body
             assert [r["openai"][0] for r in inside["later"]] == [200, 200], inside["later"]
             assert up.seen == [("/v1/responses", f"Bearer synthetic-access-fresh-{n}") for n in (1, 2)]
             assert up.accounts == ["synthetic-account-0007"] * 2

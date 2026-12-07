@@ -58,11 +58,17 @@ PLAN_LOGIN_FAILURES = {
 }
 
 
+PLAN_LOGIN_REMEDY = (
+    "Log in again with your own OpenCode at your own terminal (`opencode auth login {provider}`) "
+    "and choose the ChatGPT plan login."
+)
+
+
 def plan_login_recovery(provider: str, invocation: str, run: str, *, retryable: bool = False) -> str:
-    step = ("Wait until the store is available" if retryable else
-            f"AEW never refreshes this login. Renew it at the operator's terminal (`opencode auth login {provider}`)")
+    step = ("Wait until the store is available." if retryable else
+            "AEW never refreshes this login. " + PLAN_LOGIN_REMEDY.format(provider=provider))
     cancel = fields_command(f"aew invoke cancel {invocation}", "reason", "plan login unavailable")
-    return (f"{step}, then relaunch with `aew harness launch {invocation} --prior-value {run}`, "
+    return (f"{step} Then relaunch with `aew harness launch {invocation} --prior-value {run}`, "
             f"or cancel it with:\n\n{cancel}")
 
 

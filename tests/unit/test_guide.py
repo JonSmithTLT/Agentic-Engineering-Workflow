@@ -151,6 +151,16 @@ def test_the_committed_lead_guide_matches_what_aew_renders_for_its_defaults():
     assert documented.partition("-->\n\n")[2] == full(DEFAULT_GATES, DEFAULT_CHECKS)
 
 
+def test_authority_classification_has_one_core_rule_and_no_setup_section():
+    doc = lead_text.document(DEFAULT_GATES, DEFAULT_CHECKS)
+    [authority] = [line for line in doc.full().splitlines() if "authority candidates" in line]
+    assert authority in doc.core
+    assert "Only the operator can classify them" in authority
+    assert "no Lead credential" in authority and "you keep working" in authority
+    assert "Ask them during the session." in authority
+    assert "setup" not in guide.SECTION_NAMES
+
+
 def test_the_guide_tells_the_lead_what_a_packs_map_entry_says_and_how_to_refresh_the_map():
     """Maps are on in a new project, so every dispatch's result names a `codebase_map` source: the guide says, leanly
     (operator, 2026-11-15), what it carries, that the slice is the worker's, and the command that refreshes it. The
@@ -237,9 +247,6 @@ REVIEWED = {
     "do not avoid it to collect more evidence than the class requires":
         "judgement on choosing Class 0 (X4b), read with the class detail; the core's rules carry what the engine "
         "enforces about classes",
-    "The operator's own forms, refused here":
-        "the operator's runnable commands, so the Lead can tell them what to run; the core's rule on authority "
-        "candidates carries the refusal",
 }
 
 

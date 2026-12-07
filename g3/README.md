@@ -88,6 +88,16 @@ one owner instead of copying them. It also takes AEW's typed errors. A test pins
   50.0.2. SPT carries only 47.0.0, which has published advisories, so that wheel comes from PyPI by its hash and is
   carried by hand until SPT has it (the register, STG-03). `install.sh` installs with `--no-index --require-hashes`.
 
+Populate the wheelhouse from the repository root for the service's Python and platform:
+
+```sh
+python -m pip download --only-binary=:all: --platform manylinux2014_x86_64 --python-version 3.11 \
+    --implementation cp --require-hashes -r g3/requirements-offline.txt --dest wheelhouse
+```
+
+On glibc 2.28, older pip can otherwise select a newer manylinux wheel whose hash differs from the pinned
+manylinux2014 wheel.
+
 ## The confirmer (G3-B)
 
 The window where the operator approves or declines (A-37 G3-03, G3-05). It lists the pending approvals on

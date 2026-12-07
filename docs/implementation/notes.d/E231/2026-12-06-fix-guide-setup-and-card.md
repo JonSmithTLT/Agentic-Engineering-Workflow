@@ -1,0 +1,1 @@
+The Lead's core now gives authority classification in one clause. The ticket draft tool's optional card description lists the built-in implementer cards and the default from the role catalog. With the budget fixture the guide saves 135 bytes and the MCP listing grows 120 bytes, returning 15 bytes to the operator reserve with messaging on or off.

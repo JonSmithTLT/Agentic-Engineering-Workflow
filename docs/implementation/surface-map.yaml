@@ -2118,6 +2118,7 @@ tools:
     mutates_basis: contract.Tool.mutates
     owner: pending (A1)
     refusals: [ILLEGAL_TRANSITION, NOT_FOUND, PERMISSION_DENIED, STALE_AUTHORITY]
+    note: "the optional card description lists the built-in implementer cards and the default from the role catalog"
   - name: ticket_start
     home: product
     users: [lead]

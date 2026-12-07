@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from aew.errors import AEWError
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.policy import execution as X
 
 # Where a readiness row is read (review of #360, m2): ``aew doctor``, or a start or a launch (``aew opencode``, every
@@ -95,7 +96,7 @@ def readiness_checks(execution: dict[str, Any] | None, site: str = DOCTOR, *,
                       "The operator's plan is shared with any Lead on the same login.")
             warn = hours <= login_warning_h(execution) or weaker
             if hours <= login_warning_h(execution):
-                detail += f" Renew it at the operator's terminal (`opencode auth login {provider}`)."
+                detail += " " + PLAN_LOGIN_REMEDY.format(provider=provider)
             if weaker:
                 detail += " If the sandbox cannot be established, a plan launch is refused (plan_login_route)."
             if provider in providers.values():

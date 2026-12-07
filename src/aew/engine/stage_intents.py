@@ -464,7 +464,7 @@ class StageIntents:
         if needs_upgrade(si):
             checks["contract"] = {
                 "status": "changed",
-                "message": "this stage predates scoped bindings; the operator runs `aew migrate` before it continues",
+                "message": "the operator runs `aew migrate` to update this stage before it continues",
             }
         elif contract_digest is None:
             checks["contract"] = {"status": "unknown_stage",

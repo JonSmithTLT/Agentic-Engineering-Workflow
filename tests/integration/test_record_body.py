@@ -11,6 +11,11 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
+from aew.engine.api import Engine
+from aew.errors import ValidationFailed
+
 HELPERS = Path(__file__).resolve().parents[1] / "helpers"
 sys.path.insert(0, str(HELPERS))
 
@@ -44,6 +49,32 @@ def refusal(p, record_id: str) -> dict:
     res = p.aew("record", "body", record_id)
     assert res.returncode != 0 and res.stdout == "", (res.returncode, res.stdout)
     return res.error
+
+
+def test_invalid_submission_yaml_says_how_to_fix_it_and_resubmit(tmp_path):
+    p = sample_project(tmp_path)
+    wid = create_investigation(p, tmp_path)
+    role, _ = dispatch(p, wid)
+    report = tmp_path / "invalid.md"
+    malformed = "---\nclaim: detail: unquoted\n---\nFindings.\n"
+    report.write_text(malformed, encoding="utf-8")
+    result = role.aew("submit", "--kind", "discovery_record", "--file", str(report))
+    assert result.returncode != 0
+    assert "submission: invalid YAML" in result.error["message"]
+    assert "quote values containing a colon and space" in result.error["message"]
+    assert "line 2," in result.error["message"]
+    assert "resubmit with `aew submit --kind discovery_record --file <file>`" in result.error["message"]
+
+    with pytest.raises(ValidationFailed, match="resubmit with a supported evidence kind") as unsupported:
+        Engine.discover(p.root).submit(invocation_token=role.token, kind="unknown_kind", text=malformed)
+    assert "unknown_kind" not in unsupported.value.message
+
+    report.write_text("---\nclaim: " + "[" * 67 + "1" + "]" * 67 + "\n---\nFindings.\n", encoding="utf-8")
+    deep = role.aew("submit", "--kind", "discovery_record", "--file", str(report))
+    assert deep.returncode != 0 and deep.error["details"]["line"] == 2
+    assert "flatten it to at most" in deep.error["message"]
+    assert "resubmit" not in deep.error["message"]
+    assert submit_record(role, "discovery_record")["evidence"]
 
 
 def test_a_current_records_body_is_printed_as_written(tmp_path):

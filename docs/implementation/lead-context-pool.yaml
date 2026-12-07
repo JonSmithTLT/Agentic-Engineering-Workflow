@@ -18,9 +18,9 @@ baseline:
   # is measured (F15.8 PR A2). Both modes below are measured with it on.
   switches: [coordination.messaging, maps.reads]
   system_bytes: 5834
-  guide_bytes: 8116
+  guide_bytes: 7981
   join_bytes: 2
-  mcp_bytes: 10845
+  mcp_bytes: 10965
   # Host-independent fixture with one relay and one placed tool. Its placed-tool line is
   # 242 B. The line would be 453 B with all six shipped tools placed.
   containment:
@@ -72,14 +72,14 @@ allocations:
     bytes: 1130
     kind: measured
     source: "The guide's core carries each risk class in one line and what each class requires in this project (the per-class gate lines and the checks not configured yet, moved from the gates section, which no longer exists; the Class 0 evidence paragraph moved to the classes section). The first real-model UAT run logged `aew guide classes` and `aew guide gates` read together in both working Lead sessions, each time just before a Ticket was created. The operator approved the move on 2026-12-06 ('so yes if you also agree adding those 2 into teh core makes sense then do so'), taken from operator_reserve. Measured with the pool gate's own render against main 6970e1de: messaging on, guide 9473 -> 10603 B (+1130), so 27901 -> 29031 B; messaging off, guide 9253 -> 10383 B (+1130), so 27677 -> 28807 B. With maps.reads off the growth is the same 1130 B (on 9404 -> 10534, off 9184 -> 10314). The system, join and MCP byte counts are unchanged."
-  # The room between the derived ceiling (baseline 24797 + the allocations above 7664 = 32461 B) and the operator's
+  # The room between the derived ceiling (baseline 24782 + the allocations above 7664 = 32446 B) and the operator's
   # 40000 B cap: unallocated, kept by the operator's decision of 2026-11-26.
   # Under that fixed cap, a later measured saving grows this reserve, under the same quoted words and date, rather
   # than lowering the cap; any change to the cap itself is the operator's.
   operator_reserve:
-    bytes: 7539
+    bytes: 7554
     kind: reserve
-    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B. The operator approved moving up to 235 B to E157 on 2026-11-26; its measured 128 B leaves 9566 - 128 = 9438 B. F15.8's PR A2 takes its measured 769 B, which the operator approved on 2026-11-27, leaving 9438 - 769 = 8669 B. The guide core's classes and gates take their measured 1130 B, which the operator approved on 2026-12-06, leaving 8669 - 1130 = 7539 B."
+    source: "The operator set the cap at 40000 B as an anti-bloat guard. E231 left 5320 B in reserve. E367 saved 3234 B and E329 saved another 1012 B with E367 on main, leaving 9566 B. The operator approved moving up to 235 B to E157 on 2026-11-26; its measured 128 B leaves 9566 - 128 = 9438 B. F15.8's PR A2 takes its measured 769 B, which the operator approved on 2026-11-27, leaving 9438 - 769 = 8669 B. The guide core's classes and gates take their measured 1130 B, which the operator approved on 2026-12-06, leaving 8669 - 1130 = 7539 B. Folding authority setup into the core saves 135 guide B, and listing the implementer cards in ticket_draft adds 120 MCP B, returning 15 B to the reserve (7554 B)."
     operator: "For now put the cap at 40k or 42k or something the amount doesnt matter as much as ensuring its a guard against bloat"
     date: '2026-11-26'
 # Current cap: the operator's 40000 B (2026-11-26). The cap stays an anti-bloat guard. E231's guide core and pointers
@@ -164,6 +164,10 @@ approval_history:
 # off, in before and after alike, so E231's saving stands. Measured with the pool gate's own render: on, guide 10603 ->
 # 10597 B; off, 10383 -> 10377 B; the system, join and MCP byte counts are unchanged. The baseline, the allocations and
 # the 40000 B cap are unchanged; the 6 B is more room under the cap.
+# Authority setup and ticket_draft card guidance, measured with the pool gate's own render against main 6c369a2b:
+# default guide 10597 -> 10462 B on, 10377 -> 10242 B off.
+# MCP 11917 -> 12037 B on, 12083 -> 12203 B off; combined savings 15 B in either mode.
+# With maps off the changes are identical. System and join bytes and the cap are unchanged.
 # The Lead accepts a Ticket's plan (A-60 PLA-04): the core's rule on whose each acceptance is says so, names when it
 # stays the operator's, and says that a plan the Lead accepted waits for the operator when its assessment does not say
 # `requires_g3: false`; a new rule says how the Lead takes the operator's stop in chat: 479 B, messaging on and off, in
@@ -174,12 +178,14 @@ approval_history:
 # so 29025 -> 29787 B; off, system 6339 -> 6622 B and guide 10377 -> 10856 B, so 28801 -> 29563 B; join and MCP
 # unchanged. No allocation covers the 762 B and none is changed: the baseline, the allocations, the 40000 B cap and
 # operator_reserve all stand, and the growth sits in the room under the cap, as the 270 B above did. That room is the
-# operator's, so the pull request says so for the operator to accept or to ask for a cut.
+# operator's, so the pull request says so for the operator to accept or to ask for a cut. Merged over the
+# authority setup change above: guide 10462 -> 10941 B on, 10242 -> 10721 B off; system 6792 / 6622 B; pool 29772 B on,
+# 29548 B off.
 guide_core:
   measured: '2026-12-06'
-  messaging_on: {before: 18186, after: 11076}
-  messaging_off: {before: 18008, after: 10856}
-  saving_bytes: 7110
+  messaging_on: {before: 18186, after: 10941}
+  messaging_off: {before: 18008, after: 10721}
+  saving_bytes: 7245
 # When approved, a raise takes the systems board's wip_allowance shape.
 # wip_allowance:
 #   count: <approved byte ceiling>

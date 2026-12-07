@@ -27,6 +27,7 @@ from tcp_pair import tcp_pair
 from aew.errors import ValidationFailed
 from aew.harness.containment import netns, relay
 from aew.harness.containment.relay import ProviderRelay, Proxy, Upstream
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import login
 from aew.harness.opencode.login import WorkerKey
 
@@ -479,7 +480,7 @@ def test_a_nonbusy_store_fault_refuses_without_retry_and_names_how_to_recover(tm
     assert answer.startswith(b"HTTP/1.1 401 Unauthorized\r\n")
     assert b"X-AEW-Refusal: credential_unavailable\r\n" in answer
     assert b"move it aside so OpenCode can recreate it" in answer
-    assert answer.endswith(b"Log in again with your own OpenCode (`opencode auth login openai`).")
+    assert answer.endswith(PLAN_LOGIN_REMEDY.format(provider="openai").encode("utf-8"))
     assert b"Try again" not in answer and b"synthetic" not in answer
     assert not pauses and not seam.calls
     assert service.counts().get("credential:unreadable") == 1

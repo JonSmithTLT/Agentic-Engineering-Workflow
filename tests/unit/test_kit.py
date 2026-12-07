@@ -86,6 +86,14 @@ def test_seed_probes_scope_and_width(tmp_path):
     assert pytest_check(tmp_path, "tests/neighbour") == 1
 
 
+def test_pytest_config_makes_the_ledger_importable_without_python_prepending_cwd(tmp_path):
+    seed = json.loads(files("aew.kit").joinpath("seed.json").read_bytes())
+    seed_files(tmp_path, seed)
+    result = run(tmp_path, "-P", "-m", "pytest", "-q", "tests/unit/test_money.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
+
+
 def test_request_names_two_disjoint_reference_scopes():
     assert not overlapping_scopes(MONEY_SCOPE, DATES_SCOPE)
     for path in (*MONEY_SCOPE, *DATES_SCOPE):
@@ -111,6 +119,8 @@ def test_prepare_pins_the_model_check_and_slices_and_owns_seed_identity(tmp_path
     assert engine.policy("gates")["require_plan_assessment"] is True
     unit = engine.policy("checks")["checks"]["unit"]
     assert unit["command"] == CHECK_COMMAND.split()
+    assert unit["command"] == ["{python}", "-m", "pytest", "-q", "tests/unit"]
+    assert "python -m pytest -q tests/unit" in (tmp_path / "repo" / "README.md").read_text(encoding="utf-8")
     assert unit["caches"] == list(PYTEST_CACHES)
     identity = git(tmp_path / "repo", "log", "-1", "--format=%an <%ae>%n%cn <%ce>")
     assert identity.splitlines() == ["AEW Kit <kit@example.invalid>"] * 2

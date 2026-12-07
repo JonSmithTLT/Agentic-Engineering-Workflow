@@ -12,10 +12,14 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
-# Qualified Linux 2.2.6: 119.98 s default, conservatively measured maximum 88 s (messaging.shell_timeout).
-# Windows runtime remains NOT RUN; this constant does not enable an unsupported adapter's binding.
+# Qualified on Linux: the foreground default is 119.98 s on 2.2.6 and 120.01 s on 2.4.5, and the measured safe maximum
+# is 88 s and 89 s (messaging.shell_timeout); 88 s fits both. A call past the default ends, and from 2.3.1 its command
+# is left running. Windows runtime remains NOT RUN; these constants do not enable an unsupported adapter's binding.
 MAX_WAIT_S = 88
 CALL_GRACE_S = 2.0
+# The foreground shell call's measured default lifetime, whole seconds: what a Lead's shell-carried read has before
+# its call ends (``aew.harness.lead_wait``).
+FOREGROUND_CALL_S = 120
 
 
 def preamble_wait_supported(profile: dict[str, Any]) -> bool:

@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,10 @@ from typing import Any
 from aew import SPEC_SET, __version__, lead_credential, profile
 from aew.cli import credentials, fields
 from aew.errors import AEWError
+
+# When this process started, as near as the entry point can see it: what a relayed read tells its broker, which bounds
+# the read by the Lead's call, not by its own start (``aew.harness.lead_wait``).
+STARTED = time.time()
 
 Handler = Callable[[argparse.Namespace], Any]
 
@@ -254,7 +259,7 @@ def _relayed_read(args: argparse.Namespace, argv: list[str]) -> int | None:
         from aew.engine import recall
 
         recall.refuse_in_invocations()  # the host's process can't see this one's markers: refused here
-    reply = lead_broker.relay_read(argv)
+    reply = lead_broker.relay_read(argv, started=STARTED)
     sys.stdout.write(reply["stdout"])
     sys.stderr.write(reply["stderr"])
     return int(reply["exit"])

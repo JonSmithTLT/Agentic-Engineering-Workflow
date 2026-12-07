@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 from fake_harness import credential_hits
@@ -124,7 +125,8 @@ def test_a_relayed_live_wait_records_only_its_carried_body_locally(lab, tmp_path
     b = lead_broker.LeadBroker(e, lab.project.token)
     b.server.start()
     try:
-        answer = bridge.call("lead.read", {"argv": ["harness", "wait", run, "--timeout", "0"], "cwd": str(lab.root)},
+        answer = bridge.call("lead.read", {"argv": ["harness", "wait", run, "--timeout", "0"], "cwd": str(lab.root),
+                                           "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
         assert answer["exit"] == 0, answer
         assert b.server.drain(10)
@@ -132,7 +134,8 @@ def test_a_relayed_live_wait_records_only_its_carried_body_locally(lab, tmp_path
         assert ids == {"MSG-INV-0001-2"} and T.read(lab.aew_root, b.generation) == ids
         assert thread.read_bytes() == before
         assert {m["id"] for m in e.message_attention()["awaiting_lead"]} == ids
-        again = bridge.call("lead.read", {"argv": ["harness", "wait", run, "--timeout", "0"], "cwd": str(lab.root)},
+        again = bridge.call("lead.read", {"argv": ["harness", "wait", run, "--timeout", "0"], "cwd": str(lab.root),
+                                          "started": time.time()},
                             endpoint=b.server.address, key=b.server.key_hex)
         assert json.loads(again["stdout"])["timed_out"] is True
     finally:
@@ -232,7 +235,8 @@ def test_failed_relayed_wait_send_records_neither_message_nor_sequence_or_end_re
     b.server.handler = failing
     try:
         with pytest.raises(AEWError, match="scripted wait result write failed") as failed:
-            bridge.call("lead.read", {"argv": ["harness", "wait", run, "--timeout", "0"], "cwd": str(lab.root)},
+            bridge.call("lead.read", {"argv": ["harness", "wait", run, "--timeout", "0"], "cwd": str(lab.root),
+                                      "started": time.time()},
                         endpoint=b.server.address, key=b.server.key_hex)
         assert failed.value.code == "BRIDGE_ERROR" and b.server.drain(10)
         assert [p.read_bytes() if p.exists() else None for p in paths] == before

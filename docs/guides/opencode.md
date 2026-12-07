@@ -177,7 +177,7 @@ is never asked.
 The Lead's stages launch a mutating Ticket's runs. From the shell, the Lead dispatches with `--launch` on `work assign`, `work dispatch`, `work redispatch` and `invoke create`. Each starts run 1 of the new invocation. Then:
 
 ```bash
-aew harness wait R-INV-0001-1 --timeout 110     # until the run stops; its evidence, each item's result, and the next action
+aew harness wait R-INV-0001-1                   # until the run stops or the Lead's cap; its evidence, each item's result, and the next action
 aew harness status [INV]                        # runs, their local status, and whether they still hold authority
 aew harness send R-INV-0001-1 --file nudge.md   # a message to a running agent, at its next step boundary
 aew harness interrupt R-INV-0001-1              # stop the current turn and keep the session
@@ -185,6 +185,7 @@ aew harness stop R-INV-0001-1 --reason "..."    # stop the harness; the invocati
 aew harness launch INV-0001      # a new run of the same invocation (rotates its credential)
 ```
 
+- **A Lead's wait is capped, so it ends before its shell call does.** In a Lead session, `aew harness wait` and `harness_wait` return within the cap: `lead.wake_route_wait_s` (default 60 s) where wakes post, with the step to end the turn, and otherwise 88 s, with the step to wait again. A longer `--timeout` is lowered to the cap, and the result's `cap` says so; each return at the cap is counted in `aew lead telemetry`. At the operator's own terminal an unset `--timeout` is still 600 s.
 - **A run's end moves nothing.** Whatever a run reports, the Ticket advances only when the Lead ingests evidence and makes the transition, as before.
 - **A run that ended without its expected output is not progress.** `aew harness wait` then exits 20 (every other ending, and a wait that timed out, exit 0) and its result starts with a one-line `headline`; the result is printed either way. A run whose provider rejected the key says so: `reason_code: provider_auth_failed`, with what to do in its next action.
 - **Relaunching** starts a fresh session with the same pack plus a continuation built from AEW's durable state: earlier runs, this invocation's evidence and the workspace's changes. It rotates the invocation's credential, so the old run, if it is still somewhere, has no authority. If the old run may still be alive, the launch refuses (`RUN_LIVE`) unless you add `--replace`.

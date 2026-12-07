@@ -109,8 +109,10 @@ REQUIRED_FIELDS: dict[str, dict[str, str]] = {
                            "automations": B, "experimental.image_generate": B, "experimental.video_generate": B,
                            "model": S},
     # The Lead's typed surface (F15.1): a release that respells local MCP servers fails closed at launch. Its
-    # `environment` pins the server's import path to the projecting `aew` (E180).
-    "Mcp.LocalConfigEncoded": {"type": S, "command": A, "codemode": B, "environment": O, "pool": B},
+    # `environment` pins the server's import path to the projecting `aew` (E180), and `timeout.execution` is the call
+    # timeout AEW sets above the longest typed wait (projection.LEAD_MCP_EXECUTION_MS).
+    "Mcp.LocalConfigEncoded": {"type": S, "command": A, "codemode": B, "environment": O, "pool": B, "timeout": O,
+                               "timeout.execution": I},
     "Config.AgentEncoded": {"model": O, "system": S, "mode": S, "permissions": A, "steps": I, "description": S},
     "Config.CommandEncoded": {"template": S, "description": S, "agent": S},
 }

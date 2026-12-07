@@ -347,6 +347,9 @@ def session_body(contract: LaunchContract, directory: str, rules: list[dict[str,
 # that action, so one rule allows the `aew-lead` server's tools. Each is engine-refused or engine-committed, like the
 # `aew *` shell commands beside it.
 LEAD_MCP_SERVER = SERVER_NAME
+# The Lead's MCP server's call timeout, in milliseconds: the longest typed wait plus a minute for the call around it.
+# AEW sets it, so the MCP transport of `harness_wait` keeps its own bound where no wake posts (lead_wait.cap).
+LEAD_MCP_EXECUTION_MS = (contract.WAIT_MAX_S + 60) * 1000
 
 
 def lead_mcp_command() -> list[str]:
@@ -688,11 +691,11 @@ def lead_config(guide: str = "", *, contained: Mapping[str, Any] | None = None,
             # `environment` only the import path of this process's `aew` (E180; it holds no credential), with Code
             # Mode off so its tools are function tools (2.0.18's default hides MCP tools behind one `execute` tool),
             # and never pooled (2.2.6's `pool` shares one connection across every directory that configures the
-            # server identically: each Lead session's server is its own). Its execution timeout is left at the pinned
-            # default (43,200,000 ms), far above harness_wait's 600 s cap.
+            # server identically: each Lead session's server is its own). Its execution timeout is AEW's, just above
+            # the longest `harness_wait`, so the call outlives the wait it carries (``aew.harness.lead_wait``).
             "mcp": {"servers": {LEAD_MCP_SERVER: {"type": "local", "command": lead_mcp_command(),
                                                   "environment": lead_mcp_environment(), "codemode": False,
-                                                  "pool": False}}},
+                                                  "pool": False, "timeout": {"execution": LEAD_MCP_EXECUTION_MS}}}},
             "agents": {LEAD_AGENT: {"mode": "primary", "description": "AEW Lead (acts through the Lead broker)",
                                     "system": system, "permissions": rules, **({"model": model} if model else {})}},
             "commands": {name: {**cmd, "agent": LEAD_AGENT} for name, cmd in LEAD_COMMANDS.items()}, **found}

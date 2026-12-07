@@ -311,6 +311,9 @@
      "PYTHONSAFEPATH": "1"
     },
     "pool": false,
+    "timeout": {
+     "execution": 660000
+    },
     "type": "local"
    }
   }

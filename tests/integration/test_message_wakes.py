@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import threading
+import time
 
 import pytest
 from aewflow import complete_investigation, create_investigation, sample_project
@@ -281,7 +282,8 @@ def test_post_selection_winning_the_race_records_only_its_frozen_ids(w):
 
             def read():
                 try:
-                    answers.append(bridge.call("lead.read", {"argv": ["status", w.wid, "--json"], "cwd": str(w.root)},
+                    answers.append(bridge.call("lead.read", {"argv": ["status", w.wid, "--json"], "cwd": str(w.root),
+                                                             "started": time.time()},
                                                endpoint=b.server.address, key=b.server.key_hex))
                 except Exception as exc:
                     errors.append(exc)

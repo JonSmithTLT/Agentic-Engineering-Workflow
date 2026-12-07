@@ -340,6 +340,17 @@ def quiet_wake_s(policy: dict[str, Any] | None) -> int:
     return int(spec["default"])
 
 
+def wake_route_wait_s(policy: dict[str, Any] | None) -> int:
+    """The cap on a Lead's wait where wakes post (``lead.wake_route_wait_s``, A-58 CL-04.c): the wait returns by then
+    and tells the Lead to end its turn. Absent policy and absent key are the schema's default; the schema owns the
+    default and the bounds, as for :func:`quiet_wake_s`."""
+    spec = schema("execution")["properties"]["lead"]["properties"]["wake_route_wait_s"]
+    value = ((policy or {}).get("lead") or {}).get("wake_route_wait_s")
+    if isinstance(value, int) and not isinstance(value, bool) and spec["minimum"] <= value <= spec["maximum"]:
+        return value
+    return int(spec["default"])
+
+
 def presentation(policy: dict[str, Any] | None) -> str:
     """The typed surface's presentation (``surface.presentation``, F9-A plan D-33): ``standard`` unless ``compact``."""
     value = ((policy or {}).get("surface") or {}).get("presentation")

@@ -128,11 +128,13 @@ def test_the_counters_read_typed_misuse_guide_reads_and_help_lookups_per_session
     T.lookup(tmp_path, kind=T.GUIDE, session="LS-a", generation=2, command="guide", section=None, ok=True)
     T.lookup(tmp_path, kind=T.HELP, session="LS-a", generation=2, command="work create")
     T.lookup(tmp_path, kind=T.HELP, session="LS-b", generation=3, command="")
+    T.wait_capped(tmp_path, session="LS-a", generation=2, route="wake", transport="relayed", seconds=60.0)
     T.append(tmp_path, {"tool": "status", "ok": True})  # a line from before sessions were named
     counted = T.counters(T.read(tmp_path))
     a = counted["LS-a"]
     assert {k: a[k] for k in T.COUNTERS} == {"typed_calls": 4, "stopped": 1, "defects": 1, "invalid_arguments": 1,
-                                             "guide_reads": 2, "help_lookups": 1}
+                                             "guide_reads": 2, "help_lookups": 1, "capped_waits": 1}
+    assert a["capped_routes"] == {"wake": 1}
     assert a["stopped_codes"] == {"HARNESS_LAUNCH_FAILED": 1}  # review of #593, m4: by code, to tell misuse apart
     assert a["guide_sections"] == {"steps": 1, "(list)": 1} and a["help_commands"] == {"work create": 1}
     assert (counted["LS-b"]["help_lookups"], counted["LS-b"]["help_commands"]) == (1, {"aew": 1})

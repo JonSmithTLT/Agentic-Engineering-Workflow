@@ -210,6 +210,7 @@ CONSULT_QUESTION_MAX, CONSULT_PATHS_MAX = consult_bounds.QUESTION_MAX, consult_b
 
 # Handoff text stays a bounded mechanism, not a free-form memory store (operator, 2026-10-05).
 NOTE_MAX, NEXT_MAX = 8000, 500
+WAIT_MAX_S = 600  # the longest `harness_wait` a call may ask for, and its default outside a Lead session
 
 # The dispatch entrypoints a decision can be asked of: every one that is not covered by another (tested to equal
 # aew.engine.dispatch.ENTRYPOINTS without the covered ones).
@@ -326,8 +327,8 @@ TOOLS: dict[str, Tool] = _catalog(
          "worker), then return each run's progress and, for an end, its status, evidence and the runs still "
          "running. One call replaces polling.",
          _obj({"runs": {**_strings("run ids, e.g. R-INV-0003-1", min_items=1, max_items=16), "uniqueItems": True},
-               "timeout_s": {"type": "integer", "minimum": 1, "maximum": 600,
-                             "description": "default 600"}}, ("runs",))),
+               "timeout_s": {"type": "integer", "minimum": 1, "maximum": WAIT_MAX_S,
+                             "description": f"default {WAIT_MAX_S}"}}, ("runs",))),
     # ---- single engine transactions, without a stage intent (§3.4)
     Tool("checkpoint", STAGE, MECHANICAL,
          "Record a checkpoint note and your next intended action (before a pause or a handoff).",

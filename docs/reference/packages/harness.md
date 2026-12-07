@@ -793,7 +793,7 @@ messages with (``REDACTION_FORMS``). No other module in ``src/`` holds a credent
 - `def steer_commands`: ``text`` with its steering commands written whole for ``run``. The wake guide names them bare, as mentions in the Lead's system text; a returned next step offers them to be run as given, so there each must parse ({id}'s O-CMD: a bare `aew harness send` lacks its run and its message; {id}'s triage).
 - `def trigger_step`: A trigger as a next step: each ``why``'s action in the enum's order, then how to follow the run (and the others still working), which is ``then`` or else the wait, then the line for the operator.
 - `def wait_rule`: *No docstring.*
-- `def wait_step`: The next step while ``runs`` work: wait on them, with the call and its command; ``again`` when a wait's own time ran out with them still working. The rule comes before the command, so a reader that shortens the line keeps it.
+- `def wait_step`: The next step while ``runs`` work: wait on them, with the call and its command; ``again`` when a wait's own time ran out with them still working. The rule comes before the command, so a reader that shortens the line keeps it. ``tell`` False drops the line for the operator: a wait that ran out at its cap (``aew.harness.lead_wait``) is nothing to report.
 - `def waited_on`: One ordered selection for detection and all guidance. The historical off tuple stays byte-identical.
 - `class Wake`: One kind of return: what it means, the action that usually fits, and the line the Lead tells the operator.
 - `def wake_advice`: ``key``'s guidance; ``pushed`` where AEW wakes the Lead, which changes only what a timed-out wait asks.
@@ -1092,7 +1092,7 @@ outlives it, and an acquired seat is released only once that is proven, so no le
 - `def record_delivery`: The broker's delivery records for a relayed ``harness wait`` ({id} {id} addendum 15): what the read printed told the Lead, so the broker records it (``harness_ops.record_told``), never the read's process. Only from the parsed result: the one value in it the Lead chose is the run, and only a run the wait named, which the broker checked, is recorded. Output that isn't a result records nothing.
 - `def record_label`: The session's label, beside its run directory's state, for what reads it (G3, #269; ``harness status``): the one writer of a Lead session's ``label.json``, both Lead routes'. It names the session's own process by pid and start id, so a reader judges the session live with ``same_process`` (G3 addendum 7, ruling 2).
 - `def refuses_locally`: Inside a Lead session, why this command may not run here, or ``None``: an operator-only command, or a Lead-authenticated command nobody has classified Lead-reachable (fail closed). The one reachability check: the ``aew`` client applies it before relaying, and the broker again before it runs anything.
-- `def relay_read`: Client side: send one relayed read to this Lead session's broker, from the shell's working directory.
+- `def relay_read`: Client side: send one relayed read to this Lead session's broker, from the shell's working directory, with when this client started (``started``, else now), which bounds the read by the Lead's call (``aew.harness.lead_wait``).
 - `def relays`: Inside the contained Lead (``AEW_LEAD_CONTAINED``, with its broker's coordinates), a read its broker runs on the host (``RELAYED_READS``).
 - `def require_credential`: A Lead session needs the Lead credential, from the operator (``lead_credential.required``: the variable, removed from the session's environment, or the hidden prompt) or a vacant seat (``--acquire``): refused before anything starts. ``aew opencode`` asks this before its contained Lead's own checks ({id}).
 - `def routes`: A Lead-authenticated command with no credential of its own, inside a Lead session. The typed surface's own transports never go through ``lead.cli``: they reach the broker through ``lead.tool`` themselves.
@@ -1103,6 +1103,40 @@ outlives it, and an acquired seat is released only once that is proven, so no le
 - `def session_authority`: Inside a Lead session, whether this session's broker holds the current Lead's authority ({id}): a read-only command such as `aew resume` runs without the broker and would otherwise assume that its reader holds none. ``None`` outside a Lead session.
 - `def session_ownership`: How :func:`procs.run_session_tree` holds a session's processes on this platform, in the register of weaker contexts' terms: the session reaper is a subreaper on Linux, Windows' a job object, and elsewhere nothing.
 - `class WeakerLead`: The Lead's harness run as it is, labelled not contained (G3 addendum 7, ruling 1): ``aew lead session`` where its policy allows it or off Linux, and ``aew opencode`` off Linux. It writes the session's ``label.json``, prints the "runs NOT contained" line, and enters the session in the register of weaker contexts. Under ``required`` it refuses (:meth:`precheck`), before any credential is read or any seat moves.
+
+## `aew.harness.lead_wait`
+
+```text
+The bound on every wait the Lead makes, and on its shell-carried reads that record a receipt ({id} {id}, as the
+designer tightened it to every route: CL's amendment note).
+
+A Lead's call that outlives its harness's foreground call is lost to it: the call ends with nothing, while the wait
+or read goes on and records what it would have told the Lead (a run's end, a trigger, a message). So:
+
+- **The cap** (:func:`cap`). Where wakes post (``harness_ops`` ``_wake_posting``, the one owner), a wait returns
+  within ``lead.wake_route_wait_s`` and tells the Lead to end its turn; elsewhere, a shell-carried wait returns within
+  ``wait_binding.MAX_WAIT_S`` and tells it to wait again. A bare ``aew lead session`` posts nothing: it is no-wake.
+- **The requested time** (:func:`resolve`). Unset, it is the cap inside a Lead session (:func:`in_lead_session`) and
+  ``OPERATOR_WAIT_S`` at the operator's own terminal; above the cap, inside a Lead session, it is lowered to the cap
+  and the result says so; nan and inf are refused everywhere.
+- **The wall-time bound** (:func:`remaining`, :func:`receipt_deadline`). A relayed read is given only the time left
+  of the cap since its client started, and its broker records no deferred receipt for a send later than the client's
+  start plus the foreground call's lifetime, less a grace. A client that misstates its start can only lose its own
+  receipt or gain one more wake.
+- **The count** (:func:`count`). Every wait that returns at its cap is one line of the Lead's local telemetry.
+```
+
+- `class Cap`: The bound on a Lead's wait on this route: ``seconds``, and whether wakes post here (``wake``), which decides the step a wait that reached it returns.
+- `def cap`: The cap on this project's route now. ``shell``: the wait is carried by a shell call (a relayed or direct ``aew harness wait``, the typed tool's CLI transport). A typed call whose harness bounds it by a timeout AEW sets (the Lead's MCP server, ``timeout.execution``) passes False: where no wake posts it keeps its own bound (None).
+- `def capped_result`: ``result`` with its cap stated: always the cap's route and seconds, and the time asked for when it was lowered.
+- `def count`: One telemetry line for a wait that returned at its cap (``timed_out`` with a ``cap``); anything else counts nothing. Never raises.
+- `def in_lead_session`: Whether this process runs for a Lead session: its broker's coordinates (``AEW_LEAD_BROKER``) or the contained Lead's marker (``AEW_LEAD_CONTAINED``), which contained and uncontained ``aew opencode`` sessions and ``aew lead session`` set, and a relayed read's process carries.
+- `def parse_cap`: The cap a broker handed a relayed wait (:meth:`Cap.spelled`). Refuses anything else, and any cap longer than the shell wait's maximum: the flag is one a Lead's own shell can type, so it can only shorten a wait.
+- `def receipt_deadline`: The latest wall-clock time a relayed read's deferred receipt may be recorded: the client's start plus the foreground call's lifetime, less a grace. A send after it may have reached a call that already ended.
+- `def refuse_non_finite`: *No docstring.*
+- `def remaining`: The time a relayed wait's process may still wait: the cap, less what has passed since its client started.
+- `def resolve`: The time a wait runs, and the time asked for when it was lowered (else None). ``bound``: the cap inside a Lead session, None at the operator's terminal. A non-finite request is refused (:func:`refuse_non_finite`).
+- `def started_at`: A relayed read's client start, as the broker uses it: what the client claimed, never later than when the broker received it (a start in the future would extend the receipt's deadline), and the receipt time if it claimed none.
 
 ## `aew.harness.model_list`
 
@@ -2154,6 +2188,7 @@ a line stays under ``MAX_LINE`` bytes whatever the call carried; past ``MAX_BYTE
 - `def record`: Build and append one line (:func:`entry`, :func:`append`). Never raises: whatever fails is logged, and the call it describes answers as it would have.
 - `def render_counters`: ``aew lead telemetry``: one paragraph per session, oldest first, and how many lines did not parse.
 - `def rotated`: *No docstring.*
+- `def wait_capped`: One line for a Lead's wait that returned at its cap (``aew.harness.lead_wait``): the route (``wake`` or ``no_wake``), the transport that carried it, and the cap in seconds. Never raises, like :func:`record`.
 
 ## `aew.harness.usage`
 

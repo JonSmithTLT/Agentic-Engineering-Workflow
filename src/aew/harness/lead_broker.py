@@ -58,7 +58,7 @@ from typing import Any
 from aew import errors, lead_credential
 from aew.engine import dispatch, faults, recall
 from aew.engine.authority import require_held_lead, require_lead
-from aew.harness import agentenv, bridge, broker_liveness, seat, steering_loop, tool_calls
+from aew.harness import agentenv, bridge, broker_liveness, lead_wait, seat, steering_loop, tool_calls
 from aew.harness.contract import SEAT_COMMANDS
 from aew.maps.reads import TEXT_MAX
 from aew.util import read_text_input, stdin_only
@@ -71,7 +71,7 @@ OPERATIONS: bridge.Operations = {"lead.cli": {"argv": list, "cwd": str, "stdin":
                                  # one typed Lead surface call (F15.1): arguments are JSON text
                                  "lead.tool": {"name": str, "arguments": str, "ingress": str, "profile": str},
                                  # one read relayed for the contained Lead (RELAYED_READS)
-                                 "lead.read": {"argv": list, "cwd": str},
+                                 "lead.read": {"argv": list, "cwd": str, "started": float},
                                  # a lookup the Lead's shell made, for the session's telemetry (E231): a `--help`,
                                  # or an `aew guide` it ran itself (not relayed: a Lead session not contained)
                                  "lead.lookup": {"argv": list, "exit": int}}
@@ -180,12 +180,9 @@ RELAYED_READS: dict[frozenset[str], frozenset[str]] = {frozenset(path.split()): 
     # non-writer, so it takes the lock-free committed path; it exists only while the project's adopted policy has it on.
     ("history search", ("terms", "kind", "since", "until", "limit", "json")),
 )}
-RELAYED_TIMEOUT_S = 300.0  # a relayed read other than `harness wait`, whose own --timeout bounds it
-# The longest relayed `harness wait --timeout` the host can wait out: `communicate` waits in poll(2), whose timeout is
-# a C int of milliseconds (POSIX), or in threading's waits, which stop at TIMEOUT_MAX (Windows), and the relay adds
-# RELAYED_TIMEOUT_S to the command's own bound (the review of #283 at b2dc3035, m1). Rounded down to whole seconds,
-# so the bound a refusal states is one a request may pass (quick check of #283 at c307481a, m3).
-RELAYED_WAIT_MAX_S = math.floor(min((2**31 - 1) / 1000, threading.TIMEOUT_MAX) - RELAYED_TIMEOUT_S)
+# A relayed read that writes no receipt. `harness wait`, and `status` and `resume` with messaging on, which record one
+# after the send, are bounded by the Lead's wait cap instead (``aew.harness.lead_wait``).
+RELAYED_TIMEOUT_S = 300.0
 # What a relayed read's values may be (condition 3: none names another project, a directory or an output path): a
 # stored map is named by its sha256; a commit is any revision that is not an option; anything else is a name.
 _NAME = (re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*"), "an id or name, with no path separator, that is not an option")
@@ -504,9 +501,11 @@ class LeadBroker:
             receipts: list[Callable[[], None]] = []
             token = self._token  # taken while serving: close() clears its own copy when its teardown ends
             parsed: list[argparse.Namespace] = []
+            started = lead_wait.started_at(args.get("started"), time.time())
             answer = run_read(self.engine, list(args["argv"]), args["cwd"], track=self._track,
                               on_result=lambda result, ns: self._read_receipt_unlocked(result, ns, token=token),
-                              defer_receipt=receipts.append, parsed=parsed)
+                              defer_receipt=receipts.append, parsed=parsed, started=started,
+                              on_capped=self._count_capped)
             if parsed and command_path(parsed[0]) == GUIDE_READ:
                 self._lookup(tool_calls.GUIDE, "guide", section=parsed[0].section, ok=answer["exit"] == 0)
 
@@ -515,7 +514,9 @@ class LeadBroker:
                     send(answer)
                     # Judged once, while close still waits on this serialization: from here the receipt is owed
                     # for bytes already sent, and close running out its bound for a stalled send never discards it.
-                    if receipts and self._receipt_current():
+                    # A send after the Lead's call may have ended owes none: what it told is still news, and its
+                    # wake stays armed (lead_wait.receipt_deadline).
+                    if receipts and time.time() <= lead_wait.receipt_deadline(started) and self._receipt_current():
                         for receipt in receipts:
                             receipt()
 
@@ -536,6 +537,11 @@ class LeadBroker:
             lead = self.engine.store.current()["lead"]
             return {"generation": lead["generation"], "session_label": lead.get("session_label")}
         return self._run_cli(list(args["argv"]), args["cwd"], args["stdin"])
+
+    def _count_capped(self, result: dict[str, Any]) -> None:
+        root = getattr(self.engine, "aew_root", None)
+        if root is not None:
+            lead_wait.count(root, result, transport="relayed", session=self.session_id, generation=self.generation)
 
     def _lookup(self, kind: str, command: str, *, section: str | None = None, ok: bool | None = None) -> None:
         root = getattr(self.engine, "aew_root", None)
@@ -811,7 +817,8 @@ def run_read(engine: Any, argv: list[str], cwd: str,
              track: Callable[[subprocess.Popen[str], bool], None] | None = None, *,
              on_result: Callable[[dict[str, Any], argparse.Namespace], None] | None = None,
              defer_receipt: Callable[[Callable[[], None]], None] | None = None,
-             parsed: list[argparse.Namespace] | None = None) -> dict[str, Any]:
+             parsed: list[argparse.Namespace] | None = None, started: float | None = None,
+             on_capped: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Run one read relayed for the contained Lead (``RELAYED_READS``; STG-05 CS-4 addendum 4, ruling 1) on the host,
     and return what it printed, as it printed it, with its exit status. The request is parsed against the command's
     own parser, and runs as an argument list, never a shell string, on the Lead's project only, in a process of its
@@ -862,10 +869,9 @@ def run_read(engine: Any, argv: list[str], cwd: str,
                 raise errors.PermissionDenied(f"`aew {name}`, relayed to a contained Lead, refuses {text!r}: {why}",
                                               command=name, reason="relayed_value")
     wait = path == frozenset({"harness", "wait"})
-    if wait and not (math.isfinite(ns.timeout) and ns.timeout <= RELAYED_WAIT_MAX_S):
+    if wait and ns.timeout is not None and not math.isfinite(ns.timeout):
         raise errors.PermissionDenied(f"`aew {name}`, relayed to a contained Lead, refuses --timeout {ns.timeout}: "
-                                      f"pass a finite number of seconds, at most {RELAYED_WAIT_MAX_S}",
-                                      command=name, reason="relayed_value")
+                                      "pass a finite number of seconds", command=name, reason="relayed_value")
     target = Path(cwd).resolve()
     for place in (target, *([(target / ns.cwd).resolve()] if ns.cwd else [])):
         if Engine.discover(place).aew_root != project:
@@ -877,14 +883,27 @@ def run_read(engine: Any, argv: list[str], cwd: str,
     for variable in ENV_NAMES:
         env.pop(variable, None)
     env[process_kind.LEAD_CONTAINED_ENV] = "1"  # a non-writer (process_kind): lock-free reads, it writes nothing
-    timeout = (float(ns.timeout) if wait else 0.0) + RELAYED_TIMEOUT_S
     detached: dict[str, Any] = ({"creationflags": procs.CREATE_NO_WINDOW} if procs.IS_WINDOWS
                                 else {"start_new_session": True})
     # Read once as a machine envelope, then render those exact bytes' data for the readable forms. Never infer
     # identities by parsing readable worker text or by running a second, potentially different query.
     machine = (on_result is not None and path in {frozenset({"status"}), frozenset({"resume"})}
                and engine.messaging_enabled())
-    child_argv = [*argv, "--json"] if machine and not ns.json else argv
+    child_argv = [*argv, "--json"] if machine and not ns.json else list(argv)
+    timeout = RELAYED_TIMEOUT_S
+    at_cap = False
+    if wait or machine:  # it records a receipt after the send: bounded by the Lead's call (lead_wait)
+        bound = lead_wait.cap(engine) or lead_wait.Cap(float(lead_wait.wait_binding.MAX_WAIT_S), False)
+        left = lead_wait.remaining(bound, lead_wait.started_at(started, time.time()))
+        timeout = left
+        if wait:  # the child is told the time left as an explicit --timeout: the relay strips the session's markers
+            asked = ns.timeout
+            at_cap = asked is None or asked >= left
+            given = left if at_cap else float(asked)
+            lowered = float(asked) if asked is not None and asked > bound.seconds else None
+            child_argv += ["--timeout", repr(given), *(["--cap", bound.spelled()] if at_cap else []),
+                           *(["--lowered-from", repr(lowered)] if lowered is not None else [])]
+            timeout = given + RELAYED_TIMEOUT_S  # the child returns at `given`; this only reaps a stuck one
     with subprocess.Popen([sys.executable, "-m", "aew", *child_argv], cwd=str(target), env=env,
                           stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
@@ -912,6 +931,13 @@ def run_read(engine: Any, argv: list[str], cwd: str,
     if wait:
         wait_out = out
         complete(lambda: record_delivery(project, list(ns.run), wait_out))
+        if at_cap and on_capped is not None:
+            try:
+                told = json.loads(out)
+            except ValueError:
+                told = None
+            if isinstance(told, dict):
+                on_capped(told)
     if on_result is not None and proc.returncode == 0:
         try:
             result = json.loads(out)
@@ -954,9 +980,13 @@ def relays(args: argparse.Namespace) -> bool:
             and command_path(args) in RELAYED_READS)
 
 
-def relay_read(argv: list[str]) -> dict[str, Any]:
-    """Client side: send one relayed read to this Lead session's broker, from the shell's working directory."""
-    return bridge.call("lead.read", {"argv": list(argv), "cwd": str(Path.cwd().resolve())}, env_names=ENV_NAMES)
+def relay_read(argv: list[str], *, started: float | None = None) -> dict[str, Any]:
+    """Client side: send one relayed read to this Lead session's broker, from the shell's working directory, with when
+    this client started (``started``, else now), which bounds the read by the Lead's call
+    (``aew.harness.lead_wait``)."""
+    return bridge.call("lead.read", {"argv": list(argv), "cwd": str(Path.cwd().resolve()),
+                                     "started": float(time.time() if started is None else started)},
+                       env_names=ENV_NAMES)
 
 
 GUIDE_READ = frozenset({"guide"})

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -218,7 +219,7 @@ def test_final_worker_reply_survives_submit_seal_and_a_post_submit_continuation(
     mid = "MSG-INV-0001-2"
     assert [m["id"] for m in e.message_attention()["awaiting_lead"]] == [mid]
     with broker(SimpleNamespace(e=e, token=lab.project.token)) as b:
-        answer = bridge.call("lead.read", {"argv": ["status", "--json"], "cwd": str(lab.root)},
+        answer = bridge.call("lead.read", {"argv": ["status", "--json"], "cwd": str(lab.root), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
         assert answer["exit"] == 0 and b.server.drain(10)
         assert T.read(lab.aew_root, b.generation) == {mid}

@@ -16,6 +16,7 @@ Where a tool covers a move, use it: it makes the whole move. Use the shell where
 
 - Don't make part of a tool's move from the shell first: a tool starts from its first step's state and refuses a Ticket already past it. If a tool stops partway, what it committed stands, a failed report it recorded included: read `status`, then take the Ticket's move below.
 - `resolve` settles only what `resume` or a decision lists. Continuing an unfinished stage requires the shown approval digest. A changed item or approval subject calls for a new decision. Ended stages (COMPLETED, STOPPED_AT_BOUNDARY, REFUSED or ABANDONED) stay ended.
+- Run `aew harness wait` alone, and never give it a shorter shell timeout.
 
 A mutating Ticket starts with `ticket_draft`, then accept the plan with `aew plan accept <T> --revision <n> --approval-digest <shown digest>`. Then each state's moves, the only ones the engine allows ("transition" is `aew work transition <T> --to <STATE> --prior-value <current state>`; "with a reason" adds `--reason <reason>`):
 
@@ -136,6 +137,8 @@ EOF
 5. `ticket_request_verification`: Accept the review report, if one is due, move the Ticket to VERIFY_PENDING and launch the verifiers policy requires. Name the report `status` lists, not a run. Where the class requires no verification, `ticket_prepare` takes it from here, with no report. Shell fallback: `aew review ingest <T> --evidence <id>`, then transition to VERIFY_PENDING, then `aew invoke create <T> --role verifier --launch`.
 6. `ticket_prepare`: Accept the verification, if one is due, and prepare the integration candidate. Publication stays a separate decision. On a class path with no verification, `ticket_prepare` takes it from REVIEW_PASSED, with no report. Shell fallback: `aew verify ingest <T> --evidence <id>`, then transition to COMMIT_READY, then `aew integrate prepare <T>`, then `aew invoke create <T> --scope integration --launch`.
 7. `integration_publish`: Publish the prepared integration candidate: calling this carries out the operator's publication decision. Name the integration verifier's report in `verification_evidence`, once its run has ended. Name the candidate `status` shows in `prepared_candidate`. It takes the Ticket to DONE. Shell fallback: `aew verify ingest <T> --evidence <id>`, then `aew integrate publish <T> --candidate <shown candidate commit>`.
+
+- A shell command past its timeout keeps running and may still complete: read `aew harness status` or the item's state before you run a command that changes state again.
 
 ## Staffing: a planner, and the implementer
 

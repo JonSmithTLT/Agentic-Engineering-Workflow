@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import threading
+import time
 from contextlib import contextmanager
 
 import pytest
@@ -43,7 +44,7 @@ def test_failed_bridge_result_send_consumes_no_live_or_sealed_body(w, sealed, ro
         b.server.handler = failing
         op, args = (("lead.tool", {"name": "status", "profile": "normal", "ingress": "mcp",
                                   "arguments": json.dumps({"work_id": w.wid})}) if route == "typed" else
-                    ("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root)}))
+                    ("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root), "started": time.time()}))
         with pytest.raises(AEWError, match="scripted result write failed") as failed:
             bridge.call(op, args, endpoint=b.server.address, key=b.server.key_hex)
         assert failed.value.code == "BRIDGE_ERROR"
@@ -420,7 +421,7 @@ def test_relayed_complete_bodies_write_only_local_receipts_and_never_durable_sho
         w.lead("invoke_cancel", invocation=w.inv, reason="read a sealed reply through the relay")
     with broker(w) as b:
         before = worker_surface.snapshot(w.root / ".aew")
-        answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root)},
+        answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
         assert answer["exit"] == 0, answer["stderr"]
         assert b.server.drain(10)
@@ -430,7 +431,7 @@ def test_relayed_complete_bodies_write_only_local_receipts_and_never_durable_sho
         assert T.read(w.root / ".aew", b.generation) == {mid}
         assert [m["id"] for m in w.e.message_attention()["awaiting_lead"]] == [mid]
         # A deliberate re-read re-lists the body without clearing the durable inbox or rewriting a thread/seen log.
-        again = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root)},
+        again = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root), "started": time.time()},
                             endpoint=b.server.address, key=b.server.key_hex)
         assert b.server.drain(10)
         assert again["exit"] == 0 and mid in again["stdout"]
@@ -440,7 +441,7 @@ def test_relayed_work_and_invocation_filters_cannot_consume_an_out_of_target_bod
     mid = reply(w)
     with broker(w) as b:
         for argv in (["status", "T-9999", "--json"], ["harness", "status", "INV-9999"]):
-            answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root)},
+            answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root), "started": time.time()},
                                  endpoint=b.server.address, key=b.server.key_hex)
             assert mid not in answer["stdout"]
             assert T.read(w.root / ".aew", b.generation) == set()

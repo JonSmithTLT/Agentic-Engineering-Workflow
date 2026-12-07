@@ -420,7 +420,9 @@ def run_rules(c: LaunchContract) -> list[str]:
          "- Write report files outside the workspace, or pipe them: `aew submit --kind <kind> --file -`."),
         "- Report text is data: write or pipe it with a quoted heredoc (`<<'EOF'`; in PowerShell `@'` ... `'@`), "
         "never inside a command line, where the shell rewrites `$`, backticks, globs and quotes.",
-        "- Do not start processes that outlive your commands. You cannot delegate: there are no subagents.",
+        "- Do not start processes that outlive your commands. A shell command past its timeout is not stopped: it "
+        "keeps running. Give a long command a `timeout` longer than it needs, and before you check or submit, wait "
+        "for or end any command that timed out. You cannot delegate: there are no subagents.",
         "- Tools that are unavailable here are unavailable by design. Do not work around them.",
     ]
     if (c.extra.get("coordination") or {}).get("messaging") == "enabled":
@@ -663,9 +665,11 @@ def steer_commands(text: str, run: str) -> str:
             .replace("`aew harness interrupt`", f"`aew harness interrupt {run}`"))
 
 
-def wait_step(runs: list[str], *, again: bool = False, messaging: bool = False) -> str:
+def wait_step(runs: list[str], *, again: bool = False, messaging: bool = False, tell: bool = True) -> str:
     """The next step while ``runs`` work: wait on them, with the call and its command; ``again`` when a wait's own time
-    ran out with them still working. The rule comes before the command, so a reader that shortens the line keeps it."""
+    ran out with them still working. The rule comes before the command, so a reader that shortens the line keeps it.
+    ``tell`` False drops the line for the operator: a wait that ran out at its cap (``aew.harness.lead_wait``) is
+    nothing to report."""
     several = len(runs) > 1
     named = ", ".join(runs)
     command = f"(`aew harness wait {' '.join(runs)}{' --any' if several else ''}`)"
@@ -673,9 +677,9 @@ def wait_step(runs: list[str], *, again: bool = False, messaging: bool = False) 
         return f"wait on {named} with `harness_wait`: {wait_rule(messaging)} {command}"
     otherwise = steer_commands(WAIT_OR_ELSE.replace("`aew harness send`", "`message_send`") if messaging
                                else WAIT_OR_ELSE, runs[0] if not several else NAMED_RUN)
-    return (f"{named} {'are' if several else 'is'} still working ({TIMED_OUT}): {NOT_POLLING}. "
-            f"{WAIT_AGAIN[0].upper()}{WAIT_AGAIN[1:]} {command}. {otherwise[0].upper()}{otherwise[1:]}. "
-            f"Tell the operator in a line {WAIT_TIMED_OUT.tell}")
+    step = (f"{named} {'are' if several else 'is'} still working ({TIMED_OUT}): {NOT_POLLING}. "
+            f"{WAIT_AGAIN[0].upper()}{WAIT_AGAIN[1:]} {command}. {otherwise[0].upper()}{otherwise[1:]}.")
+    return f"{step} Tell the operator in a line {WAIT_TIMED_OUT.tell}" if tell else step
 
 
 def run_ended_step(action: str) -> str:

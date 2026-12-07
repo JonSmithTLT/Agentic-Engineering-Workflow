@@ -164,6 +164,7 @@ A profile's model is written exactly as the harness lists it (``provider/model``
 - `def route`: (profile name, the rule that selected it) for a configured policy.
 - `def semantic_problems`: The policy's semantic problems, as structure: ``(location, code, target)`` with the location as keys from the document's root, the code (``NO_SUCH_PROFILE``, ``NO_DEFAULT_ROUTE``) and the route's target profile name (None for a missing default). For a schema-valid policy. ``check_semantics`` words them; the configuration projection (register {id}, proposal §7 rule 1) shows them without the values.
 - `def symbol_profile`: The syntax profile a policy selects: ``ctags`` or ``python-ast`` when map reads are ``structural``, else ``off``.
+- `def wake_route_wait_s`: The cap on a Lead's wait where wakes post (``lead.wake_route_wait_s``, {id} {id}): the wait returns by then and tells the Lead to end its turn. Absent policy and absent key are the schema's default; the schema owns the default and the bounds, as for :func:`quiet_wake_s`.
 - `def wakes_post_here`: Whether AEW posts wakes for this policy on this platform: ``lead.push_wake`` is on, and it isn't Windows. Windows is a declared gap (register {id}'s note of 2026-11-08): its launch was run for real, a wake never has been, so the Lead there waits with `harness_wait`, whatever the policy says.
 
 ## `aew.policy.guardrails`

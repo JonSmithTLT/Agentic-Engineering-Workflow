@@ -360,7 +360,7 @@ In the TUI, `/aew-ticket <objective>` drafts a Ticket and plan, and `/aew-next <
 
 ```bash
 aew work assign T-0001 --launch    # run R-INV-0001-1 starts; no credential is printed
-aew harness wait R-INV-0001-1 --timeout 110       # its evidence, each item's result, and the next action (exit 20: no evidence)
+aew harness wait R-INV-0001-1                     # its evidence, each item's result, and the next action (exit 20: no evidence)
 aew harness launch INV-0001        # relaunch (a fresh session; the credential rotates)
 ```
 

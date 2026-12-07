@@ -46,7 +46,7 @@ from aew.surface.scrubbing import scrub
 from aew.surface.stage import STAGES, run_stage
 from aew.surface.validate import check_call
 
-DEFAULT_WAIT_S = 600
+DEFAULT_WAIT_S = contract.WAIT_MAX_S
 OBSERVE_EVERY_S = 2.0  # a cooperative wait re-checks the runs at least this often, as the engine's own wait does
 TICK_S = 0.025
 
@@ -124,11 +124,23 @@ def _harness_status(c: Call) -> Any:
 
 
 def _harness_wait(c: Call) -> Any:
+    """Outside a Lead session, the engine's own blocking wait for the time asked (``DEFAULT_WAIT_S`` unset). In one,
+    the broker's cooperative wait, bounded by the cap on its route (``aew.harness.lead_wait``): unset or longer is the
+    cap, decided once here, and a return at it is counted. The MCP transport, whose call timeout the Lead's projection
+    sets, keeps its own bound where no wake posts."""
+    from aew.harness import lead_wait
+
     runs = list(c.a["runs"])
     target: str | list[str] = runs[0] if len(runs) == 1 else runs
-    timeout = float(c.a.get("timeout_s") or DEFAULT_WAIT_S)
+    asked = c.a.get("timeout_s")
+    timeout = float(asked or DEFAULT_WAIT_S)
     if c.cancelled is None:  # no broker to keep free: the engine's own blocking wait
         return c.engine.harness_wait(target, timeout=timeout, any_=len(runs) > 1, triggers=True, lead=True)
+    bound = lead_wait.cap(c.engine, shell=c.ctx.ingress != "mcp")
+    capped: dict[str, Any] = {}
+    if bound is not None and (not asked or timeout >= bound.seconds):
+        lowered = float(asked) if asked and timeout > bound.seconds else None
+        timeout, capped = bound.seconds, {"cap": bound, "lowered_from": lowered}
     deadline = time.monotonic() + timeout
     wake_root = Path(c.engine.aew_root)
     while True:
@@ -136,9 +148,13 @@ def _harness_wait(c: Call) -> Any:
             why = c.cancelled()
             if why:
                 raise errors.StaleAuthority(f"this Lead session no longer holds Lead authority: {why}")
-            out = c.engine.harness_wait(target, timeout=0, any_=len(runs) > 1, triggers=True, lead=True,
+            out = c.engine.harness_wait(target, timeout=0, any_=len(runs) > 1, triggers=True, lead=True, **capped,
                                         **({"message_after": {}} if contract.MESSAGING in c.ctx.switches else {}))
         if not out.get("timed_out") or time.monotonic() >= deadline:
+            if capped and out.get("timed_out"):
+                session = (c.ctx.lead_session or {}).get("session_id")
+                lead_wait.count(Path(c.engine.aew_root), out, transport=c.ctx.ingress, session=session,
+                                generation=c.ctx.generation)
             return out
         mark, since = outbox.wake_mark(wake_root), time.monotonic()  # block on the wake file alone: no engine state
         while time.monotonic() < min(deadline, since + OBSERVE_EVERY_S):

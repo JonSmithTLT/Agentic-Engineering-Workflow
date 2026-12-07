@@ -20,7 +20,7 @@ from invariants import assert_control_invariants, steering_violations
 from test_operator_endpoint import _adopt, _principal, _raise
 
 from aew import errors, util
-from aew.engine import authority, lead_ops, steering
+from aew.engine import approval, authority, lead_ops, steering
 from aew.engine.api import Engine
 from aew.harness import g3_adapter, operator_client
 from aew.schemas import validate
@@ -55,43 +55,49 @@ def takeover(monkeypatch):
     monkeypatch.setattr(lead_ops.operator, "authorize", lambda prompt: {"authorized_by": "operator-tty"})
 
 
-def test_a_new_lead_generation_gets_a_crawl_record_with_a_version(project, takeover):
-    engine = Engine.discover(project.root)
+def test_a_new_lead_generation_gets_a_crawl_record_with_a_version(repo, takeover, monkeypatch):
+    engine = Engine.initialize(repo)
     target_schema = _contract("o01-command-0.11.schema.json")["$defs"]["SET_STEERING_MODETarget"]
     version_pattern = target_schema["properties"]["mode_version"]["pattern"]
+    new_lead = lead_ops.Lead._new_lead
+    records = []
     counters = {}
-    versions = set()
 
-    def check_generation(expected_generation):
-        with engine.store.session() as session:
-            state = session.state
-            assert state["revision"] == session.revision
-            assert state["lead"]["generation"] == expected_generation
-            assert RECORD_KEY not in state["steering"]
-            assert VERSION_COUNTER not in state["counters"]
-            validate("control", state, source="committed generation")
-            state["counters"].update(counters)
-            state["steering"]["default"] = "run"
-            before = dict(state["counters"])
-            record = steering.generation_start(state)
-            version = record["mode_version"]
-            assert record == {"generation": expected_generation, "mode": "crawl", "mode_version": version,
-                              "by": "R-01", "rev": session.revision + 1, "inherited": None}
-            assert re.fullmatch(version_pattern, version) and not version.startswith("rev:")
-            assert version not in versions
-            versions.add(version)
-            counters[VERSION_COUNTER] = state["counters"][VERSION_COUNTER]
-            assert state["counters"] == before | counters
-            state["steering"][RECORD_KEY] = record
-            assert not steering_violations(project.root, state)
-        assert_control_invariants(project)
+    def record_generation(ops, state, *args, **kwargs):
+        token = new_lead(ops, state, *args, **kwargs)
+        # The real seat transaction supplies the generation and revision. Keep the test overlay in memory.
+        probe = state | {"steering": state["steering"] | {"default": "run"},
+                         "counters": state["counters"] | counters}
+        before = dict(probe["counters"])
+        steering.put_generation_start(probe)
+        counters[VERSION_COUNTER] = probe["counters"][VERSION_COUNTER]
+        assert probe["counters"] == before | counters
+        assert not steering_violations(repo, probe)
+        records.append(probe["steering"][RECORD_KEY])
+        return token
 
-    check_generation(1)
+    monkeypatch.setattr(lead_ops.Lead, "_new_lead", record_generation)
+
+    def check_generation(seat, expected_generation):
+        state = engine.store.current()
+        assert seat["generation"] == state["lead"]["generation"] == expected_generation
+        assert RECORD_KEY not in state["steering"]
+        assert VERSION_COUNTER not in state["counters"]
+        validate("control", state, source="committed generation")
+        assert_control_invariants(str(repo))
+        assert len(records) == expected_generation
+        record = records[-1]
+        version = record["mode_version"]
+        assert record == {"generation": expected_generation, "mode": "crawl", "mode_version": version,
+                          "by": "R-01", "rev": seat["revision"], "inherited": None}
+        assert re.fullmatch(version_pattern, version) and not version.startswith("rev:")
+
+    check_generation(engine.lead_acquire(session_label="first"), 1)
     successor = engine.lead_takeover(reason="test a new generation")
-    check_generation(2)
+    check_generation(successor, 2)
     engine.lead_release(token=successor["token"])
-    engine.lead_acquire(session_label="next")
-    check_generation(3)
+    check_generation(engine.lead_acquire(session_label="next"), 3)
+    assert len({record["mode_version"] for record in records}) == len(records)
 
 
 @pytest.fixture
@@ -101,7 +107,7 @@ def owner_cases(project, takeover):
     steering.put_generation_start(first)
     old_target = _target(first["lead"]["generation"], first["steering"][RECORD_KEY]["mode_version"])
 
-    engine.lead_takeover(reason="supersede the mode record")
+    successor = engine.lead_takeover(reason="supersede the mode record")
     state = engine.store.current()
     state["steering"][RECORD_KEY] = first["steering"][RECORD_KEY]
     state["counters"][VERSION_COUNTER] = first["counters"][VERSION_COUNTER]
@@ -112,33 +118,83 @@ def owner_cases(project, takeover):
     del absent_record["steering"][RECORD_KEY]
     missing_binding = {key: value for key, value in target.items() if key != "mode_version"}
     project_ref = g3_adapter.raise_set(engine.steering_raise_preview("walk"))["intents"][0]["subject"]["project_ref"]
-    return [
-        (state, old_target, project_ref, "GENERATION_NOT_CURRENT"),
-        (state, target | {"mode_version": old_target["mode_version"]}, project_ref, "MODE_STALE"),
-        (state, target | {"current_mode": "RUN"}, project_ref, "MODE_STALE"),
-        (state, missing_binding, project_ref, "MODE_STALE"),
-        (stale_record, target, project_ref, "MODE_STALE"),
-        (absent_record, target, project_ref, "MODE_STALE"),
-        (state, target, project_ref, None),
-        (state, target | {"mode": "CRAWL"}, project_ref, "MODE_UNCHANGED"),
-        (state | {"lead": state["lead"] | {"status": "vacant"}}, target, project_ref, "GENERATION_NOT_CURRENT"),
-        (state, target, "project:different", "PROJECT_MISMATCH"),
-        (state | {"lead": {"status": "active"}}, target, "project:different", "LEAD_STATE_UNAVAILABLE"),
-    ]
+    engine.lead_handoff_offer(token=successor["token"], note="offer the current generation")
+    pending = engine.store.current()
+    assert pending["lead"]["status"] == "handoff_pending"
+    pending["steering"][RECORD_KEY] = state["steering"][RECORD_KEY]
+    lead = state["lead"]
+    cases = {
+        "previous_generation": (state, old_target, project_ref, "GENERATION_NOT_CURRENT"),
+        "previous_version": (state, target | {"mode_version": old_target["mode_version"]}, project_ref, "MODE_STALE"),
+        "wrong_current_mode": (state, target | {"current_mode": "RUN"}, project_ref, "MODE_STALE"),
+        "missing_binding": (state, missing_binding, project_ref, "MODE_STALE"),
+        "stale_record": (stale_record, target, project_ref, "MODE_STALE"),
+        "missing_record": (absent_record, target, project_ref, "MODE_STALE"),
+        "missing_steering": ({key: value for key, value in state.items() if key != "steering"},
+                             target, project_ref, "MODE_STALE"),
+        "active": (state, target, project_ref, None),
+        "handoff_pending": (pending, target, project_ref, None),
+        "unchanged": (state, target | {"mode": "CRAWL"}, project_ref, "MODE_UNCHANGED"),
+        "vacant": (state | {"lead": lead | {"status": "vacant"}}, target, project_ref, "GENERATION_NOT_CURRENT"),
+        "wrong_project": (state, target, "project:different", "PROJECT_MISMATCH"),
+        "wrong_project_and_unreadable_lead": (state | {"lead": {}}, target, "project:different", "PROJECT_MISMATCH"),
+        "non_object_steering": (state | {"steering": []}, target, project_ref, "UNKNOWN_OWNER_STATE"),
+    }
+    for name, malformed in {
+        "non_object_lead": [],
+        "missing_lead_generation": {"status": "active"},
+        "bad_lead_generation_type": lead | {"generation": str(lead["generation"])},
+        "negative_lead_generation": lead | {"generation": -1},
+        "bool_lead_generation": lead | {"generation": True},
+        "bad_lead_status": lead | {"status": "unknown"},
+        "missing_lead_status": {"generation": lead["generation"]},
+    }.items():
+        cases[name] = state | {"lead": malformed}, target, project_ref, "LEAD_STATE_UNAVAILABLE"
+    record = state["steering"][RECORD_KEY]
+    for name, malformed in {
+        "non_object_record": None,
+        "missing_record_generation": {key: value for key, value in record.items() if key != "generation"},
+        "negative_record_generation": record | {"generation": -1},
+        "missing_record_mode": {key: value for key, value in record.items() if key != "mode"},
+        "bad_record_mode": record | {"mode": "unknown"},
+        "missing_record_version": {key: value for key, value in record.items() if key != "mode_version"},
+        "bad_record_version": record | {"mode_version": 123},
+        "empty_record_version": record | {"mode_version": ""},
+    }.items():
+        broken = state | {"steering": state["steering"] | {RECORD_KEY: malformed}}
+        cases[name] = broken, target, project_ref, "UNKNOWN_OWNER_STATE"
+    return cases
 
 
-def test_the_owner_check_refuses_a_superseded_mode_version_as_mode_stale(owner_cases, tmp_path):
+def test_the_owner_check_refuses_a_superseded_mode_version_as_mode_stale(owner_cases, project):
     # All valid targets bind the entire wire shape. The omitted version is a deliberate malformed binding.
     required = _contract("o01-command-0.11.schema.json")["$defs"]["SET_STEERING_MODETarget"]["required"]
-    for state, target, project_ref, reason in owner_cases:
-        assert set(required) - target.keys() <= {"mode_version"}
-        assert steering.owner_check(state, target, project_ref=project_ref, root=tmp_path / "absent") == reason
+    root = Engine.discover(project.root).store.root
+    for case, (state, target, project_ref, reason) in owner_cases.items():
+        assert set(required) - target.keys() <= {"mode_version"}, case
+        assert steering.owner_check(state, target, project_ref=project_ref, root=root) == reason, case
 
 
-def test_every_owner_check_reason_is_a_set_steering_mode_reason_at_0_11(owner_cases, tmp_path):
+def test_owner_check_passes_the_control_root_without_requesting_log_events(owner_cases, project, monkeypatch):
+    state, target, project_ref, reason = owner_cases["previous_version"]
+    root = Engine.discover(project.root).store.root
+    prior = approval.prior
+    comparisons = []
+
+    def compare(*args, **kwargs):
+        comparisons.append((kwargs["root"], kwargs.get("event")))
+        return prior(*args, **kwargs)
+
+    monkeypatch.setattr(approval, "prior", compare)
+    assert steering.owner_check(state, target, project_ref=project_ref, root=root) == reason
+    assert comparisons == [(root, None)]
+
+
+def test_every_owner_check_reason_is_a_set_steering_mode_reason_at_0_11(owner_cases, project):
     catalog = _contract("refusal-reasons-0.11.json")["SET_STEERING_MODE"]
-    observed = {steering.owner_check(state, target, project_ref=ref, root=tmp_path)
-                for state, target, ref, _ in owner_cases} - {None}
+    root = Engine.discover(project.root).store.root
+    observed = {steering.owner_check(state, target, project_ref=ref, root=root)
+                for state, target, ref, _ in owner_cases.values()} - {None}
     tree = ast.parse(inspect.getsource(steering.owner_check))
     literals = {node.value.value for node in ast.walk(tree) if isinstance(node, ast.Return)
                 and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}

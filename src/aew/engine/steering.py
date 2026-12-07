@@ -214,21 +214,40 @@ def put_generation_start(state: dict[str, Any]) -> None:
 
 
 def owner_check(state: dict[str, Any], target: dict[str, Any], *, project_ref: str, root: Path) -> str | None:
-    """Return the first refusal for a mode change against the current generation and its record."""
-    lead = state.get("lead")
-    if not isinstance(lead, dict) or type(lead.get("generation")) is not int or "status" not in lead:
-        return "LEAD_STATE_UNAVAILABLE"
+    """Return the first reason for holding or refusing a mode change against the current generation and its record.
+
+    An unreadable Lead seat is a hold. The prior comparison receives the control root but does not read it
+    while its event is None.
+    """
     project_id = str(state["project_id"])
     project = "".join(c if c.isascii() and (c.isalnum() or c in "._/-") else "-" for c in project_id)[:96]
     if project_ref != f"project:{project}":
         return "PROJECT_MISMATCH"
-    generation = lead["generation"]
-    if lead["status"] == "vacant" or target["lead_generation_ref"] != f"{_GENERATION_REF_PREFIX}{generation}":
+    lead = state.get("lead")
+    if not isinstance(lead, dict):
+        return "LEAD_STATE_UNAVAILABLE"
+    generation = lead.get("generation")
+    status = lead.get("status")
+    if type(generation) is not int or generation < 0 or status not in ("vacant", "active", "handoff_pending"):
+        return "LEAD_STATE_UNAVAILABLE"
+    if status == "vacant" or target["lead_generation_ref"] != f"{_GENERATION_REF_PREFIX}{generation}":
         return "GENERATION_NOT_CURRENT"
-    record = (state.get("steering") or {}).get("generation_record")
-    if not record or record["generation"] != generation or target["current_mode"].lower() != record["mode"]:
+    owner_state = state.get("steering", {})
+    if not isinstance(owner_state, dict):
+        return "UNKNOWN_OWNER_STATE"
+    if "generation_record" not in owner_state:
         return "MODE_STALE"
-    version = record["mode_version"]
+    record = owner_state["generation_record"]
+    if not isinstance(record, dict):
+        return "UNKNOWN_OWNER_STATE"
+    record_generation = record.get("generation")
+    mode = record.get("mode")
+    version = record.get("mode_version")
+    if (type(record_generation) is not int or record_generation < 0 or mode not in MODES
+            or not isinstance(version, str) or not version):
+        return "UNKNOWN_OWNER_STATE"
+    if record_generation != generation or target["current_mode"].lower() != mode:
+        return "MODE_STALE"
     try:
         approval.prior("steering.set_mode", "Lead steering", "mode record", target.get("mode_version"), version,
                        root=root, state=state, record=version)

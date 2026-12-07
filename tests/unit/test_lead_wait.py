@@ -57,10 +57,12 @@ def test_a_relayed_read_gets_only_the_time_left_and_a_receipt_only_within_the_le
     assert lead_wait.receipt_deadline(1000.0) == 1000.0 + wait_binding.FOREGROUND_CALL_S - wait_binding.CALL_GRACE_S
 
 
-def test_the_foreground_call_lifetime_is_no_longer_than_any_measured_linux_default():
+def test_the_receipt_deadline_falls_inside_every_measured_linux_default():
+    """The foreground call's lifetime less its grace, which ends a receipt's window, is shorter than every measured
+    default (2.2.6's is 119.98 s, under the 120 s lifetime: the grace covers it)."""
     for name in ("messaging-2.2.6-linux.json", "messaging-2.4.5-linux.json"):
         observed = json.loads((FIXTURES / name).read_bytes())["facts"]["measurement.shell_timeout"]
-        assert wait_binding.FOREGROUND_CALL_S <= round(observed["default_seconds"]), name
+        assert wait_binding.FOREGROUND_CALL_S - wait_binding.CALL_GRACE_S < observed["default_seconds"], name
         assert wait_binding.MAX_WAIT_S <= observed["maximum_safe_wait_seconds"], name
 
 

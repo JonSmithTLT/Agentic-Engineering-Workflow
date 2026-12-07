@@ -276,6 +276,7 @@ None.
 - `aew.cli.fields`
 - `aew.cli.g3_commands`
 - `aew.cli.history_commands`
+- `aew.cli.main`
 - `aew.cli.map_commands`
 - `aew.cli.message_commands`
 - `aew.cli.notify_commands`
@@ -434,6 +435,7 @@ None.
 - `aew.harness.contract`
 - `aew.harness.delivery`
 - `aew.harness.event_spool`
+- `aew.harness.lead_broker`
 - `aew.harness.lead_wait`
 - `aew.harness.wait_binding`
 - `aew.operator`

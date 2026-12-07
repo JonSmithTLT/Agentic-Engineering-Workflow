@@ -1,4 +1,6 @@
-**The designer's ruling of 2026-12-06 (revision 3, signed) is recorded here; it is the hold's answer.** By area:
+**The designer's ruling of 2026-12-06 (revision 3, signed) is recorded here; it is the hold's answer.** It is the
+file `wire-design-2026-11-30/E407-TIMED-OUT-SHELL-RULING-2026-12-06.md`, kept with the operator's design notes. By
+area:
 
 - **Worker messages hold.** The wait binding follows the call's events, so a wait whose call ended returns with no
   delivery, and `MAX_WAIT_S` (88 s) still fits 2.4.5 (default 120.01 s, safe maximum 89 s). Two residuals are accepted
@@ -20,6 +22,11 @@
 - **The Lead's commands that change state:** the guide's steps section says a timed-out command may still complete,
   and to read the state before running one again.
 
-Follow-up rows, none blocking: R3 (ranked first), R2, R1, attribution of a write after a run's end, the `check_run`
-diagnostic's wording, the Lead's state-changing commands with no guard, and the uncontained escape if leg 2b shows
-one.
+Follow-up rows, none blocking: R3 (ranked first, E421), R2 (E422), R1 (E423), attribution of a write after a run's end
+(E424), the `check_run` diagnostic's wording (E425), the Lead's state-changing commands with no guard (E426), and the
+uncontained escape if leg 2b shows one (E427, conditional).
+
+Two residuals of the Lead's cap, both harming only the Lead's own wake: the MCP transport keeps its own bound where no
+wake posts because its one launcher, the OpenCode Lead projection, sets `timeout.execution`, so an MCP client the
+operator wires up by hand gets no cap there; and `lead.tool`'s `ingress` is the client's own word, so a Lead shell that
+calls the bridge itself declaring `mcp` gets the MCP transport's bound on a call its shell carries.

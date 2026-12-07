@@ -117,6 +117,9 @@ class Seam:
             self.messages.append({"type": "synthetic", "id": "msg_wake"})
             self.emit("session.execution.started", {"sessionID": sid})
             self.request({"input": []})
+        if self.mutation in ("compaction", "idle_marker"):  # a type no list of waking types named; the idle marker
+            self.messages.append({"type": "compaction" if self.mutation == "compaction" else B.IDLE_MESSAGE,
+                                  "id": "msg_" + self.mutation, "content": [{"type": "text", "text": "x"}]})
         if self.mutation == "held_admitted":
             self.messages += self.held
             self.held = []
@@ -211,15 +214,24 @@ def test_leg_2_passes_only_on_an_absent_marker_after_a_kill_while_the_command_ra
     ("background.no_wake", "none", core.PASS), ("background.no_wake", "wake", core.FAIL),
     ("background.no_wake", "result_in_request", core.FAIL),
     ("background.no_wake", "no_completion_frame", core.FAIL), ("background.no_wake", "deaf_detector", core.FAIL),
-    ("background.no_wake_held", "none", core.PASS), ("background.no_wake_held", "held_admitted", core.FAIL)])
+    ("background.no_wake_held", "none", core.PASS), ("background.no_wake_held", "held_admitted", core.FAIL),
+    ("background.no_wake", "compaction", core.FAIL), ("background.no_wake", "idle_marker", core.PASS)])
 def test_leg_3_passes_only_on_a_quiet_window_with_both_controls_holding(seam, check_id, mutation, status):
     out = run(seam, check_id, mutation)
     assert out.status == status, out
+    if mutation == "none" and check_id == "background.no_wake":
+        observed = out.facts[check_id]
+        assert [f["type"] for f in observed["frames_after_turn"]] == ["shell.exited"]  # every frame, in order
+        assert observed["messages_after_turn"] == []
+    if mutation in ("compaction", "idle_marker"):  # every new message is recorded: id, type and part types only
+        assert out.facts[check_id]["messages_after_turn"] == [
+            {"id": "msg_" + mutation, "type": "compaction" if mutation == "compaction" else B.IDLE_MESSAGE,
+             "parts": ["text"]}]
     controls = [n for n in out.notes if n.startswith("control:")]
     if mutation in ("no_completion_frame", "deaf_detector"):
         assert controls and controls == out.notes  # a failed leg, never a quiet "none"
-    else:  # a wake, a result in the request, an admitted held prompt: each fails on its own observation
-        assert not controls and (out.notes == []) is (mutation == "none"), out.notes
+    else:  # a wake (any type but the idle marker), a result in the request, an admitted held prompt: each fails
+        assert not controls and (out.notes == []) is (status == core.PASS), out.notes
 
 
 @pytest.mark.parametrize(("mutation", "status"), [("none", core.PASS), ("ended_early", core.FAIL)])
@@ -230,6 +242,38 @@ def test_the_mcp_hold_runs_under_the_leads_projected_call_timeout(seam, mutation
     assert out.status == status, out
     [lead] = projection.lead_config()["mcp"]["servers"].values()
     assert out.facts["background.mcp_hold"]["execution_ms"] == lead["timeout"]["execution"]
+
+
+def test_serve_runs_every_process_of_the_server_in_the_layout_it_is_given(tmp_path, monkeypatch):
+    """Leg 2a's contained route: the layout reaches the process tree the server is spawned from."""
+    seen: list = []
+
+    class Tree:
+        def __init__(self, *, layout=None) -> None:
+            seen.append(("tree", layout))
+
+        def spawn(self, *args, **kwargs):
+            raise AssertionError("the fake server spawns nothing")
+
+        def kill(self) -> None:
+            seen.append(("killed", None))
+
+    class Server:
+        @classmethod
+        def start(cls, spawn, argv, **kwargs):
+            seen.append(("spawn_from", spawn.__self__))
+            return cls()
+
+        def close(self) -> None:
+            seen.append(("closed", None))
+
+    monkeypatch.setattr(OC.procs, "ProcessTree", Tree)
+    monkeypatch.setattr(OC, "Server", Server)
+    layout = object()
+    with OC.serve(tmp_path / "opencode", tmp_path / "work", {}, layout=layout):
+        pass
+    assert seen[0] == ("tree", layout) and isinstance(seen[1][1], Tree)
+    assert [k for k, _ in seen] == ["tree", "spawn_from", "closed", "killed"]
 
 
 @pytest.mark.parametrize("missing", ["started_seen_from_host", "completed_at_kill", "part"])

@@ -125,9 +125,18 @@ def _harness_wait(a: argparse.Namespace) -> Any:
     from aew.harness import lead_wait
 
     lead_wait.refuse_non_finite(a.timeout)
+    if a.relayed_cap is not None or a.lowered_from is not None:  # the broker's own flags, for its relayed child only
+        from aew.harness import lead_broker
+
+        relayed_child = (bool(os.environ.get(process_kind.LEAD_CONTAINED_ENV))
+                         and not os.environ.get(lead_broker.ENV_ENDPOINT)
+                         and process_kind.kind() != process_kind.STORE_WRITER)
+        if not relayed_child or a.relayed_cap is None:
+            raise UsageError("--cap and --lowered-from are the Lead broker's, for the wait it relays (--cap with "
+                             "--lowered-from): wait without them", reason="relayed_option")
     engine = _engine(a)
     if a.relayed_cap is not None:  # its broker decided the cap and gave it the time left: one decision, the broker's
-        # A Lead's own shell can type the flag too: it never waits past the cap it names, nor that past MAX_WAIT_S.
+        # Only in its relayed child, which writes nothing: never past the cap it names, nor that past MAX_WAIT_S.
         bound, at_cap = lead_wait.parse_cap(a.relayed_cap), True
         timeout, lowered = min(float(a.timeout or 0.0), bound.seconds), None
     else:

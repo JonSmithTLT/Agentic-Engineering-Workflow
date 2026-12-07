@@ -518,7 +518,9 @@ def _lead_tool(args: argparse.Namespace) -> Any:
         except ValueError:
             raise AdapterInputError("INVALID_ARGUMENTS", f"{args.name}: --arguments is not a JSON object") from None
         if client.in_session():
-            return client.forward(args.name, arguments, ingress="cli", profile=args.profile)
+            from aew.cli.main import STARTED  # the shell call's start bounds the call (aew.harness.lead_wait)
+
+            return client.forward(args.name, arguments, ingress="cli", profile=args.profile, started=STARTED)
         return _lead_tool_here(args, arguments)
     except AdapterInputError as exc:
         err = UsageError(exc.message, **exc.details)

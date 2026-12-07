@@ -34,7 +34,7 @@ from .messaging import main_requests, process_alive, session, until
 
 COMPLETED_OUTPUT = "HQ_BACKGROUND_COMPLETED"  # the command prints it when it completes: a model that saw it was told
 BACKGROUND_TAG = "<background-result"
-WAKING_MESSAGES = ("user", "system", "synthetic", "shell")  # a new one of these in the window is a wake
+IDLE_MESSAGE = "idle"  # the one message type a quiet session may add after its turn: any other new one is a wake
 
 
 @dataclass(frozen=True)
@@ -289,10 +289,23 @@ def completion_frame(frames: list[dict[str, Any]], shells: set[str], script: str
         for f in frames)
 
 
+def message_view(message: dict[str, Any]) -> dict[str, Any]:
+    """A message as leg 3 records it: its id, type and the types of its parts, never their content."""
+    parts = message.get("content") or message.get("parts") or []
+    return {"id": message.get("id"), "type": message.get("type"),
+            "parts": [p.get("type") for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []}
+
+
+def waking(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The messages a quiet session would not add: every type but the idle marker."""
+    return [m for m in messages if m.get("type") != IDLE_MESSAGE]
+
+
 def wake_signals(frames: list[dict[str, Any]], messages: list[dict[str, Any]], requests: int, sid: str
                  ) -> dict[str, Any]:
-    """What a wake shows: new waking messages, execution starts for the session, and model requests."""
-    return {"messages": [m.get("type") for m in messages if m.get("type") in WAKING_MESSAGES],
+    """What a wake shows: new messages of any type but the idle marker, execution starts for the session, and model
+    requests."""
+    return {"messages": [m.get("type") for m in waking(messages)],
             "execution_starts": sum(f["type"] == "session.execution.started" and f.get("session") == sid
                                     for f in frames),
             "model_requests": requests}
@@ -347,7 +360,9 @@ def background_measurement(ctx: Context, timing: Timing | None = None, *, held: 
                 shells = {f["shell"] for f in frames_since(0) if f.get("shell") and ours(f, set(), script)}
                 new = [m for m in opencode._messages(server, sid) if m.get("id") not in seen]
                 observed["window"] = wake_signals(window, new, len(main_requests(llm)) - requests, sid)
-                observed["frames_after_turn"] = sorted({f"{f['type']}:{f.get('status')}" for f in window})
+                observed["frames_after_turn"] = scrub([{k: v for k, v in f.items() if k != "at"} for f in window],
+                                                      work)
+                observed["messages_after_turn"] = [message_view(m) for m in new]
                 observed["completion_frame_after_marker"] = completion_frame(window, shells, script, marker_at)
                 observed["completed"] = (project / "completed").exists()
                 # The detector control, and the request after the window.
@@ -358,10 +373,12 @@ def background_measurement(ctx: Context, timing: Timing | None = None, *, held: 
                 until(lambda: len(main_requests(llm)) > before, "the detector prompt's model request")
                 until(lambda: not active(server, sid), "the detector turn end")
                 after = [m for m in opencode._messages(server, sid) if m.get("id") not in seen - {"msg_hq_held"}]
-                users = [m.get("id") for m in after if m.get("type") in WAKING_MESSAGES]
+                ids = [m.get("id") for m in waking(after)]
+                # Up to the detector's own prompt: what follows it is its turn's answer.
                 observed["detector"] = wake_signals(frames_since(posted), after, len(main_requests(llm)) - before,
                                                     sid)
-                observed["detector_messages"] = users
+                observed["detector_messages"] = ids[:ids.index("msg_hq_after") + 1] if "msg_hq_after" in ids else ids
+                observed["messages_after_window"] = [message_view(m) for m in after]
                 body = json.dumps(main_requests(llm)[before].get("body") or {})
                 observed["final_request"] = {"background_tag": BACKGROUND_TAG in body,
                                              "completed_output": COMPLETED_OUTPUT in body}

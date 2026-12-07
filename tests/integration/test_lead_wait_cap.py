@@ -10,6 +10,7 @@ import contextlib
 import json
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,22 @@ def test_a_wait_at_the_cap_where_no_wake_posts_waits_again_and_asks_no_operator_
     assert not out["next_action"].startswith("end your turn")
 
 
+def test_a_lowered_wait_whose_run_ends_before_its_cap_still_says_it_was_lowered(lab, held):
+    """A return before the cap states it only when the time asked for was lowered: then it says so; otherwise it
+    reads as a wait at the operator's terminal does, with no cap."""
+    e = Engine.discover(lab.root)
+    ends = threading.Timer(0.5, held.touch)  # the run ends during the wait
+    ends.start()
+    try:
+        out = e.harness_wait(RUN, timeout=60, triggers=True, cap=lead_wait.Cap(60.0, True), lowered_from=600.0)
+    finally:
+        ends.join()
+    assert out["timed_out"] is False and out["status"] != "running"
+    assert out["cap"] == {"seconds": 60.0, "route": lead_wait.WAKE, "lowered_from": 600.0}
+    again = e.harness_wait(RUN, timeout=60, triggers=True, cap=lead_wait.Cap(60.0, True))
+    assert again["timed_out"] is False and "cap" not in again
+
+
 def test_the_route_comes_from_the_one_owner_and_a_project_with_no_posting_broker_is_no_wake(lab, held, monkeypatch):
     """`_wake_posting` decides (CL-04.a): with no broker posting, as in a bare `aew lead session`, the cap is
     `MAX_WAIT_S` with "wait again"; where wakes post it is `lead.wake_route_wait_s`. The typed tool's MCP transport,
@@ -137,14 +154,43 @@ def test_a_finite_timeout_above_the_cap_in_a_lead_session_is_lowered_and_says_so
     assert out["cap"] == {"seconds": 0.3, "route": lead_wait.NO_WAKE, "lowered_from": 600.0}
 
 
-def test_a_cap_typed_in_a_leads_own_shell_never_lengthens_its_wait(lab, held, monkeypatch, capsys):
-    """The broker's hidden ``--cap`` is a flag the Lead's shell can type: one past the shell wait's maximum is refused,
-    and a timeout past the cap it names is cut to it."""
-    monkeypatch.setenv(lead_broker.ENV_ENDPOINT, "unused")
+@pytest.mark.parametrize("flags", [["--cap", "wake:60.0"], ["--cap", "wake:60.0", "--lowered-from", "600"],
+                                   ["--lowered-from", "600"]])
+@pytest.mark.parametrize("shell", ["uncontained_lead", "operator"])
+def test_the_brokers_own_flags_are_refused_outside_its_relayed_child(lab, held, monkeypatch, capsys, flags, shell):
+    """An uncontained Lead's shell and the operator's terminal (store writers) may not type them: on a no-wake route
+    a forged wake cap would tell the Lead to end its turn. A contained Lead's shell relays the wait, whose broker
+    refuses them (``test_a_relayed_wait_refuses_the_brokers_own_flags_from_its_client``)."""
     lab_env(lab, monkeypatch)
+    monkeypatch.delenv("AEW_LEAD_CONTAINED", raising=False)
+    if shell == "uncontained_lead":
+        monkeypatch.setenv(lead_broker.ENV_ENDPOINT, "unused")
+    else:
+        monkeypatch.delenv(lead_broker.ENV_ENDPOINT, raising=False)
+    given = waited(monkeypatch)
+    refused = cli_main.main(["-C", str(lab.root), "harness", "wait", RUN, *flags])
+    assert refused == errors.UsageError("x").exit_code and given == []
+    assert json.loads(capsys.readouterr().err)["error"]["details"]["reason"] == "relayed_option"
+    assert capped_lines(lab.aew_root) == []
+
+
+def relayed_child(monkeypatch) -> None:
+    """This process as the broker's relayed child: the contained Lead's marker, no broker coordinates."""
+    monkeypatch.delenv(lead_broker.ENV_ENDPOINT, raising=False)
+    monkeypatch.setenv("AEW_LEAD_CONTAINED", "1")
+
+
+def test_the_relayed_child_never_waits_past_the_cap_it_is_handed(lab, held, monkeypatch, capsys):
+    """In the relayed child: a cap past the shell wait's maximum is refused, a timeout past the cap is cut to it, and
+    ``--lowered-from`` comes only with ``--cap``."""
+    lab_env(lab, monkeypatch)
+    relayed_child(monkeypatch)
     refused = cli_main.main(["-C", str(lab.root), "harness", "wait", RUN, "--cap", "no_wake:9999", "--timeout", "9999"])
     assert refused == errors.UsageError("x").exit_code
     assert json.loads(capsys.readouterr().err)["error"]["details"]["reason"] == "wait_timeout"
+    alone = cli_main.main(["-C", str(lab.root), "harness", "wait", RUN, "--lowered-from", "600"])
+    assert alone == errors.UsageError("x").exit_code
+    assert json.loads(capsys.readouterr().err)["error"]["details"]["reason"] == "relayed_option"
     given = waited(monkeypatch)
     out = cli_wait(lab, monkeypatch, "--cap", "no_wake:0.3", "--timeout", "9999")
     assert given == [0.3]
@@ -160,10 +206,13 @@ def test_a_relayed_wait_refuses_the_brokers_own_flags_from_its_client(lab, monke
     assert refused.value.details["reason"] == "relayed_option"
 
 
+@pytest.mark.parametrize("cap", [[], ["--cap", "no_wake:0.3"]])
 @pytest.mark.parametrize("value", ["nan", "inf"])
-def test_a_non_finite_timeout_is_refused(lab, monkeypatch, capsys, value):
+def test_a_non_finite_timeout_is_refused(lab, monkeypatch, capsys, value, cap):
     lab_env(lab, monkeypatch)
-    refused = cli_main.main(["-C", str(lab.root), "harness", "wait", RUN, "--timeout", value])
+    if cap:
+        relayed_child(monkeypatch)  # the --cap branch never resolves: the guard before it refuses
+    refused = cli_main.main(["-C", str(lab.root), "harness", "wait", RUN, *cap, "--timeout", value])
     assert refused == errors.UsageError("x").exit_code
     assert json.loads(capsys.readouterr().err)["error"]["details"]["reason"] == "wait_timeout"
 
@@ -200,7 +249,122 @@ def test_the_typed_wait_in_a_lead_session_returns_at_the_cap_where_wakes_post_on
     assert (line["transport"], line["session"]) == (ingress, "LS-t")
 
 
+def typed_context(ingress: str) -> SurfaceContext:
+    return SurfaceContext(lead_session={"holds": True, "generation": 1, "session_id": "LS-t"}, generation=1,
+                          ingress=ingress)
+
+
+def test_on_a_no_wake_route_the_typed_cli_transport_is_capped_and_mcp_keeps_its_own_bound(lab, held, monkeypatch):
+    """The real cap: the CLI transport, carried by a shell call, returns at ``MAX_WAIT_S`` (here, what is left of it
+    since its client started); the MCP transport, whose call timeout the Lead's projection sets, waits the time it
+    asked for and states no cap."""
+    e = Engine.discover(lab.root)
+    assert e.wakes_reach_lead() is False
+    caps: list = []
+    real = Engine.harness_wait
+
+    def harness_wait(self, runs, **kwargs):
+        caps.append(kwargs.get("cap"))
+        return real(self, runs, **kwargs)
+
+    monkeypatch.setattr(Engine, "harness_wait", harness_wait)
+
+    def checks() -> Callable[[], str | None]:
+        """The broker's per-observation hook: a wait given more than about a second is stopped at its third check."""
+        seen = [0]
+
+        def cancelled() -> str | None:
+            seen[0] += 1
+            return "the wait outlived the time it was given" if seen[0] > 2 else None
+        return cancelled
+
+    cli = surface_run.run_tool(e, typed_context("cli"), "harness_wait", {"runs": [RUN]}, token=None,
+                               serial=contextlib.nullcontext, cancelled=checks(),
+                               started=time.time() - wait_binding.MAX_WAIT_S + 0.3, told=[])
+    assert cli["result"]["timed_out"] is True
+    assert cli["result"]["cap"] == {"seconds": float(wait_binding.MAX_WAIT_S), "route": lead_wait.NO_WAKE}
+    caps.clear()
+    mcp = surface_run.run_tool(e, typed_context("mcp"), "harness_wait", {"runs": [RUN], "timeout_s": 1}, token=None,
+                               serial=contextlib.nullcontext, cancelled=checks())
+    assert mcp["result"]["timed_out"] is True and "cap" not in mcp["result"]
+    assert caps and set(caps) == {None}
+    [line] = capped_lines(lab.aew_root)
+    assert line["transport"] == "cli"
+
+
 # --------------------------------------------------------------------------- the relayed read's wall-time bound
+
+
+def test_a_typed_cli_send_after_its_shell_call_may_have_ended_records_no_receipt_and_leaves_the_wake(lab, held,
+                                                                                                    monkeypatch):
+    """The typed tool's CLI transport (``aew lead tool``): with the broker's serialization held past the receipt
+    deadline, its answer is still sent, but its wait recorded nothing on return and its broker records nothing after
+    the send: no end receipt, no returned mark."""
+    held.touch()
+    lab.wait(RUN)
+    lab_env(lab, monkeypatch)
+    e = Engine.discover(lab.root)
+    directory = runlog.run_dir(lab.aew_root, RUN)
+    paths = [directory / name for name in (runlog.RETURNED_FILE, runlog.END_RETURNED_FILE)]
+    before = [p.read_bytes() if p.exists() else None for p in paths]
+    b = lead_broker.LeadBroker(e, lab.project.token)
+    b.server.start()
+    started = time.time() - (wait_binding.FOREGROUND_CALL_S - wait_binding.CALL_GRACE_S) + 1.0  # 1 s of it left
+    answers: list = []
+    try:
+        with b.server.serialized():  # the call, and so its send, waits here past the deadline
+            caller = threading.Thread(target=lambda: answers.append(bridge.call(
+                "lead.tool", {"name": "harness_wait", "arguments": json.dumps({"runs": [RUN]}), "ingress": "cli",
+                              "profile": "normal", "started": started},
+                endpoint=b.server.address, key=b.server.key_hex)))
+            caller.start()
+            time.sleep(3.0)
+        caller.join(60)
+        assert answers and answers[0]["stage_result"]["ok"] is True, answers
+        assert answers[0]["stage_result"]["result"]["status"] != "running"
+        assert b.server.drain(10)
+        assert [p.read_bytes() if p.exists() else None for p in paths] == before
+    finally:
+        b.close()
+
+
+def test_a_typed_cli_send_within_its_shell_call_records_the_end_it_returned(lab, held, monkeypatch):
+    """The converse: a send in time records what the wait returned, after the send, as the engine would have."""
+    held.touch()
+    lab.wait(RUN)
+    lab_env(lab, monkeypatch)
+    e = Engine.discover(lab.root)
+    b = lead_broker.LeadBroker(e, lab.project.token)
+    b.server.start()
+    try:
+        answer = bridge.call("lead.tool", {"name": "harness_wait", "arguments": json.dumps({"runs": [RUN]}),
+                                           "ingress": "cli", "profile": "normal", "started": time.time()},
+                             endpoint=b.server.address, key=b.server.key_hex)
+        assert answer["stage_result"]["result"]["status"] != "running"
+        assert b.server.drain(10)
+        assert (runlog.run_dir(lab.aew_root, RUN) / runlog.END_RETURNED_FILE).exists()
+    finally:
+        b.close()
+
+
+def test_a_relayed_wait_at_its_cap_is_counted_once_by_its_broker(lab, held, monkeypatch):
+    monkeypatch.setattr(lead_wait, "cap", lambda engine, shell=True: lead_wait.Cap(0.3, True))
+    lab_env(lab, monkeypatch)
+    e = Engine.discover(lab.root)
+    b = lead_broker.LeadBroker(e, lab.project.token)
+    b.server.start()
+    try:
+        answer = bridge.call("lead.read", {"argv": ["harness", "wait", RUN], "cwd": str(lab.root),
+                                           "started": time.time()}, endpoint=b.server.address, key=b.server.key_hex)
+        assert answer["exit"] == 0, answer
+        assert b.server.drain(10)
+        out = json.loads(answer["stdout"])
+        assert out["timed_out"] is True and out["cap"] == {"seconds": 0.3, "route": lead_wait.WAKE}
+        [line] = capped_lines(lab.aew_root)
+        assert (line[tool_calls.WAIT_CAPPED], line["transport"], line["session"], line["generation"]) == (
+            lead_wait.WAKE, "relayed", b.session_id, b.generation)
+    finally:
+        b.close()
 
 
 def test_a_relayed_send_after_the_lead_call_may_have_ended_records_no_receipt_and_leaves_the_wake(lab, held,
@@ -256,10 +420,14 @@ def test_a_relayed_wait_is_given_only_what_is_left_of_the_cap_since_its_client_s
     assert child[child.index("--lowered-from") + 1] == "600.0"
     out = json.loads(answer["stdout"])
     assert out["timed_out"] is True and out["cap"]["lowered_from"] == 600.0 and out["cap"]["route"] == "wake"
+    assert out["next_action"] == K.wake_step([RUN], after_a_start=False)
 
 
-def test_a_relayed_status_with_messaging_is_bounded_by_the_cap(lab, monkeypatch):
-    monkeypatch.setattr(lead_wait, "cap", lambda engine, shell=True: lead_wait.Cap(60.0, True))
+@pytest.mark.parametrize("argv", [["status"], ["resume"], ["harness", "status"]])
+def test_a_relayed_read_with_a_receipt_is_bounded_by_the_receipt_deadline_not_the_cap(lab, monkeypatch, argv):
+    """A read that is no wait, and records a receipt after the send, runs until that receipt could no longer be
+    recorded: a small wait cap does not cut it short."""
+    monkeypatch.setattr(lead_wait, "cap", lambda engine, shell=True: lead_wait.Cap(1.0, True))
     lab_env(lab, monkeypatch)
     e = Engine.discover(lab.root)
     monkeypatch.setattr(type(e), "messaging_enabled", lambda self: True)
@@ -272,5 +440,6 @@ def test_a_relayed_status_with_messaging_is_bounded_by_the_cap(lab, monkeypatch)
             return super().communicate(input, timeout)
 
     monkeypatch.setattr(lead_broker.subprocess, "Popen", Bounded)
-    lead_broker.run_read(e, ["status"], str(lab.root), on_result=lambda result, ns: None, started=time.time() - 30)
-    assert bounds and 29 <= bounds[-1] <= 30.5 < lead_broker.RELAYED_TIMEOUT_S
+    lead_broker.run_read(e, argv, str(lab.root), on_result=lambda result, ns: None, started=time.time() - 30)
+    deadline = wait_binding.FOREGROUND_CALL_S - wait_binding.CALL_GRACE_S - 30
+    assert bounds and deadline - 1 <= bounds[-1] <= deadline < lead_broker.RELAYED_TIMEOUT_S

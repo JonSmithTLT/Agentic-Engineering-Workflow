@@ -43,7 +43,8 @@ def test_failed_bridge_result_send_consumes_no_live_or_sealed_body(w, sealed, ro
 
         b.server.handler = failing
         op, args = (("lead.tool", {"name": "status", "profile": "normal", "ingress": "mcp",
-                                  "arguments": json.dumps({"work_id": w.wid})}) if route == "typed" else
+                                  "arguments": json.dumps({"work_id": w.wid}), "started": time.time()})
+                    if route == "typed" else
                     ("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root), "started": time.time()}))
         with pytest.raises(AEWError, match="scripted result write failed") as failed:
             bridge.call(op, args, endpoint=b.server.address, key=b.server.key_hex)
@@ -142,7 +143,7 @@ def test_typed_broker_status_records_only_carried_messages_durably(w, sealed):
     revision = w.rev()
     with broker(w) as b:
         answer = bridge.call("lead.tool", {"name": "status", "profile": "normal", "ingress": "mcp",
-                                          "arguments": json.dumps({"work_id": w.wid})},
+                                          "arguments": json.dumps({"work_id": w.wid}), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
     assert answer["stage_result"]["ok"] is True
     assert [m["id"] for m in answer["stage_result"]["projection"]["coordination"]["awaiting_lead"]] == [mid]
@@ -318,7 +319,7 @@ def test_failed_typed_result_does_not_consume_its_attention_overlay(w):
     mid = reply(w)
     with broker(w) as b:
         answer = bridge.call("lead.tool", {"name": "work_show", "profile": "normal", "ingress": "mcp",
-                                          "arguments": json.dumps({"work_id": "T-9999"})},
+                                          "arguments": json.dumps({"work_id": "T-9999"}), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
     assert answer["stage_result"]["ok"] is False
     assert [m["id"] for m in w.e.message_attention()["awaiting_lead"]] == [mid]
@@ -468,3 +469,33 @@ def test_a_relayed_receipt_rejects_failed_partial_nested_out_of_target_or_stale_
             b._stop.set()
         b._read_receipt(result, ns)
         assert not (w.root / ".aew" / T.REL).exists()
+
+
+@pytest.mark.parametrize("route", ["typed_cli", "relayed"])
+def test_a_send_after_the_shell_call_may_have_ended_records_no_told_ids_and_leaves_the_message_awaiting(w, route):
+    """With messaging on, a status whose send waits past the receipt deadline (its client's start plus the foreground
+    call's lifetime, less a grace) is still sent, but records no told message ids and consumes no body: the message
+    still awaits the Lead, so its wake stays armed."""
+    from aew.harness import wait_binding
+
+    mid = reply(w)
+    left, hold = (1.0, 3.0) if route == "typed_cli" else (6.0, 9.0)  # the relayed read's child runs before the send
+    started = time.time() - (wait_binding.FOREGROUND_CALL_S - wait_binding.CALL_GRACE_S) + left
+    op, args = (("lead.tool", {"name": "status", "profile": "normal", "ingress": "cli", "started": started,
+                               "arguments": json.dumps({"work_id": w.wid})}) if route == "typed_cli" else
+                ("lead.read", {"argv": ["status"], "cwd": str(w.root), "started": started}))
+    answers: list = []
+    with broker(w) as b:
+        with b.server.serialized():  # the send waits here past the deadline
+            caller = threading.Thread(target=lambda: answers.append(
+                bridge.call(op, args, endpoint=b.server.address, key=b.server.key_hex)))
+            caller.start()
+            time.sleep(hold)
+        caller.join(60)
+        assert b.server.drain(10)
+        assert answers, "the answer was not sent"
+        shown = (answers[0]["stage_result"]["projection"]["coordination"]["awaiting_lead"] if route == "typed_cli"
+                 else answers[0]["stdout"])
+        assert mid in json.dumps(shown)
+        assert T.read(w.root / ".aew", b.generation) == set()
+        assert [m["id"] for m in w.e.message_attention()["awaiting_lead"]] == [mid]

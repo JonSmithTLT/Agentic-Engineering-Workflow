@@ -69,7 +69,9 @@ ENV_NAMES = (ENV_ENDPOINT, ENV_KEY)
 OPERATIONS: bridge.Operations = {"lead.cli": {"argv": list, "cwd": str, "stdin": str},
                                  "lead.whoami": {},  # does this session hold Lead authority? (M3-D10)
                                  # one typed Lead surface call (F15.1): arguments are JSON text
-                                 "lead.tool": {"name": str, "arguments": str, "ingress": str, "profile": str},
+                                 # (``started``: when its client started, which bounds a call the shell carries)
+                                 "lead.tool": {"name": str, "arguments": str, "ingress": str, "profile": str,
+                                               "started": float},
                                  # one read relayed for the contained Lead (RELAYED_READS)
                                  "lead.read": {"argv": list, "cwd": str, "started": float},
                                  # a lookup the Lead's shell made, for the session's telemetry (E231): a `--help`,
@@ -180,8 +182,9 @@ RELAYED_READS: dict[frozenset[str], frozenset[str]] = {frozenset(path.split()): 
     # non-writer, so it takes the lock-free committed path; it exists only while the project's adopted policy has it on.
     ("history search", ("terms", "kind", "since", "until", "limit", "json")),
 )}
-# A relayed read that writes no receipt. `harness wait`, and `status` and `resume` with messaging on, which record one
-# after the send, are bounded by the Lead's wait cap instead (``aew.harness.lead_wait``).
+# A relayed read that writes no receipt. One that records one after the send is bounded by the Lead's call instead
+# (``aew.harness.lead_wait``): `harness wait` by its cap, and `status`, `resume` and `harness status` with messaging on
+# by the receipt's deadline.
 RELAYED_TIMEOUT_S = 300.0
 # What a relayed read's values may be (condition 3: none names another project, a directory or an output path): a
 # stored map is named by its sha256; a commit is any revision that is not an option; anything else is a name.
@@ -486,15 +489,27 @@ class LeadBroker:
 
     def handle(self, op: str, args: dict[str, Any]) -> Any:
         if op == "lead.tool":  # cooperative: it takes the serialization itself
-            answer = self._tool(args)
+            # The CLI transport is a shell call (`aew lead tool`), which the harness ends at its foreground lifetime:
+            # bounded, as a relayed read is, from its client's start. The MCP transport's call has its own timeout.
+            meta: dict[str, Any] = {"started": (lead_wait.started_at(args.get("started"), time.time())
+                                                if args.get("ingress") == "cli" else None), "told": []}
+            answer = self._tool(args, meta)
 
             def deliver_tool(send: Callable[[Any], None]) -> None:
+                from aew.engine.harness_ops import record_told
                 from aew.surface import run as surface_run
 
                 with self.server.serialized():
                     send(answer)
-                    if self._receipt_current() and "stage_result" in answer:
-                        surface_run.record_message_result(self.engine, answer["stage_result"], self._token)
+                    # As a relayed read's (deliver_read): a send after the shell call may have ended owes no receipt.
+                    started = meta["started"]
+                    if started is not None and time.time() > lead_wait.receipt_deadline(started):
+                        return
+                    if self._receipt_current():
+                        for told in meta["told"]:  # what the CLI transport's wait returned (surface run)
+                            record_told(Path(self.engine.aew_root), told, lead=True)
+                        if "stage_result" in answer:
+                            surface_run.record_message_result(self.engine, answer["stage_result"], self._token)
 
             return bridge.ResultDelivery(deliver_tool)
         if op == "lead.read":  # cooperative: a read in a process of its own, needing no Lead authority
@@ -627,7 +642,7 @@ class LeadBroker:
         """For a cooperative wait, checked under the serialization: why this session can no longer act."""
         return self._authority_lost() or ("this Lead session's bridge closed" if self.server.closed else None)
 
-    def _tool(self, args: dict[str, Any]) -> dict[str, Any]:
+    def _tool(self, args: dict[str, Any], meta: dict[str, Any] | None = None) -> dict[str, Any]:
         """One typed surface call (:meth:`_serve_tool`), and its line in the per-call typed-tool log (M4-E E5a, n7):
         every call, an input error or a refusal included. The log is telemetry and never fails the call
         (``tool_calls.record``). Its revision before is read inside the serialized section the call runs in, so another
@@ -637,7 +652,7 @@ class LeadBroker:
         from aew.surface.errors import AdapterInputError
 
         started = time.monotonic()
-        meta: dict[str, Any] = {}
+        meta = {} if meta is None else meta
         answer: dict[str, Any] | None = None
         refused: dict[str, Any] | None = None
         try:
@@ -716,8 +731,11 @@ class LeadBroker:
                     problem = self._authority_lost()
                 ctx = SurfaceContext(lead_session=self._session(problem), generation=self.generation,
                                      profile=profile, ingress=ingress, switches=self.surface_switches)
+                shell = meta.get("started") is not None  # the CLI transport: its receipts wait for the send
                 result = surface_run.run_tool(self.engine, ctx, name, arguments, token=self._token,
-                                              serial=self.server.serialized, cancelled=self._cancelled)
+                                              serial=self.server.serialized, cancelled=self._cancelled,
+                                              started=meta["started"] if shell else None,
+                                              told=meta.setdefault("told", []) if shell else None)
             else:
                 with self.server.serialized():
                     self._mark(meta)
@@ -890,13 +908,18 @@ def run_read(engine: Any, argv: list[str], cwd: str,
     machine = (on_result is not None and path in {frozenset({"status"}), frozenset({"resume"})}
                and engine.messaging_enabled())
     child_argv = [*argv, "--json"] if machine and not ns.json else list(argv)
+    receipt = machine or (on_result is not None and path == frozenset({"harness", "status"})
+                          and engine.messaging_enabled())  # its told message ids (_read_receipt_unlocked)
     timeout = RELAYED_TIMEOUT_S
     at_cap = False
-    if wait or machine:  # it records a receipt after the send: bounded by the Lead's call (lead_wait)
-        bound = lead_wait.cap(engine) or lead_wait.Cap(float(lead_wait.wait_binding.MAX_WAIT_S), False)
-        left = lead_wait.remaining(bound, lead_wait.started_at(started, time.time()))
-        timeout = left
+    if wait or receipt:  # it records a receipt after the send: bounded by the Lead's call (lead_wait)
+        now = time.time()
+        begun = lead_wait.started_at(started, now)
+        # A read that is no wait runs until the receipt could no longer be recorded; a wait, to the time left of its cap
+        timeout = max(0.0, lead_wait.receipt_deadline(begun) - now)
         if wait:  # the child is told the time left as an explicit --timeout: the relay strips the session's markers
+            bound = lead_wait.cap(engine) or lead_wait.Cap(float(lead_wait.wait_binding.MAX_WAIT_S), False)
+            left = lead_wait.remaining(bound, begun, now)
             asked: float | None = None if ns.timeout is None else float(ns.timeout)
             at_cap = asked is None or asked >= left
             given = left if asked is None or at_cap else asked

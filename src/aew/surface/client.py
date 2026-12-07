@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any
 
 from aew import errors
@@ -28,11 +29,15 @@ def in_session() -> bool:
     return bool(os.environ.get(ENV_ENDPOINT))
 
 
-def forward(name: str, arguments: Any, *, ingress: str, profile: str) -> dict[str, Any]:
-    """One call through the session's broker: its ``StageResult``, or ``AdapterInputError``."""
+def forward(name: str, arguments: Any, *, ingress: str, profile: str,
+            started: float | None = None) -> dict[str, Any]:
+    """One call through the session's broker: its ``StageResult``, or ``AdapterInputError``. ``started``: when this
+    client started (else now), which bounds a call a shell carries (``aew.harness.lead_wait``)."""
     try:
         reply = bridge.call("lead.tool", {"name": name, "arguments": json.dumps(arguments), "ingress": ingress,
-                                          "profile": profile}, env_names=ENV_NAMES)
+                                          "profile": profile,
+                                          "started": float(time.time() if started is None else started)},
+                            env_names=ENV_NAMES)
     except (errors.StaleAuthority, errors.PermissionDenied, errors.UsageError) as exc:
         if exc.details.get("reason") == bridge.REQUEST_TOO_LARGE:
             # The caller's own input, refused before anything was sent: the broker is reachable (#610's review, M1)

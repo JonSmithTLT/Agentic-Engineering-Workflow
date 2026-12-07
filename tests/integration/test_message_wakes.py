@@ -255,7 +255,8 @@ def test_read_winning_the_final_check_prevents_the_post(w, route):
             poster.before_check = lambda: b._read_receipt(result, argparse.Namespace(command="status", work_id=w.wid))
         elif route == "typed":
             poster.before_check = lambda: bridge.call("lead.tool", {
-                "name": "status", "arguments": json.dumps({"work_id": w.wid}), "profile": "normal", "ingress": "mcp"},
+                "name": "status", "arguments": json.dumps({"work_id": w.wid}), "profile": "normal", "ingress": "mcp",
+                "started": time.time()},
                 endpoint=b.server.address, key=b.server.key_hex)
         else:
             def own_shell():

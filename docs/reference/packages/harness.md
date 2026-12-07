@@ -1108,7 +1108,7 @@ outlives it, and an acquired seat is released only once that is proven, so no le
 
 ```text
 The bound on every wait the Lead makes, and on its shell-carried reads that record a receipt ({id} {id}, as the
-designer tightened it to every route: CL's amendment note).
+designer tightened it to every route).
 
 A Lead's call that outlives its harness's foreground call is lost to it: the call ends with nothing, while the wait
 or read goes on and records what it would have told the Lead (a run's end, a trigger, a message). So:
@@ -1119,9 +1119,10 @@ or read goes on and records what it would have told the Lead (a run's end, a tri
 - **The requested time** (:func:`resolve`). Unset, it is the cap inside a Lead session (:func:`in_lead_session`) and
   ``OPERATOR_WAIT_S`` at the operator's own terminal; above the cap, inside a Lead session, it is lowered to the cap
   and the result says so; nan and inf are refused everywhere.
-- **The wall-time bound** (:func:`remaining`, :func:`receipt_deadline`). A relayed read is given only the time left
-  of the cap since its client started, and its broker records no deferred receipt for a send later than the client's
-  start plus the foreground call's lifetime, less a grace. A client that misstates its start can only lose its own
+- **The wall-time bound** (:func:`remaining`, :func:`receipt_deadline`). A relayed wait, and the typed tool's wait
+  over its CLI transport, is given only the time left of the cap since its client started; a relayed read that is no
+  wait, until its receipt's deadline. The broker records no deferred receipt for a send later than the client's start
+  plus the foreground call's lifetime, less a grace. A client that misstates its start can only lose its own
   receipt or gain one more wake.
 - **The count** (:func:`count`). Every wait that returns at its cap is one line of the Lead's local telemetry.
 ```

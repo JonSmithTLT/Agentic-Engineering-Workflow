@@ -1178,9 +1178,11 @@ steering raise (`g3_adapter.BINDINGS`), and the binding and consumption here sta
 - `def confirm`: The operator endpoint's record of a confirmation it challenged for, as :func:`preview` bound it. Refused when the plan or candidate moved since the operator was shown it. A newer confirmation of the same decision and unit replaces an older one. Written under the control lock, and no control commit (the module's note).
 - `def consume`: In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the operator's own (:func:`required`), or when ``needed`` is None (a Ticket plan with no hard trigger, the Lead's own act): then a confirmation still standing for it is dropped with it, never used and never left for a later call. ``needed`` otherwise says why the decision is the operator's, and the refusal carries it as ``needs``.
 - `def preview`: What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its challenge, and :func:`confirm` refuses if it moved.
+- `def require_shown`: Refuse, as stale, a held confirmation of ``work_id``'s plan that was not given for the wait that stands now (``shown``, :func:`wait_shown`): one given before the assessment that counts now, or for another one.
 - `def required`: Whether the call in progress needs the operator's confirmation: a Lead session carries it.
 - `def standing`: The confirmations not yet used, oldest first.
-- `def subject`: What a confirmation of ``decision`` on ``work_id`` binds now, or the refusal that says why there is nothing to confirm: a plan's revision, path and SHA-256 (the proposed revision named, else the newest proposed one), or a publish's candidate commit and base.
+- `def subject`: What a confirmation of ``decision`` on ``work_id`` binds now, or the refusal that says why there is nothing to confirm: a plan's revision, path and SHA-256 (the proposed revision named, else the newest proposed one), or a publish's candidate commit and base. The plan a Lead session accepted alone is offered only while it waits on the operator (``hold``, ``PlanAssurance.operator_hold``), and its subject binds that wait (:func:`wait_shown`).
+- `def wait_shown`: What a confirmation of a waiting plan binds besides the plan: why it waits, and the assessment that says so (its id and integrity, and its risk line as the operator is shown it), or none where the wait names none.
 
 ## `aew.engine.outbox`
 
@@ -1277,7 +1279,7 @@ assessment that leaves a plan the Lead accepted alone waiting on the operator.
 
 AEW writes them, never the Lead: :func:`render` takes only what the acceptance's own transaction read from committed
 records (the unit and its record, the plan revision and its SHA-256, the policy's plan lint, and the assessments that
-count for this revision and, on a replan, for the one it supersedes), and returns the text and its SHA-256.
+count for this revision and for the accepted plan it replaces), and returns the text and its SHA-256.
 ``plan accept`` renders it once, inside its commit. The text is the decision record's body (:func:`body`), and its
 SHA-256 is on the commit's ``work.binding`` event (``summary_sha256``). The wake reads
 the text from the decision record and posts it only while it matches the event's SHA-256 (:func:`from_body`), so a
@@ -1297,6 +1299,7 @@ removed, line breaks spaced, and a long value cut with a visible ellipsis), so n
 - `def one_line`: ``value`` as one line, by the shared one-line rule (``contract.one_line``), at most :data:`ROWS` rows long.
 - `def render`: The summary of accepting ``plan`` (its ``revision`` and ``sha256``) on ``work_id``, and its SHA-256.
 - `def render_wait`: The checkpoint for an assessment that leaves ``unit``'s plan, which the Lead accepted alone, waiting on the operator (``plan_assurance.waits_for_operator``): what was assessed, the risk and the findings as the assessor wrote them, and the operator's command that clears the wait (``ask_operator``). Its SHA-256 beside it.
+- `def risk_line`: *No docstring.*
 
 ## `aew.engine.ports`
 
@@ -2107,7 +2110,7 @@ Work graph operations: Epic/Story/Ticket records, plan revisions, Lead transitio
 - `def awaiting_acceptance`: The proposed plan revisions of ``unit`` that ``plan accept`` would take now, oldest first: in a state that may accept a plan, and proposed against the plan accepted now (``plan_accept``'s own refusals). The action projection offers each as the operator's PLAN decision (register {id}).
 - `def entry_refused`: A refused entry into ``to`` through ``hub``: what was refused and why (``why``, and the guard's own refusal, ``refused``), and what the Lead may do instead, in the message and in ``details["instead"]``: meet what the guard requires and try again, take another phase the hub admits now, or leave the hub (``WorkUnits.hub_alternatives``).
 - `def plan_accept_states`: The states in which ``unit`` may accept a plan: a Ticket's ({id}), or any non-terminal state of a parent.
-- `def summary_reaches_lead`: Whether AEW's summary of a plan acceptance reaches the current Lead's chat, where the operator reads it: AEW posts wakes on this platform under the adopted execution policy (``execution.wakes_post_here``), and the current Lead generation's broker is live and posting them (``wake_queue.broker_posts``). Anything unread is no.
+- `def summary_reaches_lead`: Whether AEW's summary of a plan acceptance reaches the current Lead's chat, where the operator reads it: never on Windows, whatever the wake policy says, so a Ticket plan there stays the operator's; elsewhere, AEW posts wakes on this platform under the adopted execution policy (``execution.wakes_post_here``), and the current Lead generation's broker is live and posting them (``wake_queue.broker_posts``). Anything unread is no.
 - `class WorkCommands`: Lead commands on work units and plans: create, propose, accept, transition, reconcile, show, list.
 - `class WorkUnits`: The work graph's core: unit lookup, the single state-change point (its hooks are explicit), guard resolution by unit kind, plan and dispatch bindings, and the readiness/derivation pass every Lead commit runs.
 

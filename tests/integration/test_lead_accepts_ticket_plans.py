@@ -21,17 +21,27 @@ is tested on its own."""
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from aewflow import assign, create_planned_ticket, create_unit, prepare_and_validate, sample_project, to_commit_ready
+from aewflow import (
+    CLASS0_ELIGIBLE,
+    assign,
+    create_planned_ticket,
+    create_unit,
+    prepare_and_validate,
+    sample_project,
+    to_commit_ready,
+)
 from invariants import assert_control_invariants, load_control
-from operator_confirms import confirm
+from operator_confirms import confirm, principal
 from test_message_wakes import Poster, shape
 from test_plan_assessment_dispatch import assess, assessment
 
 from aew import errors
 from aew.cli.main import build_parser
+from aew.engine import hierarchy as H
 from aew.engine import operator_decisions as OD
 from aew.engine import outbox, plan_summary, work_ops
 from aew.engine import plan_assurance as PA
@@ -40,7 +50,7 @@ from aew.engine import scope_ops as SC
 from aew.engine.api import Engine
 from aew.engine.requirement_ops import RequirementIntake
 from aew.harness import contract as K
-from aew.harness import lead_broker
+from aew.harness import lead_broker, operator_client
 from aew.harness import wake_queue as W
 from aew.harness.opencode.projection import lead_system
 from aew.kit import GATES as KIT_GATES
@@ -144,6 +154,29 @@ def _status(p, unit: str) -> dict[str, Any]:
 def _assessed(p, wid: str, risk: dict[str, Any], **more: Any) -> str:
     worker, _ = assess(p, wid)
     return worker.submit("plan_assessment", assessment(risk_class=risk, **more))["evidence"]
+
+
+def _class0(p, tmp_path: Path) -> str:
+    """A Class 0 Ticket the Lead makes eligible itself, with its plan proposed."""
+    wid = p.lead("work", "create", "ticket", "--title", "Add subtract()", "--class", "0", "--goal",
+                 "calc.core.subtract(5, 3) == 2 through the public module", "--contract",
+                 "changes stay within calc/ and tests/", *CLASS0_ELIGIBLE, "--scope", "calc/**", "--scope",
+                 "tests/**")["id"]
+    _propose(p, tmp_path, wid)
+    return wid
+
+
+def _waits(p, wid: str, needs: str) -> dict[str, Any]:
+    """Dispatch on ``wid`` is refused because its plan waits on the operator for ``needs``; the blocker's details."""
+    explained = p.ok("dispatch", "explain", wid, "--entrypoint", "work.assign")
+    [blocker] = [b for b in explained["blocking_conditions"] if b["code"] == PA.OPERATOR_CONFIRMATION_REQUIRED]
+    assert not explained["allowed"] and blocker["details"]["needs"] == needs, explained
+    return blocker["details"]
+
+
+def _dispatch_free(p, wid: str) -> None:
+    explained = p.ok("dispatch", "explain", wid, "--entrypoint", "work.assign")
+    assert PA.OPERATOR_CONFIRMATION_REQUIRED not in explained["reason_codes"], explained
 
 
 @pytest.mark.parametrize("channel", LEAD_CHANNELS)
@@ -337,6 +370,134 @@ def test_a_g3_assessment_of_the_leads_own_acceptance_waits_on_the_operator_befor
     assert_control_invariants(p)
 
 
+@pytest.mark.parametrize("channel", LEAD_CHANNELS)
+def test_the_wait_and_its_clearing_hold_on_both_lead_channels_and_the_delivered_wait_is_forgotten(tmp_path,
+                                                                                                channel_open,
+                                                                                                channel):
+    p = _project(tmp_path)
+    poster = Poster()
+    queue = _queue(p, poster)
+    wid = _ticket(p, tmp_path)
+    _session_cli(p, _argv(p, wid), channel)
+    poster.delivered = True
+    queue.tick()
+    _assessed(p, wid, G3)
+    queue.tick()
+    queue.tick()
+    key = Engine.discover(p.root).plan_operator_waits(load_control(p.root))[0]["key"]
+    assert queue.doc["posted_plan_waits"] == [key]
+    again = _accept_again(p, wid, 1)
+    with pytest.raises(errors.OperatorAuthorizationRequired) as refused:
+        _session_cli(p, again, channel)
+    assert refused.value.details["needs"] == RO.ASSESSMENT_REQUIRES_G3
+    confirm(p.root, "plan", wid, revision=1)
+    assert _session_cli(p, again, channel)["result"]["operator_confirmation"].startswith("OC-")
+    _dispatch_free(p, wid)
+    queue.tick()
+    assert queue.doc["posted_plan_waits"] == []  # cleared: no longer held as posted
+
+
+def test_a_g3_assessment_of_a_class_0_plan_the_lead_accepted_alone_waits_before_dispatch(tmp_path, channel_open):
+    """The kit's gates require no assessment at Class 0, but one recorded that does not say requires_g3: false still
+    holds dispatch on the operator, as the wait AEW posts says."""
+    p = _project(tmp_path)
+    wid = _class0(p, tmp_path)
+    _session_cli(p, _argv(p, wid))
+    assert p.ok("dispatch", "explain", wid, "--entrypoint", "work.assign")["allowed"]
+    assessed = _assessed(p, wid, G3)
+    assert _waits(p, wid, RO.ASSESSMENT_REQUIRES_G3)["assessment"] == assessed
+    assert Engine.discover(p.root).plan_operator_waits(load_control(p.root))
+
+
+def test_a_plan_the_lead_accepted_alone_waits_once_its_class_rises_where_no_assessment_is_required(tmp_path,
+                                                                                                  channel_open):
+    """The default gates require no plan assessment: the Lead accepts a Class 0 plan alone, then reclassifies the
+    Ticket to Class 2. Dispatch waits on the operator; their confirmation, then the Lead's accept again, clears it."""
+    p = sample_project(tmp_path)
+    wid = _class0(p, tmp_path)
+    _session_cli(p, _argv(p, wid))
+    _dispatch_free(p, wid)
+    p.lead("work", "reclassify", wid, "--class", "2", "--reason", "more risk than thought")
+    assert _waits(p, wid, RO.NO_PLAN_ASSESSMENT_GATE)["assessment"] is None
+    again = _accept_again(p, wid, 1)
+    _refused(p, again, RO.NO_PLAN_ASSESSMENT_GATE)
+    confirm(p.root, "plan", wid, revision=1)
+    assert _session_cli(p, again)["result"]["operator_confirmation"].startswith("OC-")
+    _dispatch_free(p, wid)
+
+
+def test_the_operators_own_plan_accept_clears_a_wait(tmp_path, channel_open):
+    p = _project(tmp_path)
+    wid = _ticket(p, tmp_path)
+    _session_cli(p, _argv(p, wid))
+    _assessed(p, wid, G3)
+    _waits(p, wid, RO.ASSESSMENT_REQUIRES_G3)
+    plan = load_control(p.root)["work"][wid]["plan"]
+    out = p.lead("plan", "accept", wid, "--revision", "1", "--approval-digest", plan["sha256"])
+    assert out["operator_confirmation"] == OD.OWN_CALL
+    assert load_control(p.root)["work"][wid]["plan"]["operator_confirmation"] == OD.OWN_CALL
+    _dispatch_free(p, wid)
+
+
+def test_a_confirmation_counts_only_for_the_wait_the_operator_was_shown(tmp_path, channel_open):
+    """Nothing waits before the assessment, so there is nothing to confirm then, and the endpoint shows the
+    assessment's risk. A confirmation given for one wait does not clear another that replaced it: here the wait for
+    a class raised where no assessment is required, then an assessment that says requires_g3: true."""
+    p = _project(tmp_path)
+    wid = _ticket(p, tmp_path)
+    _session_cli(p, _argv(p, wid))
+    with pytest.raises(errors.IllegalTransition):
+        confirm(p.root, "plan", wid, revision=1)  # nothing waits yet
+    assessed = _assessed(p, wid, G3)
+    shown = Engine.discover(p.root).operator_confirmation_preview("plan", wid, 1)
+    assert shown["subject"]["waits_on"]["assessment"] == assessed
+    lines = operator_client.confirmation_lines(shown)
+    assert f"  assessment          : {assessed}: minimum class 1, requires_g3: true; reason: a trust boundary" in lines
+
+    q = sample_project(tmp_path / "gate-off")  # the default gates: no plan assessment required
+    zero = _class0(q, tmp_path)
+    _session_cli(q, _argv(q, zero))
+    q.lead("work", "reclassify", zero, "--class", "2", "--reason", "more risk than thought")
+    engine = Engine.discover(q.root)
+    earlier = engine.operator_confirmation_preview("plan", zero, 1)
+    assert earlier["subject"]["waits_on"]["needs"] == RO.NO_PLAN_ASSESSMENT_GATE
+    engine.operator_confirm(principal(), earlier)  # for the raised class, with no assessment
+    later = _assessed(q, zero, G3)
+    _waits(q, zero, RO.ASSESSMENT_REQUIRES_G3)
+    with pytest.raises(errors.OperatorAuthorizationRequired) as moved:  # the wait moved since it was shown
+        engine.operator_confirm(principal(), earlier)
+    assert moved.value.details["reason"] == OD.MOVED
+    with pytest.raises(errors.OperatorAuthorizationRequired) as refused:
+        _session_cli(q, _accept_again(q, zero, 1))
+    assert refused.value.details["reason"] == OD.STALE
+    assert (refused.value.details["confirmed"], refused.value.details["current"]) == (None, later)
+    confirm(q.root, "plan", zero, revision=1)
+    assert _session_cli(q, _accept_again(q, zero, 1))["result"]["operator_confirmation"].startswith("OC-")
+    _dispatch_free(q, zero)
+
+
+def test_a_finished_units_wait_is_not_posted(tmp_path, channel_open):
+    p = _project(tmp_path)
+    wid = _ticket(p, tmp_path)
+    _session_cli(p, _argv(p, wid))
+    _assessed(p, wid, G3)
+    engine = Engine.discover(p.root)
+    state = engine.store.current()
+    assert engine.plan_operator_waits(state)
+    for finished in sorted(H.TERMINAL):  # held in state, its plan and assessment unchanged
+        assert engine.plan_operator_waits({**state, "work": {wid: {**state["work"][wid], "state": finished}}}) == []
+
+
+@pytest.mark.parametrize(("lead_alone", "g3", "waits"), [
+    (True, True, True), (True, None, True), (True, False, False),
+    (None, True, False), (None, None, False), (None, False, False),
+])
+def test_waits_for_operator_holds_only_a_lead_alone_plan_whose_assessment_does_not_say_false(lead_alone, g3, waits):
+    plan = {"accepted": 1, "sha256": "0" * 64, **({"lead_alone": True} if lead_alone else {})}
+    risk = {"minimum": 1, "reason": "r", **({} if g3 is None else {"requires_g3": g3})}
+    assert PA.waits_for_operator({"plan": plan}, {"assessment": {"risk_class": risk}}) is waits
+
+
 def test_an_assessment_that_blocks_nothing_never_wakes_the_operator(tmp_path, channel_open):
     p = _project(tmp_path)
     poster = Poster()
@@ -365,11 +526,17 @@ def test_where_no_summary_reaches_the_chat_the_ticket_plan_stays_the_operators(t
     assert _session_cli(p, _argv(p, wid))["result"]["accepted"] == 1
 
 
+def _on(monkeypatch, platform: str) -> None:
+    """``work_ops`` reads ``sys.platform`` as ``platform``; nothing else does."""
+    monkeypatch.setattr(work_ops, "sys", SimpleNamespace(platform=platform))
+
+
 def test_the_summary_channel_is_open_only_where_wakes_post_and_this_generations_broker_posts(tmp_path, monkeypatch):
     p = _project(tmp_path)
     engine = Engine.discover(p.root)
     state = engine.store.current()
     asked: list[int] = []
+    _on(monkeypatch, "linux")
     monkeypatch.setattr("aew.policy.execution.wakes_post_here", lambda policy: True)
     monkeypatch.setattr(W, "broker_posts", lambda root, generation: asked.append(generation) or True)
     assert work_ops.summary_reaches_lead(engine._k, state) is True
@@ -379,6 +546,19 @@ def test_the_summary_channel_is_open_only_where_wakes_post_and_this_generations_
     monkeypatch.setattr("aew.policy.execution.wakes_post_here", lambda policy: False)
     monkeypatch.setattr(W, "broker_posts", lambda root, generation: True)
     assert work_ops.summary_reaches_lead(engine._k, state) is False
+
+
+def test_on_windows_a_ticket_plan_stays_the_operators_even_where_wakes_would_post(tmp_path, monkeypatch):
+    """Windows is its own condition, apart from the wake policy: with wakes posting and this generation's broker live,
+    a Lead session's acceptance there is still refused for want of a summary channel."""
+    p = _project(tmp_path)
+    wid = _ticket(p, tmp_path)
+    monkeypatch.setattr("aew.policy.execution.wakes_post_here", lambda policy: True)
+    monkeypatch.setattr(W, "broker_posts", lambda root, generation: True)
+    _on(monkeypatch, "win32")
+    engine = Engine.discover(p.root)
+    assert work_ops.summary_reaches_lead(engine._k, engine.store.current()) is False
+    _refused(p, _argv(p, wid), RO.NO_SUMMARY_CHANNEL)
 
 
 def test_without_a_plan_assessment_gate_a_class_1_plan_stays_the_operators_and_class_0_does_not(tmp_path,
@@ -436,18 +616,24 @@ def test_the_summary_is_rendered_from_records_and_no_lead_text_can_add_a_line_to
     assert not {"‮", "​", "\u0085"} & set(lines[0]) and "…" in lines[0] and len(lines[0]) < 400
 
 
-def test_a_replans_summary_shows_the_superseded_revisions_assessment(tmp_path, channel_open):
+@pytest.mark.parametrize("route", ["replan", "ready"])
+def test_a_new_revisions_summary_shows_the_superseded_revisions_assessment(tmp_path, channel_open, route):
+    """From REPLAN_REQUIRED, and straight from READY: the assessment of the plan being replaced is shown either way;
+    only the replan cancels the running attempt."""
     p = _project(tmp_path)
     wid = _ticket(p, tmp_path)
     _session_cli(p, _argv(p, wid))
     assessed = _assessed(p, wid, CLEAR, findings=[FINDING])
-    p.lead("work", "transition", wid, "--to", "REPLAN_REQUIRED", "--reason", "replan after the assessment")
+    if route == "replan":
+        p.lead("work", "transition", wid, "--to", "REPLAN_REQUIRED", "--reason", "replan after the assessment")
+    else:
+        assert load_control(p.root)["work"][wid]["state"] in work_ops.PLAN_ACCEPT_TICKET_STATES - {"REPLAN_REQUIRED"}
     second = _propose(p, tmp_path, wid, text="1. A narrower plan.\n", reason="the assessment narrowed it")
     lines = _summary(p, _session_cli(p, _argv(p, wid, second))["result"]).splitlines()
     expected = (f"- the superseded revision 1's assessment: minimum class 1, requires_g3: false; reason: no boundary;"
                 f" findings ({assessed}): F-1 (minor, not required) at plan step 1: the sign of zero is unspecified")
     assert expected in lines, lines
-    assert f"- running work: {plan_summary.REPLANNED}" in lines
+    assert f"- running work: {plan_summary.REPLANNED if route == 'replan' else plan_summary.RUNNING}" in lines
 
 
 def test_the_summary_is_rendered_once_and_its_bytes_hold_across_retry_and_resume(tmp_path, monkeypatch, channel_open):
@@ -566,18 +752,50 @@ def test_the_projection_offers_the_assessor_dispatch_until_the_accepted_plan_is_
     assert moves() == []
 
 
-def test_a_scope_add_on_a_review_trigger_is_refused_for_a_plan_the_lead_accepted_alone(tmp_path, channel_open):
+@pytest.mark.parametrize("accepted_by", ["lead_alone", "operator"])
+def test_a_scope_add_on_a_review_trigger_is_refused_only_for_a_plan_the_lead_accepted_alone(tmp_path, channel_open,
+                                                                                            accepted_by):
     guardrails = {"schema": "aew/guardrails/v1",
                   "review_triggers": [{"name": "security", "paths": ["tests/test_core.py"]}]}
     p = _project(tmp_path, guardrails=guardrails)
     wid = _ticket(p, tmp_path, scope=("calc/core.py",))
-    _session_cli(p, _argv(p, wid))
+    if accepted_by == "lead_alone":
+        _session_cli(p, _argv(p, wid))
+    else:
+        p.lead("plan", "accept", wid, "--revision", "1")  # the operator's own acceptance
     _assessed(p, wid, CLEAR)
     assign(p, wid)
     out = R.run_tool(Engine.discover(p.root), SurfaceContext.outside_session(), "resolve",
                      {"subject": SC.item_id(wid, "tests/test_core.py"), "rationale": "extend the existing test",
                       "choice": SC.CHOICE}, token=p.token)
-    assert not out["ok"] and out["stopped"]["error"]["details"]["reason"] == "review_trigger_on_lead_plan", out
+    if accepted_by == "lead_alone":
+        assert not out["ok"] and out["stopped"]["error"]["details"]["reason"] == "review_trigger_on_lead_plan", out
+    else:
+        assert out["ok"], out
+
+
+@pytest.mark.parametrize(("protected", "scope", "reached"), [
+    ("**/*.pem", "calc/**", True), ("**/*.pem", "calc/core.py", False), ("*.pem", "keys/?.txt", True),
+    ("calc/keys/*.pem", "calc/**", True), ("calc/keys/*.pem", "tests/**", False),
+])
+def test_a_scope_reaches_a_protected_glob_with_no_literal_prefix_through_any_wildcard(protected, scope, reached):
+    assert RO._prefix_reached([protected], [scope]) is reached
+
+
+def test_a_value_cut_at_a_code_fence_shows_the_ellipsis():
+    assert K.one_line("Run this:\n```\naew status\n```", 4) == "Run this:…"
+    assert K.one_line("No fence here", 4) == "No fence here"
+    assert K.one_line("Ends at a fence```", 4) == "Ends at a fence"
+
+
+def test_a_waits_findings_are_capped_with_how_many_more_the_record_holds():
+    findings = [{**FINDING, "id": f"F-{n}"} for n in range(1, plan_summary.FINDINGS_SHOWN + 3)]
+    record = {"id": "INV-1", "assessment": {"risk_class": G3, "findings": findings}}
+    unit = {"kind": "ticket", "title": "t", "plan": {"accepted": 1, "sha256": "0" * 64}}
+    text = plan_summary.render_wait(work_id="T-1", unit=unit, assessment=record, ask_operator="ask")["text"]
+    [line] = [line for line in text.splitlines() if line.startswith("- assessor findings")]
+    assert line.endswith(", and 2 more in the record") and f"F-{plan_summary.FINDINGS_SHOWN}" in line
+    assert f"F-{plan_summary.FINDINGS_SHOWN + 1} " not in line
 
 
 def test_publish_confirmation_the_sessions_refusal_and_requirements_approval_are_unchanged(tmp_path):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +16,6 @@ from aew.engine import operator_decisions as OD
 from aew.engine import plan_assurance as PA
 from aew.engine import priority as PRIORITY
 from aew.engine import ref_review as R
-from aew.engine import requirement_ops as RQ
 from aew.engine import scope_ops as SC
 from aew.engine.base import TxnContext
 from aew.engine.dependencies import readiness_blockers, recompute_readiness
@@ -67,12 +67,15 @@ def awaiting_acceptance(unit: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def summary_reaches_lead(k: Kernel, state: dict[str, Any]) -> bool:
-    """Whether AEW's summary of a plan acceptance reaches the current Lead's chat, where the operator reads it: AEW
-    posts wakes on this platform under the adopted execution policy (``execution.wakes_post_here``), and the current
-    Lead generation's broker is live and posting them (``wake_queue.broker_posts``). Anything unread is no."""
+    """Whether AEW's summary of a plan acceptance reaches the current Lead's chat, where the operator reads it: never
+    on Windows, whatever the wake policy says, so a Ticket plan there stays the operator's; elsewhere, AEW posts
+    wakes on this platform under the adopted execution policy (``execution.wakes_post_here``), and the current Lead
+    generation's broker is live and posting them (``wake_queue.broker_posts``). Anything unread is no."""
     from aew.harness import wake_queue
     from aew.policy.execution import wakes_post_here
 
+    if sys.platform == "win32":  # its own condition: turning wakes on for Windows does not hand these plans over
+        return False
     try:
         if not wakes_post_here(k.execution_policy()[0]):
             return False
@@ -906,24 +909,28 @@ class WorkCommands:
 
     def clear_operator_wait(self, *, token: str, work_id: str, revision: int,
                             binding: str | None = None) -> dict[str, Any]:
-        """``plan accept`` of the plan a Lead session accepted alone, once its assessment does not say
-        ``requires_g3: false`` (``plan_assurance.waits_for_operator``): the operator's confirmation of exactly that
-        revision clears the wait, and the operator's own call is their act. Nothing else changes: the acceptance stays
-        the Lead's, with its decision and summary, and no new one is rendered."""
+        """``plan accept`` of the plan a Lead session accepted alone, once it waits on the operator
+        (``PlanAssurance.operator_hold``: its assessment does not say ``requires_g3: false``, or its class rose where no
+        assessment is required): the operator's confirmation of exactly that revision, given while it waited on the
+        assessment that counts now, clears the wait, and the operator's own call is their act. Nothing else changes:
+        the acceptance stays the Lead's, with its decision and summary, and no new one is rendered."""
         with self.k.lead_txn(token, "plan.accept") as ctx:
             unit = self.units.unit(ctx.state, work_id)
             plan = unit.get("plan") or {}
             entry = next((p for p in unit["plans"] if p["revision"] == revision), None)
             if entry is None or plan.get("accepted") != revision or not plan.get("lead_alone"):
                 raise IllegalTransition(f"plan v{revision} of {work_id} is not a plan the Lead accepted alone")
-            if not PA.PlanAssurance(self.k).operator_wait(ctx.state, work_id):
+            hold = PA.PlanAssurance(self.k).operator_hold(ctx.state, work_id)
+            if hold is None:
                 raise IllegalTransition(f"plan v{revision} of {work_id} is accepted, and nothing waits on the "
                                         "operator: its assessment is not recorded yet, or says requires_g3: false")
             approval.compare("plan.accept", entry["path"], binding,
                              sha256_file(self.k.aew_root / entry["path"]), work_id=work_id)
             approval.compare("plan.accept", entry["path"], binding, entry["sha256"])
+            if OD.required():  # a confirmation counts only for the wait the operator was shown
+                OD.require_shown(self.k, work_id, revision, OD.wait_shown(hold))
             confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision,
-                                   needed=RQ.ASSESSMENT_REQUIRES_G3)
+                                   needed=hold["needs"])
             del plan["lead_alone"]
             plan["operator_confirmation"] = confirmed or OD.OWN_CALL
             ctx.summary = (f"{work_id} plan v{revision}: the wait on the operator cleared by their confirmation "
@@ -953,11 +960,14 @@ class WorkCommands:
                                mutating=bool(unit.get("mutating")))
         records, problems = E.scan(self.k.aew_root, work_id)
         assessment = E.counting_assessment(records, {"accepted": plan["revision"], "sha256": plan["sha256"]})
-        replanned = unit["state"] == "REPLAN_REQUIRED"
+        # Whatever state the unit accepts it from, a new revision replaces the accepted plan, so the assessment that
+        # counted for that plan is shown beside it; only a replan cancels the attempt under it.
+        replaced = unit.get("plan") if (unit.get("plan") or {}).get("accepted") is not None else None
         return plan_summary.render(work_id=work_id, unit=unit, unit_meta=unit_meta, plan=plan, plan_meta=plan_meta,
                                    effective_class=G.effective_class(state, work_id), lint=lint,
-                                   assessment=assessment, evidence_problems=len(problems), replanned=replanned,
-                                   superseded=E.counting_assessment(records, unit.get("plan")) if replanned else None)
+                                   assessment=assessment, evidence_problems=len(problems),
+                                   replanned=unit["state"] == "REPLAN_REQUIRED",
+                                   superseded=E.counting_assessment(records, replaced) if replaced else None)
 
     def work_transition(self, *, token: str, work_id: str, to: str,
                         reason: str | None = None, prior_value: str | None = None) -> dict[str, Any]:

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from aew.engine import approval, gates, hierarchy, operator_decisions
 from aew.engine.dispatch import Blocker, GuardRegistration
-from aew.engine.requirement_ops import RequirementIntake
+from aew.engine.requirement_ops import ASSESSMENT_REQUIRES_G3, NO_PLAN_ASSESSMENT_GATE, RequirementIntake
 from aew.errors import GateUnsatisfied, NotFound, OperatorAuthorizationRequired, UsageError
 from aew.knowledge import evidence
 
@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 
 POLICY_KEY = "require_plan_assessment"
 PREPARATORY = frozenset({"investigator", "researcher", "planner"})
-# Dispatch waits on the operator: a plan the Lead accepted alone whose assessment does not say requires_g3: false.
+# Dispatch waits on the operator: a plan the Lead accepted alone whose assessment does not say requires_g3: false, or
+# whose class in effect rose to 1 or more where the gates require no plan assessment (``PlanAssurance.operator_hold``).
 OPERATOR_CONFIRMATION_REQUIRED = "PLAN_OPERATOR_CONFIRMATION_REQUIRED"
 
 
@@ -38,13 +39,15 @@ class PlanAssurance:
         return [GuardRegistration("plan.assessment", self.dispatch_blockers)]
 
     def dispatch_blockers(self, state: dict[str, Any], work_id: str, facts: dict[str, Any]) -> list[Blocker]:
-        """Check the subject and its ancestors at the point that new execution authority is granted."""
-        if not self.k.policy("gates").get(POLICY_KEY):
-            return []
+        """Check the subject and its ancestors at the point that new execution authority is granted. A plan the Lead
+        accepted alone that waits on the operator (:meth:`operator_hold`) is refused whatever the gate policy and the
+        class; the assessment the gates require is checked from Class 1."""
         archetype = facts["archetype"]
         if archetype in PREPARATORY or archetype in {"reviewer", "verifier"}:
             return []
-        blockers = []
+        blockers = self.operator_blockers(state, work_id)
+        if not self.k.policy("gates").get(POLICY_KEY):
+            return blockers
         for subject in [*hierarchy.ancestors(state, work_id), work_id]:
             effective_class = gates.effective_class(state, subject)
             if effective_class == 0:
@@ -80,6 +83,45 @@ class PlanAssurance:
                 continue
             blockers.extend(self.assessment_blockers(unit, subject, effective_class, record))
         return blockers
+
+    def operator_hold(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """Why ``work_id``'s accepted plan, which a Lead session accepted alone, waits on the operator now, or None:
+        ``needs`` is ``assessment_requires_g3`` with the ``assessment`` that says so (:meth:`operator_wait`), or
+        ``no_plan_assessment_gate`` (no ``assessment``) where its class in effect rose to 1 or more after the
+        acceptance, by a reclassification or a parent's minimum, and the gates require no assessment that could
+        check it."""
+        unit = state["work"][work_id]
+        if (unit.get("plan") or {}).get("lead_alone") is not True:
+            return None
+        record = self.operator_wait(state, work_id)
+        if record is not None:
+            return {"needs": ASSESSMENT_REQUIRES_G3, "assessment": record}
+        if gates.effective_class(state, work_id) >= 1 and not self.k.policy("gates").get(POLICY_KEY):
+            return {"needs": NO_PLAN_ASSESSMENT_GATE, "assessment": None}
+        return None
+
+    def operator_blockers(self, state: dict[str, Any], work_id: str) -> list[Blocker]:
+        """The refusal of dispatch on a plan that waits on the operator (:meth:`operator_hold`), at any class."""
+        hold = self.operator_hold(state, work_id)
+        if hold is None:
+            return []
+        unit = state["work"][work_id]
+        revision = int(unit["plan"]["accepted"])
+        ask = operator_decisions.command(operator_decisions.PLAN, work_id, revision)
+        record = hold["assessment"]
+        if record is not None:
+            why = "its assessment does not say requires_g3: false"
+            details = {"assessment": record["id"], "plan_revision": record["plan_revision"],
+                       "requires_g3": ((record["assessment"].get("risk_class") or {}).get("requires_g3"))}
+        else:
+            why = (f"it is Class {gates.effective_class(state, work_id)} in effect now and the gates require no plan "
+                   "assessment that could check it")
+            details = {"assessment": None, "plan_revision": evidence.plan_binding(unit["plan"])}
+        return [Blocker(
+            OPERATOR_CONFIRMATION_REQUIRED,
+            f"{work_id}'s plan v{revision} was the Lead's own acceptance, and {why}, so it waits for the operator: "
+            f"tell the operator it waits for them to run `{ask}` at their own terminal, then accept plan v{revision} "
+            "again", {"work_id": work_id, **details, "needs": hold["needs"], "ask_operator": ask})]
 
     def operator_wait(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         """The assessment that makes ``work_id``'s accepted plan wait on the operator (:func:`waits_for_operator`), or
@@ -133,15 +175,6 @@ class PlanAssurance:
                             f"{work_id}'s assessment predates the independent risk classification; "
                             "propose and assess a new plan revision", details)]
         blockers: list[Blocker] = []
-        if waits_for_operator(unit, record):
-            revision = int(unit["plan"]["accepted"])
-            ask = operator_decisions.command(operator_decisions.PLAN, work_id, revision)
-            blockers.append(Blocker(
-                OPERATOR_CONFIRMATION_REQUIRED,
-                f"{work_id}'s plan v{revision} was the Lead's own acceptance, and its assessment does not say "
-                f"requires_g3: false, so it waits for the operator: tell the operator it waits for them to run "
-                f"`{ask}` at their own terminal, then accept plan v{revision} again",
-                {**details, "ask_operator": ask, "requires_g3": risk.get("requires_g3")}))
         disposition = unit.get("plan_assessment_disposition") or {}
         if (disposition.get("assessment") != record["id"]
                 or disposition.get("assessment_integrity") != record["integrity"]):

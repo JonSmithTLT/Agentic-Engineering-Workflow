@@ -1346,10 +1346,10 @@ class Engine:
         (``PlanAssurance.operator_waits``)."""
         return PlanAssurance(self._k).operator_waits(state)
 
-    def plan_operator_wait(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
-        """The assessment that makes ``work_id``'s accepted plan wait on the operator, or None
-        (``PlanAssurance.operator_wait``)."""
-        return PlanAssurance(self._k).operator_wait(state, work_id)
+    def plan_operator_hold(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """Why ``work_id``'s accepted plan waits on the operator, and the assessment that says so if one does, or None
+        (``PlanAssurance.operator_hold``)."""
+        return PlanAssurance(self._k).operator_hold(state, work_id)
 
     def plan_confirmation_needed(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> str | None:
         """Why a Lead session's acceptance of ``plan`` on ``work_id`` waits for the operator's confirmation, or None

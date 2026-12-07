@@ -3,7 +3,7 @@ assessment that leaves a plan the Lead accepted alone waiting on the operator.
 
 AEW writes them, never the Lead: :func:`render` takes only what the acceptance's own transaction read from committed
 records (the unit and its record, the plan revision and its SHA-256, the policy's plan lint, and the assessments that
-count for this revision and, on a replan, for the one it supersedes), and returns the text and its SHA-256.
+count for this revision and for the accepted plan it replaces), and returns the text and its SHA-256.
 ``plan accept`` renders it once, inside its commit. The text is the decision record's body (:func:`body`), and its
 SHA-256 is on the commit's ``work.binding`` event (``summary_sha256``). The wake reads
 the text from the decision record and posts it only while it matches the event's SHA-256 (:func:`from_body`), so a
@@ -34,6 +34,7 @@ REPLANNED = "the attempt under the superseded plan is cancelled, and the next on
 NO_ASSESSMENT = "none recorded for this revision (an assessment is bound to an accepted plan, so it follows acceptance)"
 DIGEST_LINE = "summary sha256: "
 ROWS = 4  # a value AEW quotes takes at most this many of the surface's rows
+FINDINGS_SHOWN = 5  # an assessment's findings listed in a summary; the rest are counted (the record has them all)
 
 
 def one_line(value: Any) -> str:
@@ -60,12 +61,15 @@ def _finding(finding: Mapping[str, Any]) -> str:
 
 
 def _findings(assessment: Mapping[str, Any]) -> str:
-    """An assessment's findings as the assessor wrote them, each on its own item, after the record's id."""
+    """An assessment's findings as the assessor wrote them, each on its own item, after the record's id: the first
+    :data:`FINDINGS_SHOWN`, then how many more the record holds."""
     found = (assessment.get("assessment") or {}).get("findings") or []
-    return f"({one_line(assessment.get('id'))}): " + _listed([_finding(f) for f in found], "none")
+    listed = _listed([_finding(f) for f in found[:FINDINGS_SHOWN]], "none")
+    more = len(found) - FINDINGS_SHOWN
+    return f"({one_line(assessment.get('id'))}): " + listed + (f", and {more} more in the record" if more > 0 else "")
 
 
-def _risk(assessment: Mapping[str, Any]) -> str:
+def risk_line(assessment: Mapping[str, Any]) -> str:
     risk = (assessment.get("assessment") or {}).get("risk_class") or {}
     g3 = risk.get("requires_g3")
     return (f"minimum class {one_line(risk.get('minimum'))}, requires_g3: "
@@ -86,9 +90,9 @@ def render(*, work_id: str, unit: Mapping[str, Any], unit_meta: Mapping[str, Any
     its record's effective meta (scope and acceptance), ``plan_meta`` the plan record's meta (affected paths and
     declared assurance). ``lint`` is plan lint's findings for a Ticket, None for a parent. ``assessment`` is the sealed
     plan assessment that counts for this revision, or None. ``replanned``: the unit was REPLAN_REQUIRED, so its old
-    attempt is cancelled by this acceptance; ``superseded`` is then the assessment that counted for the plan it
-    replaces, if any. ``evidence_problems``: how many of the unit's evidence records failed their integrity check, so
-    the findings shown may be incomplete."""
+    attempt is cancelled by this acceptance. ``superseded``: the assessment that counted for the accepted plan this
+    revision replaces, if any, from whichever state the unit accepts it. ``evidence_problems``: how many of the unit's
+    evidence records failed their integrity check, so the findings shown may be incomplete."""
     scope = list((unit_meta.get("scope") or {}).get("paths") or [])
     checks = list((unit_meta.get("acceptance") or {}).get("checks") or [])
     lead_class = int(unit.get("risk_class") or 0)
@@ -111,9 +115,9 @@ def render(*, work_id: str, unit: Mapping[str, Any], unit_meta: Mapping[str, Any
                                                  for f in lint], "clean")))
     lines.append(f"- assessor findings: {NO_ASSESSMENT}" if assessment is None
                  else f"- assessor findings {_findings(assessment)}")
-    if replanned and superseded is not None:
+    if superseded is not None:
         revision = (superseded.get("plan_revision") or {}).get("revision")
-        lines.append(f"- the superseded revision {one_line(revision)}'s assessment: {_risk(superseded)}; findings "
+        lines.append(f"- the superseded revision {one_line(revision)}'s assessment: {risk_line(superseded)}; findings "
                      f"{_findings(superseded)}")
     if evidence_problems:
         lines.append(f"- evidence integrity: {int(evidence_problems)} record(s) failed their check and are not shown")
@@ -132,7 +136,7 @@ def render_wait(*, work_id: str, unit: Mapping[str, Any], assessment: Mapping[st
         f"{WAIT_HEADER}: {one_line(work_id)} ({one_line(unit.get('kind'))}) \"{one_line(unit.get('title'))}\" "
         "waits on the operator",
         f"- plan: revision {int(plan['accepted'])}, sha256 {one_line(plan['sha256'])}, accepted by the Lead alone",
-        f"- assessment: {_risk(assessment)}",
+        f"- assessment: {risk_line(assessment)}",
         f"- assessor findings {_findings(assessment)}",
         f"- waits on: the operator's `{one_line(ask_operator)}` at their own terminal; until then no worker is "
         "dispatched on this plan",

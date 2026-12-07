@@ -139,11 +139,15 @@ In the TUI, the agent is `aew-lead`, with these commands:
 
 **Which plans are yours, and publishing.** The Lead accepts a Ticket's plan itself where AEW can post its summary into
 the Lead's chat and the project's gates require a plan assessment: the summary appears in the chat (the plan, its
-scope and class, its checks and any assessor findings), and to stop the work you tell the Lead in chat to stop. A
-Story's or Epic's plan, a Ticket plan that reaches a protected path, declares no scope or whose assessment does not
-say `requires_g3: false`, a Ticket plan where no summary can reach the chat (wakes off, or Windows) or no assessment
-is required, and publishing a Ticket's result stay yours. A plan the Lead accepted waits for you too once its
-assessment does not say `requires_g3: false`: AEW posts that into the chat with the assessor's findings. For each of
+scope and class, its checks and plan lint, and, when the new revision replaces an accepted plan, that plan's
+assessment and its findings), and to stop the work you tell the Lead in chat to stop. The new revision's own
+assessment follows its acceptance, so it is not in that summary. A Story's or Epic's plan, a Ticket plan that reaches
+a protected path, declares no scope or whose assessment does not say `requires_g3: false`, a Ticket plan where no
+summary can reach the chat (wakes off, or Windows) or no assessment is required, and publishing a Ticket's result stay
+yours. A plan the Lead accepted waits for you too, and no worker is dispatched on it, once its assessment does not say
+`requires_g3: false`: AEW posts that wait into the chat with the assessment's risk and its findings as the assessor
+wrote them (the first five, then how many more). It also waits if its class rises to 1 or more where no assessment is
+required. For each of
 these, answering in chat is not enough: the Lead's step is refused until you confirm it at your own terminal, through
 the operator endpoint.
 

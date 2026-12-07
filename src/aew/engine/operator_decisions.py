@@ -105,26 +105,32 @@ def _unit(state: dict[str, Any], work_id: str) -> dict[str, Any]:
     return unit
 
 
-def subject(state: dict[str, Any], decision: str, work_id: str, revision: int | None = None) -> dict[str, Any]:
+def subject(state: dict[str, Any], decision: str, work_id: str, revision: int | None = None, *,
+            hold: dict[str, Any] | None = None) -> dict[str, Any]:
     """What a confirmation of ``decision`` on ``work_id`` binds now, or the refusal that says why there is nothing to
     confirm: a plan's revision, path and SHA-256 (the proposed revision named, else the newest proposed one), or a
-    publish's candidate commit and base."""
+    publish's candidate commit and base. The plan a Lead session accepted alone is offered only while it waits on the
+    operator (``hold``, ``PlanAssurance.operator_hold``), and its subject binds that wait (:func:`wait_shown`)."""
     unit = _unit(state, work_id)
     if decision == PLAN:
         proposed = [p for p in unit.get("plans") or [] if p.get("status") == "proposed"]
         named = [p for p in proposed if revision is None or p["revision"] == revision]
         accepted = unit.get("plan") or {}
-        if not named and accepted.get("lead_alone") and revision in (None, accepted.get("accepted")):
-            # The plan a Lead session accepted alone: confirming it clears a wait its assessment put on it
+        waits_on = None
+        if (not named and accepted.get("lead_alone") and hold is not None
+                and revision in (None, accepted.get("accepted"))):
+            # The plan a Lead session accepted alone, while it waits on the operator: confirming it clears that wait
             # (``WorkCommands.clear_operator_wait``), and changes nothing else.
             named = [p for p in unit.get("plans") or [] if p["revision"] == accepted.get("accepted")]
+            waits_on = wait_shown(hold)
         if not named:
             which = f"plan revision {revision}" if revision is not None else "plan revision"
-            raise IllegalTransition(f"{work_id} has no proposed {which} to confirm: the Lead proposes one first",
-                                    work_id=work_id, revision=revision,
+            raise IllegalTransition(f"{work_id} has no proposed {which} to confirm, and no accepted plan waits on the "
+                                    "operator: the Lead proposes one first", work_id=work_id, revision=revision,
                                     proposed=[p["revision"] for p in proposed])
         plan = max(named, key=lambda p: p["revision"])
-        return {"revision": plan["revision"], "path": plan["path"], "sha256": plan["sha256"]}
+        found = {"revision": plan["revision"], "path": plan["path"], "sha256": plan["sha256"]}
+        return {**found, "waits_on": waits_on} if waits_on is not None else found
     if decision == PUBLISH:
         integ = unit.get("integration") or {}
         if unit.get("state") != "COMMIT_READY" or not integ.get("candidate") or integ.get("status") == "publishing":
@@ -136,6 +142,48 @@ def subject(state: dict[str, Any], decision: str, work_id: str, revision: int | 
     raise UsageError(f"a confirmation is of {' or '.join(DECISIONS)}", decision=decision)
 
 
+def wait_shown(hold: dict[str, Any]) -> dict[str, Any]:
+    """What a confirmation of a waiting plan binds besides the plan: why it waits, and the assessment that says so
+    (its id and integrity, and its risk line as the operator is shown it), or none where the wait names none."""
+    from aew.engine import plan_summary  # local: read only for a waiting plan
+
+    record = hold.get("assessment")
+    if record is None:
+        return {"needs": hold["needs"], "assessment": None, "assessment_integrity": None,
+                "risk": "no assessment: its class in effect is 1 or more, and the gates require none"}
+    return {"needs": hold["needs"], "assessment": record["id"], "assessment_integrity": record["integrity"],
+            "risk": plan_summary.risk_line(record)}
+
+
+def _hold(k: Kernel, state: dict[str, Any], decision: str, work_id: str) -> dict[str, Any] | None:
+    """Why ``work_id``'s accepted plan waits on the operator, for a plan confirmation (``PlanAssurance``)."""
+    from aew.engine.plan_assurance import PlanAssurance  # local: plan_assurance imports this module
+
+    if decision != PLAN or not ((_unit(state, work_id).get("plan") or {}).get("lead_alone")):
+        return None
+    return PlanAssurance(k).operator_hold(state, work_id)
+
+
+def require_shown(k: Kernel, work_id: str, revision: int, shown: dict[str, Any]) -> None:
+    """Refuse, as stale, a held confirmation of ``work_id``'s plan that was not given for the wait that stands now
+    (``shown``, :func:`wait_shown`): one given before the assessment that counts now, or for another one."""
+    held = _read(k.aew_root)["standing"].get(_key(PLAN, work_id))
+    if held is None:
+        return
+    given = (held.get("subject") or {}).get("waits_on") or {}
+    if [given.get(key) for key in _WAIT_KEYS] != [shown.get(key) for key in _WAIT_KEYS]:
+        then = command(PLAN, work_id, revision)
+        raise OperatorAuthorizationRequired(
+            f"the operator's confirmation of {work_id}'s plan v{revision} was not given for the wait that stands now "
+            f"({shown['needs'].replace('_', ' ')}, assessment {shown.get('assessment') or 'none'}): ask the operator "
+            f"to run `{then}` again, so they see it, then call this again", reason=STALE, decision=PLAN,
+            work_id=work_id, confirmed=given.get("assessment"), current=shown.get("assessment"), ask_operator=then,
+            needs=shown["needs"])
+
+
+_WAIT_KEYS = ("needs", "assessment", "assessment_integrity")
+
+
 def _binds(decision: str, bound: dict[str, Any]) -> str:
     """The one value a confirmation is bound to: the plan's SHA-256, or the candidate commit."""
     return str(bound["sha256"] if decision == PLAN else bound["candidate"])
@@ -145,8 +193,10 @@ def preview(k: Kernel, decision: str, work_id: str, revision: int | None = None)
     """What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its
     challenge, and :func:`confirm` refuses if it moved."""
     state = k.store.current()
+    hold = _hold(k, state, decision, work_id)
     return {"project": k.project_id, "decision": decision, "work_id": work_id,
-            "title": _unit(state, work_id).get("title"), "subject": subject(state, decision, work_id, revision),
+            "title": _unit(state, work_id).get("title"),
+            "subject": subject(state, decision, work_id, revision, hold=hold),
             "generation": int(state["lead"]["generation"]), "revision": state["revision"]}
 
 
@@ -165,8 +215,10 @@ def confirm(k: Kernel, principal: Any, bound: dict[str, Any]) -> dict[str, Any]:
         state = s.state
         if state.get("schema") != V2:
             raise MigrationRequired("this project's control state is v1: migrate it first")
-        now = subject(state, decision, work_id, bound["subject"].get("revision"))
-        if _binds(decision, now) != _binds(decision, bound["subject"]):
+        now = subject(state, decision, work_id, bound["subject"].get("revision"),
+                      hold=_hold(k, state, decision, work_id))
+        if (_binds(decision, now) != _binds(decision, bound["subject"])
+                or now.get("waits_on") != bound["subject"].get("waits_on")):
             raise OperatorAuthorizationRequired(
                 f"the {_what(decision)} of {work_id} changed while the operator was asked; nothing was confirmed: run "
                 f"`{command(decision, work_id)}` again", reason=MOVED, shown=_binds(decision, bound["subject"]),

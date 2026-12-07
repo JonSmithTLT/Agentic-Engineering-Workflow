@@ -724,16 +724,21 @@ class WakeQueue:
 
     def _gather_operator_waits(self, state: Mapping[str, Any]) -> None:
         """Each plan that waits on the operator (``operator_waits``) and was not yet delivered, as a checkpoint beside
-        the committed ones: posted once, and recorded as delivered with them."""
+        the committed ones: posted once, and recorded as delivered with them. A delivered wait that no longer stands
+        (cleared, superseded, or its unit finished) is forgotten, so the record holds only the waits that stand."""
         if self.checkpoint_start is None:
             return
         posted = set(self.doc.get("posted_plan_waits") or [])
         try:
-            waits = [w for w in self.operator_waits(state) if w["key"] not in posted]
+            standing = self.operator_waits(state)
         except Exception:  # a wait that cannot be read now is the next tick's: never a lost wake
             self.doc["last_failure"] = {"at": self.clock(),
                                         "why": "the plans waiting on the operator could not be read"}
             return
+        keys = {str(w["key"]) for w in standing}
+        if posted - keys:
+            self.doc["posted_plan_waits"] = sorted(posted & keys)
+        waits = [w for w in standing if w["key"] not in posted]
         if not waits:
             return
         wake = self._wake()

@@ -154,13 +154,15 @@ def one_line(value: Any, rows: int | None = ROWS) -> str:
     command that must run as printed). Authored text can hold anything: a line break or a terminal control in it would
     forge a line of this text or reach the person's terminal raw (JSON used to escape them), and a fenced command some
     messages end in would not run on one line. The JSON has all of it."""
-    words = str(value) if rows is None else str(value).split("```", 1)[0]
+    whole = str(value)
+    words = whole if rows is None else whole.split("```", 1)[0]
+    fenced = rows is not None and bool(whole[len(words) + 3:].strip())  # the cut removed text: say so
     words = " ".join("".join(" " if unicodedata.category(c) in _BREAKS else "" if unicodedata.category(c)[0] == "C"
                              else c for c in words).split())
     text = redact(words)
     wrapped = textwrap.wrap(text, ROW)
     if rows is None or len(wrapped) <= rows:
-        return text
+        return text + "…" if fenced else text
     kept = text[:sum(len(line) for line in wrapped[:rows]) + rows - 2].rstrip()
     if kept.count("`") % 2:  # half of a printed command would read as a whole one
         kept = kept[:kept.rindex("`")].rstrip(" `")

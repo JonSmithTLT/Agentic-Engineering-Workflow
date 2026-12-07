@@ -40,10 +40,13 @@ NO_SUMMARY_CHANNEL = "no_summary_channel"
 
 def _prefix_reached(protected: list[str], scope: list[str]) -> bool:
     """Whether a scope pattern covers the literal prefix of a protected glob (its text before the first ``*``, ``?``
-    or ``[``): such a scope can create a file the glob protects, though no tracked file matches it yet."""
+    or ``[``): such a scope can create a file the glob protects, though no tracked file matches it yet. A glob that
+    starts with a wildcard (``**/*.pem``) has no prefix, so any scope pattern with a wildcard of its own reaches it."""
     for pattern in protected:
         cut = min((i for i, c in enumerate(pattern) if c in "*?["), default=None)
-        if cut is not None and glob_any(pattern[:cut] + "_", scope):
+        if cut == 0 and any(c in glob for glob in scope for c in "*?["):
+            return True
+        if cut and glob_any(pattern[:cut] + "_", scope):
             return True
     return False
 

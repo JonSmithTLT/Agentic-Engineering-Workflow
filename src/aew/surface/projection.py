@@ -342,13 +342,14 @@ def _plan_decisions(part: dict[str, Any], engine: Any, state: dict[str, Any], wi
         part["decisions"].append(decision)
     plan = state["work"][wid].get("plan") or {}
     try:
-        waiting = engine.plan_operator_wait(state, wid) if plan.get("lead_alone") else None
+        waiting = engine.plan_operator_hold(state, wid) if plan.get("lead_alone") else None
     except AEWError:
         waiting = None
     if waiting is not None:  # the plan the Lead accepted alone waits on the operator: theirs to confirm, then again
         n = int(plan["accepted"])
         part["decisions"].append({
-            "decision": "PLAN", "tool": None, "arguments": None, "evidence": [str(plan["path"]), str(waiting["id"])],
+            "decision": "PLAN", "tool": None, "arguments": None,
+            "evidence": [str(plan["path"]), *([str(waiting["assessment"]["id"])] if waiting["assessment"] else [])],
             "availability": AVAILABLE, "ask_operator": OD.command(OD.PLAN, wid, n),
             "cli": approval.command("plan.accept", wid, str(plan["sha256"]), "--revision", str(n))})
 

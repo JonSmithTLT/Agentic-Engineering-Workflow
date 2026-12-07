@@ -897,10 +897,10 @@ def run_read(engine: Any, argv: list[str], cwd: str,
         left = lead_wait.remaining(bound, lead_wait.started_at(started, time.time()))
         timeout = left
         if wait:  # the child is told the time left as an explicit --timeout: the relay strips the session's markers
-            asked = ns.timeout
+            asked: float | None = None if ns.timeout is None else float(ns.timeout)
             at_cap = asked is None or asked >= left
-            given = left if at_cap else float(asked)
-            lowered = float(asked) if asked is not None and asked > bound.seconds else None
+            given = left if asked is None or at_cap else asked
+            lowered = asked if asked is not None and asked > bound.seconds else None
             child_argv += ["--timeout", repr(given), *(["--cap", bound.spelled()] if at_cap else []),
                            *(["--lowered-from", repr(lowered)] if lowered is not None else [])]
             timeout = given + RELAYED_TIMEOUT_S  # the child returns at `given`; this only reaps a stuck one

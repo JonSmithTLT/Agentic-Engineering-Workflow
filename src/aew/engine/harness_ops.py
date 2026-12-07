@@ -772,7 +772,9 @@ class Harness:
                 result["coordination"] = view
             if record_return and process_kind.kind() == process_kind.STORE_WRITER:
                 record_told(self.k.aew_root, result, lead=lead)
-            return result if cap is None else capped_result(result, cap, lowered_from)
+            # A return before the cap states it only when the time asked for was lowered: otherwise it reads as at
+            # the operator's terminal.
+            return result if cap is None or lowered_from is None else capped_result(result, cap, lowered_from)
         inv = targets[run][1]
         out: dict[str, Any] = {}
         headline = _headline(run, status, record)
@@ -817,7 +819,7 @@ class Harness:
         if out.get("still_running"):  # the others still work: after this one, the wait goes on (E122)
             action = f"{action}; then {self._wait_on(out['still_running'], current)}"
         out["next_action"] = K.run_ended_step(action)
-        return out if cap is None else capped_result(out, cap, lowered_from)
+        return out if cap is None or lowered_from is None else capped_result(out, cap, lowered_from)
 
     @staticmethod
     def _unlisted_run(state: dict[str, Any], run: str, inv_id: str) -> str:

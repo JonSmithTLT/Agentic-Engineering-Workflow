@@ -105,12 +105,25 @@ def cli_wait(lab, monkeypatch, *args: str) -> dict:
     return json.loads(out[-1])
 
 
+def waited(monkeypatch) -> list[float]:
+    """The time each wait was given; a wait runs at most 5 s here, so a missing bound fails fast."""
+    given: list[float] = []
+    real = Engine.harness_wait
+
+    def harness_wait(self, runs, **kwargs):
+        given.append(kwargs["timeout"])
+        return real(self, runs, **{**kwargs, "timeout": min(kwargs["timeout"], 5.0)})
+
+    monkeypatch.setattr(Engine, "harness_wait", harness_wait)
+    return given
+
+
 def test_an_unset_timeout_in_a_lead_session_is_the_cap_and_a_return_at_it_is_counted(lab, held, monkeypatch):
     monkeypatch.setattr(lead_wait, "cap", lambda engine, shell=True: lead_wait.Cap(0.3, True))
     monkeypatch.setenv(lead_broker.ENV_ENDPOINT, "unused")  # an uncontained Lead's shell: run here, not relayed
-    started = time.monotonic()
+    given = waited(monkeypatch)
     out = cli_wait(lab, monkeypatch)
-    assert time.monotonic() - started < 30
+    assert given == [0.3]
     assert out["timed_out"] is True and out["cap"] == {"seconds": 0.3, "route": lead_wait.WAKE}
     assert out["next_action"] == K.wake_step([RUN], after_a_start=False)
     [line] = capped_lines(lab.aew_root)
@@ -132,9 +145,9 @@ def test_a_cap_typed_in_a_leads_own_shell_never_lengthens_its_wait(lab, held, mo
     refused = cli_main.main(["-C", str(lab.root), "harness", "wait", RUN, "--cap", "no_wake:9999", "--timeout", "9999"])
     assert refused == errors.UsageError("x").exit_code
     assert json.loads(capsys.readouterr().err)["error"]["details"]["reason"] == "wait_timeout"
-    started = time.monotonic()
+    given = waited(monkeypatch)
     out = cli_wait(lab, monkeypatch, "--cap", "no_wake:0.3", "--timeout", "9999")
-    assert time.monotonic() - started < 30
+    assert given == [0.3]
     assert out["timed_out"] is True and out["cap"] == {"seconds": 0.3, "route": lead_wait.NO_WAKE}
 
 

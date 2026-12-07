@@ -91,7 +91,7 @@ def cap(engine: Any, *, shell: bool = True) -> Cap | None:
 
 def refuse_non_finite(requested: float | None, *, command: str = "harness wait") -> None:
     if requested is not None and not math.isfinite(requested):
-        raise errors.UsageError(f"`aew {command}` refuses --timeout {requested}: pass a finite number of seconds",
+        raise errors.UsageError(f"{command} refuses --timeout {requested}: pass a finite number of seconds",
                                 command=command, reason="wait_timeout")
 
 

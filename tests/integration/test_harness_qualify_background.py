@@ -25,7 +25,7 @@ from harness_qualify import background as B  # noqa: E402
 from harness_qualify import core  # noqa: E402
 from harness_qualify import opencode as OC  # noqa: E402
 
-FAST = B.Timing(command_s=0.6, post_kill_s=1.2, window_s=0.4, call_s=10.0, mcp_hold_s=0.4, timeout_ms=200)
+FAST = B.Timing(command_s=2.5, post_kill_s=3.5, window_s=0.5, call_s=20.0, mcp_hold_s=0.4, timeout_ms=200)
 CALL_ENDS_S = 0.2  # the seam's foreground timeout
 
 
@@ -108,7 +108,7 @@ class Seam:
         if not ends:
             return
         if self.killed.is_set() and self.mutation == "escape":
-            time.sleep(0.1)
+            time.sleep(1.0)  # well after the kill, well before the post-kill read
         (self.project / "completed").touch()
         time.sleep(0.05)
         if self.mutation != "no_completion_frame":

@@ -171,7 +171,8 @@ OPERATION_COMMANDS = {"check.run": "`aew check run <check-id>`",
 # with every switch on, and its pack with none of its optional inputs, for every built-in card at every scope it is
 # dispatched at (``tests/unit/test_pack_truth.py``). An anti-bloat guard, as the Lead's pool cap is: raised by
 # measured amounts when a line earns its place, never to make room for a restated one.
-ALWAYS_SENT_PROSE_BUDGET = 8_200  # bytes; the largest on 2026-11-28 is 8,158 (a ref reviewer's)
+ALWAYS_SENT_PROSE_BUDGET = 8_400  # bytes; the largest on 2026-12-06 is 8,355 (an investigator's), after the
+# preamble's line on a command past its timeout (+188 B)
 # The contract's own section's heading, which every pack has: the pointer's example section, so it always resolves.
 CONTRACT_SECTION = "Contract"
 READ_SECTION_EXAMPLE = CONTRACT_SECTION

@@ -1706,10 +1706,12 @@ None.
 
 ### `aew.harness.containment.relay`
 
+- `aew.engine.configuration`
 - `aew.errors`
 - `aew.harness.containment.client_cert`
 - `aew.harness.containment.egress`
 - `aew.harness.containment.http1`
+- `aew.harness.contract`
 - `aew.harness.defects`
 - `aew.harness.opencode.lead`
 - `aew.harness.opencode.login`
@@ -2019,6 +2021,7 @@ None.
 - `aew.harness.operator_client`
 - `aew.harness.procs`
 - `aew.operator`
+- `aew.util`
 
 ### `aew.harness.operator_window`
 
@@ -2268,8 +2271,10 @@ Imports from the groups:
 - `aew.engine.harness_ops`
 - `aew.errors`
 - `aew.harness.containment.netns`
+- `aew.harness.containment.relay`
 - `aew.harness.models`
 - `aew.harness.opencode.capabilities`
+- `aew.harness.relay_status`
 - `aew.harness.runlog`
 - `aew.harness.tool_calls`
 - `aew.kit`

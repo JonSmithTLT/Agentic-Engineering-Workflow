@@ -106,6 +106,8 @@ def test_a_lead_sessions_plan_accept_is_refused_without_the_operators_confirmati
     assert done["accepted"] == 1 and _accepted(project, wid) == 1
     state = load_control(project.root)
     assert not OD.standing(aew) and out["confirmation"] in state["last_transition"]["summary"]
+    [used] = _used(project, asked_at)
+    assert used["by"]["endpoint"]["instance_id"] == ep.instance_id
     assert_control_invariants(project)
 
 

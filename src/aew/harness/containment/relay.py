@@ -80,8 +80,10 @@ for one it forwarded, the upstream's status, with a short excerpt of a failure's
 ended (``ended``). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one attempt
 per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
 certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
-material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``. A request with a credential swapped in that the provider's
+material). A model request adds its safe request model identifier and, when available, a cooperative projection of
+the final usage event in its successful stream. Never a credential value. A forwarded request is also counted by
+its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``. A request with a
+credential swapped in that the provider's
 edge answered 400 with an HTML page, not the API's body, is also counted and given the reason
 :data:`MALFORMED_REQUEST` in its entry, as is a request refused because its credential holds a character no header
 carries: most likely a key pasted with a hidden character.
@@ -120,6 +122,7 @@ from aew.harness.containment.http1 import HOP_BY_HOP, TOKEN, BadField, fields
 from aew.harness.containment.http1 import chunk_size as _chunk_size
 from aew.harness.containment.http1 import close_head as _close_head
 from aew.harness.containment.http1 import head as _head
+from aew.harness.contract import credential_secret
 from aew.http_close import REFUSAL_DRAIN_S, close_after_response
 
 if TYPE_CHECKING:
@@ -225,6 +228,11 @@ POLICY_OPERATION = "policy_listed"
 # Implementation bound: how much of a failed answer's body the record keeps. A provider's error is a short JSON object
 # (OpenAI's 401 for a wrong key is about 250 bytes); the record is for "why", not the whole answer.
 EXCERPT_BYTES = 512
+# An event exceeds the diagnostic's bound before it is parsed. Neither limit holds back the client stream.
+USAGE_EVENT_BYTES = 64 * 1024
+# A Responses completion carries output and tool schemas as well as usage. Give those events a separate bound.
+RESPONSES_EVENT_BYTES = 256 * 1024
+UNAVAILABLE = "unavailable"
 # The headers a provider SDK carries its key in: OpenAI's and most others' bearer token, Anthropic's, Azure OpenAI's
 # and Google's. The relay puts a credential nowhere else.
 CREDENTIAL_HEADERS = frozenset({"authorization", "x-api-key", "api-key", "x-goog-api-key"})
@@ -421,7 +429,7 @@ def listed_operations(entries: Collection[str], *, resolved: bool = False) -> fr
 
 # The model-call endpoints of each provider route (:func:`_operation`), relative to the upstream's prefix
 _MODEL_ENDPOINTS = ("/responses", "/chat/completions", "/completions", "/messages")
-_GOOGLE_MODEL_CALL = r"/models/[^/:]+:(?:generateContent|streamGenerateContent)"
+_GOOGLE_MODEL_CALL = r"/models/(?P<model>[^/:]+):(?:generateContent|streamGenerateContent)"
 
 
 def _default_operation(method: str, endpoint: str, *, fold: bool = False) -> str | None:
@@ -647,6 +655,26 @@ def _document(body: bytes | bytearray) -> dict[str, Any]:
     return document
 
 
+def journal_identifier(value: object, held: Collection[str] = ()) -> str | None:
+    """Project a bounded model or response identifier, withholding credential-shaped values and known fragments."""
+    from aew.engine.configuration import MODEL_ID_MAX_BYTES, model_id_problem
+    from aew.harness.defects import redact_text
+
+    if not isinstance(value, str) or len(value) > MODEL_ID_MAX_BYTES or model_id_problem(value):
+        return None
+    if SENTINEL_PREFIX in value or redact_text(value) != value:
+        return None
+    return None if _shares_credential_piece(value, held) else value
+
+
+def _shares_credential_piece(value: str, held: Collection[str]) -> bool:
+    # Testing the candidate's four-character windows also excludes every longer match. Compare without hidden
+    # characters as well: a caller can strip them from a pasted key before echoing a fragment in a field.
+    pieces = {value[i:i + 4] for i in range(len(value) - 3)}
+    return any(piece in form for secret in held
+               for form in (secret, "".join(c for c in secret if c.isprintable())) for piece in pieces)
+
+
 class _Refused(Exception):
     """An answer the relay gives itself. ``outcome`` is the entry's: ``refused``, or ``unknown`` for an answer given
     once the request may have reached the upstream (:data:`OUTCOMES`)."""
@@ -812,7 +840,7 @@ class ProviderRelay(Service):
                        "path under the provider's upstream), adopts the policy and starts the run again")
 
     def _check_body(self, endpoint: str, body: bytearray, entry: dict[str, Any], reserve: Callable[[int], None],
-                    release: Callable[[int], None]) -> None:
+                    release: Callable[[int], None], sensitive: Collection[str]) -> None:
         """Refuse a model call's body the relay cannot hold to its scope (:data:`BODY_UNREADABLE`), or one that uses a
         field the policy does not opt in for the provider (:data:`BODY_FIELD_NOT_PERMITTED`, naming each). Its parse
         is held within :attr:`max_held` (:func:`_scan`) while it is checked. An empty body has no field, and
@@ -827,7 +855,10 @@ class ProviderRelay(Service):
             held = max(cost, held)
             if depth > MAX_NESTING:  # before the parser, whose own limit differs between interpreters
                 raise ValueError(f"the JSON nests deeper than {MAX_NESTING} levels")
-            fields = body_fields(endpoint, _document(body))
+            document = _document(body)
+            fields = body_fields(endpoint, document)
+            if _route(endpoint) != "gemini" and sum(_key(key) == "model" for key in document) == 1:
+                entry["model"] = journal_identifier(document.get("model"), sensitive)
         except (ValueError, RecursionError) as exc:
             raise _Refused(400, BODY_UNREADABLE, f"the provider relay holds a model call's body to the operations "
                            f"its policy allows, so reads it as one JSON object (UTF-8, each key once), and could not "
@@ -861,7 +892,7 @@ class ProviderRelay(Service):
                      client_certificate_configured=self.client is not None,
                      upstream_headers_written=False, transport="not_established", ended=None,
                      request_id=secrets.token_hex(8), policy_sha256=self.policy_sha256,
-                     client_certificate_sha256=self.client_sha256)
+                     client_certificate_sha256=self.client_sha256, model=None, usage=UNAVAILABLE)
         held: list[str] = []  # this request's credential values, kept out of the record's excerpt
         excerpt: _Excerpt | None = None
         # What this request holds within max_held (_reserve): its body until it has gone upstream, and the estimate of
@@ -910,7 +941,12 @@ class ProviderRelay(Service):
             entry["swap"] = "swapped" if swapped else "none"
             entry["swapped_sources"] = sorted(swapped)
             body: bytearray | None = None
+            endpoint = ""
+            sensitive: list[str] = []
             if entry["operation"] == "model":  # its body is held to its scope: read whole, before anything connects
+                # Compare secrets from the host and client, excluding the relay's public placeholder values.
+                supplied = (v for k, v in headers if k.lower() in CREDENTIAL_HEADERS and SENTINEL_PREFIX not in v)
+                sensitive = [*(credential_secret(v) for v in held), *(credential_secret(v) for v in supplied)]
                 if any(k.lower() == "content-encoding" and v.strip().lower() not in ("", "identity")
                        for k, v in headers):
                     raise _Refused(400, BODY_UNREADABLE, "the provider relay holds a model call's body to the "
@@ -926,7 +962,9 @@ class ProviderRelay(Service):
             if entry["operation"] == "model":
                 body = self._read_whole(conn, framing, early, reserve)
                 endpoint = target.partition("?")[0][len(self.upstream.path):]
-                self._check_body(endpoint, body, entry, reserve, release)
+                if match := re.fullmatch(_GOOGLE_MODEL_CALL, endpoint):
+                    entry["model"] = journal_identifier(match["model"], sensitive)
+                self._check_body(endpoint, body, entry, reserve, release, sensitive)
                 # Sent as it was read, framed by its length: the request's own framing is not sent on
                 rewritten = [(k, v) for k, v in rewritten if k.lower() not in ("content-length", "transfer-encoding")]
                 rewritten.insert(-1, ("Content-Length", str(len(body))))
@@ -960,6 +998,7 @@ class ProviderRelay(Service):
             status = _status_code(response)
             tracked = _Body(response, method)
             failed = status is None or not 200 <= status < 300
+            usage = _Usage.for_response(endpoint, response, sensitive) if self._record and not failed else None
             if failed:
                 excerpt = _Excerpt(response)
                 response = _scrub_head(response, held)  # read for its framing and coding first (tracked, excerpt)
@@ -984,8 +1023,10 @@ class ProviderRelay(Service):
                 ended, clean = self._failed_answer(conn, upstream, reader, response, tracked, excerpt, held,
                                                    deadline, http11)
             if ended is None:
-                ended = self._stream(conn, upstream, reader, tracked, excerpt, deadline, clean)
+                ended = self._stream(conn, upstream, reader, tracked, excerpt, deadline, clean, usage)
             entry["ended"] = ended
+            if ended == "complete" and tracked.valid and usage is not None:
+                entry["usage"] = usage.result()
             settled = status is not None and status >= 300  # the provider answered no: a cut body changes nothing
             if entry["ended"] in ("upstream_broken", "stream_timeout") and not settled:  # it may have done the call
                 reason = UPSTREAM_OUTCOME_UNKNOWN if entry["ended"] == "upstream_broken" else STREAM_TIMEOUT_REASON
@@ -1295,7 +1336,9 @@ class ProviderRelay(Service):
                 ended = "upstream_broken"
                 break
             if not data:
-                ended = "complete" if body.kind == "close" else "upstream_broken"
+                if not self._closed.is_set():
+                    body.eof()
+                ended = "complete" if body.done else "upstream_broken"
                 break
             take(data)
         if body.done:
@@ -1305,9 +1348,10 @@ class ProviderRelay(Service):
         return bytes(raw), bytes(payload), ended
 
     def _stream(self, conn: socket.socket, upstream: socket.socket, reader: _Reader, body: _Body,
-                excerpt: _Excerpt | None = None, deadline: float | None = None, clean: _Clean | None = None) -> str:
-        """The response's body as it streams, until the upstream ends it. A client that goes away ends it at once,
-        and so do :meth:`close` and ``deadline`` (:data:`STREAM_TIMEOUT`). ``excerpt`` sees the body's first bytes as
+                excerpt: _Excerpt | None = None, deadline: float | None = None, clean: _Clean | None = None,
+                usage: _Usage | None = None) -> str:
+        """Send the response body until it ends, the relay closes, or the deadline expires. If the client disconnects
+        with upstream data ready, up to two nonblocking reads check for completion. ``excerpt`` sees the first bytes as
         they pass (a failed answer's). ``clean`` is what takes a failed answer's credentials out as it goes
         (:meth:`_failed_answer`), and ends it once its framing says it has ended. Returns how it ended
         (:data:`STREAM_ENDS`): ``upstream_broken`` when the upstream's connection failed, or closed before the end its
@@ -1315,8 +1359,7 @@ class ProviderRelay(Service):
         if deadline is None:
             deadline = time.monotonic() + self.stream_timeout
 
-        def onward(data: bytes) -> bytes:  # what of the upstream's bytes goes to the client
-            payload = body.feed(data)
+        def onward(data: bytes, payload: bytes) -> bytes:  # what of the upstream's bytes goes to the client
             if clean is None:
                 return data
             if clean.finished:
@@ -1327,52 +1370,83 @@ class ProviderRelay(Service):
             except zlib.error:  # the rest is not what its coding says: it ends here, short of its end
                 raise OSError("a failed answer's body is not what its coding says") from None
 
-        if reader.buffer:
-            data = reader.take()
-            sent = onward(data)
+        def client_gone() -> str:
+            self._count("cancelled")  # the client went before the relay saw the response end
+            if excerpt is not None:  # keep the failed answer's excerpt even if the client stopped reading
+                excerpt.drain(upstream, body)
+            return "client_gone"
+
+        def send(data: bytes) -> str | None:
+            try:
+                if _send_by(conn, data, deadline):
+                    return None
+            except OSError:
+                return "complete" if body.done else client_gone()
+            return "complete" if body.done else "stream_timeout"
+
+        def forward(data: bytes, *, gone: bool = False) -> str | None:
+            payload = body.feed(data)
             if excerpt is not None:
                 excerpt.feed(data)
-            if not _send_by(conn, sent, deadline):
-                return "complete" if body.done else "stream_timeout"
+            try:
+                ended = None if gone else send(onward(data, payload))
+            except OSError:
+                return "upstream_broken"
+            if usage is not None:
+                usage.feed(payload)  # observe only after the original bytes have been sent
+            return ended
+
+        if reader.buffer and (ended := forward(reader.take())) is not None:
+            return ended
         with selectors.DefaultSelector() as selector:
             selector.register(upstream, selectors.EVENT_READ)
             selector.register(conn, selectors.EVENT_READ)
             selector.register(self._wake_r, selectors.EVENT_READ)
+            gone = False
+            tail_read = False
             while True:
                 left = deadline - time.monotonic()
                 if left <= 0:  # a response the upstream keeps open after its end is complete, not cut
+                    return "complete" if body.done else (client_gone() if gone else "stream_timeout")
+                if not gone:
+                    pending = isinstance(upstream, ssl.SSLSocket) and upstream.pending() > 0
+                    ready = set() if pending else {key.fileobj for key, _ in selector.select(left)}
+                    if self._wake_r in ready:
+                        return "relay_closed"
+                    gone = conn in ready and _gone(conn)
+                    if gone and (body.done or upstream not in ready):
+                        return "complete" if body.done else client_gone()
+                    if not pending and upstream not in ready:
+                        continue
+                try:
+                    # Both became readable. After disconnect allow two nonblocking reads, enough to see
+                    # EOF immediately after a final chunk, without waiting for more of a TLS record.
+                    upstream.settimeout(0 if gone else max(deadline - time.monotonic(), 0.001))
+                    data = upstream.recv(CHUNK)
+                except TimeoutError:  # a TLS record that never completed
                     return "complete" if body.done else "stream_timeout"
-                pending = isinstance(upstream, ssl.SSLSocket) and upstream.pending() > 0
-                ready = set() if pending else {key.fileobj for key, _ in selector.select(left)}
-                if self._wake_r in ready:
-                    return "relay_closed"
-                if conn in ready and _gone(conn):
+                except OSError:
+                    if gone:
+                        return client_gone()
+                    return "complete" if body.done else "upstream_broken"
+                if not data:
+                    if not body.done and self._closed.is_set():
+                        return "relay_closed"
+                    body.eof()
+                    if body.kind == "close" and clean is not None and not gone:
+                        send(clean.last())
+                    if gone and not body.done:
+                        return client_gone()
+                    return "complete" if body.done else "upstream_broken"
+                ended = forward(data, gone=gone)
+                if gone:
                     if body.done:
                         return "complete"
-                    self._count("cancelled")  # it went before the response's end: a cancelled turn
-                    if excerpt is not None:  # the record still gets the failure's body, whoever stopped reading
-                        excerpt.drain(upstream, body)
-                    return "client_gone"
-                if pending or upstream in ready:
-                    try:
-                        upstream.settimeout(max(deadline - time.monotonic(), 0.001))
-                        data = upstream.recv(CHUNK)
-                    except TimeoutError:  # a TLS record that never completed
-                        return "complete" if body.done else "stream_timeout"
-                    except OSError:
-                        return "complete" if body.done else "upstream_broken"
-                    if not data:
-                        if body.kind == "close" and clean is not None:  # the end only the close names
-                            _send_by(conn, clean.last(), deadline)
-                        return "complete" if body.done or body.kind == "close" else "upstream_broken"
-                    try:
-                        sent = onward(data)
-                    except OSError:
-                        return "upstream_broken"
-                    if excerpt is not None:
-                        excerpt.feed(data)
-                    if not _send_by(conn, sent, deadline):
-                        return "complete" if body.done else "stream_timeout"
+                    if tail_read:
+                        return client_gone()
+                    tail_read = True
+                elif ended is not None:
+                    return ended
 
 
 def _send_by(conn: socket.socket, data: bytes, deadline: float) -> bool:
@@ -1386,9 +1460,144 @@ def _send_by(conn: socket.socket, data: bytes, deadline: float) -> bool:
     return True
 
 
+# Keep the providers' categories separate. Cached and reasoning tokens may already be included in another counter.
+_USAGE_FIELDS = {
+    "responses": {"input": "input_tokens", "output": "output_tokens", "total": "total_tokens",
+                  "cache_read": "input_tokens_details.cached_tokens",
+                  "reasoning": "output_tokens_details.reasoning_tokens"},
+    "chat": {"input": "prompt_tokens", "output": "completion_tokens", "total": "total_tokens",
+             "cache_read": "prompt_tokens_details.cached_tokens",
+             "reasoning": "completion_tokens_details.reasoning_tokens"},
+    "messages": {"input": "input_tokens", "output": "output_tokens", "cache_read": "cache_read_input_tokens",
+                 "cache_write": "cache_creation_input_tokens"},
+    "gemini": {"input": "promptTokenCount", "output": "candidatesTokenCount", "total": "totalTokenCount",
+               "cache_read": "cachedContentTokenCount", "reasoning": "thoughtsTokenCount",
+               "tool_input": "toolUsePromptTokenCount"},
+}
+_SSE_BOUNDARY = re.compile(rb"\r?\n\r?\n")
+
+
+class _Usage:
+    """Observe one successful identity-coded SSE response without changing its forwarding.
+
+    The parser holds at most one bounded event and the current read. Between events only the most recent validated
+    usage projection survives. An oversized or unreadable event leaves the response's usage unavailable.
+    """
+
+    def __init__(self, route: str, sensitive: Collection[str]) -> None:
+        self.route, self.sensitive = route, sensitive
+        self.event_bytes = RESPONSES_EVENT_BYTES if route == "responses" else USAGE_EVENT_BYTES
+        self.pending = bytearray()
+        self.failed = False
+        self.stopped = route in ("responses", "gemini")
+        self.latest: dict[str, Any] | None = None
+
+    @classmethod
+    def for_response(cls, endpoint: str, head: bytes, sensitive: Collection[str]) -> _Usage | None:
+        """Choose the observer from the request route and the response's media type and coding."""
+        route = _route(endpoint)
+        if route is None:
+            return None
+        media, coding = [], []
+        for line in head.split(b"\r\n")[1:]:
+            name, _, value = line.partition(b":")
+            if name.lower() == b"content-type":
+                media.append(value.partition(b";")[0].strip().lower())
+            if name.lower() == b"content-encoding":
+                coding.append(value.strip().lower())
+        if media == [b"text/event-stream"] and coding in ([], [b"identity"]):
+            return cls(route, sensitive)
+        return None
+
+    def feed(self, payload: bytes) -> None:
+        """Observe complete SSE events across socket and HTTP chunk boundaries."""
+        if not payload or self.failed:
+            return
+        look_from = max(0, len(self.pending) - 3)  # a separator may straddle this read
+        self.pending.extend(payload)
+        start = 0
+        for match in _SSE_BOUNDARY.finditer(self.pending, look_from):
+            if match.start() - start > self.event_bytes:
+                self.failed = True
+                break
+            self._event(self.pending[start:match.start()])
+            if self.failed:
+                break
+            start = match.end()
+        del self.pending[:start]
+        if self.failed or len(self.pending) > self.event_bytes + 3:
+            self.failed = True
+            self.pending.clear()
+
+    def _event(self, raw: bytearray) -> None:
+        data = b"\n".join(line[5:].removeprefix(b" ").removesuffix(b"\r")
+                          for line in raw.split(b"\n") if line.startswith(b"data:"))
+        if not data:
+            return
+        if data == b"[DONE]":
+            if self.route == "chat":
+                self.stopped = True
+            return
+        try:
+            event = _document(data)
+        except (ValueError, RecursionError):
+            self.failed = True
+            return
+        kind = event.get("type")
+        if kind in ("error", "response.failed", "response.incomplete") or "error" in event:
+            self.failed = True
+            return
+        if self.route == "responses" and kind == "response.completed":
+            response = event.get("response")
+            self.latest = self._project(response) if isinstance(response, dict) else None
+        elif self.route == "messages":
+            if kind == "message_stop":
+                self.stopped = True
+            if kind == "message_delta":
+                self.stopped = False
+                self.latest = self._project(event)
+        elif self.route == "chat" and event.get("object") in ("chat.completion.chunk", "text_completion"):
+            if event.get("usage") is not None:
+                self.stopped = False
+                self.latest = self._project(event)
+        elif self.route == "gemini" and "usageMetadata" in event:
+            self.latest = self._project(event)
+
+    def _project(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        gemini = self.route == "gemini"
+        usage = event.get("usageMetadata" if gemini else "usage")
+        if not isinstance(usage, dict):
+            return None
+        tokens: dict[str, int | str] = {}
+        for category, path in _USAGE_FIELDS[self.route].items():
+            parent, sep, name = path.partition(".")
+            value = usage.get(parent)
+            if sep:
+                value = value.get(name) if isinstance(value, dict) else None
+            tokens[category] = (value if type(value) is int and 0 <= value <= 2**53 - 1
+                                and not _shares_credential_piece(str(value), self.sensitive) else UNAVAILABLE)
+        if all(value == UNAVAILABLE for value in tokens.values()):
+            return None
+        return {"tokens": tokens,
+                "model": journal_identifier(event.get("modelVersion" if gemini else "model"), self.sensitive)
+                or UNAVAILABLE,
+                "response_id": journal_identifier(event.get("responseId" if gemini else "id"), self.sensitive)
+                or UNAVAILABLE}
+
+    def result(self) -> dict[str, Any] | str:
+        """Report the final event's projection after HTTP completion, or say the observation is unavailable."""
+        if self.failed or not self.stopped or self.pending.strip() or self.latest is None:
+            return UNAVAILABLE
+        return {**self.latest, "state": "USAGE_OBSERVED_COOPERATIVE", "price": UNAVAILABLE,
+                "method": "final provider SSE usage event",
+                "observed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "altered_by": "the responding upstream and host log writers",
+                "external_account_bound": "unknown", "per_task_enforcement": "none"}
+
+
 class _Body:
-    """How far a response's body has been relayed: whether its end, by its framing (RFC 9112 §6.3), has gone to the
-    client. A body with neither length nor chunking ends only when the upstream closes, so it is never ``done`` here.
+    """How far the upstream response body has been read, by its framing (RFC 9112 §6.3).
+    A body with neither length nor chunking ends only at upstream EOF.
     Chunked bodies are followed chunk by chunk, to the last chunk and its trailer section."""
 
     def __init__(self, head: bytes, method: str) -> None:
@@ -1399,6 +1608,7 @@ class _Body:
         codings = [v for k, v in values if k == b"transfer-encoding"]
         lengths = {v for k, v in values if k == b"content-length"}
         self.state, self.left, self.line = "size", 0, b""
+        self.valid = True
         if method == "HEAD" or code in (b"204", b"304"):
             self.kind = "none"
         elif codings and codings[-1].split(b",")[-1].strip() == b"chunked":
@@ -1408,6 +1618,11 @@ class _Body:
         else:
             self.kind = "close"
         self.done = self.kind == "none" or (self.kind == "length" and self.left == 0)
+
+    def eof(self) -> None:
+        """A clean upstream EOF delimits a close-framed body, but cannot finish a short framed body."""
+        if self.kind == "close":
+            self.done = True
 
     def feed(self, data: bytes) -> bytes:
         """Follow ``data``, the body's next bytes as the upstream sent them, and return its payload: the body's own
@@ -1437,6 +1652,7 @@ class _Body:
                 self.line += data[i:]
                 if len(self.line) > MAX_HEAD:  # no chunk-size line or trailer field is this long: framing unknown
                     self.kind = "close"
+                    self.valid = False
                 return bytes(out)
             line, self.line, i = (self.line + data[i:end]).rstrip(b"\r"), b"", end + 1
             if self.state == "trailer":
@@ -1445,6 +1661,7 @@ class _Body:
             size = _chunk_size(line)
             if size is None:
                 self.kind = "close"
+                self.valid = False
                 return bytes(out + data[i:])
             self.state, self.left = ("trailer", 0) if size == 0 else ("data", size + 2)
         return bytes(out)

@@ -177,6 +177,14 @@ show <row>` prints beside the item: two changes that both extend one `what` conf
 
 **Blocks:** -
 
+### E414
+
+**Due by:** Unscheduled · **Owner:** designer · **Needs:** decision
+
+**What:** May Codex's harness-native Windows sandbox be a second layer under the AEW-owned boundary in ADR-0009? It stays off and is not relied on until the designer rules.
+
+**Blocks:** -
+
 ### STG-15
 
 **Due by:** Unscheduled · **Owner:** designer · **Needs:** decision

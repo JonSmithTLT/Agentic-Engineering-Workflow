@@ -157,6 +157,13 @@ items:
   what: 'The design of batched publishing: what forms a batch (operator-triggered, or a Story boundary), how a rebuild of
     one member affects the batch, and what the one consent binds'
 
+- row: E414
+  needs: decision
+  owner: designer
+  due: Unscheduled
+  what: May Codex's harness-native Windows sandbox be a second layer under the AEW-owned boundary in ADR-0009? It stays
+    off and is not relied on until the designer rules.
+
 - row: STG-15
   needs: decision
   owner: designer

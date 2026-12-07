@@ -8,6 +8,9 @@ evidence_proof_skips:
     oom: Linux cgroup v2 supplies an isolated, swap-free memory limit and an oom_kill counter.
 skipped:
   win32:
+    tests/integration/test_codex_probe_fake.py::test_the_required_linux_layout_keeps_a_host_sentinel_and_reaches_the_bridge: >-
+      Linux exercises the required layout against the stand-in and the operator's layout run measures it on Codex.
+      Windows records the layout as NOT RUN and native custody remains a gap under E341.
     tests/integration/test_hang_autopsy.py::test_a_start_up_interrupted_gracefully_is_typed_before_tests_from_its_real_bundle[at the signal]: >-
       A graceful interrupt is SIGINT to the session's process group, POSIX's. Covered on Linux; the hosted start-up control in evidence-proof cancels a real Windows lane during start-up.
     tests/integration/test_hang_autopsy.py::test_a_start_up_interrupted_gracefully_is_typed_before_tests_from_its_real_bundle[at the collection]: >-

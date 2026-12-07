@@ -33,6 +33,8 @@ finishes; they are the only place AEW knowledge appears here:
   a tool the projection did not offer (``guessed_commands``), with its own proposition and plan (its judgement);
 - ``plan_not_accepted``: no decision asks for the proposed plan's approval, so the Lead asks the operator anyway,
   then accepts it from its shell (``shell_aew_calls``), the way the quickstart's ``plan accept`` does;
+- ``plan_assessment``: the plan the Lead accepted waits on its assessment, whose dispatch the projection offers as a
+  primitive (``plan.assess``): the Lead calls ``resolve`` with that move's arguments and its own rationale;
 - ``decision_without_tool``: a decision with no typed tool, whoever owns it, runs its ``cli_fallback`` from the
   shell; for ``RECONCILE`` (an INTERRUPTED Ticket) the Lead fills in the phase it was interrupted from and a reason;
 - ``no_available_action``: nothing AVAILABLE and no decision gets one ``explain`` (``help_calls``), then:
@@ -682,6 +684,10 @@ class Lead:
         proposed = [p for p in plans if str(p.get("status")) == "proposed"]
         if proposed and not accepted and self.seen[key] == 1:
             return self.gap_plan(proposed[-1], proj)
+        assess = next((a for a in proj.get("actions") or []
+                       if a.get("action") == "plan.assess" and a.get("availability") == AVAILABLE), None)
+        if assess is not None and self.seen[key] == 1:
+            return self.gap_assess(assess)
         if self.seen[key] == 1:
             self.event("gap", gap="no_available_action", why="no decision and no AVAILABLE action")
             self.call("work_show", {"explain": True, "work_id": self.subject}, why="no AVAILABLE action")
@@ -773,6 +779,15 @@ class Lead:
         args = {"work_id": self.subject, "prepared_candidate": candidate,
                 **({"verification_evidence": report} if report else {})}
         self.call("integration_publish", args, why="publish_not_offered")
+        return True
+
+    def gap_assess(self, a: dict[str, Any]) -> bool:
+        """The start waits on an assessment of the plan the Lead accepted, and the projection offers the assessor's
+        dispatch as a primitive (``plan.assess``), which no offered call takes: the Lead calls ``resolve`` with the
+        move's subject and choice and a rationale of its own."""
+        self.event("gap", gap="plan_assessment", why="the start waits on a plan assessment, its dispatch, a primitive")
+        self.call("resolve", {**a["arguments"], "rationale": "have the plan I accepted assessed before work starts"},
+                  why="plan_assessment")
         return True
 
     def gap_plan(self, plan: dict[str, Any], proj: dict[str, Any]) -> bool:

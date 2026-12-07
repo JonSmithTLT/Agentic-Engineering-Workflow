@@ -63,6 +63,10 @@ AEW needs a provider key and a paid model, and does not use OpenCode's free mode
 
 Run `aew credentials` in your project to see which credential source each provider relay used. The report shows the configured destination, completed outbound header writes by destination and transport, and recent provider errors and relay refusals. It reads retained Lead and worker records. `aew credentials --json` returns the same evidence for scripts. Older records can lack the source, transport or launch check. A count of zero matching entries covers the projected launch environment. The runtime process-environment count is unmeasured.
 
+The per-run `relay-requests.jsonl` can record `client_gone` when the client closes on a close-delimited
+response, or when the relay sees the close before it reads upstream bytes already ready. The entry does not
+establish that a turn was cancelled.
+
 **A provider that requires a client certificate** (mTLS) is reached through AEW's provider relay, which presents the certificate; OpenCode and the agents never get it. Name the provider's API address and its three files in the execution policy, by the profile's provider:
 
 ```yaml
@@ -85,7 +89,7 @@ Plan workers use the operator's stored ChatGPT login through the built-in relay 
 A usable export for the named variable takes precedence. Use the shell-only forms in [the quickstart](quickstart.md#giving-aew-the-lead-credential), with the variable's name in place of `AEW_LEAD_TOKEN`, for an override or a launch outside the stored-login route. Never a persistent variable or a startup file: a persistent variable reaches every process you start, and a startup file is a plain file in your home directory, like history. Off the relay, the harness server receives a named export directly.
 
 The Lead's own model is different. By default it uses the credentials OpenCode has stored for you (`opencode auth login`), and its environment holds no provider key.
-- **On Linux** the Lead that `aew opencode` starts runs contained (see [Containment](#containment); the general `aew lead session` does not, and is refused there unless the policy allows weaker runs): AEW reads your stored logins on the host, never inside the sandbox, and gives each provider whose key OpenCode reads from a variable (openai, anthropic, google) a relay of its own; inside, that variable holds only a stand-in the relay swaps for the key. `aew opencode --provider-env NAME` feeds that provider's relay from your environment instead, and the Lead's shell still never sees the key. Your ChatGPT login (openai) is relayed as stored: AEW reads it on each request and never refreshes it, so when it expires the Lead's request fails with a message, `opencode auth list` at your own terminal refreshes it, and the Lead's next request works with no restart. When it has 24 hours or less left (the execution policy's `containment.lead.login_warning_h` changes that), the session's start says so: log in again then (`opencode auth login openai`), and the Lead uses the fresh login from its next request. The session's first lines say which logins are relayed, how long a refreshing one has left, and why any is not: a stored opencode key is not served yet (the Lead's configuration switches OpenCode's own `opencode` and `opencode-go` providers off), and a login your OpenCode stored in a shape AEW does not know is not used, never guessed at. A provider key set in your environment is named too: pass it with `--provider-env` to use it. On a machine where you have not logged in to OpenCode, log in first with your own `opencode auth login`, or pass a key with `--provider-env NAME`: with no provider relayed, `aew opencode` is refused at start (`provider_key_missing`), after its first lines say what it found.
+- **On Linux** the Lead that `aew opencode` starts runs contained (see [Containment](#containment); the general `aew lead session` does not, and is refused there unless the policy allows weaker runs): AEW reads your stored logins on the host, never inside the sandbox, and gives each provider whose key OpenCode reads from a variable (openai, anthropic, google) a relay of its own; inside, that variable holds only a stand-in the relay swaps for the key. `aew opencode --provider-env NAME` feeds that provider's relay from your environment instead, and the Lead's shell still never sees the key. Your ChatGPT login (openai) is relayed as stored: AEW reads it on each request and never refreshes it, so when it expires the Lead's request fails with a message. Log in again with your own OpenCode at your own terminal (`opencode auth login openai`) and choose the ChatGPT plan login. The Lead's next request uses the new login without a restart. When it has 24 hours or less left (the execution policy's `containment.lead.login_warning_h` changes that), the session's start gives the same remedy. The session's first lines say which logins are relayed, how long a refreshing one has left, and why any is not: a stored opencode key is not served yet (the Lead's configuration switches OpenCode's own `opencode` and `opencode-go` providers off), and a login your OpenCode stored in a shape AEW does not know is not used, never guessed at. A provider key set in your environment is named too: pass it with `--provider-env` to use it. On a machine where you have not logged in to OpenCode, log in first with your own `opencode auth login`, or pass a key with `--provider-env NAME`: with no provider relayed, `aew opencode` is refused at start (`provider_key_missing`), after its first lines say what it found.
 - **Elsewhere** (Windows) `aew opencode --provider-env NAME` passes a key to the Lead's OpenCode; the Lead's shell can then read that key, and the command says so.
 
 ## 3. Start the Lead
@@ -137,9 +141,20 @@ In the TUI, the agent is `aew-lead`, with these commands:
 
 **The Lead's guide.** The Lead's system text includes the project's guide to how AEW works (`aew guide`, rendered from this project's own gates policy when `aew opencode` starts): what each risk class requires and still guarantees, the Ticket lifecycle, and the typed tool for each step, with its shell command as the fallback. The default-policy version is [`lead-guide.md`](lead-guide.md).
 
-**Accepting a plan and publishing are your decisions.** When the Lead asks you to approve a plan, or to publish a
-Ticket's result, answering in chat is not enough: the Lead's step is refused until you confirm it at your own terminal,
-through the operator endpoint.
+**Which plans are yours, and publishing.** The Lead accepts a Ticket's plan itself where AEW can post its summary into
+the Lead's chat and the project's gates require a plan assessment: the summary appears in the chat (the plan, its
+scope and class, its checks and plan lint, and, when the new revision replaces an accepted plan, that plan's
+assessment and its findings), and to stop the work you tell the Lead in chat to stop. The new revision's own
+assessment follows its acceptance, so it is not in that summary. A Story's or Epic's plan, a Ticket plan that reaches
+a protected path, declares no scope or whose assessment does not say `requires_g3: false`, a Ticket plan where no
+summary can reach the chat (wakes off, or Windows) or no assessment is required, and publishing a Ticket's result stay
+yours. A plan the Lead accepted waits for you too, and no worker is dispatched on it, once its assessment does not say
+`requires_g3: false`: AEW posts that wait into the chat with the assessment's risk and its findings as the assessor
+wrote them (the first five, then how many more). It also waits if its class rises to 1 or more where no assessment is
+required, or while its assessment evidence cannot be read; those waits are not posted into the chat: they show in
+`aew status` as a plan decision that is yours, and in the refusal the Lead gets when it tries to start the work. For
+each of these, answering in chat is not enough: the Lead's step is refused until you confirm it at your own terminal, through
+the operator endpoint.
 
 ```bash
 aew operator serve --dev              # the endpoint, in a terminal of its own; it shows what you confirm and a one-time code
@@ -160,6 +175,12 @@ one.
 `aew opencode` has usually started an endpoint in the background already. On Windows it shows the code in a window of
 its own. On Linux it cannot show one: your first `aew operator confirm` is refused, and the background endpoint stops so
 that `aew operator serve --dev` can start (it is refused while that endpoint is live). Start it then, and confirm again.
+
+The endpoint writes JSON start and stop records to `.aew/local/operator/endpoint-lifecycle.jsonl`. This journal grows
+without bound. Background startup output goes to `endpoint.log`. Use the `instance_id` in a confirmation to find its
+start record.
+A PID alone cannot identify a listener. If its start record is missing, the log cannot account for that confirmation.
+A forced process exit can leave a start without a stop.
 
 The Lead's permissions: reading and searching, `aew`, and `git status|diff|log|show` are allowed; editing files and subagents are denied; any other shell command or tool asks you.
 
@@ -222,6 +243,26 @@ aew harness config opencode --lead     # the Lead's (the same as `aew opencode -
 - the TUI runs on a terminal AEW relays: what you type and what it draws pass unchanged, and your terminal gets its settings back however the session ends.
 
 **Elsewhere** (Windows) AEW provides **workdir separation only**: each run has its own workspace, private harness state and scratch directory. It does **not** contain the filesystem. An agent's shell runs as you, and can read and write anything your account can. Every run record says `containment: workdir_separation_only`, and `aew doctor` warns about it. There, use AEW with models on scratch repositories and clones, not on your only copy of something that matters.
+
+### Provider relay records
+
+Each relayed Lead launch or worker run has a host-side `relay-requests.jsonl` in its run directory under
+`.aew/local/harness/runs/`. The journal's `request_id` names the relay exchange. A model call's `model` is the
+safe identifier named in its JSON request or Gemini model path. The kit receipt's `lead_requested_models` lists the
+distinct requested models with recorded 2xx Lead replies. It also counts those replies without a recordable model
+and flags partial journal evidence. The provider can serve a different model from the one requested.
+
+For a complete 2xx response, the relay can observe uncompressed server-sent events up to 64 KiB, or up to 256 KiB
+on the Responses route, where the completion also carries the output and tool declarations. The `usage`
+field contains only the final recognized usage event's token categories and, when present, its model and response ID.
+The recorded categories can overlap. A missing figure or an oversized, unsupported, incomplete or unreadable observation reads
+`unavailable`. The figures are unpriced `USAGE_OBSERVED_COOPERATIVE` diagnostics, scoped to the launch by its
+journal. They do not change exposure or feed Ticket, parent or project totals. Request bodies, successful response
+text and credentials are excluded from these fields.
+
+`ended: client_gone` means the client connection went away before the relay could account for the full upstream
+response by its length, last chunk or EOF. The operator cannot infer a cancelled turn or a provider outcome from
+this field alone.
 
 ## When something goes wrong
 

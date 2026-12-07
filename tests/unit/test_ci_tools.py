@@ -2563,7 +2563,10 @@ def test_only_the_core_lanes_read_the_repositorys_git_history():
 # The lane rule and its error message name the unit directory.
 UNIT_ALLOWED: dict[str, str | None] = {"tests/helpers/lanes.py": "lane_of"}
 # E117's literal command and scopes refer to files in the separately initialized seed repository.
-KIT_SEED_LITERALS = {"{python} -m pytest -q tests/unit", "tests/unit/test_money.py", "tests/unit/test_dates.py"}
+KIT_SEED_LITERALS = {
+    "{python} -m pytest -q tests/unit",
+    "tests/unit/test_money.py", "tests/unit/test_dates.py",
+}
 REACH_CALLS = ("import_module", "__import__", "spec_from_file_location", "run_module", "run_path")
 SYSPATH_CALLS = ("sys.path.insert", "sys.path.append", "syspath_prepend", "site.addsitedir")
 UNIT_PATH = re.compile(r"(?:^|[^\w.])tests/unit(?:$|/|[^\w])|(?:^|[^\w.])tests/test_spec_pin\.py")

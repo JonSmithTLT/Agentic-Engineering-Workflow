@@ -8,10 +8,13 @@ needs an executable notifier. The Lead may lower its own mode and ask, and askin
 from __future__ import annotations
 
 import ast
+import errno
 import json
 import os
 import re
 import stat
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -19,7 +22,7 @@ from typing import Any
 import pytest
 import yaml
 from aewflow import without_steering
-from conftest import IS_WINDOWS, run_aew
+from conftest import IS_WINDOWS, clean_env, run_aew
 from invariants import assert_control_invariants
 from notifier import deadlines
 
@@ -27,7 +30,7 @@ from aew import errors
 from aew.cli.main import build_parser
 from aew.engine import steering as S
 from aew.engine.api import Engine
-from aew.harness import lead_broker, operator_client, operator_endpoint
+from aew.harness import lead_broker, notify, operator_autostart, operator_client, operator_endpoint
 from aew.surface import contract
 from aew.surface.context import NORMAL, SurfaceContext
 from aew.surface.errors import AdapterInputError
@@ -425,6 +428,108 @@ def test_a_raise_through_the_endpoint_needs_the_code_shown_on_its_console(projec
     assert "generation 1" in "".join(console.lines) and "legality digest" in "".join(console.lines)
     with pytest.raises(errors.IllegalTransition):  # refused before the operator is asked: not a raise
         operator_client.request_raise(project.root / ".aew", "walk", ask=right, requester="test")
+
+
+def test_a_confirmation_names_the_recorded_listener_instance(project, endpoint, monkeypatch):
+    ep, console = endpoint
+    _adopt(project, mode="crawl")
+    code = "QZX7JP"
+    requester = "qxpzé\u200buvlm"
+    monkeypatch.setattr(operator_endpoint.operator, "new_code", lambda: code)
+    aew_root = project.root / ".aew"
+    path = operator_client.locator_path(aew_root).with_name(operator_client.LIFECYCLE_LOG)
+
+    def answer(_prompt: str) -> str:
+        assert f"confirmation code {code}" in console.lines[-1]
+        return code
+
+    ep.close()
+    again = operator_endpoint.OperatorEndpoint(ep.engine, console=console, dev=True)
+    again.start()
+    try:
+        while_open = path.read_bytes().splitlines()
+        result = operator_client.request_raise(aew_root, "walk", ask=answer, requester=requester)
+    finally:
+        again.close()
+    confirmation = next(row for row in _records(project) if row.get("source") == "raise")
+    identity = confirmation["by"]["principal"]["endpoint"]
+    old_start, old_stop, start, stop = map(json.loads, path.read_bytes().splitlines())
+    assert list(map(json.loads, while_open)) == [old_start, old_stop, start]
+    assert (start["event"], stop["event"], stop["reason"]) == ("start", "stop", "closed")
+    assert start["at"] <= stop["at"]
+    assert identity == {key: start[key] for key in ("instance_id", "pid", "started_at")}
+    assert start["address"] == stop["address"] == again.address and start["instance_id"] == stop["instance_id"]
+    assert result["mode"] == "walk"
+
+    # Even a retained start with the same PID cannot account for this confirmation.
+    assert old_start["pid"] == identity["pid"]
+    assert old_start["instance_id"] != identity["instance_id"]
+    records = path.read_bytes() + json.dumps(confirmation).encode()
+    for value in (code, requester):
+        for i in range(len(value) - 3):
+            piece = value[i:i + 4]
+            assert piece.encode() not in records and json.dumps(piece)[1:-1].encode() not in records
+
+
+def test_a_childs_inherited_append_stdout_cannot_overwrite_the_endpoint_start(project):
+    directory = (project.root / ".aew" / operator_client.LOCATOR_REL).parent
+    directory.mkdir(parents=True, exist_ok=True)
+    stdout = directory / operator_autostart.LOG_NAME
+    stdout.write_bytes(b"previous start output\n")
+    script = """
+import sys
+from pathlib import Path
+from aew.engine.api import Engine
+from aew.harness.operator_endpoint import OperatorEndpoint
+endpoint = OperatorEndpoint(Engine.discover(Path(sys.argv[1])), console=print, dev=True)
+endpoint.start()
+try:
+    print(f'started {endpoint.instance_id}', flush=True)
+finally:
+    endpoint.close()
+"""
+    env = clean_env({"PYTHONPATH": str(SRC.parent)})
+    with stdout.open("ab") as inherited:
+        child = subprocess.run([sys.executable, "-c", script, str(project.root)], env=env, stdin=subprocess.DEVNULL,
+                               stdout=inherited, stderr=inherited, check=False, timeout=20)
+    assert child.returncode == 0, stdout.read_text(encoding="utf-8", errors="replace")
+    start, stop = map(json.loads, (directory / operator_client.LIFECYCLE_LOG).read_bytes().splitlines())
+    assert (start["event"], stop["event"]) == ("start", "stop")
+    assert start["instance_id"] == stop["instance_id"]
+    assert stdout.read_bytes().splitlines() == [b"previous start output", f"started {start['instance_id']}".encode()]
+
+
+def test_failed_endpoint_start_preserves_saved_outstanding_notifications(project, monkeypatch):
+    engine = Engine.discover(project.root)
+    directory = notify.notify_dir(engine.aew_root)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / notify.STATE
+    saved = json.dumps({"schema": notify.STATE_SCHEMA, "outstanding": [{"writer": "tools", "line": "queued event"}]})
+    path.write_text(saved, encoding="utf-8")
+    ep = operator_endpoint.OperatorEndpoint(engine, console=print, dev=True)
+
+    def fail_before_watching() -> None:
+        raise OSError(errno.EACCES, "synthetic locator write failure")
+
+    monkeypatch.setattr(ep, "_write_locator", fail_before_watching)
+    with pytest.raises(OSError, match="synthetic locator write failure"):
+        ep.start()
+    assert path.read_text(encoding="utf-8") == saved
+
+
+def test_an_unwritable_endpoint_stop_record_is_logged_and_the_claim_is_released(project, endpoint, monkeypatch, caplog):
+    ep, _ = endpoint
+
+    def fail_to_append(event: str, *, reason: str) -> None:
+        assert event == "stop" and reason == "closed"
+        raise OSError(errno.EACCES, "synthetic append failure")
+
+    monkeypatch.setattr(ep, "_lifecycle", fail_to_append)
+    ep.close()
+    assert f"operator endpoint {ep.instance_id} could not record its stop (errno={errno.EACCES}" in caplog.text
+    again = operator_endpoint.OperatorEndpoint(Engine.discover(project.root), console=print, dev=True)
+    again.start()
+    again.close()
 
 
 def test_the_peer_uid_is_read_unsigned_as_the_kernels_uid_t(monkeypatch):

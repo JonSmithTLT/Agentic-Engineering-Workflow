@@ -31,6 +31,8 @@ REASONS: dict[str, Reason] = {
     "PLAN_ASSESSMENT_UNREADABLE": Reason("plan assessment evidence could not be read reliably"),
     "PLAN_ASSESSMENT_FINDINGS": Reason("material findings on the accepted plan remain open"),
     "PLAN_CLASS_TOO_LOW": Reason("the independently assessed minimum risk class exceeds the current class"),
+    "PLAN_OPERATOR_CONFIRMATION_REQUIRED": Reason("the plan the Lead accepted alone waits for the operator's "
+                                                  "confirmation: its assessment does not say requires_g3: false"),
     "PERMISSION_DENIED": Reason("the dispatch is not permitted for this unit or invocation"),
     "RUN_LIVE": Reason("the invocation's latest run may still be running"),
     # The integration queue (M4-D): scheduling only. None of them grants anything; each only refuses.

@@ -1228,7 +1228,13 @@ class EvidenceCommands:
     def submit(self, *, invocation_token: str, kind: str, text: str,
                admitted: dict[str, str] | None = None,
                continued: tuple[str, list[str]] | None = None) -> dict[str, Any]:
-        submitted, body = parse_frontmatter(text, source="submission")
+        resubmit = (f"resubmit with `aew submit --kind {kind} --file <file>`" if kind in E.SUBMITTER_KEYS else
+                    "resubmit with a supported evidence kind")
+        submitted, body = parse_frontmatter(
+            text, source="submission",
+            syntax_remedy="Fix the YAML frontmatter at the indicated line (quote values containing a colon and "
+                          f"space), then {resubmit}.",
+        )
         with self.k.store.session() as s:
             state = s.state
             inv_id, inv, actor = require_invocation(state, invocation_token, f"submit.{kind}",

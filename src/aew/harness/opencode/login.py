@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from aew.harness.containment import relay
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import capabilities
 
 DB = "opencode.db"
@@ -50,12 +51,6 @@ RESOLVE_RETRY_PAUSE_S = 0.1
 # Implementation bound: a request that starts with less than this left on the access token may outlive it mid-answer
 # (a 136 KB streamed answer took 7.8 s through a slow client in CS-3b's live lane), so the relay counts it expired.
 EXPIRY_MARGIN_S = 60.0
-# The cheapest use of the operator's own OpenCode that resolves, and so refreshes, a stored login: `opencode auth list`
-# went to the provider's token endpoint with no model call (measured on the Rocky VM, 2026-10-25).
-REFRESH_COMMAND = "opencode auth list"
-# What the operator runs when a relayed login has expired: the expiry message and the launch's warning both give it.
-REFRESH_STEP = (f"`{REFRESH_COMMAND}` at your own terminal: your OpenCode refreshes it there, and the Lead's next "
-                "request then works, with no restart")
 # The sign-in method of the plan login the pinned OpenCode makes and uses, by provider id: OpenCode 2.2.6's "Sign in
 # with ChatGPT" (token sharing; its ChatGPT provider plugin, packages/core/src/plugin/provider/chatgpt.ts at v2.2.6,
 # the same at v2.4.5). That plugin serves only a login of this method; a 2.0.18 `chatgpt-browser` login's token is
@@ -350,8 +345,8 @@ def plan_method_issue(entry: Login) -> str | None:
     if wanted is None or entry.method == wanted:
         return None
     return (f"is from an earlier OpenCode's sign-in ({entry.method or 'no method'}), which OpenCode "
-            f"{', '.join(capabilities.TESTED_VERSIONS)} no longer uses and whose token the provider refuses. Log in "
-            f"again with ChatGPT at your own terminal (`opencode auth login {entry.integration}`)")
+            f"{', '.join(capabilities.TESTED_VERSIONS)} no longer uses and whose token the provider refuses. "
+            f"{PLAN_LOGIN_REMEDY.format(provider=entry.integration)}")
 
 
 class StoredLogin:
@@ -389,8 +384,8 @@ class StoredLogin:
                 break
         raise relay.Unavailable(
             f"AEW: your stored {self.integration} login could not be read. If your own OpenCode cannot use the "
-            f"store, move it aside so OpenCode can recreate it. Log in again with your own OpenCode "
-            f"(`opencode auth login {self.integration}`).", cause="unreadable")
+            f"store, move it aside so OpenCode can recreate it. "
+            f"{PLAN_LOGIN_REMEDY.format(provider=self.integration)}", cause="unreadable")
 
     def deciding_login(self) -> Login | None:
         row = self._deciding_row()
@@ -400,19 +395,21 @@ class StoredLogin:
         entry = self.deciding_login()
         label = f"AEW: your stored {self.integration} login"
         if entry is None:
-            raise relay.Unavailable(f"{label} is missing. Log in with your own OpenCode (`opencode auth login`); "
-                                    "the Lead's next request then works, with no restart.", cause="missing")
+            raise relay.Unavailable(f"{label} is missing. {PLAN_LOGIN_REMEDY.format(provider=self.integration)} "
+                                    "The Lead's next request uses the new login without a restart.", cause="missing")
         if entry.kind == UNKNOWN or not entry.secret:
             raise relay.Unavailable(f"{label} is now {unknown_remedy(self.integration)}.", cause="unknown_shape")
         if entry.kind != "oauth":
             raise relay.Unavailable(f"{label} is now an API key, which this Lead session's relay was not set up for. "
                                     "Restart `aew opencode` to use it.", cause="kind_changed")
         if (issue := plan_method_issue(entry)) is not None:
-            raise relay.Unavailable(f"{label} {issue}; the Lead's next request then works, with no restart.",
+            raise relay.Unavailable(f"{label} {issue} The Lead's next request uses the new login without a restart.",
                                     cause="method_changed")
         if entry.expires is None or entry.expires <= (time.time() + EXPIRY_MARGIN_S) * 1000:
             raise relay.Unavailable(f"{label} has expired, and the contained Lead never refreshes it "
-                                    f"(that would write your OpenCode's own login). Run {REFRESH_STEP}.",
+                                    f"(that would write your OpenCode's own login). "
+                                    f"{PLAN_LOGIN_REMEDY.format(provider=self.integration)} "
+                                    "The Lead's next request uses the new login without a restart.",
                                     cause="expired")
         return self._grant(entry)
 
@@ -426,9 +423,10 @@ class StoredLogin:
         try:
             return self()
         except relay.Unavailable as exc:
-            message = (f"AEW: the operator's {self.integration} plan login cannot be used ({exc.cause}). "
-                       + ("Try again once the store is available." if exc.retryable else
-                          "The operator renews it; this run cannot continue."))
+            step = ("Try again once the store is available." if exc.retryable else
+                    f"Ask the operator to renew it. {PLAN_LOGIN_REMEDY.format(provider=self.integration)} "
+                    "This run cannot continue.")
+            message = f"AEW: the operator's {self.integration} plan login cannot be used ({exc.cause}). {step}"
             raise relay.Unavailable(message, cause=exc.cause, retryable=exc.retryable) from None
 
 

@@ -27,6 +27,7 @@ from tcp_pair import tcp_pair
 from aew.errors import ValidationFailed
 from aew.harness.containment import netns, relay
 from aew.harness.containment.relay import ProviderRelay, Proxy, Upstream
+from aew.harness.contract import PLAN_LOGIN_REMEDY
 from aew.harness.opencode import login
 from aew.harness.opencode.login import WorkerKey
 
@@ -479,7 +480,7 @@ def test_a_nonbusy_store_fault_refuses_without_retry_and_names_how_to_recover(tm
     assert answer.startswith(b"HTTP/1.1 401 Unauthorized\r\n")
     assert b"X-AEW-Refusal: credential_unavailable\r\n" in answer
     assert b"move it aside so OpenCode can recreate it" in answer
-    assert answer.endswith(b"Log in again with your own OpenCode (`opencode auth login openai`).")
+    assert answer.endswith(PLAN_LOGIN_REMEDY.format(provider="openai").encode("utf-8"))
     assert b"Try again" not in answer and b"synthetic" not in answer
     assert not pauses and not seam.calls
     assert service.counts().get("credential:unreadable") == 1
@@ -696,6 +697,46 @@ def test_a_client_that_goes_away_ends_the_upstream_connection_and_is_counted_can
 
 SSE = b"data: one\n\ndata: [DONE]\n\n"
 CHUNKED = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+
+
+@pytest.mark.parametrize(("framing", "tail", "ended"), [
+    (b"", b"", "complete"),
+    (b"", b"k", "complete"),
+    (b"Content-Length: 2\r\n", b"k", "complete"),
+    (b"Content-Length: 3\r\n", b"k", "client_gone"),
+], ids=["close-delimited-eof", "last-bytes-and-eof", "last-framed-byte", "short-frame"])
+def test_simultaneous_peer_closes_count_as_client_gone_only_before_upstream_completion(
+    monkeypatch, framing, tail, ended,
+):
+    """Present the final read and the client's close in the same real selector wake."""
+    selector_type = relay.selectors.DefaultSelector
+    selecting = threading.Event()
+    resume = threading.Event()
+
+    class PausedSelector(selector_type):
+        def select(self, timeout=None):
+            selecting.set()
+            assert resume.wait(TIMEOUT)
+            return super().select(timeout)
+
+    monkeypatch.setattr(relay.selectors, "DefaultSelector", PausedSelector)
+    entries = []
+    seam = Seam()
+    with relayed(seam, record=entries.append) as (_, client, _):
+        try:
+            client.sendall(b"POST /v1/responses HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+            upstream = seam.upstream()
+            read_head(upstream)
+            upstream.sendall(b"HTTP/1.1 200 OK\r\n" + framing + b"\r\no")
+            assert selecting.wait(TIMEOUT)
+            if tail:
+                upstream.sendall(tail)
+            upstream.shutdown(socket.SHUT_WR)
+            client.close()
+        finally:
+            resume.set()
+    [entry] = entries
+    assert entry["ended"] == ended
 
 
 @pytest.mark.parametrize(("head", "body", "cancelled"), [
@@ -1365,6 +1406,189 @@ def _slices(key: str) -> set[bytes]:
                 out |= {piece.encode("utf-8"), json.dumps(piece)[1:-1].encode(), json.dumps(piece, ensure_ascii=False)
                         [1:-1].encode("utf-8")}
     return out
+
+
+def _model_request(endpoint: str, model: str, **headers: str) -> bytes:
+    body = json.dumps({"model": model, "input": "a synthetic prompt"}).encode()
+    extra = "".join(f"{name}: {value}\r\n" for name, value in headers.items())
+    return f"POST /v1/{endpoint} HTTP/1.1\r\nContent-Length: {len(body)}\r\n{extra}\r\n".encode() + body
+
+
+def _sse(event: dict[str, Any]) -> bytes:
+    return b"data: " + json.dumps(event).encode() + b"\r\n\r\n"
+
+
+def _read_model_request(upstream: socket.socket) -> None:
+    head, body = read_head(upstream)
+    length = int(dict(headers(head))["content-length"])
+    while len(body) < length:
+        part = upstream.recv(length - len(body))
+        assert part
+        body += part
+
+
+def _model_answer(request: bytes, response: bytes, **kwargs: Any) -> bytes:
+    seam = Seam()
+    with relayed(seam, **kwargs) as (_, client, _):
+        client.sendall(request)
+        upstream = seam.upstream()
+        _read_model_request(upstream)
+        upstream.sendall(response)
+        upstream.shutdown(socket.SHUT_WR)
+        return read_all(client)
+
+
+def _responses_usage(tokens: dict[str, Any], **details: Any) -> bytes:
+    response = {"model": "answered-model", "id": "resp_proof", "usage": tokens, **details}
+    return _sse({"type": "response.completed", "response": response})
+
+
+def test_the_request_record_names_the_requested_model_and_only_the_final_usage_event(tmp_path):
+    first = _responses_usage({"input_tokens": 100, "total_tokens": 250})
+    final = _responses_usage({"output_tokens": 17, "input_tokens_details": {"cached_tokens": 0},
+                              "output_tokens_details": {"reasoning_tokens": 3}, "extra": 123},
+                             output=[{"text": "unrecorded response text"}])
+    path = tmp_path / "requests.jsonl"
+    seam = Seam()
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+    with relayed(seam, record=relay.RequestLog(path)) as (_, client, _):
+        client.sendall(_model_request("responses", "requested-model"))
+        upstream = seam.upstream()
+        _read_model_request(upstream)
+        initial = b"%x\r\n%s\r\n" % (len(first), first)
+        upstream.sendall(head + initial)
+        got = b""
+        while not got.endswith(initial):
+            got += client.recv(4096)
+        # Split the final event across HTTP chunks, even its CRLF delimiter.
+        rest = b"".join(b"%x\r\n%s\r\n" % (len(part), part) for part in (final[:-3], final[-3:])) + b"0\r\n\r\n"
+        upstream.sendall(rest)
+        upstream.close()
+        got += read_all(client)
+    assert got == relay._close_head(head) + initial + rest
+    raw = path.read_bytes()
+    entry = json.loads(raw)
+    assert entry["model"] == "requested-model"
+    usage = entry["usage"]
+    assert usage["tokens"] == {"input": "unavailable", "output": 17, "total": "unavailable",
+                               "cache_read": 0, "reasoning": 3}
+    assert usage["model"] == "answered-model" and usage["response_id"] == "resp_proof"
+    assert usage["state"] == "USAGE_OBSERVED_COOPERATIVE" and usage["price"] == "unavailable"
+    assert all(text not in raw for text in (b"a synthetic prompt", b"unrecorded response text", b'"extra"'))
+
+
+@pytest.mark.parametrize(("endpoint", "events", "output"), [
+    ("chat/completions", _sse({"object": "chat.completion.chunk", "usage": {"completion_tokens": 8}})
+     + b"data: [DONE]\n\n", 8),
+    ("messages", _sse({"type": "message_start", "message": {"usage": {"input_tokens": 15}}})
+     + _sse({"type": "message_delta", "usage": {"output_tokens": 6}})
+     + _sse({"type": "message_stop"}), 6),
+    ("models/gemini:streamGenerateContent", _sse({"usageMetadata": {"candidatesTokenCount": 9}}), 9),
+])
+def test_the_usage_record_reads_only_the_supported_final_event(endpoint, events, output):
+    entries = []
+    response = _model_answer(_model_request(endpoint, "sample-model"),
+                             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" + events,
+                             record=entries.append)
+    assert response.endswith(events)
+    [entry] = entries
+    assert isinstance(usage := entry["usage"], dict), entry
+    assert usage["tokens"]["output"] == output
+    assert usage["tokens"]["input"] == "unavailable"
+
+
+@pytest.mark.parametrize("requested", ["gpt-5-pro", "o3-pro", "gpt-5-pro-20260101"])
+def test_model_and_usage_metadata_are_not_filtered_by_public_key_prefixes_or_placeholders(requested):
+    placeholder = "aew-relay-2026010123456789abcdefabcd123456"
+    key = "sk-proj-" + "S9vWkz" * 5
+    event = _responses_usage({"output_tokens": 12345}, model=requested, id="resp_ffab2026")
+    entries = []
+    request = _model_request("responses", requested, Authorization=f"Bearer {placeholder}")
+    _model_answer(request, b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" + event,
+                  credentials={placeholder: key}, record=entries.append)
+    [entry] = entries
+    assert entry["swap"] == "swapped" and entry["model"] == requested
+    assert entry["usage"]["model"] == requested and entry["usage"]["tokens"]["output"] == 12345
+    assert entry["usage"]["response_id"] == "resp_ffab2026"
+
+
+@pytest.mark.parametrize(("path_model", "recorded"), [
+    ("gemini-2.5-pro", "gemini-2.5-pro"),
+    ("aew-relay-2026010123456789abcdefabcd123456", None),
+    ("g" * 129, None),
+])
+def test_the_gemini_path_names_the_requested_model_and_uses_the_identifier_guard(path_model, recorded):
+    entries = []
+    request = _model_request(f"models/{path_model}:streamGenerateContent", "body-model")
+    credentials = {"aew-relay-2026010123456789abcdefabcd123456": "Zx6Pv8Yq" * 4}
+    assert _model_answer(request, OK, record=entries.append, credentials=credentials).endswith(b"ok")
+    [entry] = entries
+    assert entry["model"] == recorded
+
+
+def test_a_large_responses_completion_with_output_and_tools_keeps_its_final_usage():
+    paragraph = ("The inventory check compared artifact identifiers, recorded source revisions and verified checks "
+                 "with the proposed release. It lists discrepancies separately from completed checks.\n")
+    output = [{"type": "message", "role": "assistant",
+               "content": [{"type": "output_text", "text": paragraph * 400}]}]
+    tools = [{"type": "function", "name": f"lookup_{i}", "description": paragraph,
+              "parameters": {"type": "object", "properties": {"id": {"type": "string", "description": paragraph}}}}
+             for i in range(80)]
+    event = _responses_usage({"output_tokens": 317, "input_tokens": 20000}, output=output, tools=tools)
+    # The completed event repeats the generated answer and the tool declarations.
+    assert 96 * 1024 < len(event) < 128 * 1024
+    entries = []
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+    answer = _model_answer(_model_request("responses", "requested-model"), head + event, record=entries.append)
+    assert answer == relay._close_head(head) + event
+    [entry] = entries
+    assert entry["ended"] == "complete" and entry["usage"]["tokens"]["output"] == 317
+
+
+@pytest.mark.parametrize("mode", ["absent", "truncated", "oversized", "failed", "compressed", "non_stream",
+                                 "bad_json", "bad_chunk", "final_missing", "wrong_types"])
+def test_unobserved_final_usage_is_unavailable_and_the_answer_is_unchanged(mode, monkeypatch):
+    good = _responses_usage({"output_tokens": 17})
+    payload, status, extra = {
+        "absent": (_sse({"type": "response.output_text.delta", "delta": "text"}), b"200 OK", b""),
+        "truncated": (good, b"200 OK", b"Content-Length: %d\r\n" % (len(good) + 50)),
+        "oversized": (good + _sse({"padding": "x" * 512}), b"200 OK", b""),
+        "failed": (good, b"429 Too Many Requests", b""),
+        "compressed": (gzip.compress(good), b"200 OK", b"Content-Encoding: gzip\r\n"),
+        "non_stream": (b'{"usage":{"output_tokens":17}}', b"200 OK", b""),
+        "bad_json": (good + b"data: \xff\n\n", b"200 OK", b""),
+        "bad_chunk": (b"%x\r\n%s\r\nZZ\r\n" % (len(good), good), b"200 OK", b"Transfer-Encoding: chunked\r\n"),
+        "final_missing": (good + _responses_usage({}), b"200 OK", b""),
+        "wrong_types": (_responses_usage({"output_tokens": True, "total_tokens": -1, "input_tokens": "600"}), b"200 OK",
+                        b""),
+    }[mode]
+    if mode == "oversized":
+        monkeypatch.setattr(relay, "RESPONSES_EVENT_BYTES", 256)
+    media = b"application/json" if mode == "non_stream" else b"text/event-stream"
+    head = b"HTTP/1.1 " + status + b"\r\nContent-Type: " + media + b"\r\n" + extra + b"\r\n"
+    entries = []
+    answer = _model_answer(_model_request("responses", "sample-model"), head + payload, record=entries.append)
+    assert answer == relay._close_head(head) + payload
+    assert entries[0]["usage"] == "unavailable"
+
+
+def test_the_model_and_final_usage_records_exclude_credential_pieces(tmp_path):
+    host_key = "Qzxv7Wp!müN\u200bR"
+    direct_key = "Pr9zxTKL"
+    path = tmp_path / "requests.jsonl"
+    # An opaque fragment in an otherwise valid model/id, and arbitrary fields on the successful response.
+    event = _responses_usage({"output_tokens": 1, "comment": host_key},
+                             model="prefix-Qzxv", id="resp_9zxT", output=direct_key)
+    answer = _model_answer(_model_request("responses", "name-zxv7", Authorization=f"Bearer {direct_key}"),
+                           b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" + event,
+                           credentials={relay.sentinel(): host_key}, record=relay.RequestLog(path))
+    assert answer.endswith(event)
+    raw = path.read_bytes()
+    entry = json.loads(raw)
+    assert entry["model"] is None
+    assert entry["usage"]["tokens"]["output"] == 1
+    assert entry["usage"]["model"] == entry["usage"]["response_id"] == "unavailable"
+    assert all(piece not in raw for key in (host_key, direct_key) for piece in _slices(key))
 
 
 @pytest.mark.parametrize("pasted", sorted(PASTED))

@@ -140,7 +140,11 @@
           "properties": {
             "kind": {"const": "work.binding"},
             "id": {"type": "string"},
-            "field": {"enum": ["parent", "role_plan", "accepted_plan"]}
+            "field": {"enum": ["parent", "role_plan", "accepted_plan"]},
+            "revision": {"type": "integer", "description": "accepted_plan: the plan revision accepted"},
+            "sha256": {"type": "string", "description": "accepted_plan: the accepted plan's SHA-256"},
+            "decision": {"type": "string", "description": "accepted_plan: the acceptance's decision record, whose body is AEW's summary of it (plan_summary)"},
+            "summary_sha256": {"type": "string", "description": "accepted_plan: the SHA-256 of that summary"}
           }
         },
         {
@@ -561,6 +565,9 @@
                       "type": "integer"
                     },
                     "started_at": {
+                      "type": "string"
+                    },
+                    "instance_id": {
                       "type": "string"
                     }
                   }

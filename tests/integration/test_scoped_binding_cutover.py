@@ -1,6 +1,7 @@
 """E329's public removal and migration of a real in-flight stage journal."""
 
 from contextlib import contextmanager
+from copy import deepcopy
 
 import pytest
 
@@ -106,6 +107,49 @@ def test_migrating_hot_intents_preserves_committed_steps_and_refuses_unproved_pl
         e.stage_abandon(token=project.token, intent=sid, rationale="The prior contract could not be proved.")
         assert e.stage_intent(sid)["steps"] == preceding["steps"]
     assert list(e.store.current()["work"]) == [unit]
+
+
+@pytest.mark.parametrize("arguments_match", [True, False], ids=["matching", "mismatch"])
+def test_a_scoped_draft_intent_is_rebound_after_the_card_help_changes(project, arguments_match):
+    e = Engine.discover(project.root)
+    t = contract.catalog(contract.ALL_SWITCHES)["ticket_draft"]
+    earlier = deepcopy(t.input_schema)
+    del earlier["properties"]["card"]["description"]
+    old_digest = stage.contract_digest(t._replace(input_schema=earlier))
+    args = {"title": "Drafted before the help update", "risk_class": 0, "non_mutating": True,
+            "plan": {"body": "Read the source.", "assurance": "none"}}
+    transaction = stage.plan_for(e, t.name, args)
+    sid = e.stage_open(token=project.token, tool=t.name, contract_digest=old_digest, arguments=args,
+                       judgment_inputs=list(t.required_judgments), base_class=t.base_class,
+                       effective_class=t.base_class, plan=transaction, subject=None, ingress="test")["intent"]
+    with stage_intents.step(sid, 1):
+        e.work_create(token=project.token, **transaction[0]["args"])
+
+    if not arguments_match:
+        with e.store.session() as session:
+            old = session.state["stage_intents"][sid]
+            old["arguments"]["title"] = "Changed after opening"
+            assert old["arguments_digest"] != stage_intents.digest(old["arguments"])
+            session.commit(Transition(op="test.fixture", actor={"kind": "test"}, summary="changed draft arguments"))
+
+    before = e.stage_intent(sid)
+    refused = stage.assess(e, before)
+    assert not refused["safe_to_continue"]
+    migrated = e.migrate(token=project.token)
+    if not arguments_match:
+        assert "stage_intents" not in migrated
+        after = e.stage_intent(sid)
+        assert after == before and after["contract_digest"] == old_digest
+        assessed = stage.assess(e, after)
+        assert not assessed["safe_to_continue"] and assessed["checks"]["contract"]["status"] == "changed"
+        return
+
+    assert "`aew migrate`" in refused["checks"]["contract"]["message"]
+    assert migrated["stage_intents"] == {sid: True}
+    after = e.stage_intent(sid)
+    assert after == {**before, "contract_digest": stage.contract_digest(t)}
+    assert stage.assess(e, after)["safe_to_continue"]
+    assert "stage_intents" not in e.migrate(token=project.token)
 
 
 def _record_unrelated_commit(e, *, peer="independent"):

@@ -264,7 +264,8 @@ def test_a_relayed_wait_tells_the_lead_through_its_broker_and_its_own_process_wr
             broker.start_wakes(poster)
             lab.script("default", {"steps": [{"do": "write", "files": {"calc/extra.py": "X = 1\n"}}],
                                    "server": {"tool_parts": True, "live_usage": {}}})
-            run = lab.lead("work", "assign", create_planned_ticket(lab.project, tmp_path), "--launch")["launch"]["run"]
+            wid = create_planned_ticket(lab.project, tmp_path)
+            run = lab.lead("work", "assign", wid, "--launch")["launch"]["run"]
             directory = runlog.run_dir(lab.aew_root, run)
             lab.until(lambda: not runlog.possibly_live(runlog.observed_status(directory)[0], None)
                       and (runlog.read_progress(directory) or {}).get("state") == P.ENDED, what="the run to end",
@@ -291,7 +292,10 @@ def test_a_relayed_wait_tells_the_lead_through_its_broker_and_its_own_process_wr
             time.sleep(3 * lead_broker.POLL_S)  # a wake gathered meanwhile waits for the turn's end
             poster.turn = False
             time.sleep(3 * lead_broker.POLL_S)
-            assert poster.posts == []
+            # The one wake is the plan acceptance's checkpoint (every acceptance is one): no run_ended repeats the end
+            [wake] = [wake_queue.body_of(text) for text in poster.posts]
+            assert wake["why"] == [K.OPERATOR_CHECKPOINT], wake
+            assert [(c["work_id"], c["change"]) for c in wake["checkpoints"]] == [(wid, "Plan accepted")]
         finally:
             broker.close()
     finally:

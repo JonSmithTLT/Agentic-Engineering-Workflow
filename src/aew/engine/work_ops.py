@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from aew import profile
-from aew.engine import approval, transitions
+from aew.engine import approval, plan_summary, transitions
 from aew.engine import dependencies as deps
 from aew.engine import gate_ops as GR
 from aew.engine import gates as G
 from aew.engine import hierarchy as H
 from aew.engine import operator_decisions as OD
+from aew.engine import plan_assurance as PA
 from aew.engine import priority as PRIORITY
 from aew.engine import ref_review as R
 from aew.engine import scope_ops as SC
@@ -20,9 +22,10 @@ from aew.engine.dependencies import readiness_blockers, recompute_readiness, sta
 from aew.engine.dispatch import Blocker
 from aew.engine.guards import NotQueryable, checked, refusal, require
 from aew.engine.request_ids import ControlRequest
-from aew.engine.requirement_ops import RequirementIntake
+from aew.engine.requirement_ops import NO_PLAN_ASSESSMENT_GATE, NO_SUMMARY_CHANNEL, RequirementIntake
 from aew.engine.seams import SOURCE, GuardRegistration
 from aew.errors import (
+    AEWError,
     DependencyUnsatisfied,
     GateUnsatisfied,
     GitError,
@@ -61,6 +64,24 @@ def awaiting_acceptance(unit: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     current = (unit.get("plan") or {}).get("accepted")
     return [p for p in unit.get("plans") or [] if p.get("status") == "proposed" and p.get("supersedes") == current]
+
+
+def summary_reaches_lead(k: Kernel, state: dict[str, Any]) -> bool:
+    """Whether AEW's summary of a plan acceptance reaches the current Lead's chat, where the operator reads it: never
+    on Windows, whatever the wake policy says, so a Ticket plan there stays the operator's; elsewhere, AEW posts
+    wakes on this platform under the adopted execution policy (``execution.wakes_post_here``), and the current Lead
+    generation's broker is live and posting them (``wake_queue.broker_posts``). Anything unread is no."""
+    from aew.harness import wake_queue
+    from aew.policy.execution import wakes_post_here
+
+    if sys.platform == "win32":  # its own condition: turning wakes on for Windows does not hand these plans over
+        return False
+    try:
+        if not wakes_post_here(k.execution_policy()[0]):
+            return False
+        return wake_queue.broker_posts(k.aew_root, int(state["lead"]["generation"])) is True
+    except (AEWError, OSError, KeyError, TypeError, ValueError):
+        return False
 
 
 # The reason codes (details["reason"]) of a refused entry into a phase through a hub: an escalation return or a
@@ -795,6 +816,9 @@ class WorkCommands:
 
     def plan_accept(self, *, token: str, work_id: str, revision: int,
                     binding: str | None = None) -> dict[str, Any]:
+        plan = ((self.k.store.current()["work"].get(work_id) or {}).get("plan") or {})
+        if plan.get("accepted") == revision and plan.get("lead_alone"):
+            return self.clear_operator_wait(token=token, work_id=work_id, revision=revision, binding=binding)
         with self.k.lead_txn(token, "plan.accept") as ctx:
             unit = self.units.unit(ctx.state, work_id)
             if unit["state"] not in plan_accept_states(unit):
@@ -816,25 +840,38 @@ class WorkCommands:
             approval.compare("plan.accept", entry["path"], binding,
                              sha256_file(self.k.aew_root / entry["path"]), work_id=work_id)
             approval.compare("plan.accept", entry["path"], binding, entry["sha256"])
-            # The operator's decision (the ruling of 2026-11-26): a Lead session's acceptance needs their confirmation
-            # of exactly this plan, given at the operator endpoint, and uses it up.
-            confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision)
+            # A Story's or Epic's plan, and a Ticket plan with a hard trigger, is the operator's decision: a Lead
+            # session's acceptance needs their confirmation of exactly this plan, given at the operator endpoint, and
+            # uses it up. Any other Ticket plan is the Lead's own act (A-60 PLA-04).
+            # The screen is read only for a call a confirmation can apply to: the operator's own call is the decision.
+            needed = self.confirmation_needed(ctx.state, work_id, entry) if OD.required() else None
+            confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision, needed=needed)
+            summary = self.acceptance_summary(ctx.state, work_id, entry)
+            replanned = unit["state"] == "REPLAN_REQUIRED"
             for p in unit["plans"]:
                 if p["status"] == "accepted":
                     p["status"] = "superseded"
             entry["status"] = "accepted"
             unit["plan"] = {"accepted": revision, "path": entry["path"], "sha256": entry["sha256"],
                             "ancestor_plans": self.units.ancestor_plan_snapshot(ctx.state, work_id)}
+            if confirmed:
+                unit["plan"]["operator_confirmation"] = confirmed
+            elif OD.required():  # a Lead session's acceptance, its own act: an assessment may yet send it back
+                unit["plan"]["lead_alone"] = True
             # The plan's declared review and verification become required gates (UAT 2026-09-30).
             self.roles.bind_plan_assurance(unit, revision, entry.get("assurance"))
             if H.is_parent(unit) and not unit.get("baseline_commit"):
                 unit["baseline_commit"] = self.k.authoritative_commit()
+            # The decision is the actor's (``ctx.actor``: a Lead's carries its generation), bound to the revision and
+            # its SHA-256; its body is AEW's summary, and the same bytes go on the checkpoint event the wake posts.
             decision = self.k.new_decision(ctx, "plan_acceptance", f"{work_id} plan v{revision} accepted",
                                          work_unit=work_id,
-                                         evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]])
-            if RequirementIntake(self.k).offered():
-                ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan"})
-            if unit["state"] == "REPLAN_REQUIRED":
+                                         evidence_refs=[f"{entry['path']}@{binding}" if binding else entry["path"]],
+                                         body=plan_summary.body(summary))
+            ctx.events.append({"kind": "work.binding", "id": work_id, "field": "accepted_plan",
+                               "revision": revision, "sha256": entry["sha256"], "decision": decision,
+                               "summary_sha256": summary["sha256"]})
+            if replanned:
                 # Work done under the superseded plan never continues implicitly: the old attempt's workspace
                 # stops being live and its invocations are cancelled; the next assignment starts fresh (review M2).
                 self.invocations.release_workspace(ctx, unit, f"replanned: plan v{revision} accepted")
@@ -850,6 +887,89 @@ class WorkCommands:
             self.units.before_commit(ctx)
         return {"ok": True, "work_id": work_id, "accepted": revision, "decision": decision,
                 "revision": ctx.session.committed_revision, **({"warnings": warnings} if warnings else {})}
+
+    def confirmation_needed(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> str | None:
+        """Why accepting ``plan`` (a proposed revision of ``work_id``) from a Lead session needs the operator's
+        confirmation, or None when it is the Lead's own act. A Story's or Epic's plan is the operator's until their
+        approval of the approach replaces it (A-60 PLA-02.c). A Ticket plan is the operator's on a hard trigger
+        (``RequirementIntake.plan_confirmation_trigger``), and wherever the Lead's acceptance could not be backed:
+
+        - ``no_plan_assessment_gate``: the pinned gates do not require a plan assessment and the Ticket's class in
+          effect is 1 or more, so no assessment would ever check the Lead's acceptance;
+        - ``no_summary_channel``: AEW's summary of the acceptance would not reach the Lead's chat, where the operator
+          reads it (:func:`summary_reaches_lead`)."""
+        if H.is_parent(state["work"][work_id]):
+            return OD.PARENT_PLAN
+        found = RequirementIntake(self.k).plan_confirmation_trigger(state, work_id, plan)
+        if found is not None:
+            return found
+        if G.effective_class(state, work_id) >= 1 and not self.k.policy("gates").get(PA.POLICY_KEY):
+            return NO_PLAN_ASSESSMENT_GATE
+        if not summary_reaches_lead(self.k, state):
+            return NO_SUMMARY_CHANNEL
+        return None
+
+    def clear_operator_wait(self, *, token: str, work_id: str, revision: int,
+                            binding: str | None = None) -> dict[str, Any]:
+        """``plan accept`` of the plan a Lead session accepted alone, once it waits on the operator
+        (``PlanAssurance.operator_hold``: its assessment does not say ``requires_g3: false``, or its class rose where no
+        assessment is required): the operator's confirmation of exactly that revision, given while it waited on the
+        assessment that counts now, clears the wait, and the operator's own call is their act. Nothing else changes:
+        the acceptance stays the Lead's, with its decision and summary, and no new one is rendered."""
+        with self.k.lead_txn(token, "plan.accept") as ctx:
+            unit = self.units.unit(ctx.state, work_id)
+            plan = unit.get("plan") or {}
+            entry = next((p for p in unit["plans"] if p["revision"] == revision), None)
+            if entry is None or plan.get("accepted") != revision or not plan.get("lead_alone"):
+                raise IllegalTransition(f"plan v{revision} of {work_id} is not a plan the Lead accepted alone")
+            hold = PA.PlanAssurance(self.k).operator_hold(ctx.state, work_id)
+            if hold is None:
+                raise IllegalTransition(f"plan v{revision} of {work_id} is accepted, and nothing waits on the "
+                                        "operator: its assessment is not recorded yet, or says requires_g3: false")
+            approval.compare("plan.accept", entry["path"], binding,
+                             sha256_file(self.k.aew_root / entry["path"]), work_id=work_id)
+            approval.compare("plan.accept", entry["path"], binding, entry["sha256"])
+            if OD.required():  # a confirmation counts only for the wait the operator was shown
+                OD.require_shown(self.k, work_id, revision, OD.wait_shown(hold))
+            confirmed = OD.consume(self.k, ctx, OD.PLAN, work_id, entry["sha256"], revision=revision,
+                                   needed=hold["needs"])
+            del plan["lead_alone"]
+            plan["operator_confirmation"] = confirmed or OD.OWN_CALL
+            ctx.summary = (f"{work_id} plan v{revision}: the wait on the operator cleared by their confirmation "
+                           f"({confirmed})" if confirmed else
+                           f"{work_id} plan v{revision}: the wait on the operator cleared by their own call")
+            self.units.before_commit(ctx)
+        return {"ok": True, "work_id": work_id, "accepted": revision, "operator_confirmation": plan[
+            "operator_confirmation"], "revision": ctx.session.committed_revision}
+
+    def acceptance_summary(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> dict[str, str]:
+        """AEW's summary of accepting ``plan`` on ``work_id`` (:mod:`aew.engine.plan_summary`), from the records this
+        transaction holds: the unit, its record and the plan's, each read only if it still matches its pinned digest,
+        the plan lint of a Ticket, and the assessment that counts for this revision."""
+        from aew.engine import assurance as A
+
+        unit = state["work"][work_id]
+        intake = RequirementIntake(self.k)
+        unit_meta, _ = parse_frontmatter(intake.read_pinned(unit["record"], unit["record_sha256"]).decode(),
+                                         source=unit["record"])
+        unit_meta = SC.effective_meta(unit_meta, unit)
+        plan_meta, _ = parse_frontmatter(intake.read_pinned(plan["path"], plan["sha256"]).decode(),
+                                         source=plan["path"])
+        lint = None
+        if unit["kind"] == "ticket":
+            lint = A.plan_lint(meta=unit_meta, affected=list(plan_meta.get("affected_paths") or []),
+                               guardrails=self.k.policy("guardrails"), checks=self.k.policy("checks"),
+                               mutating=bool(unit.get("mutating")))
+        records, problems = E.scan(self.k.aew_root, work_id)
+        assessment = E.counting_assessment(records, {"accepted": plan["revision"], "sha256": plan["sha256"]})
+        # Whatever state the unit accepts it from, a new revision replaces the accepted plan, so the assessment that
+        # counted for that plan is shown beside it; only a replan cancels the attempt under it.
+        replaced = unit.get("plan") if (unit.get("plan") or {}).get("accepted") is not None else None
+        return plan_summary.render(work_id=work_id, unit=unit, unit_meta=unit_meta, plan=plan, plan_meta=plan_meta,
+                                   effective_class=G.effective_class(state, work_id), lint=lint,
+                                   assessment=assessment, evidence_problems=len(problems),
+                                   replanned=unit["state"] == "REPLAN_REQUIRED",
+                                   superseded=E.counting_assessment(records, replaced) if replaced else None)
 
     def work_transition(self, *, token: str, work_id: str, to: str,
                         reason: str | None = None, prior_value: str | None = None) -> dict[str, Any]:

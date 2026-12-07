@@ -92,6 +92,10 @@ class _RecordingPoster:
         return [wake_queue.body_of(text)["why"] for text in self.posts]
 
 
+def _checkpoints(text: str) -> list[tuple[str, str]]:
+    return [(c["work_id"], c["change"]) for c in wake_queue.body_of(text).get("checkpoints") or []]
+
+
 def _until(predicate) -> bool:
     try:
         return bool(bounds.until(predicate, "wait.condition", "the wake"))
@@ -138,14 +142,17 @@ def test_a_real_run_ending_wakes_the_lead_unless_its_own_wait_told_it(lab: Harne
         poster.turn = True
         lab.script("default", {"steps": [{"do": "write", "files": {"calc/extra.py": "X = 1\n"}}],
                                "server": {"tool_parts": True, "live_usage": {}}})
-        first = lab.lead("work", "assign", create_planned_ticket(lab.project, tmp_path), "--launch")["launch"]["run"]
+        ticket = create_planned_ticket(lab.project, tmp_path)
+        first = lab.lead("work", "assign", ticket, "--launch")["launch"]["run"]
         out = Engine.discover(lab.root).harness_wait(first, timeout=120, triggers=True)  # the operator's
         assert out["why"] == [K.RUN_ENDED], out
         assert not runlog.end_returned(runlog.run_dir(lab.aew_root, first))
         time.sleep(3 * POLL_S)  # a wake gathered during the wait is waiting for the turn's end
         poster.turn = False
         assert _until(poster.whys), "the end the operator's wait returned never woke the Lead"
-        assert poster.whys() == [[K.RUN_ENDED]] and first in poster.posts[0]
+        # The same wake carries the plan acceptance's checkpoint, which every acceptance is
+        assert poster.whys() == [[K.RUN_ENDED, K.OPERATOR_CHECKPOINT]] and first in poster.posts[0]
+        assert _checkpoints(poster.posts[0]) == [(ticket, "Plan accepted")]
 
         poster.turn = True
         lab.script("default", {"steps": [{"do": "write", "files": {"src/a/y.py": "Y = 1\n"}}],
@@ -159,8 +166,11 @@ def test_a_real_run_ending_wakes_the_lead_unless_its_own_wait_told_it(lab: Harne
         assert runlog.end_returned(runlog.run_dir(lab.aew_root, second))
         time.sleep(3 * POLL_S)
         poster.turn = False
+        assert _until(lambda: len(poster.posts) == 2), poster.whys()
         time.sleep(3 * POLL_S)
-        assert poster.whys() == [[K.RUN_ENDED]]
+        # The second wake is the second acceptance's checkpoint alone: the run's end its own wait returned is not in it
+        assert poster.whys() == [[K.RUN_ENDED, K.OPERATOR_CHECKPOINT], [K.OPERATOR_CHECKPOINT]]
+        assert _checkpoints(poster.posts[1]) == [(wid, "Plan accepted")]
     finally:
         broker.close()
 

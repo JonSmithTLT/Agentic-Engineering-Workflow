@@ -442,6 +442,7 @@ Both lists are lower bounds. The writes the writers family could not place, and 
     - `aew.harness.operator_client:sessions_lock`
     - `aew.harness.operator_client:withdraw_locator`
     - `aew.harness.operator_endpoint:OperatorEndpoint._claim`
+    - `aew.harness.operator_endpoint:OperatorEndpoint._lifecycle`
     - `aew.harness.operator_endpoint:OperatorEndpoint._release`
     - `aew.harness.operator_endpoint:OperatorEndpoint._write_locator`
 - `local/operator/sessions` (git-ignored, masked by containment); named by `aew.harness.operator_client`: `SESSIONS_REL`; read by `aew.harness.operator_client`: `session_holders_live`, `unname_session`
@@ -671,7 +672,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.engine.ticket_fields`: `load_registry` (Path.read_text), `packaged_registries` (Path.is_file)
 - `aew.engine.usage_ops`: `bundled_table` (Path.read_bytes), `read_price_table` (Path.read_bytes)
 - `aew.engine.validation_ops`: `Validation._coverage_record` (Path.read_text), `Validation._coverage_record` (sha256_file)
-- `aew.engine.work_ops`: `WorkCommands.plan_accept` (sha256_file), `WorkCommands.work_show` (Path.exists), `WorkCommands.work_show` (Path.read_text), `WorkUnits.completion_sha` (sha256_file)
+- `aew.engine.work_ops`: `WorkCommands.clear_operator_wait` (sha256_file), `WorkCommands.plan_accept` (sha256_file), `WorkCommands.work_show` (Path.exists), `WorkCommands.work_show` (Path.read_text), `WorkUnits.completion_sha` (sha256_file)
 - `aew.engine.workspace_ops`: `Invocations.current_snapshot` (Path.exists), `Invocations.run_evidence_binding` (Path.exists)
 - `aew.g3client`: `read_token` (Path.read_text)
 - `aew.g3records`: `Writer._write` (Path.is_dir), `prune` (Path.glob), `prune` (Path.is_dir), `prune` (Path.read_text), `prune` (Path.stat), `read_all` (Path.exists), `read_all` (Path.is_dir), `read_all` (Path.read_text), `read_all` (os.listdir)

@@ -28,19 +28,16 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import textwrap
-import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from aew.harness.contract import redact, wait_rule, wake_step
+from aew.harness.contract import ROW as ROW  # the text width, re-exported for the surface's readers
+from aew.harness.contract import ROWS, wait_rule, wake_step
+from aew.harness.contract import one_line as _one_line
 from aew.owners import LEAD, whose
 from aew.surface import contract
 from aew.surface.scrubbing import scrub
 
-ROW = 72  # the columns the TUI gives a tool's output in a 130-column terminal, beside its sidebar (watched, 2026-11-04)
-ROWS = 3  # a value takes at most this many, so one long value cannot fill the view: room for why a call stopped, or a
-#           hint (one ran to five rows, 362 characters, in the sizing corpus); the JSON keeps all of it
 WHY_ROWS = 2 * ROWS  # the reason, up to this many rows, when the outcome line had to shorten it
 # What the content needs: the longest stage's steps, from the catalog. Only a stage repeating steps per card goes past
 # it; such a list keeps this many lines and says how many it left out. The other lists below the head borrow the number:
@@ -66,7 +63,6 @@ _DIGEST_FIELDS = frozenset({"sha256", "record_sha256", "legality_digest", "opera
                             "checks"})
 _DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
 _NOT_A_NEXT_STEP = ("query", "wait")
-_BREAKS = ("Cc", "Zl", "Zp")  # a control character or a line separator: a space, so the words either side stay apart
 
 
 def render(result: dict[str, Any]) -> str:
@@ -105,24 +101,6 @@ def _without_digests(value: Any) -> Any:
     if isinstance(value, list):
         return [_without_digests(v) for v in value]
     return value
-
-
-def _one_line(value: Any, rows: int | None = ROWS) -> str:
-    """``value`` on one line, as it will be shown, shortened to what wraps to ``rows`` (``None``: never, for a call or a
-    command that must run as printed). Authored text can hold anything: a line break or a terminal control in it would
-    forge a line of this text or reach the person's terminal raw (JSON used to escape them), and a fenced command some
-    messages end in would not run on one line. The JSON has all of it."""
-    words = str(value) if rows is None else str(value).split("```", 1)[0]
-    words = " ".join("".join(" " if unicodedata.category(c) in _BREAKS else "" if unicodedata.category(c)[0] == "C"
-                             else c for c in words).split())
-    text = redact(words)
-    wrapped = textwrap.wrap(text, ROW)
-    if rows is None or len(wrapped) <= rows:
-        return text
-    kept = text[:sum(len(line) for line in wrapped[:rows]) + rows - 2].rstrip()
-    if kept.count("`") % 2:  # half of a printed command would read as a whole one
-        kept = kept[:kept.rindex("`")].rstrip(" `")
-    return kept + "…"
 
 
 def _projection(result: dict[str, Any]) -> dict[str, Any]:

@@ -965,10 +965,12 @@ commands:
     owner: pending (A1)
     refusals: [CHANGED_SINCE_READ, OPERATOR_AUTHORIZATION_REQUIRED, PERMISSION_DENIED, PROJECT_NOT_FOUND,
                STALE_AUTHORITY, USAGE]
-    note: "the Lead's counted shell fallback after the operator approves the plan; its typed home will be a resolve
-          choice (A2). The projection offers it, bound to the plan's SHA-256, as the operator's PLAN decision's
-          cli_fallback (register E351). OPERATOR_AUTHORIZATION_REQUIRED: from a Lead session, until the operator
-          confirms the plan with `aew operator confirm plan` (register E350)"
+    note: "the Lead's counted shell fallback for accepting a plan; its typed home will be a resolve choice (A2). The
+          projection offers it, bound to the plan's SHA-256, as the PLAN decision's cli_fallback (register E351): the
+          Lead's own for a Ticket plan, which AEW summarises into the Lead's chat on acceptance (A-60 PLA-04, PLA-09).
+          OPERATOR_AUTHORIZATION_REQUIRED: from a Lead session, for a Story's or Epic's plan or a Ticket plan on a
+          hard trigger (details.needs), until the operator confirms it with `aew operator confirm plan` (register
+          E350)"
   - name: plan adopt
     home: product
     users: [lead]
@@ -1732,7 +1734,7 @@ commands:
     journeys: [V1, V2, V4]
     mutates: "yes"
     mutates_basis: "asks the operator endpoint to record the operator's confirmation of a plan acceptance or a publish
-      (authority), which a Lead session's plan accept or publish then uses up"
+      (authority), which a Lead session's plan accept or publish then uses up where the decision is the operator's"
     refusals: [ILLEGAL_TRANSITION, NOT_FOUND, OPERATOR_AUTHORIZATION_REQUIRED, PERMISSION_DENIED, PROJECT_NOT_FOUND,
                USAGE]
     note: "the operator's ruling of 2026-11-26 (register E350): lead_broker.OPERATOR_CONFIRMS keeps it from a Lead
@@ -2118,6 +2120,7 @@ tools:
     mutates_basis: contract.Tool.mutates
     owner: pending (A1)
     refusals: [ILLEGAL_TRANSITION, NOT_FOUND, PERMISSION_DENIED, STALE_AUTHORITY]
+    note: "the optional card description lists the built-in implementer cards and the default from the role catalog"
   - name: ticket_start
     home: product
     users: [lead]

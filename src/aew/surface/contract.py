@@ -20,7 +20,7 @@ import json
 import os
 from typing import Any, NamedTuple
 
-from aew import priority_levels
+from aew import priority_levels, roles
 from aew.coordination import layout as L
 from aew.harness.bridge import MAP_ALL_OPERATIONS, MAP_OPERATIONS
 from aew.knowledge import evidence as E
@@ -109,6 +109,11 @@ WORK_ID = {**WORK_ID_PATTERN, "description": "e.g. T-0012"}
 TEXT = {"type": "string", "description": "free text"}
 # A Ticket's priority levels (register E227), from their engine-free owner: the MCP process serves this list.
 PRIORITY_LEVELS: list[str] = list(priority_levels.LEVELS)
+IMPLEMENTER_CARDS = ", ".join(sorted(c.id for c in roles.builtin_cards().values() if c.archetype == "implementer"))
+IMPLEMENTER_CARD = {
+    "type": "string", "minLength": 1,
+    "description": f"Built-in implementer cards: {IMPLEMENTER_CARDS}. Default: {roles.default_card('implementer')}.",
+}
 EVIDENCE_ID = {"type": "string", "minLength": 1, "description": "the evidence id you inspected"}
 EXECUTION = _obj({
     "profile": {"type": "string", "minLength": 1},
@@ -369,7 +374,7 @@ TOOLS: dict[str, Tool] = _catalog(
                "scope": _strings("allowed change path globs"), "goal": _strings("goal-backwards criteria"),
                "contract": _strings("contract criteria"), "non_mutating": {"type": "boolean"},
                "parent": WORK_ID, "depends_on": _strings("ID or ID:mutating|evidence"),
-               "rationale": TEXT, "body": TEXT, "card": {"type": "string", "minLength": 1},
+               "rationale": TEXT, "body": TEXT, "card": IMPLEMENTER_CARD,
                "plan": PLAN, "priority": {"enum": PRIORITY_LEVELS},
                "priority_reason": {"type": "string", "description": "why; needed unless normal"},
                "review_ref": {"type": "string", "minLength": 1, "description":

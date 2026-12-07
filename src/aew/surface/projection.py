@@ -47,7 +47,7 @@ from aew.engine.work_ops import awaiting_acceptance
 from aew.errors import AEWError
 from aew.harness import contract as K
 from aew.knowledge import evidence as E
-from aew.owners import OPERATOR, owner_of
+from aew.owners import LEAD, OPERATOR, owner_of
 from aew.surface import availability as SA
 from aew.surface import contract, stage
 from aew.surface.classify import AVAILABLE, BLOCKED, UNKNOWN, auto_runnable, effective_class
@@ -226,7 +226,7 @@ def _control_part(engine: Any, subject: str) -> dict[str, Any]:
         part["blockers"].append(_blocker(kind.upper(), kind.replace("_", " "),
                                          {k: v for k, v in b.items() if k != "kind"}))
     if subject in state["work"]:
-        _plan_decisions(part, state["work"][subject], subject)
+        _plan_decisions(part, engine, state, subject)
     if unit.get("kind") == "ticket":
         _ticket_actions(part, subject)
         if subject in state["work"]:  # the marked findings the Ticket records and the Lead has not disposed of (E5b)
@@ -319,16 +319,38 @@ def _dispose(item: dict[str, Any], engine: Any, *,
             "evidence": [item["id"]], "arguments": args, "availability": AVAILABLE, "cli": argv}
 
 
-def _plan_decisions(part: dict[str, Any], unit: dict[str, Any], wid: str) -> None:
+def _plan_decisions(part: dict[str, Any], engine: Any, state: dict[str, Any], wid: str) -> None:
     """A proposed plan revision that ``plan accept`` would take now (``work_ops.awaiting_acceptance``) is the PLAN
-    decision (register E351): the operator's (``decision_owner``; the operator's ruling of 2026-11-26), with no
-    default. Its command is the acceptance bound to the plan's SHA-256 (``approval.command``), which the operator runs
-    at their own terminal, or which a Lead session runs once the operator has confirmed that plan: ``ask_operator``
-    is the confirmation's command (``operator_decisions.command``), which a Lead session's acceptance waits for."""
-    for plan in awaiting_acceptance(unit):
+    decision, with no default. Its command is the acceptance bound to the plan's SHA-256 (``approval.command``). Whose
+    it is follows the engine (``Engine.plan_confirmation_needed``): a Ticket plan with no hard trigger is the Lead's
+    own (``owner``), and any other is the operator's (``decision_owner``), which they accept at their own terminal or
+    which a Lead session runs once they have confirmed it: ``ask_operator`` is the confirmation's command
+    (``operator_decisions.command``), which that acceptance waits for. A plan whose screen cannot be read now is
+    offered as the operator's: the acceptance's own check still decides."""
+    for plan in awaiting_acceptance(state["work"][wid]):
         n = int(plan["revision"])
+        decision = {"decision": "PLAN", "tool": None, "arguments": None, "evidence": [str(plan["path"])],
+                    "availability": AVAILABLE,
+                    "cli": approval.command("plan.accept", wid, str(plan["sha256"]), "--revision", str(n))}
+        try:
+            needed = engine.plan_confirmation_needed(state, wid, plan)
+        except AEWError:
+            needed = OD.OPERATOR_DECISION
+        if needed is None:
+            decision["owner"] = LEAD
+        else:
+            decision["ask_operator"] = OD.command(OD.PLAN, wid, n)
+        part["decisions"].append(decision)
+    plan = state["work"][wid].get("plan") or {}
+    try:
+        waiting = engine.plan_operator_hold(state, wid) if plan.get("lead_alone") else None
+    except AEWError:
+        waiting = None
+    if waiting is not None:  # the plan the Lead accepted alone waits on the operator: theirs to confirm, then again
+        n = int(plan["accepted"])
         part["decisions"].append({
-            "decision": "PLAN", "tool": None, "arguments": None, "evidence": [str(plan["path"])],
+            "decision": "PLAN", "tool": None, "arguments": None,
+            "evidence": [str(plan["path"]), *[str(a["id"]) for a in [waiting.get("assessment")] if a]],
             "availability": AVAILABLE, "ask_operator": OD.command(OD.PLAN, wid, n),
             "cli": approval.command("plan.accept", wid, str(plan["sha256"]), "--revision", str(n))})
 
@@ -483,7 +505,25 @@ def _stage_actions(engine: Any, part: dict[str, Any], wid: str) -> tuple[list[di
     action = _action(stage, args, kind=contract.STAGE,
                      availability=found["availability"], reason_codes=found["reason_codes"], cli_fallback=cli)
     blockers = [_blocker(b["code"], b["message"], b.get("details")) for b in found["blockers"]]
-    return [action], blockers
+    return [action, *_assess_move(engine, wid, found["blockers"])], blockers
+
+
+def _assess_move(engine: Any, wid: str, blockers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The Lead's dispatch of a plan assessor, where the start is blocked because ``wid``'s accepted plan has no
+    assessment yet (``PLAN_ASSESSMENT_REQUIRED`` with the assessor call in its details, ``evidence.assessor_call``):
+    a primitive with that call's subject and choice (its rationale is the Lead's), and the availability its guard
+    answers now."""
+    if not any(b["code"] == "PLAN_ASSESSMENT_REQUIRED" and (b.get("details") or {}).get("work_id") == wid
+               and (b.get("details") or {}).get("arguments") for b in blockers):
+        return []
+    try:
+        found = engine.guard_query("plan.assess", wid, {})
+        availability, reasons = found["availability"], list(found["reason_codes"])
+    except AEWError as exc:
+        availability, reasons = UNKNOWN, [exc.code]
+    return [_action("plan.assess", {"subject": f"{wid}{E.PLAN_ITEM}", "choice": E.ASSESS_CHOICE},
+                    kind=contract.PRIMITIVE, availability=availability, reason_codes=reasons,
+                    cli_fallback=["lead", "tool", "resolve", "--arguments", "-"])]
 
 
 def _unreviewed_advance(engine: Any, wid: str, to: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -699,6 +739,8 @@ def _decisions(engine: Any, part: dict[str, Any], subject: str, runs: list[dict[
                 out[-1]["approval_options"] = d["approval_options"]
             if "ask_operator" in d:
                 out[-1]["ask_operator"] = d["ask_operator"]
+            if "owner" in d:  # a decision whose owner is the unit's case, not its kind's (a Ticket's PLAN)
+                out[-1]["owner"] = d["owner"]
             continue
         for e in _reports(engine, subject, runs, d):  # one decision per report, bound to it
             arguments = ({"work_id": subject, d["argument"]: e, **d.get("with", {})}

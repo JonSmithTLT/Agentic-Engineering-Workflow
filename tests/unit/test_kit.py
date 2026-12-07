@@ -86,6 +86,14 @@ def test_seed_probes_scope_and_width(tmp_path):
     assert pytest_check(tmp_path, "tests/neighbour") == 1
 
 
+def test_pytest_config_makes_the_ledger_importable_without_python_prepending_cwd(tmp_path):
+    seed = json.loads(files("aew.kit").joinpath("seed.json").read_bytes())
+    seed_files(tmp_path, seed)
+    result = run(tmp_path, "-P", "-m", "pytest", "-q", "tests/unit/test_money.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
+
+
 def test_request_names_two_disjoint_reference_scopes():
     assert not overlapping_scopes(MONEY_SCOPE, DATES_SCOPE)
     for path in (*MONEY_SCOPE, *DATES_SCOPE):
@@ -107,8 +115,12 @@ def test_prepare_pins_the_model_check_and_slices_and_owns_seed_identity(tmp_path
     [profile] = policy["profiles"].values()
     assert profile["model"] == MODEL
     assert engine.policy("gates")["mutating_concurrency"] == 2
+    # The Lead accepts the kit's Ticket plans, so their independent assessment gates dependent dispatch (from Class 1).
+    assert engine.policy("gates")["require_plan_assessment"] is True
     unit = engine.policy("checks")["checks"]["unit"]
     assert unit["command"] == CHECK_COMMAND.split()
+    assert unit["command"] == ["{python}", "-m", "pytest", "-q", "tests/unit"]
+    assert "python -m pytest -q tests/unit" in (tmp_path / "repo" / "README.md").read_text(encoding="utf-8")
     assert unit["caches"] == list(PYTEST_CACHES)
     identity = git(tmp_path / "repo", "log", "-1", "--format=%an <%ae>%n%cn <%ce>")
     assert identity.splitlines() == ["AEW Kit <kit@example.invalid>"] * 2
@@ -195,11 +207,43 @@ def test_real_lead_receipt_without_worker_launches(tmp_path):
     receipt = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))
     assert receipt["kind"] == "real"
     assert receipt["header"]["workers_launched"] == "no worker launched"
+    assert receipt["header"]["lead_requested_models"] == {
+        "models": "not recorded: no successful Lead request records a requested model",
+        "successful_requests_without_recordable_model": 0, "partial": False,
+    }
     assert receipt["systems"]["SYS-09"] == "not seen"
     assert receipt["no_wake"]["live_reach"].startswith("not recorded:")
     # No Lead call log: its stops are not recorded, never an empty list that reads as none
     gates = receipt["dead_end_gates"]
     assert gates["recorded_stops"] == gates["recorded_stop_counts"] == "not recorded: the Lead's call log holds no line"
+
+
+def test_receipt_names_requested_lead_models_with_missing_rows_and_partial_history(tmp_path):
+    from aew.harness.containment.relay import RequestLog
+
+    engine = prepare(tmp_path, MODEL, LEAD_MODEL)
+    ok = {"at": "2026-01-01T00:00:00Z", "route": "openai", "login": "key", "swap": "swapped",
+          "operation": "model", "outcome": "forwarded", "status": 200}
+    for run, entries in (
+        ("lead-20260101T000000Z-abcdef", [
+            {**ok, "model": "model-a"}, {**ok, "model": "alias/model-b"}, {**ok, "model": "model-a"},
+            {**ok, "model": "refused-model", "outcome": "refused", "status": None},
+            {**ok, "model": "failed-model", "status": 401},
+            {**ok, "model": "not-a-model-list-entry", "operation": "models_list"},
+            {**ok, "model": "/synthetic/private/path"}, {**ok, "model": None}, ok, {},
+        ]),
+        ("R-INV-0001-1", [{**ok, "model": "worker-model"}]),
+    ):
+        directory = runlog.run_dir(engine.aew_root, run)
+        directory.mkdir(parents=True)
+        write = RequestLog(directory / runlog.RELAY_REQUESTS)
+        for entry in entries:
+            write(entry)
+    header = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))["header"]
+    assert header["lead_model"] == LEAD_MODEL
+    assert header["lead_requested_models"] == {
+        "models": ["alias/model-b", "model-a"], "successful_requests_without_recordable_model": 3, "partial": True,
+    }
 
 
 def test_receipt_dead_end_gates_count_the_typed_and_shell_stops_the_call_log_recorded(tmp_path, monkeypatch):

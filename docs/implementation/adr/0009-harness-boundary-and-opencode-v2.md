@@ -1532,10 +1532,10 @@ operator's own did: the TUI at their terminal, their stored provider logins, Lea
   login store, read-only, so a refresh by the operator's own OpenCode is used from the next request on. It sets the
   account header from the stored login, replacing the inside placeholder. AEW never refreshes the login and never
   writes it: once the access token has less than a minute left, the request is answered 401 with a message naming
-  the provider and `opencode auth list` (which makes the operator's own OpenCode refresh it, measured) and saying
-  the next request then works, with no restart. The start line says how long the token has left. Inside, the
-  Lead's own login store holds a row for it whose access token is the relay's sentinel and whose expiry is a year
-  off, so the TUI uses it as it would the operator's and never tries to refresh it; OpenCode makes that database
+  the provider and the operator's step. Log in again with your own OpenCode at your own terminal (`opencode auth login openai`) and choose the ChatGPT plan login.
+  The Lead's next request uses the new login without a restart. The start line says how long the token has left.
+  Inside, the Lead's own login store holds a row whose access token is the relay's sentinel and whose expiry is a
+  year off, so the TUI uses it as it would the operator's and never tries to refresh it; OpenCode makes that database
   itself the first time (`session list`, offline, in the sandbox).
 - **Close to expiry** (addendum 2, ruling 1): the operator's measured token lasts about 240 h, so no session
   outlasts it, and option (a) stands; but their own OpenCode refreshes a login only in its last 5 minutes, so while

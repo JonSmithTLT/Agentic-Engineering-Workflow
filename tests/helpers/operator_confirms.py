@@ -24,7 +24,8 @@ from aew.engine.api import Engine
 def principal() -> S.OperatorPrincipal:
     """The principal the operator endpoint constructs once its challenge is answered."""
     return S.OperatorPrincipal(uid=os.getuid() if hasattr(os, "getuid") else None, method="peer_credentials",
-                               endpoint_pid=os.getpid(), endpoint_started_at="2026-11-26T00:00:00Z")
+                               endpoint_pid=os.getpid(), endpoint_started_at="2026-11-26T00:00:00Z",
+                               endpoint_instance_id="synthetic-endpoint-instance")
 
 
 def confirm(root: Path, decision: str, work_id: str, revision: int | None = None) -> dict[str, Any]:

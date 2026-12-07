@@ -431,9 +431,11 @@ passages above change for that.
   - A requeue of an entry routed on a failed report is refused (reason `requeue_unchanged_inputs`) while nothing the
     failed candidate was built from has changed: the authoritative head it was built on, the acceptance it is bound
     to, and the candidate its report evaluated. The Ticket's own commit cannot change while it is COMMIT_READY. The next
-    prepare would rebuild the same candidate; its report is ingested instead. A candidate that changed after its report
-    can no longer have that report ingested (it is stale), so it is requeued to rebuild and revalidate: no route
-    points back at the refused ingest.
+    prepare would rebuild the same candidate; its report is ingested instead. Whether it is ingested is the ingest's
+    own guard's answer, all of it, never a copy of some of its checks. Where that guard refuses the report (a
+    candidate that changed after it, so it is stale; a changed acceptance; a report that cannot be read; a Lead
+    message the report never accounted for), the entry is requeued to rebuild and revalidate, and its text states
+    the guard's refusal: no route points back at the refused ingest.
   - The same holds for such an entry deferred first: the deferral carries the route's record.
   - A run that was lost, not failed, records no report, and is requeued as before.
 - **The lease refusals say what is true for the entry.**

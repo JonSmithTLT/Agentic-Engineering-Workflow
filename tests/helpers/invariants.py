@@ -982,15 +982,20 @@ def queue_violations(root: Path, state: dict[str, Any]) -> list[str]:
             problems.append(f"custody credential {token_id} is not revoked, but it is not the live custody's")
     if lease is not None and (lease.get("custody") or {}).get("token_id") not in (None, *(state.get("tokens") or {})):
         problems.append(f"the lease's custody credential {lease['custody']['token_id']} is not in the token table")
-    # A dependent's persisted blocker that names its upstream's queue state names the state the entry is in now: every
-    # commit that moves an entry recomputes its dependents.
+    # A dependent's persisted blocker that names its upstream's queue state names the state the entry is in now, and a
+    # bare `not_integrated` names an upstream with no live entry: every commit that enqueues, moves or retires an entry
+    # recomputes its dependents.
     live = {e["work"]: e["state"] for e in entries.values()}
     for wid, unit in sorted(work.items()):
         for blocker in unit.get("blocked_by") or []:
-            named = re.fullmatch(r"not_integrated \((\w+)\)", str(blocker.get("reason")))
-            if named and live.get(blocker.get("id")) != named.group(1):
-                problems.append(f"{wid}'s blocker names {blocker.get('id')}'s queue entry as {named.group(1)}, but it "
-                                f"is {live.get(blocker.get('id'))}")
+            reason, up = str(blocker.get("reason")), blocker.get("id")
+            named = re.fullmatch(r"not_integrated \((\w+)\)", reason)
+            if named and live.get(up) != named.group(1):
+                problems.append(f"{wid}'s blocker names {up}'s queue entry as {named.group(1)}, but it is "
+                                f"{live.get(up)}")
+            if reason == "not_integrated" and up in live:
+                problems.append(f"{wid}'s blocker says {up} is not integrated with no entry, but its entry is "
+                                f"{live[up]}")
     return problems
 
 

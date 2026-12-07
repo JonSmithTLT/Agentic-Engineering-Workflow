@@ -33,8 +33,10 @@ from test_stage_runner import call, intent, launching
 
 from aew.engine import custody_ops as CO
 from aew.engine import queue_ops as Q
+from aew.engine.coordination_ops import Coordination
 from aew.engine.evidence_ops import EvidenceCommands
 from aew.engine.store import Transition
+from aew.errors import PendingLeadMessage
 from aew.knowledge.manifest import DEFAULT_GATES
 from aew.surface import lead_text, projection
 from aew.surface.context import SurfaceContext
@@ -295,18 +297,54 @@ def test_a_failing_report_on_a_snapshot_that_moved_is_refused(tmp_path, monkeypa
         res = lead(p, "verify", "ingest", wid, "--evidence", report)
         assert res.returncode != 0 and "stale" in res.stdout + res.stderr, res
         assert control(p)["work"][wid]["state"] == "COMMIT_READY"
-        # The candidate changed: the report can no longer be ingested, so nothing names that ingest, and the requeue
+        # The candidate changed: the ingest refuses the report, so nothing names that ingest, and the requeue
         # (a changed input) is offered and taken, which rebuilds and revalidates.
         projection.clear_cache()
         found = projection.project(engine(p), CTX, wid)
         assert not found["decisions_required"], found["decisions_required"]
-        [hint] = [h for h in _hints(p) if "can no longer be ingested" in h]
-        assert "verify ingest" not in hint, hint
+        [hint] = [h for h in _hints(p) if "its ingest is refused" in h]
+        assert "verify ingest" not in hint and "stale" in hint, hint
         [requeue] = [c for c in SPAN.findall(hint) if c.startswith("aew integrate requeue")]
         assert found["cli_fallback"]["integrate.requeue"][:3] == ["integrate", "requeue", wid]
         ran = lead(p, *shlex.split(fill(requeue))[1:])
         assert ran.returncode == 0, ran.stderr or ran.stdout
         assert entry(p, wid)["state"] == "QUEUED"
+    finally:
+        lab.cleanup()
+
+
+def test_a_failing_report_its_ingest_refuses_for_a_pending_lead_message_is_requeued(tmp_path, monkeypatch,
+                                                                                     custody):  # noqa: F811
+    """Whether a routed failing report is ingested is the ingest's own guard's answer, all of it: a report submitted
+    while a Lead message it never accounted for was pending is refused by that guard (PENDING_LEAD_MESSAGE), so the
+    projection never offers its ingest, the queue text never names it, and the requeue is offered and taken."""
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        report = routed(p, wid)
+        real = Coordination.report_finality
+
+        def pending(self, state, ev):  # the finality read of a report submitted with a Lead message pending
+            if ev["id"] != report:
+                return real(self, state, ev)
+            return PendingLeadMessage(f"{PendingLeadMessage.definition}\nHave the verifier submit again.",
+                                      invocation=ev["producer"]["invocation"], report=report, messages=[],
+                                      next="Have the verifier submit again"), []
+
+        monkeypatch.setattr(Coordination, "report_finality", pending)
+        failed = engine(p).routed_failure(wid)
+        assert failed is not None and not failed["ingestible"], failed
+        assert failed["refused"] == PendingLeadMessage.definition.splitlines()[0].rstrip("."), failed
+        projection.clear_cache()
+        found = projection.project(engine(p), CTX, wid)
+        assert not found["decisions_required"], found["decisions_required"]
+        assert found["cli_fallback"]["integrate.requeue"][:3] == ["integrate", "requeue", wid]
+        [hint] = [h for h in _hints(p) if "its ingest is refused" in h]
+        assert "verify ingest" not in hint and "aew integrate requeue" in hint, hint
+        engine(p).integrate_requeue(token=p.token, work_id=wid, reason="the report missed a Lead message",
+                                    prior_value="AWAITING_DISPOSITION")
+        assert entry(p, wid)["state"] == "QUEUED"
+        assert_control_invariants(p)
     finally:
         lab.cleanup()
 

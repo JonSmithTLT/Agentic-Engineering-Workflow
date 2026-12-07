@@ -93,14 +93,24 @@ def _queue_state(state: dict[str, Any], work_id: str) -> str | None:
 
 
 def refresh_queue_reasons(state: dict[str, Any], work_id: str) -> None:
-    """Rewrite each persisted blocker that names ``work_id``'s queue state (``not_integrated (<state>)``) to the state
-    its live entry is in now. The queue calls it wherever it moves an entry, so a dependent's blocker never names a
-    state its upstream's entry has left, whichever commit moved it."""
-    entry = _queue_state(state, work_id)
+    """Rewrite each persisted blocker that names ``work_id``'s queue state (``not_integrated``, with or without its
+    entry's state) to where ``work_id`` stands now, as :func:`_edge_blocker` words it: ``not_integrated (<state>)``
+    while it is COMMIT_READY, ``not_done (<state>)`` once its entry was retired because it left COMMIT_READY. A DONE
+    upstream is left to the dependency check of the commit that published it. The queue calls this wherever it
+    enqueues, moves or retires an entry, so a dependent's blocker never names a state its upstream's entry has left,
+    whichever commit moved it."""
+    up = (state["work"].get(work_id) or {}).get("state")
+    if up == "COMMIT_READY":
+        entry = _queue_state(state, work_id)
+        reason = f"not_integrated ({entry})" if entry else "not_integrated"
+    elif up is not None and up != "DONE":
+        reason = f"not_done ({up})"
+    else:
+        return
     for unit in state["work"].values():
         for blocker in unit.get("blocked_by") or []:
             if blocker.get("id") == work_id and str(blocker.get("reason", "")).startswith("not_integrated"):
-                blocker["reason"] = f"not_integrated ({entry})" if entry else "not_integrated"
+                blocker["reason"] = reason
 
 
 # Where an upstream stands when nothing on its own path makes it DONE: a queue entry that waits for the Lead's

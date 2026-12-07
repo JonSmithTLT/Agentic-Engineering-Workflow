@@ -168,9 +168,9 @@ def disposal(work_id: str, qid: str | None, entry: dict[str, Any], *, failed: di
     if failed is not None:
         report = failed["report"]
         if not failed["ingestible"]:
-            return (f"{head}: its integration verifier's report {report} failed, and it can no longer be ingested: "
-                    f"the candidate or its acceptance changed since. Requeue it ({requeue}) to rebuild and revalidate, "
-                    f"or {rework}")
+            return (f"{head}: its integration verifier's report {report} failed, and its ingest is refused "
+                    f"({failed.get('refused') or 'the report cannot be ingested now'}). Requeue it ({requeue}) to "
+                    f"rebuild and revalidate, or {rework}")
         said = (f"{head}: its integration verifier's report {report} failed. Ingest it (`aew verify ingest {work_id} "
                 f"--evidence {report}`), which moves {work_id} to VERIFICATION_FAILED to be classified, or {rework}")
         return said + (f"; the authoritative branch has moved since, so it may also be requeued ({requeue})"
@@ -309,6 +309,7 @@ class Queue:
             "commit_ready_seq": state["work"][wid].get("commit_ready_seq", 0), "enqueued_at": utc_now(),
             "attempts": [], "rebuilds_used": 0, "disposition": None}
         queue["next_seq"] += 1
+        DEP.refresh_queue_reasons(state, wid)
 
     def _retire(self, state: dict[str, Any], qid: str, unit: dict[str, Any] | None) -> None:
         queue = state["queue"]
@@ -322,6 +323,7 @@ class Queue:
         if unit is not None:
             unit.setdefault("queue_history", []).append(
                 {"id": qid, **entry, "state": "RETIRED", "retired": {"at": utc_now(), "reason": f"Ticket is {to}"}})
+        DEP.refresh_queue_reasons(state, entry["work"])
 
     # ------------------------------------------------------------------ the dispatch guards of integrate.prepare
 

@@ -695,6 +695,8 @@ class Engine:
         queries.register("integrate.prepare", integration.prepare_query)
         queries.register("verify.ingest.integration", evidence.scoped_verify_query("integration"))
         queries.register("integrate.publish", integration.publish_query)
+        integration.ingest_answer = lambda state, wid, report: queries.answer(
+            state, "verify.ingest.integration", wid, {"evidence": report})
         # The dispatch check first (a new invocation or run needs an allowed decision), then the integration queue
         # (M4-D: entries follow their Tickets, a dead custodian marks its lease for reconciliation), then archival
         # (ADR-0011: finished work leaves the hot state, with its retired queue entries; plan R6). The usage copy

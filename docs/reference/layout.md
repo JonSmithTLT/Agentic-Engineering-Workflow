@@ -652,7 +652,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.engine.faults`: `pause` (os.path.exists)
 - `aew.engine.harness_ops`: `Harness._control_identity` (os.stat)
 - `aew.engine.history_ops`: `HistoryCommands._current_evidence_body` (Path.read_bytes), `HistoryCommands._plan_body` (Path.read_bytes), `HistoryCommands._unit_body` (Path.read_bytes)
-- `aew.engine.integration_ops`: `Integration._build_candidate` (Path.is_dir), `Integration._post_integration_ok` (Path.is_dir), `Integration._prune_retired_candidates` (Path.exists), `Integration._require_integrable` (Path.is_dir), `Integration.routed_failure` (Path.is_dir)
+- `aew.engine.integration_ops`: `Integration._build_candidate` (Path.is_dir), `Integration._post_integration_ok` (Path.is_dir), `Integration._prune_retired_candidates` (Path.exists), `Integration._require_integrable` (Path.is_dir)
 - `aew.engine.lock`: `FileLock._is_path` (os.stat)
 - `aew.engine.migrate_ops`: `Migration.discard_unreachable` (Path.is_file)
 - `aew.engine.nonmutating_ops`: `NonMutating.plan_adopt` (Path.read_text), `NonMutating.prune_observations` (Path.exists), `NonMutating.require_observation_intact` (Path.exists)

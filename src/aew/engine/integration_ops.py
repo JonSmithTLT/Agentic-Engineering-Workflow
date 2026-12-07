@@ -26,8 +26,8 @@ from aew.engine import operator_decisions as OD
 from aew.engine import queue_ops as Q
 from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import checked
+from aew.engine.guards import AVAILABLE, UNKNOWN, refusal, require
 from aew.engine.guards import checked as guard_checked
-from aew.engine.guards import refusal, require
 from aew.errors import (
     AEWError,
     GateUnsatisfied,
@@ -151,6 +151,10 @@ class Integration:
         self.gates = gates
         self.dispatch = dispatch
         self.queue = queue
+        # The ingest's own guard (`verify.ingest.integration`'s query, ``GuardQueries.answer``), set by the composition
+        # root: whether a routed failing report is ingested now is its answer, never a copy of its checks.
+        self.ingest_answer: Callable[[dict[str, Any], str, str], dict[str, Any]] | None = None
+        self._resolving: set[str] = set()
 
     def _ref(self) -> str:
         return f"refs/heads/{self.k.authoritative_branch}"
@@ -545,13 +549,15 @@ class Integration:
     def routed_failure(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
         """The failed integration verification ``work_id``'s waiting queue entry (AWAITING_DISPOSITION, or DEFERRED
         from there) was routed on, or None: the report's result is read from the sealed report, and from the result
-        recorded on the route only where the report cannot be read. ``{"report", "ingestible", "moved"}``:
-        ``ingestible`` while the report still evaluated the candidate as it stands, bound to the Ticket's current
-        acceptance (the ingest's own binding and snapshot checks), and ``moved`` once the authoritative head is not
-        the one the candidate was built on. Read-only."""
+        recorded on the route only where the report cannot be read. ``{"report", "ingestible", "refused", "moved"}``:
+        ``ingestible`` while the ingest's own guard (:attr:`ingest_answer`) takes the report now, else ``refused`` is
+        the first line of its refusal (a stale snapshot, a changed acceptance, a report that cannot be read, a Lead
+        message the report did not account for, ...); ``moved`` once the authoritative head is not the one the
+        candidate was built on. Read-only. The guard's lease check reads the entry's disposal text, which resolves
+        this again: a nested resolution of the same Ticket answers None."""
         entry = Q.entry_of(state, work_id)[1] if Q.queued(state) else None
         routed = Q.routed_report(entry)
-        if routed is None:
+        if routed is None or work_id in self._resolving:
             return None
         try:
             ev: dict[str, Any] | None = self.gates.find_evidence(work_id, routed["report"])
@@ -559,15 +565,19 @@ class Integration:
             ev = None
         if (ev["result"] if ev is not None else routed["result"]) != "fail":
             return None
-        unit = self.units.unit(state, work_id)
-        integ = unit.get("integration") or {}
-        evaluated = ((ev or {}).get("evaluated_snapshot") or {}).get("relevant_inputs_fingerprint")
-        workspace = integ.get("workspace")
-        current = (self.invocations.snapshot_of(workspace, integ["workspace_id"])["relevant_inputs_fingerprint"]
-                   if integ.get("status") == "prepared" and workspace and Path(workspace).is_dir() else None)
-        return {"report": routed["report"],
-                "ingestible": evaluated is not None and evaluated == current
-                and self.gates.binding_problem(unit) is None,
+        integ = self.units.unit(state, work_id).get("integration") or {}
+        self._resolving.add(work_id)
+        try:
+            answer = (self.ingest_answer(state, work_id, routed["report"]) if self.ingest_answer is not None
+                      else {"availability": UNKNOWN, "unanswered": {"message": "the ingest's guard is not wired"}})
+        finally:
+            self._resolving.discard(work_id)
+        refused = None
+        if answer["availability"] != AVAILABLE:
+            said = ((answer.get("blocking_conditions") or [{}])[0].get("message")
+                    or (answer.get("unanswered") or {}).get("message") or answer["availability"])
+            refused = str(said).splitlines()[0].rstrip(".")
+        return {"report": routed["report"], "ingestible": refused is None, "refused": refused,
                 "moved": integ.get("base") != self.k.authoritative_commit()}
 
     def _require_new_inputs(self, state: dict[str, Any], work_id: str, qid: str | None,

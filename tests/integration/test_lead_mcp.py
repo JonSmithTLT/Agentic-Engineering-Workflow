@@ -211,7 +211,8 @@ def test_a_wait_through_mcp_never_queues_the_next_call_on_the_same_connection(tm
     engine = Engine.discover(p.root)
     in_flight, released = threading.Event(), threading.Event()
 
-    def held(runs, *, timeout=600.0, any_=False, triggers=False, lead=False, message_after=None):
+    def held(runs, *, timeout=600.0, any_=False, triggers=False, lead=False, message_after=None, record_return=True,
+             cap=None, lowered_from=None):
         assert message_after == {}, "a new project's typed wait observes the coordination lane"
         in_flight.set()  # each check the broker's cooperative wait makes, under its serialization
         run = runs if isinstance(runs, str) else runs[0]

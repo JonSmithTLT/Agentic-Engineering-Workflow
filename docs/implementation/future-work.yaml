@@ -1031,8 +1031,8 @@ sections:
     Notes: 'Needed by F19, routing comparisons and F15''s efficiency claims. Absorbs U4 when built. **Adopted 2026-10-06:**
       R1 to R7, R9 and R10 approved; R8 revised to attachment and generation accounting (Q12), with Lead usage per attachment;
       R7 and R9 carry an explicit projection scope and completeness; PR numbers in the sequencing are implementation notes.
-      Implementation-ready except the Lead part, held for the designer''s decision on the segment before F31 exists (decisions-due,
-      F25). **M4-H prerequisite ([Q7 v0.3.1](../design/q7-m4h-value-gate-experiment-v0.3.1.md) §9.2; operator, 2026-10-07):**
+      E97 owns the pre-attachment relay diagnostic. F31 is the Lead attachment boundary. The attachment usage ledger remains
+      here. **M4-H prerequisite ([Q7 v0.3.1](../design/q7-m4h-value-gate-experiment-v0.3.1.md) §9.2; operator, 2026-10-07):**
       live run-usage telemetry sufficient for the M4-H evaluator to enforce the sealed experimental USD cap. F25 stays measurement
       and ledger authority: the evaluator consumes its telemetry and performs experiment-local cap termination; general
       budget enforcement does not move into F25. **Slice 1 built** (the run-usage record, the OpenCode `usage_record`, the
@@ -1065,8 +1065,8 @@ sections:
       server started for the run id and all its sessions from server start, relaunches included), the close at every source
       final or 60 s after shutdown begins, late samples never changing the figure, and no experiment semantics in F25 (MIC-01).
       The plan''s slice L7 records the ruling''s content (ledger CMB), amending EVC-14''s cost-block source for M4-H only;
-      with G1 approved, no decisions-due item is needed for it. The Lead part held for F31 (v0.2 §5.7, this row''s item
-      in [decisions due](decisions-due.md)) is a different question and stays open.'
+      with G1 approved, no decisions-due item is needed for it. The Lead attachment usage ledger remains open and depends
+      on F31 (v0.2 §5.7). E97 owns the earlier cooperative relay observations.'
 
   - '#': F30
     Work: 'Requirement impact analysis and the Project Profile: `aew impact <work-id>`, one deterministic operation with

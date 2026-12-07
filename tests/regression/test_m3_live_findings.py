@@ -230,15 +230,17 @@ def test_a_review_naming_findings_it_resolves_is_checked_when_submitted(tmp_path
     """Found live (M3 step 8, M3-D7). After a rework, a fresh reviewer passed the corrected code and wrote
     ``resolved_findings: [F1, F2]``, the bare ids, while the pack lists them as ``INV-0002-review-3#F1``. The review
     was accepted at submit and refused only at the Lead's ingest ("resolves unknown finding F1"), after the reviewer's
-    run had ended, so the Lead had to dispatch a whole new review. It is now refused at submit, naming the ids to use,
-    and the reviewer can correct it in the same run. Ingest still checks."""
+    run had ended, so the Lead had to dispatch a whole new review. It is now refused at submit, naming the ids to use
+    (every finding the pack lists, a noted one too), and the reviewer can correct it in the same run. Ingest still
+    checks."""
     from aewflow import Role, implement, redispatch_implementer, review
 
     p, wid, impl = implementer(tmp_path)
     implement(impl)
     p.lead("work", "transition", wid, "--to", "REVIEW_PENDING")
     bad = review(p, wid, disposition="changes_required",
-                 findings=[{"id": "F1", "severity": "blocker", "summary": "floor division", "required": True}])
+                 findings=[{"id": "F1", "severity": "blocker", "summary": "floor division", "required": True},
+                           {"id": "F2", "severity": "minor", "summary": "name the case", "required": False}])
     assert p.lead("review", "ingest", wid, "--evidence", bad)["transition"]["to"] == "REVIEW_FAILED"
     p.lead("work", "transition", wid, "--to", "RUNNING")
     implement(redispatch_implementer(p, wid), {"tests/test_subtract.py": SUBTRACT_PATCH["tests/test_subtract.py"]
@@ -250,5 +252,6 @@ def test_a_review_naming_findings_it_resolves_is_checked_when_submitted(tmp_path
                           expect_ok=False)
     assert res.returncode != 0, "a review resolving an unknown finding was accepted at submit"
     assert res.error["code"] == "VALIDATION_FAILED" and f"{bad}#F1" in res.error["message"], res.error
+    assert f"{bad}#F2" in res.error["message"], res.error  # a noted finding the pack lists is offered too
     good = reviewer.submit("review", {**passing, "review": {**passing["review"], "resolved_findings": [f"{bad}#F1"]}})
     assert p.lead("review", "ingest", wid, "--evidence", good["evidence"])["transition"]["to"] == "REVIEW_PASSED"

@@ -26,6 +26,7 @@ from aew.harness.bridge import rebuild_error
 from aew.util import atomic_write
 
 LOCATOR_REL = "local/operator/endpoint.json"
+LIFECYCLE_LOG = "endpoint-lifecycle.jsonl"
 LOCK_NAME = "endpoint.lock"  # beside the locator: held by the live endpoint for its whole life
 SESSIONS_REL = "local/operator/sessions"  # one file per Lead session a background endpoint serves
 SESSIONS_LOCK = "sessions.lock"  # beside the locator: a session naming itself, or an endpoint deciding to stop

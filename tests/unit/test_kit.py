@@ -205,11 +205,43 @@ def test_real_lead_receipt_without_worker_launches(tmp_path):
     receipt = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))
     assert receipt["kind"] == "real"
     assert receipt["header"]["workers_launched"] == "no worker launched"
+    assert receipt["header"]["lead_requested_models"] == {
+        "models": "not recorded: no successful Lead request records a requested model",
+        "successful_requests_without_recordable_model": 0, "partial": False,
+    }
     assert receipt["systems"]["SYS-09"] == "not seen"
     assert receipt["no_wake"]["live_reach"].startswith("not recorded:")
     # No Lead call log: its stops are not recorded, never an empty list that reads as none
     gates = receipt["dead_end_gates"]
     assert gates["recorded_stops"] == gates["recorded_stop_counts"] == "not recorded: the Lead's call log holds no line"
+
+
+def test_receipt_names_requested_lead_models_with_missing_rows_and_partial_history(tmp_path):
+    from aew.harness.containment.relay import RequestLog
+
+    engine = prepare(tmp_path, MODEL, LEAD_MODEL)
+    ok = {"at": "2026-01-01T00:00:00Z", "route": "openai", "login": "key", "swap": "swapped",
+          "operation": "model", "outcome": "forwarded", "status": 200}
+    for run, entries in (
+        ("lead-20260101T000000Z-abcdef", [
+            {**ok, "model": "model-a"}, {**ok, "model": "alias/model-b"}, {**ok, "model": "model-a"},
+            {**ok, "model": "refused-model", "outcome": "refused", "status": None},
+            {**ok, "model": "failed-model", "status": 401},
+            {**ok, "model": "not-a-model-list-entry", "operation": "models_list"},
+            {**ok, "model": "/synthetic/private/path"}, {**ok, "model": None}, ok, {},
+        ]),
+        ("R-INV-0001-1", [{**ok, "model": "worker-model"}]),
+    ):
+        directory = runlog.run_dir(engine.aew_root, run)
+        directory.mkdir(parents=True)
+        write = RequestLog(directory / runlog.RELAY_REQUESTS)
+        for entry in entries:
+            write(entry)
+    header = json.loads(write_receipt(tmp_path).read_text(encoding="utf-8"))["header"]
+    assert header["lead_model"] == LEAD_MODEL
+    assert header["lead_requested_models"] == {
+        "models": ["alias/model-b", "model-a"], "successful_requests_without_recordable_model": 3, "partial": True,
+    }
 
 
 def test_receipt_dead_end_gates_count_the_typed_and_shell_stops_the_call_log_recorded(tmp_path, monkeypatch):
@@ -330,6 +362,30 @@ def test_sys39_non_overlapping_mutating_runs_do_not_count(tmp_path):
     ]
     systems = receipt_module._system_facts(tmp_path, runs, [], [], None, {}, {}, [])
     assert systems["SYS-39"]["overlapping_mutating_runs"] == []
+
+
+def test_receipt_reports_the_skills_each_run_loaded_and_says_where_none_was_recorded(tmp_path):
+    """A synthetic run record per case: the OpenCode adapter's ``loaded`` and ``skill_other`` (an empty ``loaded`` is
+    recorded: none was loaded); an OpenCode run with no whole session read, and a run of another harness, which no
+    adapter records, are each "not recorded", with the reason."""
+    plan = {"skills": {"requested": ["python-style"], "offered": ["python-style"], "exposed": ["python-style"],
+                       "delivered": ["python-style"]}}
+
+    def run(n: int, harness: str, result: dict) -> dict:
+        return {"run": f"R-INV-000{n}-1", "harness": harness, "result": result,
+                "contract": {"role": "implementer", "work_unit": f"T-000{n}", "extra": plan}}
+
+    runs = [run(1, "opencode", {"loaded": {"python-style": 2}, "skill_other": 1}),
+            run(2, "opencode", {"loaded": {}, "skill_other": 0}),
+            run(3, "opencode", {"steps": 4}),
+            run(4, "fake", {"loaded": None})]
+    loaded = receipt_module._system_facts(tmp_path, runs, [], [], None, {}, {}, [])["SYS-22"]["loaded"]
+    assert loaded["R-INV-0001-1"] == {"harness": "opencode", "skills": {"python-style": 2}, "other_calls": 1,
+                                      "withheld": 0}
+    assert loaded["R-INV-0002-1"] == {"harness": "opencode", "skills": {}, "other_calls": 0, "withheld": 0}
+    assert loaded["R-INV-0003-1"].startswith("not recorded: the OpenCode adapter")
+    assert loaded["R-INV-0004-1"] == ("not recorded: the fake harness adapter records no skill loads "
+                                      "(only OpenCode's does)")
 
 
 def test_windows_main_prints_install_check_first(tmp_path, monkeypatch, capsys):

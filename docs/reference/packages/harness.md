@@ -614,8 +614,10 @@ for one it forwarded, the upstream's status, with a short excerpt of a failure's
 ended (``ended``). Each entry also carries its own ``request_id`` (random, one per request: the relay makes one attempt
 per request), the sha256 of the execution policy the relay was started from (``policy_sha256``) and, where a client
 certificate is used, the sha256 of its leaf as read at the relay's start (``client_certificate_sha256``; never key
-material). Never a credential value. A forwarded request is also counted by its upstream status class when that is
-not 2xx, so a 401 is never counted only as ``allowed``. A request with a credential swapped in that the provider's
+material). A model request adds its safe request model identifier and, when available, a cooperative projection of
+the final usage event in its successful stream. Never a credential value. A forwarded request is also counted by
+its upstream status class when that is not 2xx, so a 401 is never counted only as ``allowed``. A request with a
+credential swapped in that the provider's
 edge answered 400 with an HTML page, not the API's body, is also counted and given the reason
 :data:`MALFORMED_REQUEST` in its entry, as is a request refused because its credential holds a character no header
 carries: most likely a key pasted with a hidden character.
@@ -633,6 +635,7 @@ close arrives (seen in the live lane, 2026-10-24), and that is no cancelled turn
 
 - `def body_fields`: The fields of :data:`BODY_FIELDS`, and the ``tools.\<type>`` of each tool the client does not run itself, that a model call's JSON body uses. Raises ``ValueError`` on a ``tools`` that is not a list of objects.
 - `def describe`: For the run's label: ``network.provider_relay`` ({id} §3.1) and its fixed upstream, and whether it presents a client certificate (by its policy field: the label reaches the sandbox, so never a path).
+- `def journal_identifier`: Project a bounded model or response identifier, withholding credential-shaped values and known fragments.
 - `def listed_operations`: The operations a provider's ``containment.network.relay_operations`` entries add to :data:`DEFAULT_OPERATIONS`: each ``METHOD /path``, the path exact and relative to the prefix of whichever upstream the provider's relay uses (``POST /embeddings`` under ``https://api.openai.com/v1``; the same entry applies under a stored login's upstream). Raises ``ValidationFailed`` (reason ``bad_relay_operation``) on any other form (a path that ends in ``/`` among them), for a stored-login relay (``resolved``) on a path it could never match (one with ``:``, which its paths never hold), and on a model call or the model list, in any case (#551's review, m6, and its quick check).
 - `def malformed_text`: What a malformed request's line says on a route whose login is ``login`` (a record's ``login``).
 - `def opted_body_fields`: The fields a provider's ``containment.network.relay_body_fields`` entries opt in: each one of :data:`BODY_FIELDS` or a ``tools.\<type>``. Raises ``ValidationFailed`` (reason ``bad_relay_body_field``) on any other, so a misspelt entry never opts nothing in silently.
@@ -729,6 +732,7 @@ messages with (``REDACTION_FORMS``). No other module in ``src/`` holds a credent
 
 - `def at_token_boundary`: ``pattern`` matched only where rule 8's token boundary allows it to start.
 - `def continuation_text`: *No docstring.*
+- `def credential_secret`: The secret portion of a known credential, excluding the public HTTP scheme and key type marker.
 - `def credential_shaped`: Whether ``text`` contains a provider-key shape (``CREDENTIAL_PATTERNS``) at a token boundary.
 - `def fields_block`: ``fields_command`` with several options, a list for a repeatable one. Each value is single-quoted; one holding a line break or another unprintable character is a double-quoted scalar with those characters escaped, so each body line is one option and no body line can be ``EOF`` (#313 review, {id}).
 - `def fields_command`: A printed command whose free text goes through ``--fields -``, as a fenced block: the heredoc on its own lines, ``EOF`` alone on the last, and the value on one line. A code span would run the terminator into the sentence and a Markdown renderer would join its lines (the convention of ``evidence_ops``; #313 review, {id}).
@@ -1813,7 +1817,7 @@ Project status from the retained Lead and worker provider-relay journals.
 - `def render`: *No docstring.*
 - `def summary`: One count per complete recorded request. For ties use run ID, then append order within the run.
 - `def valid_stamp`: *No docstring.*
-- `def visit`: Read each eligible run and its complete journal rows. Return true if any retained evidence was unreadable.
+- `def visit`: Read complete journal rows for each eligible run, optionally for one role; return true on unreadable evidence.
 
 ## `aew.harness.runlog`
 
@@ -2152,7 +2156,13 @@ module owns everything about that except the post itself, which is a harness's (
 - **No stale wakes.** A wake is checked when it is gathered and again immediately before the post, because input the
   harness has admitted can't be withdrawn. ``progress.holds`` is the rule for what a digest detects; this module adds
   the rest: a ``quiet`` wake gives way to any other wake for that run, and a ``run_ended`` wake to a later attempt of
-  the same Ticket and role. What fails is dropped, and named in the next wake's ``since_last_wake``.
+  the same Ticket and role. What fails is dropped. A stale run trigger is named in the next wake's ``since_last_wake``
+  (the queue's ``folded``), except a ``run_ended``, whose end the Lead already has or a later attempt replaced; a loop
+  stop that moved on, or that another wake told, is named nowhere.
+- **`dropped` counts withheld reasons, not lost events.** The queue's file and its status hold ``dropped``: how many
+  reasons the check before a post took out of a wake (each stale run trigger, and each loop stop dropped as above),
+  since the file was made. It is never reset. Nothing it counts was an event the Lead still needed: each was already
+  told, superseded or no longer true.
 - **An ended run is told once.** Its invocation stays active until the Lead accepts or cancels it, so its mark stays
   too, recording that the end was told (``ended_told``), and goes once the run is no longer its invocation's live one.
   An end the Lead already has is no wake: its own wait returned it (``runlog.end_returned``: the typed wait, or a

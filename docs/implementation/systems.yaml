@@ -4365,6 +4365,7 @@ systems:
   register:
   - E113
   - F48
+  - E213
   - E222
   - E250
   as_built: []
@@ -4388,10 +4389,13 @@ systems:
   remaining:
   - slice: 'F48: the Windows containment backend, active at Internal alpha as the register places it (restored by the hold
       match, main 5308bd8c). It comes first in the Windows order confirmed by the operator (2026-12-06,
-      2026-12-06-operator-windows-parity-decisions.md). It starts with B5q, the measurement step that loosens nothing,
+      2026-12-06-operator-windows-parity-direction.md). It starts with B5q, the measurement step that loosens nothing,
       then B5a, B5 and B5b.'
     row: F48
     estimate: 5+ PRs (estimate; census)
+  - slice: Windows provider-route closure for real probe runs, placed with containment
+    row: E213
+    estimate: not sized (estimate)
   - slice: 'FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md):
       E113: a headless contained OpenCode Lead, so the live lane exercises containment'
     row: E113
@@ -4420,7 +4424,7 @@ systems:
   decision: 'decided: moved here from SYS-02, so that SYS-02 finishes on its Linux core (the operator, 2026-11-25: "yes
     approve those four too", on the Lead''s finish plan of that day, finish-plan.md); E113 and CS-4 addenda 12 to 14 stay
     frozen by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md), item 6.
-    F48 is active under the operator''s 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-decisions.md).'
+    F48 is active under the operator''s 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-direction.md).'
   recommendation: keep
   who: 'F48 is placed at Internal alpha, first in the Windows order. E250 is first in the small-fixes lane.
     The operator places E222 and the rest of the Windows work; Lead (places E113 when a headless Lead is needed);

@@ -1048,7 +1048,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Source:** independent review of authority and custody, note 5, 2026-10-03
 
-**When:** **Unscheduled**, in the small-fixes lane, placed by the operator's 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-decisions.md)
+**When:** **Unscheduled**, in the small-fixes lane, placed by the operator's 2026-12-06 Windows parity decisions (2026-12-06-operator-windows-parity-decisions.md), item 10
 
 **Notes:** The streaming half is closed (§9, 2026-10-09); the scan matches the credential's ASCII bytes only
 
@@ -2236,7 +2236,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Source:** Found while building steering PR 2 (2026-11-08); the steering design r4 §5 and §7 assumed the broker serves the Lead's server, and `adapter.py` declared so
 
-**When:** **Unscheduled**, the Windows half on feature/post-uat after B5q and E213's Windows route closure, placed by the operator's 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-decisions.md). AEW starts the Lead's server (designer ruling, 2026-11-08)
+**When:** **Unscheduled**, the Windows half on feature/post-uat after B5q and E213's Windows route closure, placed by the operator's 2026-12-06 Windows parity decisions (2026-12-06-operator-windows-parity-decisions.md), item 3. AEW starts the Lead's server (designer ruling, 2026-11-08)
 
 **Notes:** Filed by the push wake's builder. It corrects a false capability declaration
 
@@ -2268,11 +2268,11 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E213
 
-**Work:** A probe helper for measurements with a real harness binary, which guarantees that no request can reach a provider. On Linux it runs the whole tree (TUI, relay, fake model) in a network namespace with loopback only (`unshare -rn`), and first proves that a real provider's address fails, relay or not. It always denies OpenCode's `opencode` provider, whose models carry their own address, so a `baseURL` can't redirect them, and every other keyless provider. On Windows, real runs wait for route closure. Per-run approval cannot substitute for the block. A pointed `baseURL` and a default model are settings, not a block, so the guarantee rests on neither. In scope: `tools/harness_qualify`'s `server_config`, which denies no keyless provider and leaves the network open
+**Work:** A probe helper for measurements with a real harness binary, which guarantees that no request can reach a provider. On Linux it runs the whole tree (TUI, relay, fake model) in a network namespace with loopback only (`unshare -rn`), and first proves that a real provider's address fails, relay or not. It always denies OpenCode's `opencode` provider, whose models carry their own address, so a `baseURL` can't redirect them, and every other keyless provider. On Windows, which has no such namespace, the Windows half is a route closure that blocks every provider route for a probe run. Its mechanism is the designer's, and any firewall or system setting is the operator's. Until it exists no real Windows run happens; per-run approval is no substitute. A pointed `baseURL` and a default model are settings, not a block, so the guarantee rests on neither. In scope: `tools/harness_qualify`'s `server_config`, which denies no keyless provider and leaves the network open
 
 **Source:** Steering PR 2's measurements (2026-11-08)
 
-**When:** **Unscheduled.** Its Linux helper merged with E231's probe (#443, the note of 2026-11-11). The Windows half is placed with containment by the operator's 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-decisions.md). Real Windows runs wait for route closure. The `tools/harness_qualify` `server_config` follow-up remains before the next measurement on it.
+**When:** **Unscheduled.** Its Linux helper merged with E231's probe (#443, the note of 2026-11-11). The Windows half is placed with containment by the operator's 2026-12-06 Windows parity decisions (2026-12-06-operator-windows-parity-decisions.md), item 2. Real Windows runs wait for route closure. The `tools/harness_qualify` `server_config` follow-up remains before the next measurement on it.
 
 **Notes:** Filed by the push wake's builder
 
@@ -2548,7 +2548,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Source:** The operator, 2026-11-08: "yeah it can be skipped for now as lonmg as its tracked"; PR 2's declaration names this row; the week's decision record of 2026-11-09 lists the Windows wake measurement among the rows owed
 
-**When:** **Unscheduled**, on feature/post-uat after B5q and E213's Windows route closure, placed by the operator's 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-decisions.md). The measurement is owed before wakes on Windows are claimed
+**When:** **Unscheduled**, on feature/post-uat after B5q and E213's Windows route closure, placed by the operator's 2026-12-06 Windows parity decisions (2026-12-06-operator-windows-parity-decisions.md), item 3. The measurement is owed before wakes on Windows are claimed
 
 **Notes:** Filed by the week's register PR
 
@@ -4116,7 +4116,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E409
 
-**Work:** Make the Windows guidance match doctor's UNQUALIFIED line. The OpenCode guide says "Windows is where real runs are tested" and claims Windows 2.2.6 passed real conformance without a committed record. The quickstart needs the UNQUALIFIED warning and `.venv\Scripts\Activate.ps1`. Describe G3 and the PIN as Linux-only. Done when each guide says what doctor says.
+**Work:** Make the Windows guidance match doctor's UNQUALIFIED line. The OpenCode guide says "Windows is where real runs are tested", which contradicts doctor. The quickstart needs the UNQUALIFIED warning and `.venv\Scripts\Activate.ps1`. Describe G3 and the PIN as Linux-only. Done when each guide says what doctor says.
 
 **Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); `docs/guides/opencode.md`, `docs/guides/quickstart.md` and `src/aew/doctor.py`.
 
@@ -4130,9 +4130,9 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Work:** Check the Windows OpenCode process daemon introduced at 2.3.0 using the pinned binary. Prove a Lead shell inherits `AEW_LEAD_BROKER` and reaches the broker, belongs to the Lead's kill-on-close job, and leaves nothing running after the Lead exits. Record what `procs.process_chain` shows on operator prompts and explain a missing pinned Desktop CLI folder. On windows-latest, exercise the tool with a fake harness and plant a child outside the job, one missing the broker variable and a survivor. The real run requires operator approval, an isolated harness config with no operator providers, and E213's Windows route closure. Doctor keeps UNQUALIFIED. Done when the tool catches all three plants and the real run writes its own verdict.
 
-**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); The pin verdict "Windows process daemon (2.3.0)" and the operator's decision that the pin carries no Windows condition; the daemon check stays the Lead's follow-up.
+**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); the OpenCode 2.4.5 pin verdicts in PR #691 ("Windows process daemon (2.3.0)"). The pin carries no Windows condition, and the daemon check stays the Lead's follow-up, as recorded in `2026-12-06-operator-e407-no-windows-condition-on-the-pin.md`.
 
-**When:** **Unscheduled**, tool half after the 2.4.5 pin reaches its branch; real run after E213's Windows route closure
+**When:** **Unscheduled**, tool half after the 2.4.5 pin reaches feature/post-uat; real run after E213's Windows route closure
 
 **Notes:** Filed by the Windows parity register PR
 
@@ -4142,7 +4142,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Work:** Identify each surviving Windows job process by PID and creation time, as Linux does by PID and start ID. Enumerate the job with `JobObjectBasicProcessIdList`. Done when a surviving process is named and its exit can be checked.
 
-**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); Windows survivors are `(0, None)` in `src/aew/harness/procs.py` (`ProcessTree.survivors`, `run_session_tree`); `seat.empty_leftovers` counts them and `weaker_register.blockers` says "the job's own count stands in".
+**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); `ProcessTree.survivors` and `run_session_tree` in `src/aew/harness/procs.py` represent Windows survivors as `(0, None)`. `seat.remaining` and `weaker_register.blockers` keep only a count.
 
 **When:** **Unscheduled**, in the small-fixes lane
 
@@ -4154,7 +4154,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Work:** Cover hard-kill and out-of-memory failure-evidence proof on Windows. Done when each kind has hosted Windows proof or a record explains why it cannot apply.
 
-**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); The `.github/workflows/evidence-proof.yml` matrix runs sigkill, oom, and the overflow and ring ablations on Ubuntu only.
+**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); the `.github/workflows/evidence-proof.yml` matrix runs sigkill, oom, and the overflow and ring ablations on Ubuntu only.
 
 **When:** **Unscheduled**, in the small-fixes lane
 
@@ -4176,9 +4176,9 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E414
 
-**Work:** Measure Codex under a Windows Low-integrity token and establish how its native sandbox relates to AEW's boundary. Measure a real Codex turn with F48's B5q once Codex is available. Keep the harness-native sandbox off and do not rely on it before the designer decides whether it can be a second layer under ADR-0009's AEW-owned boundary. Done when the Low-integrity run has a verdict and the designer has recorded the second-layer decision.
+**Work:** Measure Codex under a Windows Low-integrity token and establish how its native sandbox relates to AEW's boundary. Measure a real Codex turn with F48's B5q once Codex is available. The real run waits for E213's Windows route closure and uses an isolated `CODEX_HOME` with no operator login. Keep the harness-native sandbox off and do not rely on it before the designer decides whether it can be a second layer under ADR-0009's AEW-owned boundary. Done when the Low-integrity run has a verdict and the designer has recorded the second-layer decision.
 
-**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); On feature/post-uat, `tests/fixtures/codex/facts-0.174.0.json` names `elevated_windows_sandbox` and `experimental_windows_sandbox`, and `schema-0.174.0.json` names `windowsSandbox/*`. The pinned facts and schema are not on main.
+**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); on feature/post-uat, `tests/fixtures/codex/facts-0.174.0.json` names `elevated_windows_sandbox` and `experimental_windows_sandbox`, and `schema-0.174.0.json` names `windowsSandbox/*`. The pinned facts and schema are not on main.
 
 **When:** **Unscheduled**, with F24; the designer rules first
 
@@ -4190,9 +4190,9 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 **Work:** Always run the Windows-specific process/job, console and endpoint modules on pull requests outside D2 selection. Done when a pull request that selects none of those modules through D2 still runs them on Windows.
 
-**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); the operator's 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-decisions.md), item 7; the process-tree, console and operator-endpoint tests under `tests/`.
+**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); the operator's 2026-12-06 Windows parity decisions (2026-12-06-operator-windows-parity-decisions.md), item 7. The always-run module list is in `tools/ci/windows_selection.py`.
 
-**When:** **Unscheduled**, the Lead files and builds the Windows PR selection change
+**When:** **Unscheduled**, the Lead builds the Windows PR selection change
 
 **Notes:** Filed by the Windows parity register PR
 
@@ -4236,7 +4236,7 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E419
 
-**Work:** Keep Windows Codex app-server attach a declared gap until it has a protected transport. Authenticated loopback WebSocket readiness is measurable, but a socket reachable by same-user processes does not establish containment. Done when the designer's Windows transport is built and qualification proves the boundary.
+**Work:** Keep Windows Codex app-server attach a declared gap until it has a protected transport. Authenticated loopback WebSocket readiness is measurable, but a socket reachable by same-user processes does not establish containment. The real run waits for E213's Windows route closure and uses an isolated `CODEX_HOME` with no operator login. Done when the designer's Windows transport is built and qualification proves the boundary.
 
 **Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); F24; the pinned Codex pack's `check_listen` on feature/post-uat; F48's B5 and B5b.
 
@@ -4248,9 +4248,9 @@ From `m3-audit-findings.md` and `m3-independent-audit-2026-09-29.md`, with the o
 
 ### E420
 
-**Work:** Keep Codex on a declared no-wake Lead route on Windows until a wake path is proved. Done when the Windows Codex Lead can post a wake with a recorded qualification run.
+**Work:** Keep Codex on a declared no-wake Lead route on Windows until a wake path is proved. The real run waits for E213's Windows route closure and uses an isolated `CODEX_HOME` with no operator login. Done when the Windows Codex Lead can post a wake with a recorded qualification run.
 
-**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); F24; `attach_to_operator_session` is the OpenCode wake seam; E210 and E240 cover OpenCode on Windows.
+**Source:** The Lead's Windows parity audit of 2026-12-06 (not in the repository); F24; `attach_to_operator_session` is an OpenCode capability that `push_wake` needs. `wakes_post_here` gates wake posting. E210 and E240 cover OpenCode on Windows.
 
 **When:** **Unscheduled**, with F24; use the wait fallback while the gap is open
 

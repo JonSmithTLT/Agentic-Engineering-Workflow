@@ -460,7 +460,8 @@ not satisfied in the source snapshot it works from, completes nothing until a ne
 - `def effective_edge_set`: *No docstring.*
 - `def readiness_blockers`: *No docstring.*
 - `def recompute_readiness`: Move Tickets between BLOCKED and READY; returns the ids that changed. Part of the Lead's commit.
-- `def stalled_upstreams`: A warning for each dependency of ``work_id`` (its own and inherited) on a Ticket that cannot unblock it without the Lead's decision first: one COMMIT_READY whose queue entry is AWAITING_DISPOSITION or DEFERRED, or one whose verification failed (VERIFICATION_FAILED). Never a refusal: the decision may still make it DONE.
+- `def refresh_queue_reasons`: Rewrite each persisted blocker that names ``work_id``'s queue state (``not_integrated (\<state>)``) to the state its live entry is in now. The queue calls it wherever it moves an entry, so a dependent's blocker never names a state its upstream's entry has left, whichever commit moved it.
+- `def stalled_upstreams`: A warning for each dependency of ``work_id`` (its own and inherited) that cannot clear without the Lead's decision first: on a Ticket stalled as ``_stall`` says, on a Story or Epic that was cancelled, or on one with such a Ticket among its descendants (one that was cancelled there is left out: the parent closes without it). Never a refusal: the decision may still make it DONE.
 
 ## `aew.engine.dispatch`
 
@@ -1382,7 +1383,7 @@ The queue is kept consistent by ``sync``, a transaction finalizer run before arc
 Ticket's state (the Lead's own commits included, which call it directly) enqueues and retires in the same commit.
 ```
 
-- `def disposal`: The Lead's routes on from ``entry``, a DEFERRED or AWAITING_DISPOSITION queue entry of ``work_id``, as commands that are taken from its state. A failed integration verification's report is ingested, which moves the Ticket to VERIFICATION_FAILED; it is never requeued onto the same inputs (``Integration.integrate_requeue``).
+- `def disposal`: The Lead's routes on from ``entry``, a DEFERRED or AWAITING_DISPOSITION queue entry of ``work_id``, as commands that are taken from its state. ``failed`` is the failed integration verification the entry was routed on, as ``Integration.routed_failure`` resolves it (None: it was not routed on one). Its report is ingested while the ingest takes it, which moves the Ticket to VERIFICATION_FAILED; the entry is requeued only once something the failed candidate was built from has changed (``Integration.integrate_requeue``).
 - `def empty`: *No docstring.*
 - `def entry_of`: The live queue entry of ``work_id``, if any.
 - `def is_custodian`: *No docstring.*
@@ -1952,6 +1953,7 @@ Each rule names the operation (``via``) allowed to perform it, so a generic
 - `def operation_command`: ``via``'s command for ``work_id``, with the report named where there is one and any optional ``flags``.
 - `class Rule`: *No docstring.*
 - `def stage_for`: The stage that takes ``frm -> dst`` as a whole step for the Ticket ``fit`` describes, or None: with no fit, no stage is named (the command alone is never wrong).
+- `def waits_on_lead`: Whether a Ticket in ``frm`` moves on toward DONE only by the Lead's decision: every forward edge the table has from it (cancelling, escalating, replanning and interrupting left out, as in :func:`next_steps`) needs a recorded reason or is a decision operation. A state other than DONE with no forward edge (CANCELLED) never gets there.
 
 ## `aew.engine.usage_ops`
 

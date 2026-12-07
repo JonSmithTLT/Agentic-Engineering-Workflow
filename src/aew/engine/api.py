@@ -635,6 +635,7 @@ class Engine:
                                                       dispatch=dispatch, queue=queue)
         queue.legal = integration.require_legal
         queue.regrantable = integration.require_regrantable
+        queue.routed_failure = integration.routed_failure
         # M4-E E6a: a VALIDATED entry's fresh lease is the `integrate.prepare` decision's, and each grant's custody
         # worker is started by the granting process right after its commit.
         queue.decide = dispatch.decide
@@ -655,6 +656,7 @@ class Engine:
         self._resume = resume = Resume(k, units=units, roles=roles, inputs=inputs, gates=gates, hierarchy=hierarchy,
                                        lead=lead, views=views, harness=harness, history=history, kinds=kinds,
                                        coordination=coordination)
+        resume.queue_wait = queue.wait
         self._steering = steering = Steering(k)
         self._configuration = Configuration(k)  # the configuration read projection (F46.1)
         self._project = ProjectAdmin(k, roles=roles, steering=steering, archive=archive, coordination=coordination)
@@ -1152,9 +1154,14 @@ class Engine:
         return self._integration.integrate_requeue(token=token, work_id=work_id, reason=reason,
                                                    prior_value=prior_value)
 
-    def requeue_refusal(self, work_id: str) -> AEWError | None:
+    def requeue_refusal(self, work_id: str, state: dict[str, Any] | None = None) -> AEWError | None:
         """Why ``work_id``'s queue entry would be refused a requeue for its inputs now, or None (read-only)."""
-        return self._integration.requeue_refusal(self._k.store.current(), work_id)
+        return self._integration.requeue_refusal(state if state is not None else self._k.store.current(), work_id)
+
+    def routed_failure(self, work_id: str, state: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """The failed integration verification ``work_id``'s waiting queue entry was routed on, resolved now
+        (``Integration.routed_failure``), or None (read-only)."""
+        return self._integration.routed_failure(state if state is not None else self._k.store.current(), work_id)
 
     def integrate_reorder(self, *, token: str, work_id: str, before: str | None,
                           reason: str) -> dict[str, Any]:

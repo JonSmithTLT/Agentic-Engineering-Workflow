@@ -191,9 +191,13 @@ def test_only_a_fail_is_ingested_without_a_lease():
     for result in ("pass", "inconclusive", "error"):
         assert not ingests(state, "T-0001", {"id": "EV-0009", "result": result}), result
     assert not ingests(state, "T-0001", {"id": "EV-0010", "result": "fail"}), "only the recorded report"
-    for other in ("QUEUED", "VALIDATED", "DEFERRED"):
+    for other in ("QUEUED", "VALIDATED", "DEFERRED"):  # a DEFERRED entry reads the route it carries (below)
         assert not ingests({"queue": {"lease": None, "entries": {"Q-0001": {**entry_, "state": other}}}},
                            "T-0001", {"id": "EV-0009", "result": "fail"}), other
+    deferred = {"work": "T-0001", "state": "DEFERRED", "disposition": {
+        "reason": "deferred", "detail": {"routed": entry_["disposition"]}}}
+    assert ingests({"queue": {"lease": None, "entries": {"Q-0001": deferred}}}, "T-0001",
+                   {"id": "EV-0009", "result": "fail"}), "the deferral carries the route"
     lost = {**entry_, "disposition": {"reason": "verification_not_clean",
                                       "detail": {"report": None, "result": None, "why": CO.RUN_LOST}}}
     assert Q.routed_report(lost) is None, "a lost run records no report: nothing to ingest, and requeue stays open"
@@ -217,6 +221,51 @@ def test_a_passing_report_is_never_ingested_without_a_lease(tmp_path, monkeypatc
         res = lead(p, "verify", "ingest", wid, "--evidence", report)
         assert res.returncode != 0 and "LEASE_NOT_HELD" in res.stdout + res.stderr, res
         assert control(p)["work"][wid]["state"] == "COMMIT_READY"
+    finally:
+        lab.cleanup()
+
+
+def test_an_entry_routed_with_no_recorded_result_is_read_from_its_sealed_report(tmp_path, monkeypatch, custody):  # noqa: F811
+    """An entry routed before the route recorded the result: whether it failed is read from the sealed report, so its
+    hint and its requeue refusal name the ingest, the projection offers it, and it runs."""
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        report = routed(p, wid)
+        seed(p, lambda st: next(e for e in st["queue"]["entries"].values() if e["work"] == wid)[
+            "disposition"]["detail"].pop("result"))
+        ingest = f"aew verify ingest {wid} --evidence {report}"
+        assert any(ingest in h for h in _hints(p)), _hints(p)
+        res = lead(p, "integrate", "requeue", wid, "--reason", "r", "--prior-value", "AWAITING_DISPOSITION")
+        assert res.returncode != 0 and "requeue_unchanged_inputs" in res.stdout + res.stderr, res
+        assert ingest in res.stdout + res.stderr
+        projection.clear_cache()
+        found = projection.project(engine(p), CTX, wid)
+        [decision] = found["decisions_required"]
+        assert decision["cli_fallback"] == shlex.split(ingest)[1:] and decision["availability"] == "AVAILABLE"
+        assert lead(p, *decision["cli_fallback"]).returncode == 0
+        assert control(p)["work"][wid]["state"] == "VERIFICATION_FAILED"
+    finally:
+        lab.cleanup()
+
+
+def test_a_failed_entry_deferred_is_still_ingested_and_the_projection_offers_it(tmp_path, monkeypatch, custody):  # noqa: F811
+    """The defer the projection offers a failed entry leaves an exit: the deferral carries the route, and its failing
+    report is offered and ingested with no lease."""
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
+    try:
+        report = routed(p, wid)
+        projection.clear_cache()
+        argv = projection.project(engine(p), CTX, wid)["cli_fallback"]["integrate.defer"]
+        assert lead(p, *[a if a != "<reason>" else "later" for a in argv]).returncode == 0
+        assert entry(p, wid)["state"] == "DEFERRED"
+        projection.clear_cache()
+        found = projection.project(engine(p), CTX, wid)
+        [decision] = found["decisions_required"]
+        assert decision["evidence"] == [report] and decision["availability"] == "AVAILABLE", decision
+        assert lead(p, *decision["cli_fallback"]).returncode == 0
+        assert control(p)["work"][wid]["state"] == "VERIFICATION_FAILED"
     finally:
         lab.cleanup()
 
@@ -246,6 +295,18 @@ def test_a_failing_report_on_a_snapshot_that_moved_is_refused(tmp_path, monkeypa
         res = lead(p, "verify", "ingest", wid, "--evidence", report)
         assert res.returncode != 0 and "stale" in res.stdout + res.stderr, res
         assert control(p)["work"][wid]["state"] == "COMMIT_READY"
+        # The candidate changed: the report can no longer be ingested, so nothing names that ingest, and the requeue
+        # (a changed input) is offered and taken, which rebuilds and revalidates.
+        projection.clear_cache()
+        found = projection.project(engine(p), CTX, wid)
+        assert not found["decisions_required"], found["decisions_required"]
+        [hint] = [h for h in _hints(p) if "can no longer be ingested" in h]
+        assert "verify ingest" not in hint, hint
+        [requeue] = [c for c in SPAN.findall(hint) if c.startswith("aew integrate requeue")]
+        assert found["cli_fallback"]["integrate.requeue"][:3] == ["integrate", "requeue", wid]
+        ran = lead(p, *shlex.split(fill(requeue))[1:])
+        assert ran.returncode == 0, ran.stderr or ran.stdout
+        assert entry(p, wid)["state"] == "QUEUED"
     finally:
         lab.cleanup()
 
@@ -265,30 +326,24 @@ def test_a_failed_entry_is_never_requeued_onto_the_same_inputs_and_the_refusal_r
         out = res.stdout + res.stderr
         assert res.returncode != 0 and "requeue_unchanged_inputs" in out, res
         assert entry(p, wid)["state"] == state
-        # Each command the refusal names runs from here.
+        # The refusal names the ingest, in either state, and never the requeue it refused; the ingest runs from here.
         commands = [c for c in SPAN.findall(out) if c.startswith("aew ")]
-        assert commands, out
-        for command in commands:
-            if "integrate requeue" in command:
-                assert "once the authoritative branch has moved" in out
-                continue
-            assert "verify ingest" not in command or not deferred, "ingest is offered only while it awaits the Lead"
-        first = [c for c in commands if "verify ingest" in c] or [c for c in commands if "--to RUNNING" in c]
-        argv = shlex.split(fill(first[0].replace("<T>", wid)))
-        ran = lead(p, *argv[1:])
+        assert not any("integrate requeue" in c for c in commands), out
+        [ingest] = [c for c in commands if c.startswith("aew verify ingest")]
+        assert ingest == f"aew verify ingest {wid} --evidence {report}"
+        ran = lead(p, *shlex.split(ingest)[1:])
         assert ran.returncode == 0, ran.stderr or ran.stdout
-        assert control(p)["work"][wid]["state"] == ("RUNNING" if deferred else "VERIFICATION_FAILED")
-        assert report
+        assert control(p)["work"][wid]["state"] == "VERIFICATION_FAILED"
     finally:
         lab.cleanup()
 
 
 @pytest.mark.parametrize("deferred", [False, True], ids=["awaiting", "deferred first"])
 def test_a_failed_entry_is_requeued_once_the_head_has_moved(tmp_path, monkeypatch, custody, deferred):  # noqa: F811
-    p = sample_project(tmp_path)
-    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
     """The projection offers the requeue only when its own check would take it, read now: not on the inputs the
     failed candidate was built from, and as soon as the authoritative head moves."""
+    p = sample_project(tmp_path)
+    lab, wid = _routed_fail(p, tmp_path, monkeypatch, custody)
 
     def offered() -> dict[str, Any]:
         projection.clear_cache()
@@ -296,13 +351,15 @@ def test_a_failed_entry_is_requeued_once_the_head_has_moved(tmp_path, monkeypatc
 
     try:
         state = "AWAITING_DISPOSITION"
-        assert any(Q.disposal(wid, *Q.entry_of(control(p), wid)) in h for h in _hints(p)), "the hint is the same text"
+        said = Q.disposal(wid, *Q.entry_of(control(p), wid), failed=engine(p).routed_failure(wid))
+        assert any(said in h for h in _hints(p)), "the hint is the same text"
         if deferred:
             assert lead(p, "integrate", "defer", wid, "--reason", "later", "--prior-value", state).returncode == 0
             state = "DEFERRED"
         assert "integrate.requeue" not in offered(), "a requeue it would refuse is never offered"
         advance_head(p)
         assert offered()["integrate.requeue"][:3] == ["integrate", "requeue", wid]
+        assert any(f"may also be requeued (`aew integrate requeue {wid}" in h for h in _hints(p)), _hints(p)
         res = lead(p, "integrate", "requeue", wid, "--reason", "main moved", "--prior-value", state)
         assert res.returncode == 0, res.stderr or res.stdout
         assert entry(p, wid)["state"] == "QUEUED"

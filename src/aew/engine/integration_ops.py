@@ -281,8 +281,10 @@ class Integration:
 
     def require_regrantable(self, state: dict[str, Any], work_id: str) -> None:
         """Whether ``work_id``'s VALIDATED entry's kept candidate may be leased afresh to publish it now, apart from
-        the queue (raises when not)."""
+        the queue (raises when not): what the regrant's ``integrate.prepare`` decision asks, its candidate still open
+        and its worktree there, and the Ticket's gates (``require_legal``'s two halves)."""
         self._require_integrable(state, work_id, regrant=True)
+        self._require_gated(state, work_id)
 
     def _require_integrable(self, state: dict[str, Any], work_id: str, *, regrant: bool = False) -> None:
         """Whether ``work_id``'s integration may be prepared now. With ``regrant`` (M4-E E6a), whether its VALIDATED
@@ -505,9 +507,10 @@ class Integration:
     def integrate_requeue(self, *, token: str, work_id: str, reason: str,
                           prior_value: str | None = None) -> dict[str, Any]:
         """Return a DEFERRED, AWAITING_DISPOSITION or VALIDATED entry to the queue in its own place: the Lead's
-        disposition when the cause is settled (a policy changed, a head that moved twice, an inconclusive result to
-        retry). An entry routed on a failed integration verification is refused while its inputs are unchanged
-        (:meth:`_require_new_inputs`)."""
+        disposition when the cause is settled (a head that moved twice, a lost run, an inconclusive result to retry).
+        An entry routed on a failed integration verification is refused while its inputs are unchanged
+        (:meth:`_require_new_inputs`): its report is ingested and the failure classified, which is also how a flaky
+        failure is handled (ADR-0004, amendment 2026-12-06)."""
         if not (reason and reason.strip()):
             raise UsageError("requeueing needs a reason")
         with self.k.lead_txn(token, "integrate.requeue", reason=reason) as ctx:
@@ -522,6 +525,7 @@ class Integration:
                 self._require_new_inputs(ctx.state, work_id, qid, entry)
             moved = self.queue.requeue(ctx.state, work_id, reason=reason)
             ctx.summary = f"{work_id} queue entry {moved['entry']} requeued from {moved['from']}: {reason}"
+            self.units.before_commit(ctx)  # a dependent's blocker names this entry's queue state
         return {"ok": True, "work_id": work_id, **moved, "queue": self._queue_brief(ctx.state, work_id),
                 "revision": ctx.session.committed_revision,
                 "next": f"`aew integrate prepare {work_id}` when it is next in the queue"}
@@ -538,29 +542,50 @@ class Integration:
             return refused
         return None
 
+    def routed_failure(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """The failed integration verification ``work_id``'s waiting queue entry (AWAITING_DISPOSITION, or DEFERRED
+        from there) was routed on, or None: the report's result is read from the sealed report, and from the result
+        recorded on the route only where the report cannot be read. ``{"report", "ingestible", "moved"}``:
+        ``ingestible`` while the report still evaluated the candidate as it stands, bound to the Ticket's current
+        acceptance (the ingest's own binding and snapshot checks), and ``moved`` once the authoritative head is not
+        the one the candidate was built on. Read-only."""
+        entry = Q.entry_of(state, work_id)[1] if Q.queued(state) else None
+        routed = Q.routed_report(entry)
+        if routed is None:
+            return None
+        try:
+            ev: dict[str, Any] | None = self.gates.find_evidence(work_id, routed["report"])
+        except AEWError:
+            ev = None
+        if (ev["result"] if ev is not None else routed["result"]) != "fail":
+            return None
+        unit = self.units.unit(state, work_id)
+        integ = unit.get("integration") or {}
+        evaluated = ((ev or {}).get("evaluated_snapshot") or {}).get("relevant_inputs_fingerprint")
+        workspace = integ.get("workspace")
+        current = (self.invocations.snapshot_of(workspace, integ["workspace_id"])["relevant_inputs_fingerprint"]
+                   if integ.get("status") == "prepared" and workspace and Path(workspace).is_dir() else None)
+        return {"report": routed["report"],
+                "ingestible": evaluated is not None and evaluated == current
+                and self.gates.binding_problem(unit) is None,
+                "moved": integ.get("base") != self.k.authoritative_commit()}
+
     def _require_new_inputs(self, state: dict[str, Any], work_id: str, qid: str | None,
                             entry: dict[str, Any]) -> None:
         """Refuse to requeue an entry its custodian routed on a failed integration verification while nothing the
         failed candidate was built from has changed (ADR-0004, amendment 2026-12-06): the authoritative head it was
-        built on, and the acceptance it is bound to (the Ticket cannot change while it is COMMIT_READY). The next
-        prepare would rebuild the same candidate. A run that was lost, not failed, is requeued as before."""
-        routed = Q.routed_report(entry)
-        if routed is None:
+        built on, the acceptance it is bound to, and the candidate its report evaluated (:meth:`routed_failure`).
+        The next prepare would rebuild the same candidate; its report is ingested instead. A run that was lost, not
+        failed, is requeued as before, and so is one whose report can no longer be ingested."""
+        failed = self.routed_failure(state, work_id)
+        if failed is None or failed["moved"] or not failed["ingestible"]:
             return
-        try:
-            failed = self.gates.find_evidence(work_id, routed["report"]).get("result") == "fail"
-        except AEWError:
-            failed = routed["result"] == "fail"
         integ = self.units.unit(state, work_id).get("integration") or {}
-        unchanged = (integ.get("base") == self.k.authoritative_commit()
-                     and self.gates.binding_problem(self.units.unit(state, work_id)) is None)
-        if not failed or not unchanged:
-            return
         raise IllegalTransition(
-            f"{work_id}'s integration verification failed (report {routed['report']}) on a candidate built on "
+            f"{work_id}'s integration verification failed (report {failed['report']}) on a candidate built on "
             f"{str(integ.get('base'))[:12]}, and nothing it was built from has changed: a requeue would rebuild the "
-            "same candidate. " + Q.disposal(work_id, qid, entry), entry=qid, state=entry["state"],
-            report=routed["report"], reason="requeue_unchanged_inputs")
+            "same candidate. " + Q.disposal(work_id, qid, entry, failed=failed), entry=qid, state=entry["state"],
+            report=failed["report"], reason="requeue_unchanged_inputs")
 
     def integrate_reorder(self, *, token: str, work_id: str, before: str | None,
                           reason: str) -> dict[str, Any]:
@@ -573,6 +598,7 @@ class Integration:
             moved = self.queue.reorder(ctx.state, work_id, before=before)
             ctx.summary = (f"{work_id} queue entry {moved['entry']} moved "
                            f"{'to the front' if before is None else 'ahead of ' + before}: {reason}")
+            self.units.before_commit(ctx)
         return {"ok": True, "work_id": work_id, **moved, "revision": ctx.session.committed_revision}
 
     @staticmethod

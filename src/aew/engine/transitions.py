@@ -272,6 +272,21 @@ def next_steps(frm: str, work_id: str = "<T>", fit: Fit | None = None) -> str:
     return f"From {frm}: " + "; ".join(steps) + "." if steps else ""
 
 
+# The operations that take an edge only on the Lead's decision: a failure's classification, a new plan's acceptance, and
+# the reconciliation of an interrupted Ticket after inspection.
+_DECIDED = frozenset({"verify.classify", "plan.accept", "reconcile"})
+
+
+def waits_on_lead(frm: str) -> bool:
+    """Whether a Ticket in ``frm`` moves on toward DONE only by the Lead's decision: every forward edge the table has
+    from it (cancelling, escalating, replanning and interrupting left out, as in :func:`next_steps`) needs a recorded
+    reason or is a decision operation. A state other than DONE with no forward edge (CANCELLED) never gets there."""
+    if frm == "DONE":
+        return False
+    forward = [rule for (src, dst), rule in edges() if src == frm and dst not in _EXCEPTIONAL]
+    return all(rule.reason_required or rule.via in _DECIDED for rule in forward)
+
+
 def lead_moves(frm: str) -> list[str]:
     """Where the Lead's own `aew work transition` takes a Ticket on from ``frm``, for a state no stage starts from
     (register E233): the table's forward ``transition`` edges, in its written order, and none from a state a stage

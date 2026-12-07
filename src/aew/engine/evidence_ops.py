@@ -1633,11 +1633,11 @@ class EvidenceCommands:
         """Accepting a verification report for a mutating Ticket: a sealed verification of it by a verifier; for the
         Ticket's scope, the Ticket is VERIFY_PENDING and the report evaluated the workspace's current snapshot; for the
         integration's, the Ticket is COMMIT_READY with a prepared candidate bound to its current acceptance, the
-        Ticket's entry holds a live lease (or the report is the failing one routed to its AWAITING_DISPOSITION entry:
-        :meth:`_failed_at_disposition`), and the report evaluated that candidate's current snapshot; the report is
-        bound to the current plan and attempt or candidate; and the state change its outcome implies is one the
-        transition table and the state hooks allow. It records the report, its pinned reference and the outcome
-        (:meth:`_verification_outcome`, the ingest's own)."""
+        Ticket's entry holds a live lease (or the report is the failing one its entry was routed to
+        AWAITING_DISPOSITION on, there or deferred from there: :meth:`_failed_at_disposition`), and the report
+        evaluated that candidate's current snapshot; the report is bound to the current plan and attempt or
+        candidate; and the state change its outcome implies is one the transition table and the state hooks allow. It
+        records the report, its pinned reference and the outcome (:meth:`_verification_outcome`, the ingest's own)."""
         evidence_id = str(args.get("evidence"))
 
         def check() -> None:
@@ -1703,13 +1703,14 @@ class EvidenceCommands:
     @staticmethod
     def _failed_at_disposition(state: dict[str, Any], work_id: str, ev: dict[str, Any]) -> bool:
         """Whether ``ev`` is ingested with no lease (ADR-0004, amendment 2026-12-06): the failing report whose id the
-        custodian recorded when it routed the Ticket's entry to AWAITING_DISPOSITION, with no lease held for the
-        entry. Its result is read from the sealed report itself, and only a ``fail`` is taken: a pass, an inconclusive
-        result or any other report still needs the lease. The binding and snapshot checks apply as to any report."""
-        qid, entry = Q.entry_of(state, work_id)
-        routed = Q.routed_report(entry) if entry is not None and entry["state"] == "AWAITING_DISPOSITION" else None
-        return (routed is not None and routed["report"] == ev["id"] and ev.get("result") == "fail"
-                and Q.lease_of(state, work_id) is None)
+        custodian recorded when it routed the Ticket's entry to AWAITING_DISPOSITION, while the entry is there or was
+        deferred from there (the route travels with it, ``Queue.defer``). An entry in either state holds no lease. Its
+        result is read from the sealed report itself, and only a ``fail`` is taken: a pass, an inconclusive result or
+        any other report still needs the lease. The binding and snapshot checks apply as to any report."""
+        _qid, entry = Q.entry_of(state, work_id)
+        waiting = entry is not None and entry["state"] in ("AWAITING_DISPOSITION", "DEFERRED")
+        routed = Q.routed_report(entry) if waiting else None
+        return routed is not None and routed["report"] == ev["id"] and ev.get("result") == "fail"
 
     def _verification_outcome(self, state: dict[str, Any], work_id: str,
                               ev: dict[str, Any]) -> tuple[str | None, str | None, dict[str, str]]:

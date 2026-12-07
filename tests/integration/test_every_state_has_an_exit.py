@@ -242,7 +242,7 @@ def _walk(tmp_path: Path, monkeypatch: Any, held: dict[str, str], labs: list[Any
     look(p, wid)
 
     # What a real verifier and the real custody step leave: an entry the custodian routed either way.
-    def routed(name: str, result: str, label: str) -> None:
+    def routed(name: str, result: str, label: str, deferred: str | None = None) -> None:
         (tmp_path / name).mkdir()
         p = sample_project(tmp_path / name)
         lab = launching(p, tmp_path / name, monkeypatch)
@@ -260,6 +260,10 @@ def _walk(tmp_path: Path, monkeypatch: Any, held: dict[str, str], labs: list[Any
             lab.wait(run)
             assert Engine.discover(p.root).custody_step(custodian, held[custodian])[0] == CO.ACTED
             look(p, wid, label)
+            if deferred:  # the defer the projection offers there, taken as offered
+                argv = seen[label]["cli_fallback"]["integrate.defer"]
+                assert p.lead(*[a if a != "<reason>" else "set aside" for a in argv])["ok"]
+                look(p, wid, deferred)
         finally:
             lab.cleanup()
 
@@ -334,7 +338,8 @@ def _walk(tmp_path: Path, monkeypatch: Any, held: dict[str, str], labs: list[Any
     look(p, wid, "RUNNING, sent back with findings, no execution profile")
 
     routed("routed-clean", "pass", "COMMIT_READY, prepared, entry VALIDATED")
-    routed("routed-failing", "fail", "COMMIT_READY, prepared, entry awaits the Lead on a failing report")
+    routed("routed-failing", "fail", "COMMIT_READY, prepared, entry awaits the Lead on a failing report",
+           deferred="COMMIT_READY, prepared, entry deferred after a failing report")
     return seen
 
 
@@ -343,6 +348,8 @@ def test_every_non_terminal_state_offers_an_exit_or_is_pinned_with_its_reason(tm
     assert "PUBLISH" in offers(seen["COMMIT_READY, prepared, entry VALIDATED"])
     # A failing report routed to the Lead is ingested there, and nothing publishes from an entry awaiting the Lead.
     assert offers(seen["COMMIT_READY, prepared, entry awaits the Lead on a failing report"]) == ["ACCEPT_VERIFICATION"]
+    # Deferred from there, it keeps that exit: the deferral carries the route.
+    assert offers(seen["COMMIT_READY, prepared, entry deferred after a failing report"]) == ["ACCEPT_VERIFICATION"]
     assert differences(seen, DEAD_ENDS, MOST_DEAD_ENDS) == []
     assert lands(seen) == []
     assert P.offered_problems(seen) == []  # and each says what it does: its parser's line

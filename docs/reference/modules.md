@@ -872,6 +872,7 @@ None.
 ### `aew.engine.dependencies`
 
 - `aew.engine.hierarchy`
+- `aew.engine.transitions`
 - `aew.workspace.git`
 
 ### `aew.engine.dispatch`
@@ -1233,6 +1234,7 @@ None.
 
 - `aew.engine.authority`
 - `aew.engine.base`
+- `aew.engine.dependencies`
 - `aew.engine.dispatch`
 - `aew.engine.operator_decisions`
 - `aew.engine.ports`
@@ -1330,7 +1332,6 @@ None.
 - `aew.engine.nonmutating_ops`
 - `aew.engine.ports`
 - `aew.engine.priority`
-- `aew.engine.queue_ops`
 - `aew.engine.reports`
 - `aew.engine.scope_ops`
 - `aew.engine.seams`

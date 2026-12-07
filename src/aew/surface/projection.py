@@ -366,10 +366,11 @@ def _ticket_actions(part: dict[str, Any], wid: str) -> None:
                                           "<why>", "--approval-digest", "<shown digest>"]})
     elif st == "COMMIT_READY" and part["unit"].get("queue_state") in ("AWAITING_DISPOSITION", "DEFERRED"):
         # The entry waits for the Lead's disposition: nothing publishes from here. A failed integration verification's
-        # report, routed there by the custodian, is ingested with no lease, and the verdict lands on the Ticket
-        # (VERIFICATION_FAILED, to be classified). Its availability is the ingest's own guard, read now.
+        # report, routed there by the custodian, is ingested with no lease (there, or deferred from there), and the
+        # verdict lands on the Ticket (VERIFICATION_FAILED, to be classified). Whether the report failed and can still
+        # be ingested is resolved now (`_decisions`, ``Engine.routed_failure``), and so is its guard's availability.
         routed = part["unit"].get("routed_report") or {}
-        if part["unit"]["queue_state"] == "AWAITING_DISPOSITION" and routed.get("result") == "fail":
+        if routed.get("report"):
             part["decisions"].append({"decision": "ACCEPT_VERIFICATION", "tool": None, "evidence": [routed["report"]],
                                       "arguments": None, "ingest": "verify.ingest.integration",
                                       "cli": ["verify", "ingest", wid, "--evidence", routed["report"]]})
@@ -647,13 +648,14 @@ def _fitting(d: dict[str, Any], fit: T.Fit | None) -> dict[str, Any]:
 
 
 def _decisions(engine: Any, part: dict[str, Any], subject: str, runs: list[dict[str, Any]],
-               blockers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+               blockers: list[dict[str, Any]], state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """The decisions required, each with its stage's availability where the stage is migrated. A decision's stage
     that is blocked adds its blockers (with any ``disposition`` its call would commit instead, PR #171 review) to
     ``blockers``."""
     out = []
     listed = {e for d in part["decisions"] for e in d.get("evidence") or [] if d["decision"].startswith("DISPOSE")}
-    state = engine.store.current() if part["state"] else None
+    if state is None and part["state"]:
+        state = engine.store.current()
     fit = engine.stage_fit(state, subject) if state is not None else None
     for d in map(lambda d: _fitting(d, fit), part["decisions"]):
         if "role" not in d:
@@ -674,6 +676,9 @@ def _decisions(engine: Any, part: dict[str, Any], subject: str, runs: list[dict[
                 if refused:
                     blockers.append(_blocker(refused["code"], refused["message"], refused["details"]))
             if d.get("ingest"):  # a report accepted outside any stage: the ingest's own guard, read now
+                failed = engine.routed_failure(subject, state)
+                if failed is None or not failed["ingestible"]:
+                    continue  # not a failure the ingest takes: the entry's other routes are offered instead
                 asked = engine.guard_query(d["ingest"], subject, {"evidence": d["evidence"][0]}, state=state)
                 found = asked["availability"]
                 blockers.extend(_blocker(b["code"], b["message"], b.get("details"))
@@ -783,9 +788,10 @@ def _project(engine: Any, ctx: SurfaceContext, subject: str | None) -> dict[str,
         a["callable"] = contract.callable_on(contract.tool(a["action"]), ctx.profile)
         if held:
             a["auto_runnable"] = False
+    state = engine.store.current() if part["state"] else None  # the state every read-now part below reads
     out = {"revision": part["revision"], "generation": part["generation"], "subject": subject,
              "state": part["state"], "actions": actions,
-             "decisions_required": [*_decisions(engine, part, subject, runs, blockers),
+             "decisions_required": [*_decisions(engine, part, subject, runs, blockers, state),
                                     *_scope_decisions(engine, part, subject, blockers)], "blockers": blockers,
              "anomalies": [_anomaly(a) for a in part["anomalies"]], "hints": hints, "runs": runs}
     if part["unit"]:
@@ -799,7 +805,7 @@ def _project(engine: Any, ctx: SurfaceContext, subject: str | None) -> dict[str,
                     ("integrate", "defer", subject, "--reason", "<reason>"), queue_state)
             # Read now, never cached: whether the inputs changed reads the authoritative head, not committed state.
             requeues = queue_state in {"DEFERRED", "AWAITING_DISPOSITION", "VALIDATED"}
-            if requeues and engine.requeue_refusal(subject) is None:
+            if requeues and engine.requeue_refusal(subject, state) is None:
                 fallback["integrate.requeue"] = approval.bound_argv(
                     ("integrate", "requeue", subject, "--reason", "<reason>"), queue_state)
         if fallback:

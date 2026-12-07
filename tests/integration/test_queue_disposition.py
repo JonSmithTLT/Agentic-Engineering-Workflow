@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import shlex
+from pathlib import Path
 
 import pytest
 from aewflow import (
@@ -38,6 +39,7 @@ from aew.engine import custody_ops as CO
 from aew.engine import operator_decisions as OD
 from aew.engine import queue_ops as Q
 from aew.engine.api import Engine
+from aew.engine.store import Transition
 from aew.surface import projection, readable
 from aew.surface.context import SurfaceContext
 
@@ -349,6 +351,9 @@ def test_a_validated_entry_keeps_its_place_only_while_a_publish_confirmation_bin
     assert "prepare it first" not in blocker["message"]
     error = refused(p, "integrate", "prepare", second)
     assert error["code"] == "QUEUE_ORDER" and error["details"]["ahead"] == first, error
+    # The second Ticket's hint is the refusal's own text, never the prepare it refuses.
+    [hint] = [h for h in hints(p) if second in h and "integration queue" in h]
+    assert error["message"] in hint and f"aew integrate prepare {second}" not in hint, hint
     # A stale confirmation (bound to another candidate) holds nothing.
     path = p.root / ".aew" / OD.REL
     held = json.loads(path.read_text(encoding="utf-8"))
@@ -357,6 +362,29 @@ def test_a_validated_entry_keeps_its_place_only_while_a_publish_confirmation_bin
     action, _ = _prepare_offer(p, second)
     assert action["availability"] == "AVAILABLE", action
     assert_control_invariants(p)
+
+
+@pytest.mark.parametrize("unpublishable", ["gates", "worktree"])
+def test_a_confirmed_validated_entry_that_could_not_be_leased_afresh_holds_up_nobody(
+        tmp_path, contained, custody, unpublishable):  # noqa: F811
+    """The hold stands only while one call would publish the earlier entry: its regrant's own decision, the Ticket's
+    gates and its candidate's worktree both. With either gone, the confirmation still binding, the later Ticket is
+    prepared."""
+    p = sample_project(tmp_path)
+    first, second = _validated_and_behind(p, tmp_path, custody)
+    confirm(p.root, "publish", first)
+    if unpublishable == "gates":  # the gated snapshot no longer matches the workspace's
+        e = stage_engine(p)
+        with e.store.session() as s:
+            s.state["work"][first]["commit_ready_snapshot"]["relevant_inputs_fingerprint"] = "drifted"
+            s.commit(Transition(op="test.seed", actor={"kind": "test"}, summary="drift the gated snapshot"))
+    else:  # the kept candidate's worktree is gone
+        workspace = Path(load_control(p.root)["work"][first]["integration"]["workspace"])
+        workspace.rename(workspace.with_name(workspace.name + "-moved"))
+    projection.clear_cache()
+    action, _ = _prepare_offer(p, second)
+    assert action["availability"] == "AVAILABLE", action
+    assert p.lead("integrate", "prepare", second)["ok"]
 
 
 @pytest.mark.parametrize("route", ["publish", "defer", "requeue"])
@@ -431,7 +459,7 @@ def test_the_queue_hint_and_the_order_refusal_of_a_waiting_entry_name_routes_tha
         p.lead("integrate", "prepare", wid)
         p.lead("verify", "ingest", wid, "--evidence", verify(p, wid, scope="integration", goal_result="inconclusive"))
     qid, e = entry(p, wid)
-    text = Q.disposal(wid, qid, e)
+    text = Q.disposal(wid, qid, e, failed=None)  # neither was routed on a failed integration verification
     assert "aew integrate prepare" not in text
     assert any(text in h for h in hints(p)), "the hint is the same text"
     error = refused(p, "integrate", "prepare", wid)
@@ -486,6 +514,27 @@ def test_the_draft_stage_shows_the_warning_of_a_dependency_that_cannot_unblock(t
     assert out["ok"], out
     text = readable.render(out)
     assert any(line.startswith("warning:") and up in line and "DEFERRED" in line for line in text.splitlines()), text
+
+
+def test_a_dependents_blocker_follows_its_upstreams_entry_through_a_requeue(tmp_path):
+    p = sample_project(tmp_path)
+    [up] = tickets(p, tmp_path, 1)
+    run(p, "integrate", "defer", up, "--reason", "later", "--prior-value", "QUEUED")
+    wid, _, _ = _dependent(p, tmp_path, up)
+    assert control(p)["work"][wid]["blocked_by"][0]["reason"] == "not_integrated (DEFERRED)"
+    assert run(p, "integrate", "requeue", up, "--reason", "back", "--prior-value", "DEFERRED").returncode == 0
+    assert control(p)["work"][wid]["blocked_by"][0]["reason"] == "not_integrated (QUEUED)"
+    assert_control_invariants(p)
+
+
+def test_a_dependency_on_a_cancelled_upstream_is_warned(tmp_path):
+    p = sample_project(tmp_path)
+    up = create_planned_ticket(p, tmp_path, title="Dropped", scope=own_scope(0))
+    assert run(p, "work", "transition", up, "--to", "CANCELLED", "--reason", "dropped").returncode == 0
+    wid, created, accepted = _dependent(p, tmp_path, up)
+    assert created["ok"] and accepted["ok"], "a warning, never a refusal"
+    for result in (created, accepted):
+        assert any(f"depends on {up}, which is CANCELLED" in w for w in result.get("warnings", [])), result
 
 
 def test_a_dependency_on_an_upstream_that_can_still_unblock_is_not_warned(tmp_path):

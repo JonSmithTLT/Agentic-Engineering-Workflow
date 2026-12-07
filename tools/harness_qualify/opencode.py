@@ -78,13 +78,14 @@ def command(binary: Path) -> list[str]:
 
 @contextlib.contextmanager
 def serve(binary: Path, work: Path, env: dict[str, str], config: dict[str, Any] | None = None,
-          extra_env: Mapping[str, str] | None = None) -> Iterator[Server]:
-    """A private server, ended (with everything it started) when the block ends."""
+          extra_env: Mapping[str, str] | None = None, *, layout: Any = None) -> Iterator[Server]:
+    """A private server, ended (with everything it started) when the block ends. ``layout``: a containment layout
+    (``aew.harness.containment``, Linux) every process of the server runs in, as a contained run's harness does."""
     work.mkdir(parents=True, exist_ok=True)
     full = {**env, **(extra_env or {}), "OPENCODE_CONFIG_CONTENT": json.dumps(config or server_config(),
                                                                                 sort_keys=True),
             "OPENCODE_PASSWORD": secrets.token_hex(16), **C.FIXED_SWITCHES}
-    tree = procs.ProcessTree()
+    tree = procs.ProcessTree(layout=layout)
     (work / "project").mkdir(exist_ok=True)
     try:
         server = Server.start(tree.spawn, command(binary), env=full, cwd=str(work / "project"),
@@ -562,6 +563,7 @@ class OpenCodePack:
         return read_version(binary, work, env)
 
     def checks(self) -> list[Check]:
+        from .background import checks as background_checks
         from .messaging import checks as messaging_checks
         from .worker_plan import FACT
         from .worker_plan import check as check_worker_plan
@@ -615,7 +617,7 @@ class OpenCodePack:
         ]
         # The live lane's driver cannot drive some actions (``harness_conformance``'s "cannot drive" skip): its
         # limits, not tests that went unrun.
-        return [*api, *messaging_checks(), *behaviour, *citations,
+        return [*api, *messaging_checks(), *background_checks(), *behaviour, *citations,
                 *neutral_checks(HARNESS, "AEW_OPENCODE_BIN", conformance=["tests/live/test_opencode_live.py"],
                                 allowed_skips={r"^opencode-live cannot drive \[": 1})]
 

@@ -1217,7 +1217,7 @@ def test_every_capability_opencode_declares_is_reported_and_the_checks_split_by_
     keyed = {c for check in checks for c in check.capabilities}
     assert keyed <= set(pack.declared())
     assert {"attach_to_operator_session", "mark_non_operator_input"} == set(pack.declared()) - keyed  # unchecked
-    assert [c.id for c in checks if c.platform == core.VM] == ["containment.self_test"]
+    assert [c.id for c in checks if c.platform == core.VM] == ["background.contained_kill", "containment.self_test"]
 
 
 # ----------------------------------------------------------------------------- the OpenCode pack, fake server

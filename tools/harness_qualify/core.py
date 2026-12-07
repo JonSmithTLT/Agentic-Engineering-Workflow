@@ -263,7 +263,7 @@ def network_state() -> str:
 
 def _platform_ok(check: Check) -> str | None:
     if check.platform == VM and not has_bubblewrap():
-        return "needs the VM: the containment self-test needs bubblewrap, which this host lacks"
+        return "needs the VM: this check needs bubblewrap, which this host lacks"
     return None
 
 

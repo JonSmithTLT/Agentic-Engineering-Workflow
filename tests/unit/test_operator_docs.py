@@ -16,7 +16,8 @@ def test_the_offline_wheelhouse_targets_the_platform_and_interpreter_of_the_inst
 
 def test_the_opencode_guide_explains_what_a_relay_client_gone_entry_can_mean():
     text = (REPO / "docs/guides/opencode.md").read_text(encoding="utf-8")
-    [paragraph] = [p for p in text.split("\n\n") if "`relay-requests.jsonl`" in p]
+    [paragraph] = [p for p in text.split("\n\n") if "`relay-requests.jsonl`" in p
+                   and "`client_gone`" in p]
     paragraph = " ".join(paragraph.split())
     assert "`client_gone`" in paragraph and "close-delimited response" in paragraph
     assert "before it reads upstream bytes already ready" in paragraph

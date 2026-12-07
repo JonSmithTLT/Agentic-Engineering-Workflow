@@ -109,7 +109,8 @@ def test_migrating_hot_intents_preserves_committed_steps_and_refuses_unproved_pl
     assert list(e.store.current()["work"]) == [unit]
 
 
-def test_a_scoped_draft_intent_is_rebound_after_the_card_help_changes(project):
+@pytest.mark.parametrize("arguments_match", [True, False], ids=["matching", "mismatch"])
+def test_a_scoped_draft_intent_is_rebound_after_the_card_help_changes(project, arguments_match):
     e = Engine.discover(project.root)
     t = contract.catalog(contract.ALL_SWITCHES)["ticket_draft"]
     earlier = deepcopy(t.input_schema)
@@ -124,10 +125,27 @@ def test_a_scoped_draft_intent_is_rebound_after_the_card_help_changes(project):
     with stage_intents.step(sid, 1):
         e.work_create(token=project.token, **transaction[0]["args"])
 
+    if not arguments_match:
+        with e.store.session() as session:
+            old = session.state["stage_intents"][sid]
+            old["arguments"]["title"] = "Changed after opening"
+            assert old["arguments_digest"] != stage_intents.digest(old["arguments"])
+            session.commit(Transition(op="test.fixture", actor={"kind": "test"}, summary="changed draft arguments"))
+
     before = e.stage_intent(sid)
     refused = stage.assess(e, before)
-    assert not refused["safe_to_continue"] and "`aew migrate`" in refused["checks"]["contract"]["message"]
-    assert e.migrate(token=project.token)["stage_intents"] == {sid: True}
+    assert not refused["safe_to_continue"]
+    migrated = e.migrate(token=project.token)
+    if not arguments_match:
+        assert "stage_intents" not in migrated
+        after = e.stage_intent(sid)
+        assert after == before and after["contract_digest"] == old_digest
+        assessed = stage.assess(e, after)
+        assert not assessed["safe_to_continue"] and assessed["checks"]["contract"]["status"] == "changed"
+        return
+
+    assert "`aew migrate`" in refused["checks"]["contract"]["message"]
+    assert migrated["stage_intents"] == {sid: True}
     after = e.stage_intent(sid)
     assert after == {**before, "contract_digest": stage.contract_digest(t)}
     assert stage.assess(e, after)["safe_to_continue"]

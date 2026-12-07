@@ -284,9 +284,13 @@ def test_on_a_no_wake_route_the_typed_cli_transport_is_capped_and_mcp_keeps_its_
     assert cli["result"]["timed_out"] is True
     assert cli["result"]["cap"] == {"seconds": float(wait_binding.MAX_WAIT_S), "route": lead_wait.NO_WAKE}
     caps.clear()
-    mcp = surface_run.run_tool(e, typed_context("mcp"), "harness_wait", {"runs": [RUN], "timeout_s": 1}, token=None,
-                               serial=contextlib.nullcontext, cancelled=checks())
-    assert mcp["result"]["timed_out"] is True and "cap" not in mcp["result"]
+    short = surface_run.run_tool(e, typed_context("mcp"), "harness_wait", {"runs": [RUN], "timeout_s": 1},
+                                 token=None, serial=contextlib.nullcontext, cancelled=checks())
+    assert short["result"]["timed_out"] is True and "cap" not in short["result"]
+    # Asked for more than the shell's cap: still no cap, so the wait runs on until the hook stops it.
+    long = surface_run.run_tool(e, typed_context("mcp"), "harness_wait", {"runs": [RUN], "timeout_s": 600},
+                                token=None, serial=contextlib.nullcontext, cancelled=checks())
+    assert long["stopped"]["boundary"] == "stale_authority", long
     assert caps and set(caps) == {None}
     [line] = capped_lines(lab.aew_root)
     assert line["transport"] == "cli"

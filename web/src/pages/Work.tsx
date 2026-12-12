@@ -1,7 +1,7 @@
 import { InvestigationWorkspace } from '../components/InvestigationWorkspace';
 import { ComparisonEntry } from '../components/ComparisonEntry';
 import { DetailView, Reasons } from '../components/ProjectionViews';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams, Link, useLocation } from 'react-router-dom';
 import { useProjection, comparisonScope } from '../client/queries';
 import {
@@ -48,6 +48,12 @@ function WorkResultsPage() {
   const values = [...new Set([...ticketStates, ...parentStates])];
   const state = params.get('state') ?? '',
     kind = params.get('kind') ?? '';
+  const filters = useRef<HTMLElement>(null);
+  const active = [
+    state && `State ${state.replaceAll('_', ' ')}`,
+    kind && `Kind ${kind}`,
+    parent && `Direct parent ${parent}`,
+  ].filter(Boolean);
   function change(key: string, value: string) {
     setPrevious([]);
     setParams((old) => {
@@ -55,6 +61,15 @@ function WorkResultsPage() {
       if (value) next.set(key, value);
       else next.delete(key);
       next.delete('cursor');
+      return next;
+    });
+  }
+  function clearFilters() {
+    filters.current?.focus();
+    setPrevious([]);
+    setParams((old) => {
+      const next = new URLSearchParams(old);
+      for (const key of ['state', 'kind', 'parent', 'cursor']) next.delete(key);
       return next;
     });
   }
@@ -69,14 +84,11 @@ function WorkResultsPage() {
   return (
     <>
       <div className="page-heading">
-        <div>
-          <h1 tabIndex={-1}>Work</h1>
-          <p>Inspect active work and recent finished records.</p>
-        </div>
+        <h1 tabIndex={-1}>Work</h1>
       </div>
       <PageSnapshot queries={[query]} />
       <CapabilityGate name="work">
-        <div className="filter-bar">
+        <div className="filter-bar work-display">
           <label>
             State
             <select
@@ -94,33 +106,6 @@ function WorkResultsPage() {
                 </option>
               ))}
             </select>
-          </label>
-          <label>
-            Kind
-            <select
-              aria-label="Kind filter"
-              value={kind}
-              onChange={(e) => change('kind', e.target.value)}
-            >
-              <option value="">All kinds</option>
-              {kind && !['epic', 'story', 'ticket'].includes(kind) && (
-                <option value={kind}>{kind}</option>
-              )}
-              {['epic', 'story', 'ticket'].map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Direct parent
-            <input
-              aria-label="Parent filter"
-              value={parent}
-              placeholder="Parent ID"
-              onChange={(e) => change('parent', e.target.value)}
-            />
           </label>
           <label>
             View
@@ -141,11 +126,53 @@ function WorkResultsPage() {
             </select>
           </label>
         </div>
-        <p className="scope-note">
-          Unfiltered results include hot work and at most 20 recent archived
-          records. Select DONE or CANCELLED to inspect older finished work.
-          Hierarchy shows only this page; parent rollups come from AEW.
-        </p>
+        <div className="work-filter-row">
+          <details>
+            <summary ref={filters}>
+              Filters{active.length > 0 && ` (${active.length})`}{' '}
+              <span className="muted">
+                {active.length ? active.join(' · ') : 'All kinds · Any parent'}
+              </span>
+            </summary>
+            <div className="filter-bar">
+              <label>
+                Kind
+                <select
+                  aria-label="Kind filter"
+                  value={kind}
+                  onChange={(e) => change('kind', e.target.value)}
+                >
+                  <option value="">All kinds</option>
+                  {kind && !['epic', 'story', 'ticket'].includes(kind) && (
+                    <option value={kind}>{kind}</option>
+                  )}
+                  {['epic', 'story', 'ticket'].map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Direct parent
+                <input
+                  aria-label="Parent filter"
+                  value={parent}
+                  placeholder="Parent ID"
+                  onChange={(e) => change('parent', e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="scope-note">
+              Unfiltered results include hot work and at most 20 recent archived
+              records. Select DONE or CANCELLED to inspect older finished work.
+              Hierarchy and graph show only this page. Parent rollups come from AEW.
+            </p>
+          </details>
+          {active.length > 0 && (
+            <button type="button" onClick={clearFilters}>Clear filters</button>
+          )}
+        </div>
         {!validParent ? (
           <p role="alert">Enter a path-safe parent ID.</p>
         ) : !query.data ? (

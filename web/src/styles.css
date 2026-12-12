@@ -653,6 +653,40 @@ input {
 input[type='checkbox'] {
   padding: 0;
 }
+.work-display,
+.work-filter-row .filter-bar {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.work-display label,
+.work-filter-row .filter-bar label {
+  min-width: 0;
+  max-width: 100%;
+}
+.work-display select,
+.work-filter-row .filter-bar :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.work-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.work-filter-row details {
+  flex: 1 1 14rem;
+  padding: 8px 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.work-filter-row summary .muted {
+  margin-inline-start: 4px;
+}
+.work-filter-row .scope-note {
+  margin: 0;
+}
 .scope-note {
   color: var(--muted);
   font-size: 12px;

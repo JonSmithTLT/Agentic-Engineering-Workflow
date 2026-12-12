@@ -492,6 +492,44 @@ try {
     ),
     JSON.stringify(requests),
   );
+  await check('Work filters keep applied scope visible and preserve view and selection on reset', async () => {
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+      await page.goto(base + '/work?fixture=F3&selected=S-0001&work_pane=results&view=tree');
+      const results = page.getByRole('region', { name: 'Investigation results' });
+      await results.getByRole('heading', { name: 'Work records' }).waitFor();
+      const toggle = results.locator('summary').filter({ hasText: /^Filters/ });
+      const kind = results.getByLabel('Kind filter');
+      const parent = results.getByLabel('Parent filter');
+      assert(!await kind.isVisible());
+      assert(await results.getByLabel('State filter').isVisible());
+      await shot('work-compact-' + width);
+      await toggle.press('Enter');
+      await page.keyboard.press('Tab');
+      assert(await kind.evaluate(el => el === document.activeElement));
+      await kind.selectOption('ticket');
+      await parent.fill('S-0001');
+      await toggle.press('Space');
+      assert(!await parent.isVisible());
+      assert.match(await toggle.innerText(), /Kind ticket · Direct parent S-0001/);
+      await results.getByText(/outside this loaded results page or filter/).waitFor();
+      await page.reload();
+      await toggle.waitFor();
+      assert.match(await toggle.innerText(), /Direct parent S-0001/);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      await shot('work-filtered-' + width);
+      await results.getByRole('button', { name: 'Clear filters' }).press('Enter');
+      assert(await toggle.evaluate(el => el === document.activeElement));
+      const params = new URL(page.url()).searchParams;
+      assert.equal(params.get('view'), 'tree');
+      assert.equal(params.get('selected'), 'S-0001');
+      assert.equal(params.get('work_pane'), 'results');
+      assert(!params.has('kind') && !params.has('parent'));
+      await page.goBack();
+      await results.getByText(/Kind ticket · Direct parent S-0001/).waitFor();
+    }
+  });
   await check('Work density: child results, pinned pane and disclosed provenance', async () => {
     for (const viewport of [{width:1440,height:1000},{width:390,height:844}]) {
       await page.setViewportSize(viewport);

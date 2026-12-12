@@ -106,7 +106,8 @@ def test_a_prefilled_binding_reaches_its_caller(tmp_path, monkeypatch, request, 
             session.commit(Transition(op="test.queue_state", actor={"kind": "test"}, summary="set queue state"))
         if route.endswith("_text"):
             hint = engine._resume._queue_wait(engine.store.current(), wid)
-            argv = _printed_argv(hint, p.rev())
+            # The hint names every route on from the entry; the requeue is the one this case runs.
+            argv = _printed_argv(hint, p.rev(), route=("integrate", "requeue"))
             assert argv[-2:] == ["--prior-value", entry["state"]]
         else:
             argv = projected(engine, SurfaceContext.outside_session(), wid)["cli_fallback"][f"integrate.{route}"]
@@ -122,12 +123,21 @@ def test_a_prefilled_binding_reaches_its_caller(tmp_path, monkeypatch, request, 
         assert result["staff_argv"][-1] == result["role_plan_digest"]
 
 
-def _printed_argv(text, revision):
+def _printed_argv(text, revision, route=None):
+    """The one command ``text`` prints, or, where it names several routes, the one whose argv starts with ``route``.
+    Every command printed must parse, each with its own binding."""
     import printed_commands
 
-    [(command, fenced)] = printed_commands.commands(text)
-    printed_commands.check(command, "fence" if fenced else "span")
-    return shlex.split(command)[1:]
+    printed = printed_commands.commands(text)
+    for command, fenced in printed:
+        printed_commands.check(command, "fence" if fenced else "span")
+    argvs = [shlex.split(command)[1:] for command, _ in printed]
+    if route is not None:
+        argvs = [argv for argv in argvs if tuple(argv[:len(route)]) == route]
+    [argv] = argvs
+    if route is not None:
+        assert argv.count("--prior-value") == 1, argv
+    return argv
 
 
 def test_a_retired_queue_entry_names_the_commit(tmp_path):

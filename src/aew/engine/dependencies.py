@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from aew.engine import hierarchy as H
+from aew.engine import transitions as T
 from aew.workspace import git
 
 
@@ -73,11 +74,97 @@ def _edge_blocker(state: dict[str, Any], dep: dict[str, Any], *, repo_root: Path
             return {"kind": "dependency", "id": dep["id"], "reason": f"evidence_not_accepted ({up['state']})"}
         return None
     if up["state"] == "COMMIT_READY":
-        return {"kind": "dependency", "id": dep["id"], "reason": "not_integrated"}
+        entry = _queue_state(state, dep["id"])
+        return {"kind": "dependency", "id": dep["id"],
+                "reason": f"not_integrated ({entry})" if entry else "not_integrated"}
     if up["state"] != "DONE":
         return {"kind": "dependency", "id": dep["id"], "reason": f"not_done ({up['state']})"}
     missing = _integrated_in_base(up, base_commit, repo_root)
     return {"kind": "dependency", "id": dep["id"], **missing} if missing else None
+
+
+def _queue_state(state: dict[str, Any], work_id: str) -> str | None:
+    """The state of ``work_id``'s live integration queue entry (QUEUED, LEASED, VALIDATED, AWAITING_DISPOSITION,
+    DEFERRED), or None where it has none."""
+    for entry in ((state.get("queue") or {}).get("entries") or {}).values():
+        if entry["work"] == work_id:
+            return str(entry["state"])
+    return None
+
+
+def refresh_queue_reasons(state: dict[str, Any], work_id: str) -> None:
+    """Rewrite each persisted blocker that names ``work_id``'s queue state (``not_integrated``, with or without its
+    entry's state) to where ``work_id`` stands now, as :func:`_edge_blocker` words it: ``not_integrated (<state>)``
+    while it is COMMIT_READY, ``not_done (<state>)`` once its entry was retired because it left COMMIT_READY. A DONE
+    upstream is left to the dependency check of the commit that published it. The queue calls this wherever it
+    enqueues, moves or retires an entry, so a dependent's blocker never names a state its upstream's entry has left,
+    whichever commit moved it."""
+    up = (state["work"].get(work_id) or {}).get("state")
+    if up == "COMMIT_READY":
+        entry = _queue_state(state, work_id)
+        reason = f"not_integrated ({entry})" if entry else "not_integrated"
+    elif up is not None and up != "DONE":
+        reason = f"not_done ({up})"
+    else:
+        return
+    for unit in state["work"].values():
+        for blocker in unit.get("blocked_by") or []:
+            if blocker.get("id") == work_id and str(blocker.get("reason", "")).startswith("not_integrated"):
+                blocker["reason"] = reason
+
+
+# Where an upstream stands when nothing on its own path makes it DONE: a queue entry that waits for the Lead's
+# disposition, or a Ticket state the transition table leaves only by the Lead's decision (``transitions.waits_on_lead``:
+# a failed or inconclusive verification, a replan, an escalation, an interruption, a cancellation).
+STALLED_ENTRY = frozenset({"AWAITING_DISPOSITION", "DEFERRED"})
+STALLED_STATES = frozenset(s for s in T.STATES if T.waits_on_lead(s))
+
+
+def _stall(state: dict[str, Any], wid: str, unit: dict[str, Any]) -> str | None:
+    """Why Ticket ``wid`` cannot become DONE without the Lead's decision first, as the rest of a sentence about it, or
+    None."""
+    entry = _queue_state(state, wid) if unit["state"] == "COMMIT_READY" else None
+    if entry in STALLED_ENTRY:
+        return (f"whose integration queue entry is {entry}: it integrates only once the Lead disposes of that entry "
+                f"(`aew status {wid}`)")
+    if unit["state"] == "VERIFICATION_FAILED":
+        return (f"whose verification failed: it unblocks only once that failure is classified and {wid} is done "
+                f"(`aew status {wid}`)")
+    if unit["state"] in T.TERMINAL - {"DONE"}:
+        return (f"which is {unit['state']}: it can never be done, so the dependency never clears; drop the "
+                "dependency or depend on its replacement")
+    if unit["state"] in STALLED_STATES:
+        return f"which is {unit['state']}: it moves on only once the Lead decides on it (`aew status {wid}`)"
+    return None
+
+
+def stalled_upstreams(state: dict[str, Any], work_id: str) -> list[str]:
+    """A warning for each dependency of ``work_id`` (its own and inherited) that cannot clear without the Lead's
+    decision first: on a Ticket stalled as ``_stall`` says, on a Story or Epic that was cancelled, or on one with such
+    a Ticket among its descendants (one that was cancelled there is left out: the parent closes without it). Never a
+    refusal: the decision may still make it DONE."""
+    out = []
+    for dep in H.effective_edges(state, work_id):
+        up = H.upstream(state, dep["id"])
+        if up is None:
+            continue
+        if not H.is_parent(up):
+            why = _stall(state, dep["id"], up)
+            if why:
+                out.append(f"{work_id} depends on {dep['id']}, {why}")
+            continue
+        if up["state"] in T.TERMINAL and up["state"] != "DONE":
+            out.append(f"{work_id} depends on {dep['id']}, which is {up['state']}: it can never be done, so the "
+                       "dependency never clears; drop the dependency or depend on its replacement")
+            continue
+        for wid in H.descendants(state, dep["id"]):
+            unit = state["work"][wid]
+            if H.is_parent(unit) or unit["state"] in T.TERMINAL:
+                continue
+            why = _stall(state, wid, unit)
+            if why:
+                out.append(f"{work_id} depends on {dep['id']}, which waits on its descendant {wid}, {why}")
+    return out
 
 
 def dependency_blockers(

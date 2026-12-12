@@ -10,7 +10,7 @@ takeover.
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from aew import SPEC_SET
@@ -25,7 +25,6 @@ from aew.engine import transitions as T
 from aew.engine import validation_ops as VO
 from aew.engine.dependencies import dependency_blockers
 from aew.engine.nonmutating_ops import is_nm_ticket
-from aew.engine.queue_ops import unfinished_publish
 from aew.engine.seams import MUTATING, NEXT_ACTIONS, NON_MUTATING, PARENT, KindRegistration
 from aew.errors import AEWError, IntegrityError
 from aew.harness import contract as K
@@ -122,6 +121,9 @@ class Resume:
         self.history = history
         self.kinds = kinds
         self.coordination = coordination
+        # What the integration queue says of a waiting COMMIT_READY Ticket (``Queue.wait``), set by the composition
+        # root: the same text its refusals give.
+        self.queue_wait: Callable[[dict[str, Any], str], str | None] | None = None
 
     def kind_registrations(self) -> list[KindRegistration]:
         return [KindRegistration(NEXT_ACTIONS, MUTATING, self._ticket_next_actions),
@@ -540,33 +542,10 @@ class Resume:
         return said + (" (recovery, while no custody worker has registered for it: "
                        f"`{T.operation_command('integrate.validate', wid)}`)")
 
-    @staticmethod
-    def _queue_wait(state: dict[str, Any], wid: str) -> str | None:
-        """What the integration queue says about this COMMIT_READY Ticket, when it is not simply its turn (M4-D)."""
-        queue = state.get("queue") or {}
-        entries, lease = queue.get("entries") or {}, queue.get("lease")
-        qid, entry = next(((q, e) for q, e in entries.items() if e["work"] == wid), (None, None))
-        if entry is None:
-            return None
-        if lease and lease["reconcile"] is not None:
-            holder = (entries.get(lease["entry"]) or {}).get("work")
-            return (f"the integration lease of {holder} lost its custodian ({lease['reconcile']['reason']}): "
-                    f"`aew integrate reconcile {holder}` first")
-        if entry["state"] == "AWAITING_DISPOSITION":
-            return (f"its queue entry {qid} awaits the Lead ({(entry.get('disposition') or {}).get('reason')}): "
-                    f"`aew integrate requeue {wid} --reason <reason> "
-                    "--prior-value AWAITING_DISPOSITION` to try again once the cause is "
-                    "settled, return it to RUNNING for "
-                    "a new implementation attempt, or REPLAN_REQUIRED")
-        if entry["state"] == "DEFERRED":
-            return (f"its queue entry {qid} is deferred by the Lead: `aew integrate requeue {wid} --reason <reason> "
-                    "--prior-value DEFERRED` returns it to its "
-                    "place")
-        if lease and lease["entry"] != qid:
-            holder = (entries.get(lease["entry"]) or {}).get("work")
-            return (f"queued ({qid}): {holder} holds the integration lease; "
-                    + (unfinished_publish(state, holder) or "integrate once it publishes or leaves"))
-        return None
+    def _queue_wait(self, state: dict[str, Any], wid: str) -> str | None:
+        """What the integration queue says about this COMMIT_READY Ticket, when it is not simply its turn (M4-D): the
+        queue's own text (``Queue.wait``), the one its refusals give."""
+        return self.queue_wait(state, wid) if self.queue_wait is not None else None
 
     def _plan_brief(self, u: dict[str, Any]) -> dict[str, Any] | None:
         plan = u.get("plan")

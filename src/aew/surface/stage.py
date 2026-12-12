@@ -546,6 +546,8 @@ def _payload(c: Call, intent: str, outputs: list[dict[str, Any]]) -> dict[str, A
     out: dict[str, Any] = {"intent": intent, "status": si["status"], "steps": outputs}
     if pending := [m for step in outputs for m in step.get("post_report_message_pending", ())]:
         out["post_report_message_pending"] = pending
+    if warnings := [str(w) for step in outputs for w in step.get("warnings", ())]:
+        out["warnings"] = warnings  # what a step's commit warned of (a draft's scope or dependencies), never a refusal
     if si["status"] == SI.ACTIVE:
         left = c.left_active
         out["left_active"] = {"code": left.code, "message": left.message} if left is not None else None

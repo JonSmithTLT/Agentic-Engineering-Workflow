@@ -340,5 +340,11 @@ def _post_report_messages(result: dict[str, Any]) -> list[str]:
                       "when ingest ends the worker.")]
 
 
+def _warnings(result: dict[str, Any]) -> list[str]:
+    """What the call's commits warned of: each warning, never a refusal (a draft's scope glob, a dependency on an
+    upstream that cannot unblock it)."""
+    return [_one_line(f"warning: {w}") for w in (_payload(result).get("warnings") or [])[:MAX_LISTED]]
+
+
 _SECTIONS: tuple[Callable[[dict[str, Any]], list[str]], ...] = (_validation, _capabilities, _stopped, _waiting,
-                                                                _scope_added, _post_report_messages)
+                                                                _scope_added, _post_report_messages, _warnings)

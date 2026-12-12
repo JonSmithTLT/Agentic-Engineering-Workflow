@@ -460,6 +460,8 @@ not satisfied in the source snapshot it works from, completes nothing until a ne
 - `def effective_edge_set`: *No docstring.*
 - `def readiness_blockers`: *No docstring.*
 - `def recompute_readiness`: Move Tickets between BLOCKED and READY; returns the ids that changed. Part of the Lead's commit.
+- `def refresh_queue_reasons`: Rewrite each persisted blocker that names ``work_id``'s queue state (``not_integrated``, with or without its entry's state) to where ``work_id`` stands now, as :func:`_edge_blocker` words it: ``not_integrated (\<state>)`` while it is COMMIT_READY, ``not_done (\<state>)`` once its entry was retired because it left COMMIT_READY. A DONE upstream is left to the dependency check of the commit that published it. The queue calls this wherever it enqueues, moves or retires an entry, so a dependent's blocker never names a state its upstream's entry has left, whichever commit moved it.
+- `def stalled_upstreams`: A warning for each dependency of ``work_id`` (its own and inherited) that cannot clear without the Lead's decision first: on a Ticket stalled as ``_stall`` says, on a Story or Epic that was cancelled, or on one with such a Ticket among its descendants (one that was cancelled there is left out: the parent closes without it). Never a refusal: the decision may still make it DONE.
 
 ## `aew.engine.dispatch`
 
@@ -1177,6 +1179,7 @@ steering raise (`g3_adapter.BINDINGS`), and the binding and consumption here sta
 - `def command`: The operator's command for a confirmation: the one owner of its words, which every refusal and text uses.
 - `def confirm`: The operator endpoint's record of a confirmation it challenged for, as :func:`preview` bound it. Refused when the plan or candidate moved since the operator was shown it. A newer confirmation of the same decision and unit replaces an older one. Written under the control lock, and no control commit (the module's note).
 - `def consume`: In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the operator's own (:func:`required`), or when ``needed`` is None (a Ticket plan with no hard trigger, the Lead's own act): then a confirmation still standing for it is dropped with it, never used and never left for a later call. ``needed`` otherwise says why the decision is the operator's, and the refusal carries it as ``needs``.
+- `def held`: The confirmation of ``decision`` on ``work_id`` that stands now, read from the operator-local store, or None.
 - `def preview`: What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its challenge, and :func:`confirm` refuses if it moved.
 - `def require_shown`: Refuse, as stale, a held confirmation of ``work_id``'s plan that was not given for the wait that stands now (``shown``, :func:`wait_shown`): one given before the assessment that counts now, or for another one.
 - `def required`: Whether the call in progress needs the operator's confirmation: a Lead session carries it.
@@ -1403,7 +1406,14 @@ changes or the lease is reconciled.
 
 **VALIDATE_ONLY (E6a).** A candidate that validated clean with no publication to make is kept, and its entry released
 to ``VALIDATED``: no lease, the candidate and its validation's identity recorded. The Lead publishes it later under a
-fresh lease (``regrant``: the ``integrate.prepare`` decision recomputed, FIFO among runnable entries).
+fresh lease (``regrant``: the ``integrate.prepare`` decision recomputed, FIFO among runnable entries). A VALIDATED
+entry keeps its FIFO place ahead of later entries only while the operator's standing publish confirmation, read from
+the operator-local store at each ask, binds its kept candidate and that candidate may be leased afresh now; a stale
+confirmation, or none, holds nothing (ADR-0004 amendment 2026-12-06).
+
+**Waiting for the Lead.** An entry routed AWAITING_DISPOSITION on a failing report is disposed of by ingesting that
+report, which needs no lease, or by moving its Ticket; a requeue onto the same inputs is refused (``disposal`` names
+the routes). Every refusal and hint that says why an entry waits takes its text from ``lease_wait`` or ``disposal``.
 
 **Retirement.** An entry whose Ticket is no longer COMMIT_READY (DONE, CANCELLED, back to RUNNING, VERIFICATION_FAILED,
 INTERRUPTED, ...) is retired in the same transaction: it leaves the hot queue for its unit's ``queue_history``, so
@@ -1414,12 +1424,15 @@ The queue is kept consistent by ``sync``, a transaction finalizer run before arc
 Ticket's state (the Lead's own commits included, which call it directly) enqueues and retires in the same commit.
 ```
 
+- `def disposal`: The Lead's routes on from ``entry``, a DEFERRED or AWAITING_DISPOSITION queue entry of ``work_id``, as commands that are taken from its state. ``failed`` is the failed integration verification the entry was routed on, as ``Integration.routed_failure`` resolves it (None: it was not routed on one). Its report is ingested while the ingest takes it, which moves the Ticket to VERIFICATION_FAILED; the entry is requeued only once something the failed candidate was built from has changed (``Integration.integrate_requeue``).
 - `def empty`: *No docstring.*
 - `def entry_of`: The live queue entry of ``work_id``, if any.
 - `def is_custodian`: *No docstring.*
 - `def lease_of`: The lease, when ``work_id``'s entry holds it.
+- `def lease_wait`: What frees the lease that ``holder`` holds, as its integration stands now: an unfinished publish is reconciled; a candidate validated under the lease publishes next or is deferred; a prepared one is released when its validation after integration is routed. Each names the command that takes it on.
 - `class Queue`: The integration queue: entries, the lease and its custodian, and the finalizer that keeps them consistent.
 - `def queued`: Whether integration runs through the queue: control state v2. A v1 project (ADR-0011), which the Lead migrates before anything new, cannot hold the v2-only ``queue`` key, so it integrates as before M4-D.
+- `def routed_report`: The integration verifier's report its custodian routed ``entry`` to AWAITING_DISPOSITION with, as recorded (``{"report", "result"}``), or None. An entry deferred from there carries the route with it (``defer``).
 - `def unfinished_publish`: What frees the lease when ``holder``, its holder, recorded a publish's intent and has not finished (review of {id}, {id}): nothing else moves it, so waiting for it to publish would never end. None for any other holder.
 - `def validated_record`: What a VALIDATED entry keeps (M4-E E6a; plan v3 §2.3): its candidate and snapshot, the head H it was built on, its acceptance binding, and the validation's identity: the checks run, or the verifier report routed (never accepted), by the custodian that ran or routed it.
 
@@ -1981,6 +1994,7 @@ Each rule names the operation (``via``) allowed to perform it, so a generic
 - `def operation_command`: ``via``'s command for ``work_id``, with the report named where there is one and any optional ``flags``.
 - `class Rule`: *No docstring.*
 - `def stage_for`: The stage that takes ``frm -> dst`` as a whole step for the Ticket ``fit`` describes, or None: with no fit, no stage is named (the command alone is never wrong).
+- `def waits_on_lead`: Whether a Ticket in ``frm`` moves on toward DONE only by the Lead's decision: every forward edge the table has from it (cancelling, escalating, replanning and interrupting left out, as in :func:`next_steps`) needs a recorded reason or is a decision operation. A state other than DONE with no forward edge (CANCELLED) never gets there.
 
 ## `aew.engine.usage_ops`
 

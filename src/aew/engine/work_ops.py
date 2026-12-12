@@ -18,7 +18,7 @@ from aew.engine import priority as PRIORITY
 from aew.engine import ref_review as R
 from aew.engine import scope_ops as SC
 from aew.engine.base import TxnContext
-from aew.engine.dependencies import readiness_blockers, recompute_readiness
+from aew.engine.dependencies import readiness_blockers, recompute_readiness, stalled_upstreams
 from aew.engine.dispatch import Blocker
 from aew.engine.guards import NotQueryable, checked, refusal, require
 from aew.engine.request_ids import ControlRequest
@@ -562,6 +562,7 @@ class WorkCommands:
             unmatched = self._unmatched_scope(scope_paths or []) if kind == "ticket" and unit["mutating"] else []
             warnings = [f"scope glob {g!r} matches no file in the project: fine if the Ticket creates it, "
                         "otherwise a change there needs a scope that names it" for g in unmatched]
+            warnings += stalled_upstreams(ctx.state, work_id)
             if request is not None:
                 ctx.request_ref = (work_id, work_id)
                 if warnings:
@@ -880,11 +881,12 @@ class WorkCommands:
                 to = "BLOCKED" if blockers else "READY"
                 transitions.check("REPLAN_REQUIRED", to, "plan.accept")
                 self.units.set_state(unit, to, f"plan v{revision} accepted", state=ctx.state)
+            warnings = stalled_upstreams(ctx.state, work_id)
             ctx.summary = f"{work_id} plan v{revision} accepted ({decision})" + (
                 f", confirmed by the operator ({confirmed})" if confirmed else "")
             self.units.before_commit(ctx)
         return {"ok": True, "work_id": work_id, "accepted": revision, "decision": decision,
-                "revision": ctx.session.committed_revision}
+                "revision": ctx.session.committed_revision, **({"warnings": warnings} if warnings else {})}
 
     def confirmation_needed(self, state: dict[str, Any], work_id: str, plan: dict[str, Any]) -> str | None:
         """Why accepting ``plan`` (a proposed revision of ``work_id``) from a Lead session needs the operator's

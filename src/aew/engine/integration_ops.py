@@ -26,8 +26,8 @@ from aew.engine import operator_decisions as OD
 from aew.engine import queue_ops as Q
 from aew.engine.dispatch import GuardRegistration as DispatchGuard
 from aew.engine.dispatch import checked
+from aew.engine.guards import AVAILABLE, UNKNOWN, refusal, require
 from aew.engine.guards import checked as guard_checked
-from aew.engine.guards import refusal, require
 from aew.errors import (
     AEWError,
     GateUnsatisfied,
@@ -151,6 +151,10 @@ class Integration:
         self.gates = gates
         self.dispatch = dispatch
         self.queue = queue
+        # The ingest's own guard (`verify.ingest.integration`'s query, ``GuardQueries.answer``), set by the composition
+        # root: whether a routed failing report is ingested now is its answer, never a copy of its checks.
+        self.ingest_answer: Callable[[dict[str, Any], str, str], dict[str, Any]] | None = None
+        self._resolving: set[str] = set()
 
     def _ref(self) -> str:
         return f"refs/heads/{self.k.authoritative_branch}"
@@ -277,6 +281,13 @@ class Integration:
     def require_legal(self, state: dict[str, Any], work_id: str) -> None:
         """Whether ``work_id``'s integration could be prepared now, apart from the queue (raises when not)."""
         self._require_integrable(state, work_id)
+        self._require_gated(state, work_id)
+
+    def require_regrantable(self, state: dict[str, Any], work_id: str) -> None:
+        """Whether ``work_id``'s VALIDATED entry's kept candidate may be leased afresh to publish it now, apart from
+        the queue (raises when not): what the regrant's ``integrate.prepare`` decision asks, its candidate still open
+        and its worktree there, and the Ticket's gates (``require_legal``'s two halves)."""
+        self._require_integrable(state, work_id, regrant=True)
         self._require_gated(state, work_id)
 
     def _require_integrable(self, state: dict[str, Any], work_id: str, *, regrant: bool = False) -> None:
@@ -499,8 +510,11 @@ class Integration:
 
     def integrate_requeue(self, *, token: str, work_id: str, reason: str,
                           prior_value: str | None = None) -> dict[str, Any]:
-        """Return a DEFERRED or AWAITING_DISPOSITION entry to the queue in its own place: the Lead's disposition when
-        the cause is settled (a policy changed, a head that moved twice, an inconclusive result to retry)."""
+        """Return a DEFERRED, AWAITING_DISPOSITION or VALIDATED entry to the queue in its own place: the Lead's
+        disposition when the cause is settled (a head that moved twice, a lost run, an inconclusive result to retry).
+        An entry routed on a failed integration verification is refused while its inputs are unchanged
+        (:meth:`_require_new_inputs`): its report is ingested and the failure classified, which is also how a flaky
+        failure is handled (ADR-0004, amendment 2026-12-06)."""
         if not (reason and reason.strip()):
             raise UsageError("requeueing needs a reason")
         with self.k.lead_txn(token, "integrate.requeue", reason=reason) as ctx:
@@ -511,11 +525,77 @@ class Integration:
                            root=self.k.aew_root, state=ctx.state, work_id=work_id,
                            event=lambda e: e["kind"] == "queue.entry"
                                and (e.get("work") == work_id or e["id"] == qid))
+            if entry is not None:
+                self._require_new_inputs(ctx.state, work_id, qid, entry)
             moved = self.queue.requeue(ctx.state, work_id, reason=reason)
             ctx.summary = f"{work_id} queue entry {moved['entry']} requeued from {moved['from']}: {reason}"
+            self.units.before_commit(ctx)  # a dependent's blocker names this entry's queue state
         return {"ok": True, "work_id": work_id, **moved, "queue": self._queue_brief(ctx.state, work_id),
                 "revision": ctx.session.committed_revision,
                 "next": f"`aew integrate prepare {work_id}` when it is next in the queue"}
+
+    def requeue_refusal(self, state: dict[str, Any], work_id: str) -> AEWError | None:
+        """Why a requeue of ``work_id``'s queue entry would be refused for its inputs now (:meth:`_require_new_inputs`),
+        or None; read-only."""
+        qid, entry = Q.entry_of(state, work_id) if Q.queued(state) else (None, None)
+        if entry is None:
+            return None
+        try:
+            self._require_new_inputs(state, work_id, qid, entry)
+        except AEWError as refused:
+            return refused
+        return None
+
+    def routed_failure(self, state: dict[str, Any], work_id: str) -> dict[str, Any] | None:
+        """The failed integration verification ``work_id``'s waiting queue entry (AWAITING_DISPOSITION, or DEFERRED
+        from there) was routed on, or None: the report's result is read from the sealed report, and from the result
+        recorded on the route only where the report cannot be read. ``{"report", "ingestible", "refused", "moved"}``:
+        ``ingestible`` while the ingest's own guard (:attr:`ingest_answer`) takes the report now, else ``refused`` is
+        the first line of its refusal (a stale snapshot, a changed acceptance, a report that cannot be read, a Lead
+        message the report did not account for, ...); ``moved`` once the authoritative head is not the one the
+        candidate was built on. Read-only. The guard's lease check reads the entry's disposal text, which resolves
+        this again: a nested resolution of the same Ticket answers None."""
+        entry = Q.entry_of(state, work_id)[1] if Q.queued(state) else None
+        routed = Q.routed_report(entry)
+        if routed is None or work_id in self._resolving:
+            return None
+        try:
+            ev: dict[str, Any] | None = self.gates.find_evidence(work_id, routed["report"])
+        except AEWError:
+            ev = None
+        if (ev["result"] if ev is not None else routed["result"]) != "fail":
+            return None
+        integ = self.units.unit(state, work_id).get("integration") or {}
+        self._resolving.add(work_id)
+        try:
+            answer = (self.ingest_answer(state, work_id, routed["report"]) if self.ingest_answer is not None
+                      else {"availability": UNKNOWN, "unanswered": {"message": "the ingest's guard is not wired"}})
+        finally:
+            self._resolving.discard(work_id)
+        refused = None
+        if answer["availability"] != AVAILABLE:
+            said = ((answer.get("blocking_conditions") or [{}])[0].get("message")
+                    or (answer.get("unanswered") or {}).get("message") or answer["availability"])
+            refused = str(said).splitlines()[0].rstrip(".")
+        return {"report": routed["report"], "ingestible": refused is None, "refused": refused,
+                "moved": integ.get("base") != self.k.authoritative_commit()}
+
+    def _require_new_inputs(self, state: dict[str, Any], work_id: str, qid: str | None,
+                            entry: dict[str, Any]) -> None:
+        """Refuse to requeue an entry its custodian routed on a failed integration verification while nothing the
+        failed candidate was built from has changed (ADR-0004, amendment 2026-12-06): the authoritative head it was
+        built on, the acceptance it is bound to, and the candidate its report evaluated (:meth:`routed_failure`).
+        The next prepare would rebuild the same candidate; its report is ingested instead. A run that was lost, not
+        failed, is requeued as before, and so is one whose report can no longer be ingested."""
+        failed = self.routed_failure(state, work_id)
+        if failed is None or failed["moved"] or not failed["ingestible"]:
+            return
+        integ = self.units.unit(state, work_id).get("integration") or {}
+        raise IllegalTransition(
+            f"{work_id}'s integration verification failed (report {failed['report']}) on a candidate built on "
+            f"{str(integ.get('base'))[:12]}, and nothing it was built from has changed: a requeue would rebuild the "
+            "same candidate. " + Q.disposal(work_id, qid, entry, failed=failed), entry=qid, state=entry["state"],
+            report=failed["report"], reason="requeue_unchanged_inputs")
 
     def integrate_reorder(self, *, token: str, work_id: str, before: str | None,
                           reason: str) -> dict[str, Any]:
@@ -528,6 +608,7 @@ class Integration:
             moved = self.queue.reorder(ctx.state, work_id, before=before)
             ctx.summary = (f"{work_id} queue entry {moved['entry']} moved "
                            f"{'to the front' if before is None else 'ahead of ' + before}: {reason}")
+            self.units.before_commit(ctx)
         return {"ok": True, "work_id": work_id, **moved, "revision": ctx.session.committed_revision}
 
     @staticmethod

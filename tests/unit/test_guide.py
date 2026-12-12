@@ -79,7 +79,8 @@ def test_class_0_is_explained_as_evidenced_and_the_implementation_is_accepted_by
 
 
 def test_recovery_covers_a_failed_integration_verification_and_a_lost_or_crashed_runs_relaunch():
-    """A failed integration verification has its routes from AWAITING_DISPOSITION (a requeue; back to RUNNING;
+    """A failed integration verification has its routes from AWAITING_DISPOSITION (the failing report's ingest, which
+    lands the verdict on the Ticket; a requeue, for a lost run or once the head has moved; back to RUNNING;
     REPLAN_REQUIRED; a cancel), and a lost or crashed run is relaunched by its command, each rendered from its owner,
     never a pointer at a payload field. That each route is accepted from that state is the integration test's
     (``test_failed_integration_routes``)."""
@@ -88,7 +89,8 @@ def test_recovery_covers_a_failed_integration_verification_and_a_lost_or_crashed
     assert "`aew integrate requeue <T> --reason <reason> --prior-value AWAITING_DISPOSITION`" in failed
     for to in ("RUNNING", "REPLAN_REQUIRED", "CANCELLED"):
         assert T.command("COMMIT_READY", to) in failed
-    assert "verify ingest" not in failed and "classify" not in failed
+    assert "`aew verify ingest <T> --evidence <id>`" in failed and "VERIFICATION_FAILED" in failed
+    assert failed.index("verify ingest") < failed.index("integrate requeue"), "the ingest is a failed one's route"
     [lost] = [line for line in recovery.splitlines() if "**A lost or crashed run**" in line]
     assert K.launch_command("<invocation from aew harness status>", "<run from aew harness status>") in lost
     assert "launch_argv" not in recovery

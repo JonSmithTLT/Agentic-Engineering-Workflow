@@ -72,7 +72,7 @@ def test_unintegrated_dependency_stays_blocked(calc, tmp_path):
     t2 = create_planned_ticket(calc, tmp_path, title="Add apply() using subtract", extra=("--depends-on", t1))
     control = state_of(calc, t2)
     assert control["state"] == "BLOCKED"
-    assert control["blocked_by"] == [{"kind": "dependency", "id": t1, "reason": "not_integrated"}]
+    assert control["blocked_by"] == [{"kind": "dependency", "id": t1, "reason": "not_integrated (QUEUED)"}]
     res = calc.aew("work", "assign", t2, env={"AEW_LEAD_TOKEN": calc.token})
     assert res.error["code"] == "ILLEGAL_TRANSITION"
 

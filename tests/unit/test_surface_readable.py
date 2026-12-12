@@ -351,6 +351,7 @@ WAITS: dict[str, dict[str, Any]] = {
         "T-1": {"summary": {"headline": "Validation: within scope", "lines": ["observed scope"]}}}},
     "post_report_messages": {"post_report_message_pending": [
         {"id": "MSG-INV-1-2", "when": "turn-end", "state": "undelivered"}]},
+    "warnings": {"warnings": ["depends on T-0001, whose integration queue entry is DEFERRED"]},
 }
 SHAPES = ["decision", "call", "command", "hint", "blocker", "next_action", "done", "project", "long_stop", *WAITS]
 

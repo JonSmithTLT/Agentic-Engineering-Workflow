@@ -52,6 +52,7 @@ export const harnessStatuses = [
   'terminated',
   'unconfirmed',
   'lost',
+  'unreadable',
 ] as const;
 export const evidenceKinds = [
   'implementation_report',

@@ -218,7 +218,9 @@ def test_second_writer_needs_a_reply_after_initialize(probe, tmp_path, response,
     second.request.return_value = {**response, "error": {"message": "failure"}}
     lab.start.side_effect = [(first, {}), (second, {})]
     lab.thread.side_effect = lambda server: probe.Lab.thread(lab, server)
-    assert cases.case_second_writer(lab, "test")["refused"] is expected
+    result = cases.case_second_writer(lab, "test")
+    assert result["refused"] is expected
+    assert result["second_thread"]["thread_start_rejected"] is expected
 
 
 @pytest.mark.parametrize(("posted", "dead", "seen"), [(False, False, None), (True, True, None), (True, False, False)])

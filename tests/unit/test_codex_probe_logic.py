@@ -6,8 +6,10 @@ import importlib.util
 import json
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -144,6 +146,82 @@ def test_records_carry_no_home_path_user_or_host_name(probe, tmp_path, monkeypat
     data = {"details": [str(home), home.as_posix(), "example-pc", "probe-owner"]}
     assert probe.scrub(data, {home}, {"USER": "probe-owner"}) == {
         "details": ["<home>", "<home>", "<host>", "<user>"]}
+
+
+def test_inherited_home_is_refused_before_any_case_launch(probe, tmp_path):
+    with pytest.raises(probe.Refused, match="CODEX_HOME"):
+        guard(probe, tmp_path, CODEX_HOME=str(tmp_path / "unrelated")).verify_parent()
+
+
+def test_scrub_preserves_keys_and_longer_words(probe, monkeypatch):
+    monkeypatch.setattr(probe.socket, "gethostname", lambda: "node")
+    data = {"probe": "probe_blob", "node": "nodes", "probe_blob": "/probe/NODE/ok"}
+    assert probe.scrub(data, set(), {"USER": "probe"}) == {
+        "probe": "probe_blob", "node": "nodes", "probe_blob": "/<user>/<host>/ok"}
+
+
+@pytest.mark.parametrize(("output", "visible"), [("", None), ("outside-readable=False", False),
+                                                  ("outside-readable=True", True)])
+def test_a_missing_sandbox_write_attempt_proves_no_confinement(probe, tmp_path, monkeypatch, output, visible):
+    import probe_cases as cases
+
+    sentinel = tmp_path / "sentinel"
+    sentinel.write_bytes(b"unchanged")
+    facts = {"bridge": SimpleNamespace(address="local", outcomes={})}
+    notes = [{"params": {"item": {"aggregatedOutput": output}}}]
+    monkeypatch.setattr(cases, "sys", SimpleNamespace(platform="linux", executable=sys.executable))
+    monkeypatch.setattr(cases, "layout_run", lambda *_: nullcontext((facts, sentinel, b"unchanged")))
+    monkeypatch.setattr(cases, "sandbox_sections", lambda *_: ())
+    monkeypatch.setattr(cases, "_scripted_turn", lambda *_a, **_kw: ({}, notes))
+    result = cases.case_sandbox(SimpleNamespace(repo=tmp_path, layout_enabled=True), "sandbox.a")
+    assert result["outside_sentinel_visible"] is visible and result["outside_confined"] is None
+
+
+def test_a_heartbeat_that_never_started_has_no_survival_reading(probe, tmp_path, monkeypatch):
+    import probe_cases as cases
+
+    server = Mock()
+    server.request.return_value = {}
+    lab = Mock(repo=tmp_path)
+    lab.start.return_value = server, {}
+    lab.thread.return_value = "thread", {}
+    monkeypatch.setattr(cases, "_wait_for_growth", lambda *_a, **_kw: False)
+    result = cases._heartbeat(lab, "exec.long_lived", "kill")
+    assert not result["heartbeat_started"] and result["heartbeat_survived"] is None
+
+
+@pytest.mark.parametrize(("posted", "dead", "seen"), [(False, False, None), (True, True, None), (True, False, False)])
+def test_routing_readings_need_a_post_and_a_live_listener(probe, tmp_path, monkeypatch, posted, dead, seen):
+    import probe_lead
+
+    lab = Mock(exe=["stand-in"])
+    lab.home.return_value = tmp_path
+    lab.execute.return_value.stdout = "ws:// --ws-auth --ws-token-file"
+    lab.thread.return_value = "thread", {}
+    lab.model.posts.return_value = [{"body": {}}] if posted else []
+    clients = [Mock(server_requests=[]), Mock(server_requests=[])]
+    b = clients[1]
+    b.p.poll.return_value = None
+    b.read_error = "closed" if dead else None
+    b.wait.return_value = None
+    b.request.return_value = {"error": "closed"}
+    monkeypatch.setattr(probe, "AppServer", Mock(side_effect=clients))
+    monkeypatch.setattr(probe_lead, "_connect", Mock())
+    monkeypatch.setattr(probe_lead, "_remote", Mock())
+    result = probe_lead.case_routing(lab, "lead.routing")
+    assert result["thread_visible_to_b"] is None and result["b_saw_a_turn"] is seen
+    assert result["tool_present_for_a"] is (False if posted else None)
+    assert result["tool_present_for_b"] is (False if posted else None)
+
+
+def test_a_single_request_cannot_measure_resume(probe):
+    lab = Mock()
+    lab.thread.return_value = "thread", {}
+    server = Mock()
+    server.request.return_value = {}
+    lab.start.return_value = server, {}
+    lab.model.posts.return_value = [{"body": {}}]
+    assert probe.case_resume(lab)["second_request_has_first_turn"] is None
 
 
 def test_the_manifest_hashes_every_shared_file(probe, tmp_path):

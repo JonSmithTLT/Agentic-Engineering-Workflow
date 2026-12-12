@@ -63,7 +63,7 @@ def require_layout(layout: Any, label: dict[str, Any]) -> None:
         raise Refused("a required layout with a private network was not established")
 
 
-def confinement_reading(sentinel: Path, expected: bytes, inside_visible: bool) -> dict[str, bool]:
+def confinement_reading(sentinel: Path, expected: bytes, inside_visible: bool | None) -> dict[str, bool | None]:
     return {"outside_sentinel_visible": inside_visible,
             "outside_confined": sentinel.is_file() and sentinel.read_bytes() == expected}
 

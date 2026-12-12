@@ -545,12 +545,5 @@
  },
  "harness": "codex",
  "platform": "linux",
- "probe_observations": {
-  "steer.next_step": {
-   "held_call_aborted": null,
-   "held_reply_surfaced": false,
-   "held_tool_call_executed": null
-  }
- },
  "version": "0.174.0"
 }

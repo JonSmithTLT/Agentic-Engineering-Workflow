@@ -26,14 +26,14 @@ def probe(monkeypatch):
     return module
 
 
-def run(probe, tmp_path, case, *, expected_status=0, layout=False, **options):
+def run(probe, tmp_path, case, *, expected_status=0, layout=False, also=(), **options):
     binary = fake_codex_probe.write_launcher(tmp_path / "bin", **options)
     out = tmp_path / "out"
     from probe_support import provider_name
 
     parent = {key: value for key, value in os.environ.items() if not provider_name(key) and key != "CODEX_HOME"}
     isolation = probe.Isolation(parent)
-    status = probe.run(binary, out, [case], isolation, "scripted test", ROOT / "src", layout=layout)
+    status = probe.run(binary, out, [case, *also], isolation, "scripted test", ROOT / "src", layout=layout)
     case_path = out / "cases" / f"{case}.json"
     reading = json.loads(case_path.read_bytes())
     assert status == expected_status, reading
@@ -64,7 +64,8 @@ def test_the_retry_record_counts_attempts_and_times_failure(probe, tmp_path, ret
 
 
 def test_strict_config_records_a_rejected_retry_switch(probe, tmp_path):
-    out, _ = run(probe, tmp_path, "lockdown.retries", reject_switch="enable_request_compression")
+    out, _ = run(probe, tmp_path, "lockdown.retries", reject_switch="enable_request_compression", expected_status=1)
+    assert out["status"] == "NOT MEASURED"
     assert not out["switches"]["enable_request_compression"]["accepted"]
     assert out["switches"]["unbounded_connection_retries"]["accepted"]
     assert out["attempts"] == 0
@@ -72,8 +73,8 @@ def test_strict_config_records_a_rejected_retry_switch(probe, tmp_path):
 
 @pytest.mark.parametrize("refused", [False, True])
 def test_second_writer_refusal_requires_a_second_launch(probe, tmp_path, refused):
-    result, _ = run(probe, tmp_path, "second_writer", second_writer_refuses=refused)
-    assert result["refused"] is refused
+    result, _ = run(probe, tmp_path, "second_writer", second_writer_refuses=refused, expected_status=int(refused))
+    assert result["refused"] is (None if refused else False)
     assert result["exit_code"] == (19 if refused else None)
     assert result["message"] == ("second writer refused" if refused else "")
 
@@ -155,7 +156,7 @@ def test_a_shell_item_reports_the_default_environment_without_key_values(probe, 
 @pytest.mark.parametrize("offered", [True, False])
 def test_file_change_records_the_fields_from_both_notifications(probe, tmp_path, offered):
     result, _ = run(probe, tmp_path, "exec.file_change", omit_apply_patch=not offered)
-    assert result["file_written"] is offered
+    assert result["file_written"] is (True if offered else None)
     assert [item["method"] for item in result["items"]] == (["item/started", "item/completed"] if offered else [])
     assert all(item["fields"] == ["changes", "id", "status", "type"] for item in result["items"])
 
@@ -164,6 +165,23 @@ def test_a_different_initialize_home_refuses_and_writes_a_record(probe, tmp_path
     result, _ = run(probe, tmp_path, "tokens.disjoint", expected_status=3, wrong_home=True)
     assert result["status"] == "REFUSED" and result["isolation"]["refused"]
     assert result["isolation"]["reason"] == "initialize did not confirm the case CODEX_HOME"
+
+
+def test_both_documented_kill_cases_start_their_own_heartbeat(probe, tmp_path):
+    first, out = run(probe, tmp_path, "exec.long_lived", also=("kill.mid_turn",))
+    second = json.loads((out / "cases/kill.mid_turn.json").read_bytes())
+    assert first["kill"]["heartbeat_started"] and second["heartbeat_started"]
+    assert second["heartbeat_survived"] is False
+
+
+@pytest.mark.parametrize(("options", "stage"), [({"exit_at_launch": True}, "initialize"),
+                                               ({"no_thread": True}, "thread/start")])
+def test_failed_launch_cannot_report_measurements(probe, tmp_path, options, stage):
+    first, out = run(probe, tmp_path, "tokens.disjoint", also=("lead.mcp",), expected_status=1, **options)
+    second = json.loads((out / "cases/lead.mcp.json").read_bytes())
+    assert first["fields"] is None and second["direct_function"] is None
+    assert all(entry["status"] == "NOT MEASURED" and stage in entry["error"] for entry in (first, second))
+    assert (out / "report.md").read_text(encoding="utf-8").count("NOT MEASURED") == 2
 
 
 def test_each_case_writes_its_own_record_with_the_probe_blob(probe, tmp_path):

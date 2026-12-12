@@ -51,6 +51,8 @@ class ProbeServer(fake_codex.Server):
         if method == "thread/read":
             return {"thread": {"id": tid, "turns": [{"items": self.threads[tid]["history"]}]}}
         if method == "thread/start":
+            if self.behaviour.get("no_thread"):
+                return {}
             response = super().handle(method, params)
             key = response["thread"]["id"]
             self.threads[key]["owner"] = current
@@ -347,6 +349,8 @@ def main(argv: list[str], behaviour: dict[str, Any]) -> int:
         return 0
     if not argv or argv[0] != "app-server" or "generate-json-schema" in argv:
         return fake_codex.main(argv, behaviour)
+    if behaviour.get("exit_at_launch"):
+        return 1
     server = ProbeServer(behaviour, argv)
     marker = server.home / "active-fake-probe"
     if marker.exists() and behaviour.get("second_writer_refuses"):

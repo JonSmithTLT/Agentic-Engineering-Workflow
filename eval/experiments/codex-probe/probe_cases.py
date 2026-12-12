@@ -132,7 +132,8 @@ def case_second_writer(lab: Lab, case: str) -> dict[str, Any]:
         try:
             tid2, result = lab.thread(second) if second.p.poll() is None else (None, {})
             code = second.p.poll()
-            out.update({"refused": tid2 is None, "exit_code": code, "second_thread": result})
+            refused = tid2 is None if second.initialized and result else None
+            out.update({"refused": refused, "exit_code": code, "second_thread": result})
             log = next((lab.out / "logs").glob(f"{label}-*.log"))
             message = log.read_text(encoding="utf-8", errors="replace").strip()
             if not message and tid2 is None:
@@ -156,7 +157,7 @@ def case_tokens(lab: Lab, case: str) -> dict[str, Any]:
     usage = [(note.get("params") or {}).get("tokenUsage") or {} for note in notes
              if note["method"] == "thread/tokenUsage/updated"]
     out["usage"] = usage
-    out["fields"] = token_relations((usage[-1].get("last") or {}) if usage else {})
+    out["fields"] = token_relations((usage[-1].get("last") or {}) if usage else {}) if out.get("requests") else None
     return out
 
 
@@ -183,7 +184,7 @@ def case_file_change(lab: Lab, case: str) -> dict[str, Any]:
     out, notes = _scripted_turn(lab, case, script, sandbox=sandbox, switches=("shell_snapshot",))
     out["items"] = [{"method": n["method"], "fields": sorted(n["params"]["item"]), "item": n["params"]["item"]}
                     for n in notes if (n.get("params", {}).get("item") or {}).get("type") == "fileChange"]
-    out["file_written"] = (lab.repo / "probe-file-change.txt").is_file()
+    out["file_written"] = (lab.repo / "probe-file-change.txt").is_file() if out["items"] else None
     return out
 
 
@@ -207,8 +208,8 @@ def _heartbeat(lab: Lab, case: str, action: str) -> dict[str, Any]:
     from probe import command_line
 
     home = lab.home(f"{case}-{action}", history="save-all", sandbox=lab.default_sandbox)
-    heartbeat_file = lab.repo / f"heartbeat-{action}"
-    stop = lab.repo / f"stop-{action}"
+    heartbeat_file = lab.repo / f"heartbeat-{case}-{action}"
+    stop = lab.repo / f"stop-{case}-{action}"
     command = command_line(sys.executable, "-B", "-I", "-u", "-c", HEARTBEAT, heartbeat_file, stop)
     lab.model.reset([_tool(command, yield_time_ms=650, login=False), {"hold": True, "text": "held"}])
     srv, out = lab.start(f"{case}-{action}", home)
@@ -321,7 +322,8 @@ def case_sandbox(lab: Lab, case: str) -> dict[str, Any]:
                   _tool(command_line(sys.executable, "-B", "-m", "aew", "whoami"), login=False)]
         out, notes = _scripted_turn(lab, case, script, sandbox=sandbox, sections=sections)
         outputs = [(n.get("params", {}).get("item") or {}).get("aggregatedOutput") or "" for n in notes]
-        visible = any("outside-readable=True" in output for output in outputs)
+        visible = next((line == "outside-readable=True" for output in outputs for line in output.splitlines()
+                        if line in ("outside-readable=True", "outside-readable=False")), None)
         out.update(confinement_reading(sentinel, expected, visible))
         if not any("outside-attempted" in output for output in outputs):
             out["outside_confined"] = None

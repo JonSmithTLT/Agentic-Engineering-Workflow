@@ -81,15 +81,14 @@ def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_r
     assert plan["side_switches_off"] == ["plugins", "remote_plugin", "apps"]
 
 
-def test_the_steer_pin_keeps_the_pack_fact_and_marks_unmeasured_observations():
+def test_the_steer_pin_only_measures_whether_the_held_reply_surfaced():
     path = ROOT / "tests" / "fixtures" / "codex" / "facts-0.174.0.json"
     pin = json.loads(path.read_bytes())
     legacy = pin["facts"]["steer.next_step"]["cancels_in_flight"]
-    assert pin["probe_observations"]["steer.next_step"] == {
-        "held_call_aborted": None,
-        "held_reply_surfaced": not legacy,
-        "held_tool_call_executed": None,
-    }
+    assert legacy is True
+    held_reply_surfaced = not legacy
+    assert held_reply_surfaced is False
+    assert "probe_observations" not in pin
 
 
 def test_a_codex_run_records_no_key_and_no_host_path(full_run, tmp_path):

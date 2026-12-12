@@ -4,6 +4,11 @@ The probe measures the pinned Codex 0.174.0 app-server against scripted Response
 homes and a synthetic API key. F24 owns the evidence. The builder tests exercise a stand-in. The operator runs the
 pinned binary to obtain Codex readings.
 
+Unset any inherited `CODEX_HOME` before launch. An initialize or thread start failure marks the case
+`NOT MEASURED` and makes the run unsuccessful. A null observation means the probe lacked the required evidence.
+The qualification pack only measured whether the held reply surfaced. Whether the held call was abandoned and
+whether a held tool ran remain unmeasured until the operator collects a steer record.
+
 ## Linux operator runs
 
 Use a clean copy of the revision under review. When extracting a Git archive, write its embedded commit to

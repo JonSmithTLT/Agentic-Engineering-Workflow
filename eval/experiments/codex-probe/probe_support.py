@@ -107,6 +107,8 @@ class Isolation:
             self.fact["real_login_present"] = self.real_login_present
 
     def verify_parent(self, *, linux_child: bool = False) -> None:
+        if any(name.upper() == "CODEX_HOME" for name in self.parent):
+            raise Refused("remove inherited CODEX_HOME before starting the probe")
         names = sorted(name for name in self.parent if provider_name(name))
         if names:
             raise Refused("provider or redirect variable set in parent: " + ", ".join(names))
@@ -178,13 +180,14 @@ def scrub(value: Any, homes: set[Path], parent: Mapping[str, str]) -> Any:
     hostnames = {socket.gethostname(), parent.get("COMPUTERNAME"), parent.get("HOSTNAME")}
     entries.extend((name, "<host>") for name in hostnames if name)
     replacements = {name.casefold(): replacement for name, replacement in entries if name}
-    pattern = re.compile("|".join(re.escape(name) for name in sorted(replacements, key=len, reverse=True)), re.I)
+    words = "|".join(re.escape(name) for name in sorted(replacements, key=len, reverse=True))
+    pattern = re.compile(r"(?<!\w)(?:" + words + r")(?!\w)", re.I)
 
     def clean(item: Any) -> Any:
         if isinstance(item, str):
             return pattern.sub(lambda match: replacements[match[0].casefold()], item)
         if isinstance(item, dict):
-            return {clean(k): clean(v) for k, v in item.items()}
+            return {k: clean(v) for k, v in item.items()}
         if isinstance(item, (list, tuple)):
             return [clean(v) for v in item]
         return item

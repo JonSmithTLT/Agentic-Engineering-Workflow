@@ -119,8 +119,8 @@ def case_routing(lab: Lab, case: str) -> dict[str, Any]:
         if not tid:
             return out
         listed = b.request("thread/list", {"limit": 20})
-        out["thread_visible_to_b"] = any(item.get("id") == tid
-                                         for item in (listed.get("result") or {}).get("data", []))
+        threads = (listed.get("result") or {}).get("data")
+        out["thread_visible_to_b"] = any(item.get("id") == tid for item in threads) if threads is not None else None
         resume = b.request("thread/resume", {"threadId": tid})
         out["b_resume_accepted"] = "result" in resume
         if "error" in resume:
@@ -132,12 +132,15 @@ def case_routing(lab: Lab, case: str) -> dict[str, Any]:
             b_mark = b.mark()
             out[f"turn_{label.lower()}"] = lab.turn(client, tid, f"Call the probe tool on {label}.")
             posts = lab.model.posts()
-            out[f"tool_present_for_{label.lower()}"] = bool(posts and TOOL["name"] in offered_tools(posts[0]["body"]))
+            out[f"tool_present_for_{label.lower()}"] = (TOOL["name"] in offered_tools(posts[0]["body"])
+                                                       if posts else None)
             if label == "A":
-                out["b_saw_a_turn"] = b.wait("turn/started", b_mark, timeout=1) is not None
+                seen = b.wait("turn/started", b_mark, timeout=1)
+                out["b_saw_a_turn"] = (seen is not None if posts and not b.read_error and b.p.poll() is None
+                                       else None)
             out[f"tool_call_delivered_to_{label.lower()}"] = owner((a, b), marks)
             lab.save(f"{case}-{label.lower()}")
-        out["b_resume_kept_dynamic_tools"] = (out["b_resume_accepted"] and out["tool_present_for_b"])
+        out["b_resume_kept_dynamic_tools"] = out["tool_present_for_b"] if out["b_resume_accepted"] else None
         out["remote"] = _remote(lab, lab.home("lead-remote"), endpoint, tid, cli_help, token)
     if token is not None:
         out.update(status="GAP", reason="Windows loopback attaches are configuration-only")
@@ -163,7 +166,7 @@ def case_mcp(lab: Lab, case: str) -> dict[str, Any]:
         found = {name: info for name, info in tools.items() if name.endswith("probe_status")}
         out["mcp_tools"] = found
         out["direct_function"] = any(v["where"] == "tools" and v["type"] == "function" and not v["defer"]
-                                     for v in found.values())
+                                     for v in found.values()) if posts else None
         out["requests"] = lab.save(case)
         return out
     finally:

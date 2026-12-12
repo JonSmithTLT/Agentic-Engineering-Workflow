@@ -411,7 +411,7 @@ class AppServer:
                 hit = next((n for n in self.notes[since:] if n.get("method") == method), None)
             if hit is not None:
                 return hit
-            if self.p.poll() is not None:
+            if self.read_error or self.p.poll() is not None:
                 return None
             time.sleep(0.05)
         return None
@@ -540,6 +540,7 @@ class Lab:
     def __init__(self, codex: str, out: Path, model: Model, isolation: Isolation,
                  features: list[str] | None, aew_src: Path | None = None) -> None:
         self.codex, self.out, self.model, self.features = codex, out, model, features
+        self.failed_stage: str | None = None
         self.isolation, self.aew_src = isolation, aew_src
         self.work = Path(tempfile.mkdtemp(prefix="aew-codex-probe-"))
         self.refuser = RefusalServer(model)
@@ -674,6 +675,8 @@ class Lab:
             self.isolation.settled_home(home, reply)
             srv.initialized = True
             srv.notify("initialized")
+        else:
+            self.failed_stage = "initialize"
         result = reply.get("result")
         return {"initialize": {k: v for k, v in result.items() if len(json.dumps(v)) < 300}
                 if result is not None else reply.get("error")}
@@ -696,6 +699,8 @@ class Lab:
         r = srv.request("thread/start", params, timeout=60)
         res = r.get("result") or {}
         th = res.get("thread") or {}
+        if not th.get("id") and not self.failed_stage:
+            self.failed_stage = "thread/start"
         keep = {k: res.get(k) for k in ("model", "modelProvider", "sandbox", "approvalPolicy", "reasoningEffort",
                                         "instructionSources") if k in res}
         return th.get("id"), ({"thread_start": keep, "cliVersion": th.get("cliVersion")} if res
@@ -969,7 +974,8 @@ def case_resume(lab: Lab) -> dict[str, Any]:
         srv.close()
     posts = lab.model.posts()
     out["requests"] = lab.save("resume")
-    out["second_request_has_first_turn"] = len(posts) > 1 and "AEW-RESUME-MARKER" in input_text(posts[-1]["body"])
+    out["second_request_has_first_turn"] = ("AEW-RESUME-MARKER" in input_text(posts[-1]["body"])
+                                             if len(posts) > 1 else None)
     return out
 
 
@@ -1057,6 +1063,7 @@ def record_cases(lab: Lab, wanted: list[str], network: str, metadata: dict[str, 
     status = 0
     (lab.out / "cases").mkdir(mode=0o700)
     for case in wanted:
+        lab.failed_stage = None
         refusal = startup_refusal
         lab.network = {}
         result: dict[str, Any] = {}
@@ -1084,6 +1091,9 @@ def record_cases(lab: Lab, wanted: list[str], network: str, metadata: dict[str, 
             status = status or 1
         if refusal:
             result = {"error": str(refusal), "status": "REFUSED"}
+        elif lab.failed_stage:
+            result.update(status="NOT MEASURED", error=f"{lab.failed_stage} failed")
+            status = status or 1
         elif "error" in result:
             status = status or 1
         sampled = [sampler.close() for sampler in lab.samples]
@@ -1144,7 +1154,7 @@ def main() -> int:
                 env = isolation.safe_os()
                 # The outer wrapper is the boundary. Preserve only the identity needed to verify its mask.
                 env.update({key: value for key, value in isolation.parent.items()
-                            if key in {"HOME", "USER", "LOGNAME", "CODEX_HOME"}})
+                            if key in {"HOME", "USER", "LOGNAME"}})
                 argv = [bwrap, "--unshare-net", "--unshare-pid", "--die-with-parent", "--dev-bind", "/", "/",
                         "--proc", "/proc", *masks, sys.executable, "-B", "-I", str(Path(__file__).resolve()),
                         *sys.argv[1:], "--inside"]

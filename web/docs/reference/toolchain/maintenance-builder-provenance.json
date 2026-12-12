@@ -15,5 +15,13 @@
   "archive_name": "aew-web-maintenance-ad4bb4d5c69d.tar",
   "archive_sha256": "226728de7953c41ce1407fb71a79865c73ce4368c8fedabc3c6921fac0830153",
   "archive_bytes": 1264844288,
+  "operator_approval": {
+    "date": "2026-12-12",
+    "scope": "The operator explicitly approved the new builder pin and the production bundle rebuilt from the validated source commit.",
+    "validated_source_commit": "497d3a69c782a772a215581a9f71eb8202132016",
+    "lockfile_sha256": "ad4bb4d5c69d06de1207c4e99479a806713ffaf576a4e24ec99d54d92cdd6093",
+    "packaged_frontend_baseline_changed": true,
+    "reason": "This refresh changes the packaged production baseline because the approved rebuild replaces the shipped bundle with one that includes React Router 7.18.7."
+  },
   "validation_evidence": "Prepared from the recorded committed dependency pair. npm registry tarballs were verified against the lockfile. The image was assembled with networking disabled. The source and asset hashes of the production package are recorded separately in BUILD.json."
 }

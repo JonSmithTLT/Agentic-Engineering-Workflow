@@ -2,6 +2,8 @@
 
 This carrier supports the lock with React Router 7.18.7, TypeScript ESLint 8.74.0 and transitive cross-spawn 7.1.2. The [historical production baseline](../reference/f20-production-baseline.md) records the original packaging approval.
 
+On 2026-12-12 the operator explicitly approved the new builder pin and the bundle rebuilt from validated source commit `497d3a69c782a772a215581a9f71eb8202132016`. This refresh changes the packaged production baseline because the approved rebuild replaces the shipped bundle with one that includes React Router 7.18.7.
+
 Use the full image ID and checksummed export in the [provenance record](../reference/toolchain/maintenance-builder-provenance.json). The supported offline build platform is Linux/amd64 glibc, with Node 22.22.2 and npm 10.9.7. Preserved native package selectors are metadata checks, not runtime validation on other platforms.
 
 ```bash
@@ -19,4 +21,4 @@ The application pins its existing UTC timestamp grammar rather than inheriting c
 
 To reproduce the [recipe](../../scripts/offline-builder-maintenance.Dockerfile), supply the staging context with the recorded package pair, cache, manifest and checksums. Verify the local `aew-web-builder-base:14e051132580` alias resolves to the recorded immutable base. Build with `--platform linux/amd64 --network none --pull=false`. The recipe checks its pinned lock hash after copying the context. Keep the historical base and exports available for older freezes.
 
-For a dependency update that ships with a bundle refresh, commit the carrier inputs, freeze the production build from that commit, and import the production files and `BUILD.json` together. Verify the served hashes and run authenticated live acceptance. Check freshness at the combined PR head before merging so the recorded frontend tree and API contract match the shipped bundle.
+For each refresh, commit the carrier inputs and freeze the production build from that clean commit. Name the exact validated source commit and lockfile SHA-256 in the provenance record and obtain the operator's explicit agreement to use that commit as the new packaged production baseline. Import the production files and `BUILD.json` together. Verify the served hashes and run authenticated live acceptance. Check freshness at the combined PR head before merging so the recorded frontend tree and API contract match the shipped bundle.

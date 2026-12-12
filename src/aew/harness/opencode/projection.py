@@ -387,8 +387,9 @@ LEAD_GIT_ASKS = (*(f"git {cmd}*{option}*" for cmd in ("diff", "log", "show") for
                  *(f"git {cmd}*.env*" for cmd in ("diff", "log", "show")),
                  # `difftool`, `--extcmd` and a `-c` configuration anywhere in a git command ask.
                  "git difftool*", "git *--extcmd*", "git *-c *")
-# A redirect anywhere in a `git` or `aew` command asks; a quoted heredoc is one, so it asks too.
-LEAD_REDIRECT_ASKS = tuple(f"{cmd} *{op}*" for cmd in ("git", "aew") for op in (">", "<"))
+# A redirect anywhere in a `git` command asks. An `aew` command's redirects are not asked about, so its free-text
+# frame, a quoted heredoc, runs without a prompt.
+LEAD_REDIRECT_ASKS = tuple(f"{cmd} *{op}*" for cmd in ("git",) for op in (">", "<"))
 
 # The host's process and device trees, which the Lead's file tools are denied, never asked about: each tree and
 # everything under it. The read rules, `read`, `glob` and `grep`, and `external_directory` all deny them.

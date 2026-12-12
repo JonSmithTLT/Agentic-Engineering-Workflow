@@ -500,26 +500,6 @@
      "resource": "git *<*"
     },
     {
-     "action": "shell",
-     "effect": "ask",
-     "resource": "aew *>*"
-    },
-    {
-     "action": "bash",
-     "effect": "ask",
-     "resource": "aew *>*"
-    },
-    {
-     "action": "shell",
-     "effect": "ask",
-     "resource": "aew *<*"
-    },
-    {
-     "action": "bash",
-     "effect": "ask",
-     "resource": "aew *<*"
-    },
-    {
      "action": "edit",
      "effect": "deny",
      "resource": "*"

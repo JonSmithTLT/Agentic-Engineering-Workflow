@@ -169,24 +169,27 @@ def lead_rule_sets() -> dict[str, list[dict[str, str]]]:
                                    skills_planned={"exposed": ["aew-resume"]})}
 
 
+LEAD_HEREDOC = "aew ticket draft --fields - <<'EOF'\ntitle: x\nEOF"
+LEAD_AEW_REDIRECTS = ("aew status > f", "aew status>f", "aew status < f", "aew status 2> f", LEAD_HEREDOC)
 LEAD_SHELL_ALLOWED = ("git status", "git status --short", "git diff", "git diff --stat", "git diff HEAD -- src/aew",
                       "git log", "git log -3", "git log --oneline -5", "git show", "git show HEAD", "aew status",
-                      "aew")
+                      "aew", *LEAD_AEW_REDIRECTS)
+LEAD_GIT_REDIRECTS = ("git diff > f", "git diff>f", "git diff >> f", "git log 2>f", "git log < f", "git show<f",
+                      "git status > f", "git log --format='%an <%ae>' -1")
 LEAD_SHELL_NOT_ALLOWED = ("git difftool", "git difftool -y", "git diff-files", "git diff-index HEAD", "git diff-tree x",
                           "git show-ref", "git show-branch", "git status-x", "git logx", "git log2",
                           "git -c core.pager=x diff", "git show -c HEAD", "git log -c -1", "git diff --extcmd=x",
-                          "git diff > f", "git diff>f", "git diff >> f", "git log 2>f", "git log < f", "git show<f",
-                          "git status > f", "aew status > f", "aew status>f", "aew status < f",
-                          "aew ticket draft --fields - <<'EOF'\ntitle: x\nEOF", "git log --format='%an <%ae>' -1")
+                          *LEAD_GIT_REDIRECTS)
 
 
 @pytest.mark.parametrize("route", sorted(lead_rule_sets()))
 def test_the_leads_git_allows_match_whole_subcommands(route):
     """The Lead's git allows match whole subcommands, decided with OpenCode's own matching (a trailing ` *` is an
     optional space and the rest): each read-only subcommand runs without asking, bare or with arguments, and no other
-    subcommand that shares its first letters does. A `-c` configuration, `--extcmd` and `difftool` ask, and so does a
-    redirect in any command the Lead runs without asking, a quoted heredoc among them. Every route of the Lead
-    projects the same rules, under both shell action names. Nothing here runs git."""
+    subcommand that shares its first letters does. A `-c` configuration, `--extcmd`, `difftool` and a redirect in a
+    `git` command ask. An `aew` command runs without asking with a redirect too, its quoted-heredoc free-text frame
+    among them. Every route of the Lead projects the same rules, under both shell action names. Nothing here runs
+    git."""
     rules = lead_rule_sets()[route]
     for action in projection.SHELL_ACTIONS:
         for command in LEAD_SHELL_ALLOWED:
@@ -195,17 +198,25 @@ def test_the_leads_git_allows_match_whole_subcommands(route):
             assert decided(rules, action, command) == "ask", (action, command)
 
 
+@pytest.mark.parametrize("route", sorted(lead_rule_sets()))
+def test_the_leads_aew_free_text_heredoc_runs_without_asking(route):
+    """The free-text frame the guide and the engine print, `aew ... --fields - <<'EOF'`, runs without asking on every
+    Lead route, under both shell action names."""
+    for action in projection.SHELL_ACTIONS:
+        assert decided(lead_rule_sets()[route], action, LEAD_HEREDOC) == "allow", action
+
+
 def test_each_lead_shell_ask_is_what_stops_a_command_an_allow_matches():
     """Each of the Lead's added shell asks decides at least one command that an allow matches, so none is idle; and
     the git allows alone no longer match the other subcommands. `git difftool*` decides nothing an allow matches
     today, so it is pinned by name: it keeps asking if an allow ever widens."""
     assert {"git difftool*", "git *--extcmd*", "git *-c *"} <= set(projection.LEAD_GIT_ASKS)
-    assert set(projection.LEAD_REDIRECT_ASKS) == {"git *>*", "git *<*", "aew *>*", "aew *<*"}
+    assert projection.LEAD_REDIRECT_ASKS == ("git *>*", "git *<*")
     allows = [r for p in ("aew *", *projection.LEAD_GIT_READS) for r in projection.shell_rule("allow", p)]
     for command in ("git difftool", "git diff-files", "git diff-index", "git show-ref", "git status-x"):
         assert decided(allows, "shell", command) == "ask", command
     stopped = {"git *--extcmd*": "git diff --extcmd=x", "git *-c *": "git show -c HEAD", "git *>*": "git diff > f",
-               "git *<*": "git log < f", "aew *>*": "aew status > f", "aew *<*": "aew status < f"}
+               "git *<*": "git log < f"}
     for pattern, command in stopped.items():
         assert decided(allows, "shell", command) == "allow", command
         assert decided(allows + projection.shell_rule("ask", pattern), "shell", command) == "ask", command

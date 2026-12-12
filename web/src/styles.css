@@ -663,6 +663,9 @@ input[type='checkbox'] {
   min-width: 0;
   max-width: 100%;
 }
+.filter-bar.work-display label {
+  flex: 0 1 auto;
+}
 .work-display select,
 .work-filter-row .filter-bar :is(input, select) {
   width: 100%;

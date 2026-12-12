@@ -504,6 +504,11 @@ try {
       const parent = results.getByLabel('Parent filter');
       assert(!await kind.isVisible());
       assert(await results.getByLabel('State filter').isVisible());
+      if (width === 320) {
+        const stateBox = await results.getByLabel('State filter').boundingBox();
+        const viewBox = await results.getByLabel('Work view').boundingBox();
+        assert(viewBox.y >= stateBox.y + stateBox.height, 'Narrow selects wrap before their labels clip');
+      }
       await shot('work-compact-' + width);
       await toggle.press('Enter');
       await page.keyboard.press('Tab');

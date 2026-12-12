@@ -1164,14 +1164,16 @@ raise` uses ({id} §1.1):
 
 1. The operator runs `aew operator confirm plan <T>` or `aew operator confirm publish <T>` at their own terminal.
 2. The endpoint previews the decision here (:func:`preview`): the exact plan revision and its SHA-256, or the exact
-   candidate commit and its base. It shows them on its console with a one-time code, and the operator types the code
-   back at their terminal.
+   candidate commit, its base and its publish view (:func:`publish_view`: the safe rendering of what lands, every path
+   and the check results, and the view's digest). It shows them on its console with a one-time code, and the operator
+   types the code back at their terminal. The operator never types a digest.
 3. The endpoint records the confirmation (:func:`confirm`), with the ``OperatorPrincipal`` only it constructs, bound
    to that plan or candidate: one per decision and unit, in :data:`REL` under ``.aew``, written under the control lock.
 4. The Lead's `plan accept` or publish uses it in its own commit, once (:func:`consume`). That commit's summary names
    it, and the commit declares its provenance (:data:`aew.engine.outbox.CONFIRMATION_USED`: the id, what it binds,
    when and by which principal), so the record outlives the held one it drops. A plan or candidate other than the one
-   confirmed is refused, and so is a call with no confirmation: the refusal says what to ask the operator.
+   confirmed is refused, and so is a publish whose view is no longer the one the operator was shown, and a call with
+   no confirmation: the refusal says what to ask the operator.
 
 **When it enters the transition log.** A confirmation is held beside control state, changes no revision, and enters
 the transition log with the commit that uses it. The Lead still supplies the plan digest or candidate it observed.
@@ -1197,11 +1199,15 @@ steering raise (`g3_adapter.BINDINGS`), and the binding and consumption here sta
 
 - `def command`: The operator's command for a confirmation: the one owner of its words, which every refusal and text uses.
 - `def confirm`: The operator endpoint's record of a confirmation it challenged for, as :func:`preview` bound it. Refused when the plan or candidate moved since the operator was shown it. A newer confirmation of the same decision and unit replaces an older one. Written under the control lock, and no control commit (the module's note).
-- `def consume`: In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. It is dropped once the commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the operator's own (:func:`required`): it is the decision itself, so a confirmation still standing for it is dropped with it, never left for a later call.
-- `def preview`: What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its challenge, and :func:`confirm` refuses if it moved.
+- `def consume`: In a Lead transaction that commits ``decision`` on ``work_id`` for ``binds`` (the plan's SHA-256, or the candidate commit): the operator's confirmation of exactly that, and its id; or the refusal. A publish's view is rendered again here and must be the one the operator confirmed (:func:`publish_view`). It is dropped once the commit has landed, so it is used once, and a transaction that fails later keeps it. ``None`` when the call is the operator's own (:func:`required`): it is the decision itself, so a confirmation still standing for it is dropped with it, never left for a later call.
+- `def preview`: What a confirmation would bind, or its refusal, before the operator is asked: the endpoint shows it with its challenge, and :func:`confirm` refuses if it moved. A publish's subject carries its view's digest, ``view`` its lines, which only the endpoint's console shows, and ``view_totals`` its paths, flags and whether it was cut, which the challenge repeats beside the code.
+- `def publish_rendering`: The full rendering of what ``work_id``'s publish lands: its candidate commit against its base.
+- `def publish_view`: The view the operator reads before confirming the publish of ``work_id``'s candidate: what lands (the candidate commit against its base, rendered from the commit, so a path the fingerprint excludes is still shown), every path and flag, and the check results (:mod:`aew.workspace.safe_diff`). A batch would add one member per commit that lands; a publish has one. ``full``: no display bound cuts it (what :func:`view_command` with ``--full`` prints); the confirmation binds the bounded view, whose digest binds the full rendering. ``rendered``: the candidate's rendering when the caller has it already (:func:`publish_rendering`), so it is not read twice.
+- `def read_publish_view`: What :func:`view_command` prints: the publish view of ``work_id``'s candidate as a confirmation would bind it (``full``: uncut), with the digest a confirmation binds. A read: it records nothing. With no candidate to publish there is no view yet, and it says why (``lines`` empty, ``digest`` none).
 - `def required`: Whether the call in progress needs the operator's confirmation: a Lead session carries it.
 - `def standing`: The confirmations not yet used, oldest first.
 - `def subject`: What a confirmation of ``decision`` on ``work_id`` binds now, or the refusal that says why there is nothing to confirm: a plan's revision, path and SHA-256 (the proposed revision named, else the newest proposed one), or a publish's candidate commit and base.
+- `def view_command`: The operator's read-only command that prints a publish's view: the one owner of its words.
 
 ## `aew.engine.outbox`
 

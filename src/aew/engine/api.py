@@ -1584,6 +1584,10 @@ class Engine:
         """What the operator's confirmation of a plan acceptance or a publish would bind, before they are asked."""
         return operator_decisions.preview(self._k, decision, work_id, revision)
 
+    def operator_publish_view(self, work_id: str, *, full: bool = False) -> dict[str, Any]:
+        """The publish view a confirmation of ``work_id``'s publish would bind, and its digest: a read."""
+        return operator_decisions.read_publish_view(self._k, work_id, full=full)
+
     def operator_confirm(self, principal: OperatorPrincipal, bound: dict[str, Any]) -> dict[str, Any]:
         """The operator endpoint's record of that confirmation; ``principal`` only the endpoint constructs."""
         return operator_decisions.confirm(self._k, principal, bound)

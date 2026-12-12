@@ -100,6 +100,56 @@ crash can leave.
 - `def tree_entries`: Entries of ``paths`` in ``commit`` (``None`` if absent, ``TREE`` for a directory).
 - `def worktree_entries`: What the working copy holds at each path, hashed the way ``git add`` would (clean filters apply).
 
+## `aew.workspace.safe_diff`
+
+```text
+The safe rendering of what a commit changes against its base, and the publish view built from it.
+
+The view is what the operator reads before confirming a publish, so everything in it is data and nothing in it can act
+on the terminal that shows it:
+
+* **What is compared.** Three reads of the exact commits, through :func:`aew.workspace.git.object_git` (replace refs
+  off, no lazy fetch, a timeout), each naming its settings so a repository's configuration cannot change what is shown:
+  ``--raw -z`` gives the paths, modes and object ids, ``--numstat -z`` which paths are binary (both with
+  :data:`BASE_ARGS` only), and ``--text --patch`` the content (with :data:`PATCH_ARGS` as well). Renames are not
+  detected: a rename is the deletion of one path and the addition of another. A type change (a file becoming a symlink
+  or a gitlink) is one path in ``--raw`` and two sections of the patch, which this module shows under that one path.
+* **Escaping** (:func:`escape`). Each control, format and line- or paragraph-separator character (ANSI escapes, other
+  {id} and {id} controls, bidi controls, zero-width characters), each Default_Ignorable_Code_Point
+  (:data:`IGNORABLE_RANGES`: fillers, variation selectors, U+034F) and each invalid UTF-8 byte becomes ``\xNN`` per
+  byte; a tab becomes ``\t`` and a backslash ``\\``. The escaping is injective, so two different inputs never
+  render alike.
+* **Lines.** A line that starts with :data:`FLAG` is AEW's, never content. Every content line follows :data:`CONTENT`,
+  every path its status letter, and no line is wider than :data:`ROW_COLUMNS` display columns (each non-ASCII character
+  counted as two, the most a terminal gives one): the rest continues on lines that start with :data:`CONTINUED`, so on a
+  terminal at least that wide no repository text can start a row. Repository text wraps where the row ends; AEW's own
+  words wrap at a space. A path inside AEW's words is quoted, its ``"`` escaped as ``\x22``.
+* **Flags.** An added, deleted or type-changed path; a mode change; an executable file; a symlink and its target; a
+  gitlink (a submodule commit); a binary file (shown as text, escaped); and in a path or a content line, a control,
+  bidi, zero-width, default-ignorable or other format character, an invalid UTF-8 byte, in a content line a common
+  non-ASCII punctuation mark or symbol (:data:`PUNCTUATION_RANGES`), and any other non-ASCII character (a letter,
+  mark, space or invisible, and in a path every one: a possible confusable), with up to :data:`MAX_LISTED` of its
+  code points. Every flag is also listed in the view's flags section, which no bound cuts: one row per path and flag,
+  with the patch lines it is on as ranges, and the punctuation and symbols after the rest, so an ordinary document's
+  dashes and quotes do not hide a confusable letter.
+* **Bounds.** Paths and flags are never cut. Content is bounded by :data:`MAX_BODY_LINES` and :data:`MAX_LINE_CHARS`,
+  spent per file so that every file shows at least its first :data:`FILE_FLOOR` lines whatever the order; what a bound
+  leaves out is named on a flagged line with the command that prints the whole view, and the view's digest binds the
+  full, unbounded rendering as well as what is shown. A change larger than :data:`MAX_DIFF_BYTES` is refused, with the
+  next step.
+* **Digest.** The SHA-256 of the view's canonical JSON: its schema, the lines shown, and the SHA-256 of each member's
+  full rendering. It is stable for the same input and changes with any byte of it.
+```
+
+- `def escape`: Repository bytes as one safe line (the module's escaping).
+- `class File`: One changed path: its status, its escaped name, its notes (flags on the path), and its content lines, each escaped with its own flags.
+- `class Member`: One commit that lands, against its base: the candidate of a publish, or one member of a batch.
+- `def render`: ``member``'s commit against its base, rendered safely and in full (the module's rules). ``publish``: the command that publishes it without a confirmation, which the refusal of a change over :data:`MAX_DIFF_BYTES` names.
+- `class Rendered`: One member's full rendering, unbounded.
+- `def safe_line`: Whether ``line`` can go to a terminal as it is: it holds no character this module would escape.
+- `class View`: The publish view as shown: its lines, its digest, and its totals.
+- `def view`: The publish view of ``rendered`` (one member, or each member of a batch): every path and every flag, the check results (``checks``, escaped), the slot for AEW's change summary (``summary``, escaped; none yet for a publish), and each member's content within the bounds (``None``: unbounded), a cut naming ``full_command``. Pure.
+
 ## `aew.workspace.worktrees`
 
 ```text

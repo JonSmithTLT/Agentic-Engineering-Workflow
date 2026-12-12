@@ -2,14 +2,15 @@
 
 ``aew operator serve --dev`` runs the operator endpoint in the operator's own terminal; its console shows the
 one-time codes. ``aew operator confirm`` is the operator's confirmation, at that endpoint, of a plan acceptance or a
-publish a Lead session then carries out (the operator's ruling of 2026-11-26; :mod:`aew.engine.operator_decisions`).
+publish a Lead session then carries out (the operator's ruling of 2026-11-26; :mod:`aew.engine.operator_decisions`);
+``aew operator view publish`` prints, read-only, the publish view that confirmation shows and binds.
 ``aew opencode`` starts an endpoint itself, in the background, unless one is live or
 ``AEW_OPERATOR_AUTOSTART=off`` is set (:mod:`aew.harness.operator_autostart`). ``aew lead mode raise`` only sends a
 request to it, and then reads the code typed at this terminal or,
 where G3 counts, waits while the operator approves in G3's confirmer: it has no engine path of its own. ``aew lead mode
 lower`` is the Lead's (a restriction), relayed in a Lead session like any Lead-reachable command. The Lead broker
-refuses ``raise``, ``serve``, ``ping`` and ``confirm`` in a Lead session (``lead_broker.OPERATOR_ENDPOINT``,
-``OPERATOR_CONFIRMS``).
+refuses ``raise``, ``serve``, ``ping``, ``confirm`` and ``view`` in a Lead session (``lead_broker.OPERATOR_ENDPOINT``,
+``OPERATOR_CONFIRMS``, ``OPERATOR_VIEW``).
 """
 
 from __future__ import annotations
@@ -48,6 +49,15 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--revision", type=int, help="the plan revision (default: the newest one proposed)")
     _add_json(q)
     q.set_defaults(handler=_confirm)
+    q = osub.add_parser("view", help="print, read-only and paged on a terminal, the publish view `aew operator confirm "
+                                     "publish` shows for a Ticket's candidate: what lands, every path and flag, the "
+                                     "check results, and the digest a confirmation binds")
+    q.add_argument("decision", choices=["publish"], help="publish: the candidate's view")
+    q.add_argument("work_id")
+    q.add_argument("--full", action="store_true", help="every content line, with no display bound (the digest "
+                                                       "printed is still the one a confirmation binds)")
+    _add_json(q)
+    q.set_defaults(handler=_view)
     q = osub.add_parser("ping", help="whether this project's operator endpoint answers, and its guarantee label")
     _add_json(q)
     q.set_defaults(handler=_ping)
@@ -120,6 +130,22 @@ def _confirm(a: argparse.Namespace) -> Any:
             "operator endpoint shows, and this process has none (a harness tool call, a pipe or a scheduled job); run "
             "it yourself in a terminal", detail="no terminal", reason=operator_decisions.NO_TERMINAL)
     return operator_client.request_confirmation(engine.aew_root, a.decision, a.work_id, revision=a.revision)
+
+
+def _view(a: argparse.Namespace) -> Any:
+    """The publish view, as data with ``--json``; otherwise its lines and digest, through the pager on a terminal."""
+    out = _engine(a).operator_publish_view(a.work_id, full=a.full)
+    if a.json:
+        return out
+    if out["digest"] is None:
+        return f"{a.work_id}: {out['why']}"
+    text = "\n".join([*out["lines"], f"digest a confirmation binds: {out['digest']} ({out['totals']})"])
+    if sys.stdout.isatty():
+        import pydoc
+
+        pydoc.pager(text)
+        return f"(shown in the pager; digest {out['digest']})"
+    return text
 
 
 def _raise(a: argparse.Namespace) -> Any:

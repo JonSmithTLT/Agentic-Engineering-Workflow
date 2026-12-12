@@ -23,6 +23,7 @@ NOT_DISPATCHING = {
     "context show", "dashboard open", "dashboard serve", "dashboard status",  # reads only (F20.3)
     "lead mode lower", "lead mode raise", "operator ping", "operator serve",  # steering records only (M4-E E2)
     "operator confirm",  # records the operator's confirmation of a plan or a publish, never a dispatch (register E350)
+    "operator view",  # prints the publish view a confirmation binds: a read, never a dispatch
     "notify desktop", "notify file",  # show or append a notification, open no project (register E104)
     "dispatch explain", "doctor", "evidence ingest", "gate show", "gate waive", "guide",
     "harness config", "harness interrupt", "harness send", "harness status", "harness stop", "harness wait",

@@ -198,14 +198,15 @@ an enabled run's presentation environment; the bridge checks the immutable snaps
 
 ``aew operator serve --dev`` runs the operator endpoint in the operator's own terminal; its console shows the
 one-time codes. ``aew operator confirm`` is the operator's confirmation, at that endpoint, of a plan acceptance or a
-publish a Lead session then carries out (the operator's ruling of 2026-11-26; :mod:`aew.engine.operator_decisions`).
+publish a Lead session then carries out (the operator's ruling of 2026-11-26; :mod:`aew.engine.operator_decisions`);
+``aew operator view publish`` prints, read-only, the publish view that confirmation shows and binds.
 ``aew opencode`` starts an endpoint itself, in the background, unless one is live or
 ``AEW_OPERATOR_AUTOSTART=off`` is set (:mod:`aew.harness.operator_autostart`). ``aew lead mode raise`` only sends a
 request to it, and then reads the code typed at this terminal or,
 where G3 counts, waits while the operator approves in G3's confirmer: it has no engine path of its own. ``aew lead mode
 lower`` is the Lead's (a restriction), relayed in a Lead session like any Lead-reachable command. The Lead broker
-refuses ``raise``, ``serve``, ``ping`` and ``confirm`` in a Lead session (``lead_broker.OPERATOR_ENDPOINT``,
-``OPERATOR_CONFIRMS``).
+refuses ``raise``, ``serve``, ``ping``, ``confirm`` and ``view`` in a Lead session (``lead_broker.OPERATOR_ENDPOINT``,
+``OPERATOR_CONFIRMS``, ``OPERATOR_VIEW``).
 ```
 
 - `def register`: *No docstring.*

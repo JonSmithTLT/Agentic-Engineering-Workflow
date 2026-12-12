@@ -8,11 +8,12 @@ decision itself and needs nothing more."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
-from aewflow import APPLY_PATCH, prepare_and_validate, sample_project, to_commit_ready
+from aewflow import APPLY_PATCH, SUBTRACT_PATCH, prepare_and_validate, sample_project, to_commit_ready
 from conftest import git, run_aew
 from invariants import assert_control_invariants, load_control
 from notifier import Console
@@ -28,6 +29,8 @@ from aew.surface import run as R
 from aew.surface.context import SurfaceContext
 from aew.surface.errors import AdapterInputError
 from aew.surface.validate import check_call
+from aew.util import dump_yaml, load_yaml
+from aew.workspace import safe_diff
 
 LEAD_CHANNELS = tuple(sorted(lead_broker.INGRESS_CHANNEL.values()))  # a Lead session's own channels
 
@@ -304,3 +307,133 @@ def test_nothing_to_confirm_is_refused_before_the_operator_is_asked(project, tmp
             operator_client.request_confirmation(project.root / ".aew", decision, wid, ask=lambda p: "x",
                                                  requester="test")
     assert console.lines == []
+
+
+def _publish_endpoint(project):
+    console = Console()
+    ep = operator_endpoint.OperatorEndpoint(Engine.discover(project.root), console=console, dev=True, timeout=10)
+    ep.start()
+    return ep, console
+
+
+def test_the_publish_confirmation_shows_what_lands_every_path_and_the_check_results_and_binds_that_view(tmp_path):
+    """`aew operator confirm publish` shows the safe-rendered diff of the candidate against its base, every path and
+    the check results on the endpoint's console before the code is typed; the confirmation binds the view's digest,
+    which the operator never types, and the requester gets the digest, never the content."""
+    project = sample_project(tmp_path)
+    wid, _ = to_commit_ready(project, tmp_path)
+    integ = prepare_and_validate(project, wid)
+    ep, console = _publish_endpoint(project)
+    try:
+        prompts: list[str] = []
+
+        def typed(prompt: str) -> str:
+            prompts.append(prompt)
+            return console.code()
+
+        out = operator_client.request_confirmation(project.root / ".aew", "publish", wid, ask=typed, requester="test")
+    finally:
+        ep.close()
+    shown = "".join(console.lines)
+    expected = Engine.discover(project.root).operator_confirmation_preview("publish", wid)
+    digest, lines = expected["subject"]["view"], expected["view"]
+    assert out["subject"]["view"] == digest and out["subject"]["candidate"] == integ["candidate"]
+    for line in ("  M  calc/core.py", "  A  tests/test_subtract.py", "  | +def subtract(a, b):", "checks:",
+                 "  | integration status: validated", f"over base {integ['base']}",
+                 '  | coverage (project text): "'):
+        assert line in shown, line
+    assert "\n".join(lines) in shown  # the whole view, as it is bound
+    # Beside the code, after the view: its totals, its digest and the command that shows it again.
+    tail = shown[shown.index("\n".join(lines)) + len("\n".join(lines)):]
+    assert tail.index(expected["view_totals"]["text"]) < tail.index(digest) < tail.index(console.code())
+    assert f"aew operator view publish {wid}" in tail
+    asked = "".join(prompts)
+    assert digest in asked and "def subtract" not in asked
+    assert [c["subject"]["view"] for c in OD.standing(project.root / ".aew")] == [digest]
+
+
+def test_the_operator_reads_the_same_view_and_digest_with_aew_operator_view_and_a_lead_session_cannot(tmp_path,
+                                                                                                     monkeypatch):
+    """`aew operator view publish` prints, read-only, the view a confirmation binds and its digest (uncut with
+    --full, the digest unchanged, the candidate read and rendered once for both); with no candidate it says there
+    is none yet; a Lead session's broker refuses it."""
+    project = sample_project(tmp_path)
+    wid, _ = to_commit_ready(project, tmp_path)
+    before = run_aew("-C", str(project.root), "operator", "view", "publish", wid)
+    assert before.returncode == 0 and "no publish view yet" in before.stdout, before.stderr
+    integ = prepare_and_validate(project, wid)
+    expected = Engine.discover(project.root).operator_confirmation_preview("publish", wid)
+    rev = project.rev()
+    res = run_aew("-C", str(project.root), "operator", "view", "publish", wid)
+    assert res.returncode == 0, res.stderr
+    assert "\n".join(expected["view"]) in res.stdout and expected["subject"]["view"] in res.stdout
+    full = run_aew("-C", str(project.root), "operator", "view", "publish", wid, "--full", "--json").json
+    assert full["digest"] == expected["subject"]["view"] and full["full"] is True
+    assert "  | +def subtract(a, b):" in full["lines"]
+    assert project.rev() == rev and not OD.standing(project.root / ".aew")  # a read: nothing recorded
+    renders, real = [], safe_diff.render
+    monkeypatch.setattr(safe_diff, "render", lambda *a, **kw: renders.append(a) or real(*a, **kw))
+    again = Engine.discover(project.root).operator_publish_view(wid, full=True)
+    assert again["digest"] == expected["subject"]["view"] and again["lines"] == full["lines"]
+    assert len(renders) == 1  # the bounded view and the uncut one come from one rendering
+    monkeypatch.setattr(safe_diff, "MAX_DIFF_BYTES", 16)
+    with pytest.raises(errors.IllegalTransition) as refused:  # over the size bound: this work's own command
+        Engine.discover(project.root).operator_publish_view(wid)
+    assert refused.value.details["reason"] == "publish_view_too_large"
+    assert f"`aew integrate publish {wid} --candidate {integ['candidate']}`" in refused.value.message
+    refusal = lead_broker.refuses_locally(build_parser().parse_args(["operator", "view", "publish", wid]))
+    assert refusal and "`aew operator view`" in refusal and "cannot run it" in refusal
+
+
+def test_a_publish_confirmation_is_refused_once_its_view_changes_though_the_candidate_has_not(tmp_path):
+    """The candidate alone is not what the operator confirmed: a view that changed before use (what lands, or its
+    check results) refuses the publish and keeps nothing; one shown and then changed is never recorded."""
+    project = sample_project(tmp_path)
+    wid, _ = to_commit_ready(project, tmp_path)
+    integ = prepare_and_validate(project, wid)
+    engine = Engine.discover(project.root)
+    bound = engine.operator_confirmation_preview("publish", wid)
+    moved = {**bound, "subject": {**bound["subject"], "view": "0" * 64}}
+    with pytest.raises(errors.OperatorAuthorizationRequired) as refused:
+        engine.operator_confirm(principal(), moved)
+    _refusal(refused, OD.MOVED)
+    assert not OD.standing(project.root / ".aew")
+
+    confirm(project.root, "publish", wid)
+    path = project.root / ".aew" / OD.REL
+    held = json.loads(path.read_text(encoding="utf-8"))
+    [entry] = held["standing"].values()
+    assert entry["binds"] == integ["candidate"]
+    entry["subject"]["view"] = "f" * 64  # the view the operator was shown is not the one there is now
+    path.write_text(json.dumps(held), encoding="utf-8")
+    error = _lead_publish(project, wid, integ["candidate"])["stopped"]["error"]
+    assert error["details"]["reason"] == OD.STALE and error["details"]["changed"] == "view", error
+    assert error["details"]["ask_operator"] == f"aew operator confirm publish {wid}"
+    assert load_control(project.root)["work"][wid]["state"] == "COMMIT_READY"
+
+    before = project.rev()
+    again = confirm(project.root, "publish", wid)  # shown again, and confirmed as it stands
+    assert _lead_publish(project, wid, integ["candidate"])["ok"]
+    [used] = _used(project, before)
+    assert used["view"] == again["subject"]["view"]  # recorded with the commit that used it
+    assert not OD.standing(project.root / ".aew")  # used once
+    assert_control_invariants(project)
+
+
+def test_a_path_the_fingerprint_excludes_is_still_shown_in_the_publish_view(tmp_path):
+    """The view renders the candidate commit against its base, not the fingerprint, so a path the manifest's
+    fingerprint.exclude leaves out of the snapshot is shown when it rides into the commit."""
+    project = sample_project(tmp_path)
+    path = project.root / ".aew" / "project.yaml"
+    manifest = load_yaml(path.read_text(encoding="utf-8"))
+    manifest["fingerprint"] = {"include_ignored": [], "exclude": ["calc/local_settings.py"]}
+    path.write_text(dump_yaml(manifest), encoding="utf-8", newline="\n")
+    project.adopt_policy("the snapshot's rules")
+    files = {**SUBTRACT_PATCH, "calc/local_settings.py": "HIDDEN = 'excluded from the fingerprint'\n"}
+    wid, _ = to_commit_ready(project, tmp_path, files=files)
+    integ = prepare_and_validate(project, wid)
+    landed = git("diff", "--name-only", integ["base"], integ["candidate"], cwd=project.root).split()
+    assert "calc/local_settings.py" in landed  # it rides into what lands
+    view = Engine.discover(project.root).operator_confirmation_preview("publish", wid)["view"]
+    assert "  A  calc/local_settings.py" in view
+    assert "  | +HIDDEN = 'excluded from the fingerprint'" in view

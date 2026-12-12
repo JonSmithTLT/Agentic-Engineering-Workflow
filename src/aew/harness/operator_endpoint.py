@@ -549,9 +549,11 @@ class OperatorEndpoint:
                 requested_by=requester, requester_reported=True,
                 purpose=f"the Lead may then carry out this {decision} once (no credential is issued)",
                 instruction=f"Type the confirmation code {code} into the terminal that ran `{command}` (not here); "
-                            "anything else there refuses."))
+                            "anything else there refuses.", view=bound.get("view")))
+            # The view's lines stay on this console: the requester gets what it binds, never the content.
+            sent = {key: value for key, value in bound.items() if key != "view"}
             conn.send_bytes(json.dumps({"ok": True, "result": {"challenge": "shown", "timeout_s": self.timeout,
-                                                               "bound": bound}}, default=str).encode("utf-8"))
+                                                               "bound": sent}}, default=str).encode("utf-8"))
             principal = self._await_code(conn, code, command)
             with self._engine_lock:
                 out = self.engine.operator_confirm(principal, bound)

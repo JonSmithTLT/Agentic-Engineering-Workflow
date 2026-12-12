@@ -81,6 +81,33 @@ it('loaded hierarchy is bounded, collapsible and cycle safe without deriving rol
   ]);
   expect(data[0].rollup).toEqual({ open: 3, done: 1, cancelled: 0 });
 });
+it('summarizes deep-linked filters and clears their cursor without losing the view or selection', async () => {
+  const { request, client } = mount(
+    <WorkPage />, f3 as World,
+    '/work?state=DONE&kind=ticket&parent=S-0001&cursor=old&view=tree&selected=T-0001&work_pane=results',
+  );
+  const summary = await screen.findByText('Filters (3)');
+  expect(summary.textContent).toContain('State DONE · Kind ticket · Direct parent S-0001');
+  expect(summary.closest('details')?.open).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(document.activeElement).toBe(summary);
+  expect(summary.textContent).toContain('All kinds · Any parent');
+  expect((screen.getByLabelText('Work view') as HTMLSelectElement).value).toBe('tree');
+  expect(screen.getByRole('button', { name: 'Close detail' })).toBeTruthy();
+  await waitFor(() => expect(request.mock.calls.some(([url]) =>
+    String(url).endsWith('/work?limit=100'),
+  )).toBe(true));
+  client.clear();
+});
+it('keeps an invalid direct parent visible and blocks the list until corrected', async () => {
+  const { request, client } = mount(<WorkPage />, f3 as World, '/work?parent=bad%2Fid');
+  await screen.findByText('Enter a path-safe parent ID.');
+  expect(screen.getByText('Direct parent bad/id')).toBeTruthy();
+  expect(request.mock.calls.some(([url]) => String(url).includes('/work?'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await screen.findByRole('heading', { name: 'Work records' });
+  client.clear();
+});
 it('changing terminal state filter reaches older archived work with server filtering', async () => {
   const { request, client } = mount(<WorkPage />, f3 as World);
   await screen.findByRole('heading', { name: 'Work records' });

@@ -5,20 +5,20 @@
     "npm": "10.9.7",
     "procedure": "web/scripts/offline-gate.sh (npm run build), clean detached checkout"
   },
-  "built_at": "2026-12-12T17:15:27Z",
+  "built_at": "2026-12-12T18:34:40Z",
   "contract": {
     "path": "docs/design/dashboard-api-v1-provisional.yaml",
     "sha256": "417fa77739a006d65605737794efa6b957c68b6cecd9f6a4d0fd1869272187fb"
   },
   "files": {
-    "assets/HistorySearch-D_V0bOcT.js": "a6bf711b51fbbdea30fa19f78fbcdc7d05bf8294f6d75aba70da999e8f23d755",
-    "assets/Maps-D5rtZxM6.js": "8fbd9348c219e9729e23d9d69911feccdb9494385f4a24bc6bac778c9d71c1cc",
-    "assets/additive-schema-BNjGnxkS.js": "2c8d4b90f9b23f0820bfd9842b4d80e6780e68e36201dddc1116214cee9cf335",
-    "assets/index-CJFzXDZo.css": "80aed41f2a724e7a40e55a12c4090d1fd61554a041fc66cbd355c078873d7ebd",
-    "assets/index-DcerdBa7.js": "3db12ce0a6b1eb6ce2b624a3bcad99e6f957153e9d8dc87aabee161b9836a194",
-    "assets/maps-history-Bns9huMr.js": "a2b4cd92d0c4536e684332ffdee9df801431594a799b26ffc2dfe1b4de545595",
+    "assets/HistorySearch-BuhaFxE3.js": "ce4239ae19fc3db334663722f7e194573b972aad57f9caa041f33843e367b444",
+    "assets/Maps-DTnkkmsx.js": "bede31c408f499bfd234a16f63672472a5695f9bd17ff8eb4ad236b6c583effc",
+    "assets/additive-schema-B_GVX3XW.js": "0fa2eaa606e731ffce3e8581182b5a92af7e235000040f1f11fbb68c4f844e4b",
+    "assets/index-CZWk8m9S.css": "0e5f1bb6939627b1c514a05e42a47075950f484cc4711eb4c94a9b58d209c9b8",
+    "assets/index-CoiMw2Br.js": "7c783f7a26a32a3f53e667f8054c51d625adb96d2c9af93069801389bb6788b6",
+    "assets/maps-history-CcRMTznS.js": "a9df91082c8884c0b5276aa8d9a4bb387fbca4dba3cf6d5800803a6757742e52",
     "favicon.svg": "4b36423b9612fe050b423cc3f1d30c20168a5dfdad3957da144c7f1306e78c08",
-    "index.html": "cdbc6265bb8273f0245495c3e73ec80e48b8485a2f999cf0b4f10698d2e91436"
+    "index.html": "100d88e05960202b08506848d6d827e8795f3b4087ce50c19a3b428b79dfac07"
   },
   "inputs": {
     "web/package-lock.json": "ad4bb4d5c69d06de1207c4e99479a806713ffaf576a4e24ec99d54d92cdd6093",
@@ -26,8 +26,8 @@
   },
   "schema": "aew/dashboard-build/v1",
   "source": {
-    "commit": "5d7594eaf64d19066410c7fa3db741a41b5b4453",
-    "tree": "2c8ac5e937cd7df2509fc62c1653514f2b213f14",
-    "web_tree": "c7f740c32e77ab112c3bbd6dd9d421801bf8f29b"
+    "commit": "2d55e15cd3f79e73da671dfda8a11cf7d6119f18",
+    "tree": "1141937829a22b2a3fbbf6430d695a3368b4a9fb",
+    "web_tree": "6ec474d510871d81dd263fa06d6559c7c8740f35"
   }
 }

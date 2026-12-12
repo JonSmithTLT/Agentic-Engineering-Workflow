@@ -824,18 +824,17 @@ class Resume:
 
             try:
                 policy = self.k.execution_policy()[0]
-            except AEWError:  # an edit not yet adopted: the status line's own failure says so
-                off = False
-                here = X.wakes_post_here(None)
+            except AEWError:
+                # An unadopted edit blocks posting. Keep any wake held for adoption visible.
+                wakes = wake_queue.status(self.k.aew_root) or {"posts_here": False}
             else:
                 off = X.push_wake(policy) == X.PUSH_WAKE_OFF
-                here = X.wakes_post_here(policy)
-            if off or here:
-                wakes = wake_queue.status(self.k.aew_root, generation=out["lead"]["generation"], off=off)
-                if wakes is not None:
-                    out["lead_wakes"] = wakes
-            else:
-                out["lead_wakes"] = {"posts_here": False}
+                if off or X.wakes_post_here(policy):
+                    wakes = wake_queue.status(self.k.aew_root, generation=out["lead"]["generation"], off=off)
+                else:
+                    wakes = {"posts_here": False}
+            if wakes is not None:
+                out["lead_wakes"] = wakes
         return out
 
     def _status_report(self, work_id: str | None) -> dict[str, Any]:

@@ -8,6 +8,9 @@ evidence_proof_skips:
     oom: Linux cgroup v2 supplies an isolated, swap-free memory limit and an oom_kill counter.
 skipped:
   win32:
+    tests/integration/test_lead_wake_status.py::test_linux_status_cli_shows_a_held_wake_only_after_it_exists: >-
+      The Linux CLI uses the posting route. test_status_shows_an_outstanding_wake_and_says_nothing_before_any
+      covers that route in-process on Windows and the native Windows CLI exercises the wait route.
     tests/integration/test_hang_autopsy.py::test_a_start_up_interrupted_gracefully_is_typed_before_tests_from_its_real_bundle[at the signal]: >-
       A graceful interrupt is SIGINT to the session's process group, POSIX's. Covered on Linux; the hosted start-up control in evidence-proof cancels a real Windows lane during start-up.
     tests/integration/test_hang_autopsy.py::test_a_start_up_interrupted_gracefully_is_typed_before_tests_from_its_real_bundle[at the collection]: >-

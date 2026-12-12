@@ -77,6 +77,20 @@ def test_the_cli_transport_goes_through_the_session_broker(held):
     assert [t["name"] for t in listed.json["tools"]][:3] == ["status", "resume", "work_show"]
 
 
+def test_the_cli_transport_forwards_the_shell_calls_start(held, monkeypatch, capsys):
+    """`aew lead tool` sends the process's own start, so the broker bounds the call from when the shell call began."""
+    from aew.cli import main as cli_main
+
+    p, wid, engine, broker = held
+    sent = []
+    real = client.forward
+    monkeypatch.setattr(client, "forward", lambda *a, **kw: sent.append(kw.get("started")) or real(*a, **kw))
+    assert cli_main.main(["-C", str(p.root), "lead", "tool", "status", "--arguments",
+                          json.dumps({"work_id": wid})]) == 0
+    capsys.readouterr()
+    assert sent == [cli_main.STARTED]
+
+
 def test_a_checkpoint_commits_through_the_broker_and_no_result_carries_the_credential(held):
     p, wid, engine, broker = held
     rev = _rev(engine)

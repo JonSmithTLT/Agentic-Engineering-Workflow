@@ -27,6 +27,7 @@ from harness_qualify import opencode as OC  # noqa: E402
 
 FAST = B.Timing(command_s=2.5, post_kill_s=3.5, window_s=0.5, call_s=20.0, mcp_hold_s=0.4, timeout_ms=200)
 CALL_ENDS_S = 0.2  # the seam's foreground timeout
+HOME_INTERPRETER = "/home/someone/.venv/bin/python"  # an interpreter path a shared record must not keep
 
 
 class Seam:
@@ -111,7 +112,10 @@ class Seam:
             time.sleep(1.0)  # well after the kill, well before the post-kill read
         (self.project / "completed").touch()
         time.sleep(0.05)
-        if self.mutation != "no_completion_frame":
+        if self.mutation == "home_interpreter":  # a frame naming an interpreter under a home directory
+            self.emit("shell.exited", {"id": "shl_1", "status": "exited", "shell": {
+                "command": HOME_INTERPRETER + " " + str(next(self.project.glob("hq_background.py")))}})
+        elif self.mutation != "no_completion_frame":
             self.emit("shell.exited", {"id": "shl_1", "status": "exited"})
         if self.mutation == "wake":
             self.messages.append({"type": "synthetic", "id": "msg_wake"})
@@ -215,7 +219,8 @@ def test_leg_2_passes_only_on_an_absent_marker_after_a_kill_while_the_command_ra
     ("background.no_wake", "result_in_request", core.FAIL),
     ("background.no_wake", "no_completion_frame", core.FAIL), ("background.no_wake", "deaf_detector", core.FAIL),
     ("background.no_wake_held", "none", core.PASS), ("background.no_wake_held", "held_admitted", core.FAIL),
-    ("background.no_wake", "compaction", core.FAIL), ("background.no_wake", "idle_marker", core.PASS)])
+    ("background.no_wake", "compaction", core.FAIL), ("background.no_wake", "idle_marker", core.PASS),
+    ("background.no_wake", "home_interpreter", core.PASS)])
 def test_leg_3_passes_only_on_a_quiet_window_with_both_controls_holding(seam, check_id, mutation, status):
     out = run(seam, check_id, mutation)
     assert out.status == status, out
@@ -223,6 +228,10 @@ def test_leg_3_passes_only_on_a_quiet_window_with_both_controls_holding(seam, ch
         observed = out.facts[check_id]
         assert [f["type"] for f in observed["frames_after_turn"]] == ["shell.exited"]  # every frame, in order
         assert observed["messages_after_turn"] == []
+    if mutation == "home_interpreter":  # the record is shared: no frame keeps a command or the host path in it
+        frames = out.facts[check_id]["frames_after_turn"]
+        assert [f["type"] for f in frames] == ["shell.exited"] and not any("command" in f for f in frames)
+        assert "/home/someone" not in json.dumps(out.facts)
     if mutation in ("compaction", "idle_marker"):  # every new message is recorded: id, type and part types only
         assert out.facts[check_id]["messages_after_turn"] == [
             {"id": "msg_" + mutation, "type": "compaction" if mutation == "compaction" else B.IDLE_MESSAGE,

@@ -25,7 +25,10 @@ Follow-up rows, none blocking: R3 (ranked first, E421), R2 (E422), R1 (E423), at
 (E424), the `check_run` diagnostic's wording (E425), the Lead's state-changing commands with no guard (E426), and the
 uncontained escape if leg 2b shows one (E427, conditional).
 
-Two residuals of the Lead's cap, both harming only the Lead's own wake: the MCP transport keeps its own bound where no
+Three residuals of the Lead's cap, each harming only the Lead's own wake: the MCP transport keeps its own bound where no
 wake posts because its one launcher, the OpenCode Lead projection, sets `timeout.execution`, so an MCP client the
 operator wires up by hand gets no cap there; and `lead.tool`'s `ingress` is the client's own word, so a Lead shell that
-calls the bridge itself declaring `mcp` gets the MCP transport's bound on a call its shell carries.
+calls the bridge itself declaring `mcp` gets the MCP transport's bound on a call its shell carries; and
+`aew harness wait` takes the broker's `--cap` and `--lowered-from` in a process whose environment says it is the
+broker's relayed child, read from the environment only, so a process that sets those variables can pass them too.
+They can only shorten its wait, and they record nothing.

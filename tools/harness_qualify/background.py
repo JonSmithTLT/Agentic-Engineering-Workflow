@@ -360,8 +360,9 @@ def background_measurement(ctx: Context, timing: Timing | None = None, *, held: 
                 shells = {f["shell"] for f in frames_since(0) if f.get("shell") and ours(f, set(), script)}
                 new = [m for m in opencode._messages(server, sid) if m.get("id") not in seen]
                 observed["window"] = wake_signals(window, new, len(main_requests(llm)) - requests, sid)
-                observed["frames_after_turn"] = scrub([{k: v for k, v in f.items() if k != "at"} for f in window],
-                                                      work)
+                # Each frame without its time or command: a command names the interpreter's host path.
+                observed["frames_after_turn"] = scrub(
+                    [{k: v for k, v in f.items() if k not in ("at", "command")} for f in window], work)
                 observed["messages_after_turn"] = [message_view(m) for m in new]
                 observed["completion_frame_after_marker"] = completion_frame(window, shells, script, marker_at)
                 observed["completed"] = (project / "completed").exists()

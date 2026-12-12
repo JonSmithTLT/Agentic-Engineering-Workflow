@@ -370,10 +370,356 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{id}/provider-routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["runProviderRoutesResponse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head: operations["headRunProviderRoutesResponse"];
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["leadReportResponse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head: operations["headLeadReportResponse"];
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{id}/body": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["recordBodyResponse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head: operations["headRecordBodyResponse"];
+        patch?: never;
+        trace?: never;
+    };
+    "/work/{id}/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["workThreadsResponse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head: operations["headWorkThreadsResponse"];
+        patch?: never;
+        trace?: never;
+    };
+    "/threads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["conversationThreadResponse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head: operations["headConversationThreadResponse"];
+        patch?: never;
+        trace?: never;
+    };
+    "/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["waitingResponse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head: operations["headWaitingResponse"];
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description OpaqueId bounded as projections.check_id bounds it. Never a path or an authorization input. */
+        VisibilityId: string;
+        RunProviderRoutes: {
+            invocation: components["schemas"]["VisibilityId"];
+            /** @description True only if the invocation contains more runs than returned. */
+            truncated: boolean;
+            runs: {
+                id: components["schemas"]["VisibilityId"];
+                /** @enum {unknown} */
+                network_mode: "proxy_only" | "isolated" | "shared" | "not_provided" | null;
+                /** @enum {unknown} */
+                provider_relay: "configured" | "none" | null;
+                /** @enum {unknown} */
+                relay_family: "matches" | "unverified" | null;
+            }[];
+        };
+        LeadReport: {
+            id: components["schemas"]["VisibilityId"];
+            title: string;
+            body: string;
+            /** @constant */
+            format: "text";
+            /** @constant */
+            label: "Lead-authored report (unreviewed, not evidence)";
+        };
+        RecordBody: {
+            id: components["schemas"]["VisibilityId"];
+            kind: string;
+            work_unit: components["schemas"]["VisibilityId"] | null;
+            archived: boolean;
+            plan_revision: number | null;
+            /**
+             * @description Evidence only. Attribution does not confer trust.
+             * @enum {unknown}
+             */
+            source?: "engine" | "model";
+            /** @description Supplied plan status. */
+            status?: string | null;
+            accepted?: boolean;
+            supersedes?: number | null;
+            /** @enum {unknown} */
+            form: "body" | "decision_record";
+            /** @description Plain text bounded by UTF-8 bytes before JSON escaping. */
+            body: string;
+            truncated: boolean;
+        } & (unknown & unknown & unknown);
+        WorkThreads: {
+            work_unit: components["schemas"]["VisibilityId"];
+            threads: {
+                thread: components["schemas"]["VisibilityId"];
+                /** @enum {unknown} */
+                status: "live" | "sealed" | "ended_unsealed" | "unavailable" | "integrity_failure";
+                /** @description True for a verified prefix with a torn tail. Null for a failed read. */
+                truncated: boolean | null;
+                messages: number | null;
+                lead: number | null;
+                worker: number | null;
+            }[];
+            truncated: boolean;
+        };
+        ConversationThread: {
+            work_unit: components["schemas"]["VisibilityId"];
+            thread: components["schemas"]["VisibilityId"];
+            /** @enum {unknown} */
+            status: "live" | "sealed" | "ended_unsealed";
+            messages: components["schemas"]["ConversationMessage"][];
+            /** @description True for a verified prefix with a torn tail, including a sealed one. Never return part of a broken chain. */
+            truncated: boolean;
+        };
+        ConversationMessage: {
+            id: components["schemas"]["VisibilityId"];
+            /**
+             * @description Server attribution. Both bodies are untrusted plain text.
+             * @enum {unknown}
+             */
+            author: "lead" | "worker";
+            kind: string;
+            created_at: components["schemas"]["Timestamp"];
+            in_reply_to: components["schemas"]["VisibilityId"] | null;
+            body: string;
+            /** @description Preserve facts_of order and repeated deliveries. No receipt implies action or acceptance. */
+            facts: components["schemas"]["ConversationFact"][];
+        };
+        ConversationFact: {
+            /** @enum {unknown} */
+            kind: "RECORDED" | "POSTED" | "DELIVERED" | "ACKNOWLEDGED" | "REPLIED_TO";
+            /** @description The fact's own time or null if absent. Never substitute a message or read time. */
+            at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description Only the recorded delivery channel.
+             * @enum {unknown}
+             */
+            via?: "wait" | "live" | "lead_result";
+            /** @description Reply message ids in owner order. */
+            by?: components["schemas"]["VisibilityId"][];
+        } & (unknown & unknown);
+        Waiting: {
+            items: components["schemas"]["WaitingItem"][];
+            /** @description True when items are omitted. Never present a partial result as a complete count. */
+            truncated: boolean;
+            /** @description Report unsupported with fixed coverage for each unbuilt BOY-03.a source. Never synthesize items. */
+            sources: {
+                control: components["schemas"]["WaitingSource"];
+                runs: components["schemas"]["WaitingSource"];
+                approvals: components["schemas"]["WaitingSource"];
+                steering: components["schemas"]["WaitingSource"];
+                notifier: components["schemas"]["WaitingSource"];
+                questions: components["schemas"]["WaitingSource"];
+                observations: components["schemas"]["WaitingSource"];
+                wis: components["schemas"]["WaitingSource"];
+                missions: components["schemas"]["WaitingSource"];
+            };
+            /** @description Use sources.notifier.read_at as the only read time. Only a confirmed delivery failure raises an item. */
+            notifier: {
+                /** @description Open notifier health label. Display unfamiliar labels as unknown with the raw value. */
+                state: string;
+                /** @description Fixed operator guidance only. */
+                fix: string | null;
+            };
+            lead: components["schemas"]["LeadWaiting"];
+        };
+        /** @description Time of this source observation and fixed coverage text, including when empty. Unknown and unavailable never assert zero. Unsupported describes scope. Authentication failure is HTTP 401, never an empty successful read. */
+        WaitingSource: {
+            /** @enum {unknown} */
+            outcome: "available" | "unknown" | "unavailable" | "unsupported";
+            read_at: components["schemas"]["Timestamp"];
+            coverage: string;
+        };
+        /** @description Use the attention owner's tier, lane, order and occurrence key. FYI is not counted. Use only owner-fixed wording and validated tokens for what, who and state (BOY-07). Project title as what. Never copy summary, agent text, error detail or record paths. Use only the current generation's open steering requests and fixed server wording. Exact registered protected confirmations use g3_request, other confirmations use lead_terminal and raises use operator_endpoint. Never copy rationale, action_ref, arbitrary actor text, work prose or approval payloads. */
+        WaitingItem: {
+            id: components["schemas"]["VisibilityId"];
+            /** @description Opaque occurrence key from the attention owner. Never dismiss by id alone. */
+            key: string;
+            /** @enum {unknown} */
+            tier: "blocked_on_you" | "attention" | "fyi";
+            /** @enum {unknown} */
+            lane: "owner" | "agent";
+            what: string;
+            who: string;
+            since: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description Fixed answer home or null if none. No URL, launch or preselection.
+             * @enum {unknown}
+             */
+            where: "aew_approvals" | "lead_terminal" | "g3_request" | "operator_endpoint" | null;
+            expires_at: components["schemas"]["Timestamp"] | null;
+            subject: {
+                kind: string;
+                id: components["schemas"]["VisibilityId"];
+            };
+            state: string | null;
+            /** @description Join name to sources. Record names a logical record, never its storage path. */
+            source: {
+                /** @enum {unknown} */
+                name: "control" | "runs" | "approvals" | "steering" | "notifier" | "questions" | "observations" | "wis" | "missions";
+                class: string;
+                record: components["schemas"]["VisibilityId"];
+                /** @enum {unknown} */
+                origin: "committed" | "host";
+            };
+            /** @description Time G3 last answered, null if unknown or inapplicable. */
+            last_answered_at: components["schemas"]["Timestamp"] | null;
+            /** @description Optional attributed agent detail only. Never copied from a steering request. */
+            narrative?: string;
+        } & (unknown & unknown & unknown);
+        /** @description Informational only. Adopted off takes precedence. Use route support even before the first wake. For no_wake say no wakes post here and the Lead waits with harness_wait. Ignore old queue files there. On a wake route retain the held wake even with a stopped broker. Null does not establish absence when a source failed. Never expose session keys, process details, prompts or wake text. */
+        LeadWaiting: {
+            read_at: components["schemas"]["Timestamp"];
+            /** @enum {unknown} */
+            route: "wake" | "no_wake" | "off" | "unknown";
+            posts_here: boolean | null;
+            /** @enum {unknown} */
+            broker: "running" | "stopped" | "unknown" | "unsupported";
+            /** @description Live run ids from control state, never inferred from the broker watch list. */
+            live_runs: components["schemas"]["VisibilityId"][];
+            truncated: boolean;
+            /** @description Only from an explicit current broker wait observation. Null when unsupported or unobserved. */
+            wait_in_flight: boolean | null;
+            outstanding: null | {
+                id: components["schemas"]["VisibilityId"];
+                /** @enum {unknown} */
+                phase: "pending" | "posting" | "posted";
+                /** @description Registered reason names only, never a wake body. */
+                reasons: string[];
+                uncertain_until: components["schemas"]["Timestamp"] | null;
+            };
+            last_posted: components["schemas"]["WakeReceipt"] | null;
+            last_delivered: components["schemas"]["WakeReceipt"] | null;
+            sources: {
+                control: components["schemas"]["WaitingSource"];
+                broker: components["schemas"]["WaitingSource"];
+                wake: components["schemas"]["WaitingSource"];
+                beat: components["schemas"]["WaitingSource"];
+            };
+        } & (unknown & unknown & unknown);
+        /** @description Delivery means taken into a turn, never proof of action. */
+        WakeReceipt: {
+            id: components["schemas"]["VisibilityId"];
+            at: components["schemas"]["Timestamp"];
+            /** @description Safe owner-supplied destination label only. Null when only session is known. */
+            destination: string | null;
+        };
+        RunProviderRoutesResponse: {
+            /** @constant */
+            schema_version: "0.1.4";
+            project_id: components["schemas"]["OpaqueId"];
+            control_revision: components["schemas"]["ControlRevision"];
+            generated_at: components["schemas"]["Timestamp"];
+            data: components["schemas"]["RunProviderRoutes"];
+        };
+        LeadReportResponse: {
+            /** @constant */
+            schema_version: "0.1.4";
+            project_id: components["schemas"]["OpaqueId"];
+            control_revision: components["schemas"]["ControlRevision"];
+            generated_at: components["schemas"]["Timestamp"];
+            data: components["schemas"]["LeadReport"];
+        };
+        RecordBodyResponse: {
+            /** @constant */
+            schema_version: "0.1.4";
+            project_id: components["schemas"]["OpaqueId"];
+            control_revision: components["schemas"]["ControlRevision"];
+            generated_at: components["schemas"]["Timestamp"];
+            data: components["schemas"]["RecordBody"];
+        };
+        WorkThreadsResponse: {
+            /** @constant */
+            schema_version: "0.1.4";
+            project_id: components["schemas"]["OpaqueId"];
+            control_revision: components["schemas"]["ControlRevision"];
+            generated_at: components["schemas"]["Timestamp"];
+            data: components["schemas"]["WorkThreads"];
+        };
+        ConversationThreadResponse: {
+            /** @constant */
+            schema_version: "0.1.4";
+            project_id: components["schemas"]["OpaqueId"];
+            control_revision: components["schemas"]["ControlRevision"];
+            generated_at: components["schemas"]["Timestamp"];
+            data: components["schemas"]["ConversationThread"];
+        };
+        WaitingResponse: {
+            /** @constant */
+            schema_version: "0.1.4";
+            project_id: components["schemas"]["OpaqueId"];
+            control_revision: components["schemas"]["ControlRevision"];
+            generated_at: components["schemas"]["Timestamp"];
+            data: components["schemas"]["Waiting"];
+        };
         /** @description Server-declared path-safe opaque identity (including project/card slugs). Do not parse identity, order, or storage layout. */
         OpaqueId: string;
         /**
@@ -403,6 +749,11 @@ export interface components {
         };
         /** @description Known keys are optional. Missing means UNKNOWN. New capability keys validate as Capability objects and display an explicit unknown-capability warning without triggering requests. */
         Capabilities: {
+            run_provider_routes?: components["schemas"]["Capability"];
+            lead_reports?: components["schemas"]["Capability"];
+            record_bodies?: components["schemas"]["Capability"];
+            conversations?: components["schemas"]["Capability"];
+            waiting?: components["schemas"]["Capability"];
             /** @description The maps pages (from 0.1.3). AVAILABLE on every project; having no map is a state of the data, shown by /maps, not of the capability. */
             maps?: components["schemas"]["Capability"];
             /** @description Raw-history search (from 0.1.3). Present only while the project's adopted execution policy switches it on; absent means not offered on this project, not UNKNOWN, and the client requests nothing. Never admitted Knowledge. */
@@ -4205,6 +4556,1030 @@ export interface operations {
             };
             /** @description Projection refresh failed. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runProviderRoutesResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunProviderRoutesResponse"];
+                };
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    headRunProviderRoutesResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    leadReportResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadReportResponse"];
+                };
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    headLeadReportResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recordBodyResponse: {
+        parameters: {
+            query?: {
+                plan?: number;
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordBodyResponse"];
+                };
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such visible record, revision or body at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    headRecordBodyResponse: {
+        parameters: {
+            query?: {
+                plan?: number;
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such visible record, revision or body at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    workThreadsResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkThreadsResponse"];
+                };
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    headWorkThreadsResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    conversationThreadResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationThreadResponse"];
+                };
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    headConversationThreadResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["VisibilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such visible record at this snapshot. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integrity, text encoding or atomic size check failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    waitingResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingResponse"];
+                };
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Route pending implementation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    headWaitingResponse: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded authenticated read. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unchanged. Keep cached data and original read times. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id, unsupported, repeated or malformed parameter. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session missing or expired. Discard protected content. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Capability or disclosure unavailable. Discard protected content. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Route pending implementation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unexpected projection failure. Mark retained data stale. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source temporarily unreadable. No replacement data. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

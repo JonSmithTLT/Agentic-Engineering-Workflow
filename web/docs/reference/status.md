@@ -4,7 +4,7 @@ Status updated 2026-10-06. This rolling index distinguishes present coordination
 
 | Area | Frontend state | Evidence |
 |---|---|---|
-| Accepted core API | API 0.1.2 accepted; live integration separate | [C0 approval](../c0-approval.json) |
+| Accepted core API | API 0.1.4 accepted on 2026-12-12. The new reads await implementation | [C0 approval](../c0-approval.json) |
 | W01 foundation | Completed frontend milestone | [W01 archive](../archive/milestones/w01/README.md) |
 | W02 workspace | Completed and merged before W03 | [W02 archive](../archive/milestones/w02/README.md) |
 | W03 Journal | Frontend fixture accepted; merged | [W03 review](../archive/milestones/w03/w03-review-main-line.md) |

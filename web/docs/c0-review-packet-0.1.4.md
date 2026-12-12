@@ -1,10 +1,10 @@
 # Dashboard 0.1.4 — independent C0 review packet
 
-**Draft only.** Review the [OpenAPI document](../../docs/design/dashboard-api-v1-provisional.yaml) at SHA-256 `7e60ff0e291059564e562105764e9dbacee1c4ab6faa57ea692722bf48372b0f` against the [0.1.3 snapshot](../../tests/fixtures/dashboard/contract-0.1.3.yaml) and the [last acceptance](c0-review-main-line-0.1.3.md). The operator and Lead own selection and sequencing. Record the reviewed commit, exact digest, findings and disposition independently. No production pin or implementation approval is part of this draft.
+**Accepted on 2026-12-12.** The [independent quick check](c0-review-main-line-0.1.4.md) accepted the [OpenAPI document](../../docs/design/dashboard-api-v1-provisional.yaml) at SHA-256 `7e60ff0e291059564e562105764e9dbacee1c4ab6faa57ea692722bf48372b0f` against the 0.1.3 snapshot (`tests/fixtures/dashboard/contract-0.1.3.yaml`) and the [last acceptance](c0-review-main-line-0.1.3.md). The [approval record](c0-approval.json) binds the exact bytes at `c269ca17f8c527f4de466018d019962b362fc73e`. The YAML retains the pre-review `x-c0-review.status: PENDING` annotation to preserve the reviewed digest. The approval covers the contract only.
 
-## Decision requested
+## Reviewed scope
 
-Review all five read groups together. Conversation discovery and detail require distinct paths, hence six GET operations, each with matching HEAD. The base is `/api/v1`. All new envelopes use `schema_version: 0.1.4`. Existing responses retain their original versions. Only optional capability keys and the open HarnessStatus annotation change on shared schemas. Keep unknown values visible. `unreadable` means an existing run record could not be read. It establishes neither activity nor termination.
+The review covered all five read groups together. Conversation discovery and detail require distinct paths, hence six GET operations, each with matching HEAD. The base is `/api/v1`. All new envelopes use `schema_version: 0.1.4`. Existing responses retain their original versions. Only optional capability keys and the open HarnessStatus annotation change on shared schemas. Keep unknown values visible. `unreadable` means an existing run record could not be read. It establishes neither activity nor termination.
 
 | Owner | Path | GET envelope | Capability | Bound and coverage |
 |---|---|---|---|---|
@@ -25,11 +25,11 @@ Review all five read groups together. Conversation discovery and detail require 
 - **R1** follows the [provider route proposal](../../docs/design/proposals/dashboard-run-provider-routes-v0.1.md) and `Projector.run_provider_routes`. Add `truncated` in the projection from the same invocation's length **before** `_bounded`. Test zero, 250 and 251 runs. Use `containment.network_facts` for the three labels, including old or absent labels and null for unrecognized values. No provider calls, proxy addresses or secrets.
 - **R2** uses `reports.read_view` at the snapshot revision. The operator supplies an id from the terminal. There is no typed report index here. Never extract an id from activity prose. Keep the fixed unreviewed label and plain-text format. No future report, private session field, path or evidence claim.
 - **R3** follows `HistoryCommands.record_body`'s ownership and integrity checks on the selected snapshot, including archived records, revision pins and the decision log. Preserve `source` from `evidence_source` for evidence, and `status`, `accepted` and `supersedes` from the pinned entry for plans. Render all bodies as untrusted data. For a decision without prose, select the verified `record` string as `decision_record`. Do not serialize `fields` or arbitrary metadata.
-- Apply the same allowlist and [projections.scrub](../../src/aew/dashboard/projections.py) rule as `/evidence/{id}`. First check ownership, integrity and UTF-8 over the **whole** source. Select only public fields and scrub the full text with `aew.harness.contract.redact` before counting bytes. Mask verifier fields with `VERIFIER_MASK`. A redacted match alone permits the scrubbed text. Withhold a body if the allowlist cannot exclude protected data, the source fails verification or decoding, or an atomic body exceeds its budget. For R3 take the longest whole-code-point prefix within 65,536 UTF-8 bytes after scrubbing. If shortened, show `truncated=true` and the read-only remedy `aew record body <id>` or `aew record body <work-id> --plan <N>` for that exact revision. Display only. No offset or automatic execution.
+- Apply the same allowlist and projections.scrub (`src/aew/dashboard/projections.py`) rule as `/evidence/{id}`. First check ownership, integrity and UTF-8 over the **whole** source. Select only public fields and scrub the full text with `aew.harness.contract.redact` before counting bytes. Mask verifier fields with `VERIFIER_MASK`. A redacted match alone permits the scrubbed text. Withhold a body if the allowlist cannot exclude protected data, the source fails verification or decoding, or an atomic body exceeds its budget. For R3 take the longest whole-code-point prefix within 65,536 UTF-8 bytes after scrubbing. If shortened, show `truncated=true` and the read-only remedy `aew record body <id>` or `aew record body <work-id> --plan <N>` for that exact revision. Display only. No offset or automatic execution.
 
 ### R4. Conversation list and detail
 
-Follow [coordination_ops](../../src/aew/engine/coordination_ops.py) for registration, `reads_on`, invocation ownership, `unit_threads` order and `message_thread` seal selection, including archived pointers. Bind these checks to the snapshot. Bare `read_thread` can return an empty thread for a missing file. A missing file with a pinned seal is damage. An invocation with no thread and no seal has no list row and answers 404 on detail. A supported unit with no threads returns 200 and an empty list.
+Follow coordination_ops (`src/aew/engine/coordination_ops.py`) for registration, `reads_on`, invocation ownership, `unit_threads` order and `message_thread` seal selection, including archived pointers. Bind these checks to the snapshot. Bare `read_thread` can return an empty thread for a missing file. A missing file with a pinned seal is damage. An invocation with no thread and no seal has no list row and answers 404 on detail. A supported unit with no threads returns 200 and an empty list.
 
 | Evidence | List row | Detail |
 |---|---|---|
@@ -44,7 +44,7 @@ Use server attribution from `sender` and the corresponding `body` or worker `unt
 
 ### R5. Waiting, notifier and Lead fields
 
-Follow [A-44](../../docs/contracts/A-44/BOY-POSITION.md) BOY-02 through BOY-08.e and BOY-13, and [A-58](../../docs/contracts/A-58/CL-POSITION.md) CL-08, CL-X03 and CL-R04. The [attention owner](../../src/aew/engine/attention.py) classifies once. The server projects supplied facts. Homes are inert labels. Never connect to G3, preselect a request or infer authority.
+Follow [A-44](../../docs/contracts/A-44/BOY-POSITION.md) BOY-02 through BOY-08.e and BOY-13, and [A-58](../../docs/contracts/A-58/CL-POSITION.md) CL-08, CL-X03 and CL-R04. The attention owner (`src/aew/engine/attention.py`) classifies once. The server projects supplied facts. Homes are inert labels. Never connect to G3, preselect a request or infer authority.
 
 | Waiting field | Source and transformation |
 |---|---|
@@ -66,7 +66,7 @@ BOY-08.e uses current-generation open `steering.requests` only. Project `SQ-n` a
 
 #### Lead block
 
-The [wake reader](../../src/aew/harness/wake_queue.py) and [broker liveness reader](../../src/aew/harness/broker_liveness.py) have different jobs. [#725](https://github.com/JonSmithTLT/Agentic-Engineering-Workflow/pull/725) is **pending at this draft's base**. It supplies the route decision, including `posts_here: false`. Do not assume the status object already has a `route` field. The existing beat also lacks an explicit in-flight wait flag.
+The wake reader (`src/aew/harness/wake_queue.py`) and broker liveness reader (`src/aew/harness/broker_liveness.py`) have different jobs. [#725](https://github.com/JonSmithTLT/Agentic-Engineering-Workflow/pull/725) is **pending at this draft's base**. It supplies the route decision, including `posts_here: false`. Do not assume the status object already has a `route` field. The existing beat also lacks an explicit in-flight wait flag.
 
 | `lead` field | Owner and transformation |
 |---|---|
@@ -117,7 +117,7 @@ At adoption coordinate the following changes with the main-line configuration ow
 |---|---|
 | [Configuration change note](../../docs/design/proposals/dashboard-configuration-read-v0.1.md) | Update the heading, ownership, D1, §§3–4, test expectations and Appendix A `info.version`, capability text and both envelope consts to 0.1.5. W2 must preserve all 0.1.4 routes and compare against the accepted snapshot. |
 | [Ledger](../../docs/design/requirements-ledger.yaml) | Record the supersession of DCR-01 and update DCR-02, DCR-05, DCR-06, DCR-09 and DCR-20 together. |
-| [Contract reader](../../src/aew/dashboard/contract.py) and tests | Correct the `base_review` docstring example. Update the proposed version in `test_dashboard_config_note.py` and `test_dashboard_config_note_shapes.py` with the note. Recheck compatibility, note modes and real projection shapes before F1c. |
+| Contract reader (`src/aew/dashboard/contract.py`) and tests | Correct the `base_review` docstring example. Update the proposed version in `test_dashboard_config_note.py` and `test_dashboard_config_note_shapes.py` with the note. Recheck compatibility, note modes and real projection shapes before F1c. |
 
 ## Review probes and open decisions
 
@@ -129,4 +129,4 @@ At adoption coordinate the following changes with the main-line configuration ow
 
 ## Adoption boundary
 
-The canonical file is intentionally pending. Preserve [C0 history](c0-approval.json) and the [runtime version pin](../src/api/contract-version.json) at 0.1.3 until independent review. The draft alone must fail the acceptance digest gate. For adoption, bind the final bytes to the review, regenerate types, update strict runtime validation and fixtures, and recheck compatibility, production exclusion and the packaged bundle. The current additive generator selects only 0.1.3 and needs support for the new constraints before client integration. Neither a successful schema check nor an operator-visible capability grants authority to act.
+The [acceptance pin](../src/api/contract-version.json), generated types and fixture metadata now reference 0.1.4. Existing envelope versions stay fixed. The six paths remain pending. The route and client work must implement the reads and add strict runtime validators and payload fixtures before using them. The current additive generator selects only 0.1.3. Packaging requires separate approval. Neither a successful schema check nor an operator-visible capability grants authority to act.

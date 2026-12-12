@@ -10,6 +10,7 @@ wait is bounded and ends on an event (a file, a process's end), never on a sleep
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -536,13 +537,22 @@ def test_outlives_the_session():
 '''
 
 
-def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_controller_exits_by_itself(tmp_path):
+def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_controller_exits_by_itself(tmp_path,
+                                                                                                         monkeypatch):
     hangs = tmp_path / "hangs"
     # The deadline acts once the test is running (the gate): it counts from configure, and on a loaded Windows runner
     # the 5 s once passed before the test began, which left no test autopsy to judge (#443, 2026-11-11)
-    proc = inner(project(tmp_path, OUTLIVES), hangs, "--session-deadline", "5", "--session-deadline-margin", MARGIN,
-                 "-p", "no:xdist", extra_env={session_deadline.DEADLINE_GATE_ENV: str(tmp_path / "running")})
+    report = hangs / "reference-Windows-1.json"  # beside the evidence, as the nightly's shards write it
+    finishes_first = "def test_finishes_first():\n    pass\n\n\n" + OUTLIVES
+    proc = inner(project(tmp_path, finishes_first), hangs, "--session-deadline", "5", "--session-deadline-margin",
+                 MARGIN, "-p", "no:xdist", f"--lane-report={report}",
+                 extra_env={session_deadline.DEADLINE_GATE_ENV: str(tmp_path / "running")})
     assert proc.returncode == DEADLINE_EXIT, proc.stdout + proc.stderr
+    # the lane report of the tests that finished, marked partial: the running test's time is not a duration
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert (written["partial"], written["complete"], written["exitstatus"]) == (True, False, DEADLINE_EXIT)
+    assert list(written["results"]) == ["tests/integration/test_x.py::test_finishes_first"], written["results"]
+    assert len(written["collected"]) == 2
     session = session_dir(hangs)
     sentinel_ends(session)
     names = {p.name for p in session.iterdir()}
@@ -556,6 +566,15 @@ def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_co
     said = proc.stdout + proc.stderr
     assert "aew session deadline: the session reached its --session-deadline (5s)" in said, said
     assert "before pytest could print its summary" in said, said
+    # the lane action's report staging carries it, and the durations history loads it
+    monkeypatch.syspath_prepend(str(Path(lanes.__file__).resolve().parents[2] / "tools" / "ci"))
+    import stage_evidence
+    import update_durations
+
+    monkeypatch.setattr(stage_evidence, "scan", lambda *args: {})
+    (tmp_path / "published").mkdir()
+    stage_evidence.stage(hangs, tmp_path / "published" / "nightly-reference-Windows-1", reports_only=True)
+    assert update_durations.load_reports([tmp_path / "published"]) == [written]
 
 
 def test_the_ci_jobs_deadline_caps_the_session_and_the_exit_names_it(tmp_path):
@@ -571,6 +590,31 @@ def test_the_ci_jobs_deadline_caps_the_session_and_the_exit_names_it(tmp_path):
     session = session_dir(hangs)
     sentinel_ends(session)
     assert "capped by the CI job's deadline" in texts(session, "session-started*")
+
+
+PARTIAL_REPORT_FAILS = '''
+
+def _refuse(self):
+    raise OSError("the report's disk is full")
+
+
+lanes.LanePlugin.write_partial_report = _refuse
+'''
+
+
+def test_a_partial_report_that_fails_leaves_the_marker_the_ending_and_the_exit(tmp_path):
+    """The deadline's partial lane report is best effort: when it raises, the controller says so in its
+    ``session-deadline`` marker, still ends the session's other members and still exits with ``DEADLINE_EXIT``."""
+    hangs = tmp_path / "hangs"
+    proc = inner(project(tmp_path, OUTLIVES, conftest_extra=PARTIAL_REPORT_FAILS), hangs, "--session-deadline", "5",
+                 "--session-deadline-margin", MARGIN, "-p", "no:xdist", f"--lane-report={hangs / 'report.json'}",
+                 extra_env={session_deadline.DEADLINE_GATE_ENV: str(tmp_path / "running")})
+    assert proc.returncode == DEADLINE_EXIT, proc.stdout + proc.stderr
+    session = session_dir(hangs)
+    sentinel_ends(session)
+    assert "the partial lane report failed: OSError: the report's disk is full" in texts(session, "session-deadline*")
+    assert "members:" in texts(session, "controller-ended*")  # the ending still ran
+    assert not (hangs / "report.json").exists()
 
 
 SESSION_SET = '''import os, subprocess, sys, threading

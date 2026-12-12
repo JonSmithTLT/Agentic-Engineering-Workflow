@@ -63,6 +63,23 @@ def test_a_file_over_its_cap_keeps_its_tail_with_a_note_and_the_total_cap_refuse
     assert budget.refused and "over.txt" in budget.refused[0]
 
 
+def test_the_autopsy_copies_the_watchdogs_dump_for_its_test_and_no_other(tmp_path):
+    """The dump's header is the one the watchdog writes; a dump of another test, even one whose id starts the same,
+    is left out."""
+    import autopsy
+    import watchdog
+
+    hang, dest = tmp_path / "hang", tmp_path / "dest"
+    hang.mkdir()
+    timer = SimpleNamespace(timeout=600.0, started=12.5)
+    for name, nodeid in (("hang-mine.txt", "tests/unit/test_a.py::t"), ("hang-other.txt", "tests/unit/test_a.py::t2")):
+        (hang / name).write_text(watchdog.HangWatchdog._header(timer, SimpleNamespace(nodeid=nodeid)) + "stacks\n",
+                                 encoding="utf-8")
+    config = SimpleNamespace(getoption=lambda name, default=None: str(hang) if name == "aew_hang_dir" else default)
+    autopsy.AutopsyPlugin._watchdog_dump(SimpleNamespace(config=config), "tests/unit/test_a.py::t", dest, hd.Budget())
+    assert sorted(p.name for p in dest.iterdir()) == ["watchdog-dump-hang-mine.txt"]
+
+
 def test_a_redaction_is_never_cut_through_by_the_cap(tmp_path):
     out = hd.write_text(tmp_path, "edge", "x" * 100 + TOKEN + "\nend\n", cap=60)
     assert out is not None and TOKEN[:20] not in out.read_text(encoding="utf-8")

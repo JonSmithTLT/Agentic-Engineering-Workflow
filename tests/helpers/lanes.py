@@ -238,6 +238,7 @@ class LanePlugin:
         self.failures: dict[str, list[dict[str, str]]] = {}
         self.durations: dict[str, float] = {}
         self.cli_calls: dict[str, int] = {}
+        self.partial_written = False  # set once the deadline's partial report is written: later writes are skipped
         self.started = time.perf_counter()
         # How much of the CI job's deadline was left as the session started: the job's setup came out of it, and the
         # shard sizer budgets for that setup on a slow runner (tools/ci/shard_plan.py; review of #235, F3).
@@ -415,9 +416,28 @@ class LanePlugin:
         if self.report_path:
             self._write_report(int(session.exitstatus))
 
-    def _write_report(self, exitstatus: int | None) -> None:
+    def write_partial_report(self) -> None:
+        """The report of a session the deadline ends before ``pytest_sessionfinish``: exit status ``DEADLINE_EXIT`` (so
+        not complete), ``partial``, and the results of the tests that finished; the running test is left out. Once it is
+        written, ``_write_report`` writes nothing more. The flag is set after the write, without a lock, so a failure
+        record the main thread writes between the two replaces the partial report with its interim one (exit status
+        None, not partial). That is the safe direction: ``update_durations --partial`` ignores it, so the shard's
+        durations are lost, and no failure is hidden."""
+        if self.report_path and not _is_worker(self.config):
+            from session_deadline import DEADLINE_EXIT
+
+            self._write_report(DEADLINE_EXIT, partial=True)
+            self.partial_written = True
+
+    def _write_report(self, exitstatus: int | None, *, partial: bool = False) -> None:
         from session_deadline import DEADLINE_EXIT
 
+        if self.partial_written:
+            return
+        # a copy: the deadline's thread writes the partial report while the main thread may still be adding to them
+        phases = {n: p for n, p in list(self.phases.items()) if not partial or "teardown" in p}
+        failures = dict(self.failures)  # a failure already recorded is kept, the running test's included
+        durations = dict(self.durations)
         xdist = self.config.getoption("numprocesses", None) if self.config.pluginmanager.hasplugin("xdist") else None
         report = {
             "schema": REPORT_SCHEMA,
@@ -435,11 +455,12 @@ class LanePlugin:
             "job_remaining_s": self.job_remaining_s,
             "collected": sorted(self.collected),
             "lanes": dict(sorted(self.lanes.items())),
-            "results": {nid: {"outcome": outcome_of(self.phases[nid]) if nid in self.phases else "error",
-                              "duration": round(self.durations.get(nid, 0.0), 3),
-                              **({"failures": self.failures[nid]} if nid in self.failures else {})}
-                        for nid in sorted(self.phases.keys() | self.failures.keys())},
+            "results": {nid: {"outcome": outcome_of(phases[nid]) if nid in phases else "error",
+                              "duration": round(durations.get(nid, 0.0), 3),
+                              **({"failures": failures[nid]} if nid in failures else {})}
+                        for nid in sorted(phases.keys() | failures.keys())},
             "cli_calls": dict(sorted(self.cli_calls.items())),
+            **({"partial": True} if partial else {}),
         }
         path = Path(self.report_path)
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -11,7 +11,9 @@ running test (``autopsy.py``) and exits with :data:`DEADLINE_EXIT`. Deadline lan
 (set here too), so xdist replaces no worker and the run ends; a crash is evidence, not something to route around. At
 the deadline plus one margin, the controller (or, without xdist, the one process, at the deadline itself):
 
-1. collects (its own autopsy, the session's process set, the file holders) and writes ``session-deadline``;
+1. collects (its own autopsy, the session's process set, the file holders) and writes ``session-deadline``; when it is
+   about to exit from its deadline thread, so that ``pytest_sessionfinish`` will not run, it has the lane plugin write
+   the ``partial`` lane report of the tests that finished (``lanes.LanePlugin.write_partial_report``);
 2. ends the **other** members of the session's process set, each re-checked by (pid, start time). It never ends its
    own job: it is a member;
 3. writes ``session-finished`` last, and exits with :data:`DEADLINE_EXIT`.
@@ -687,6 +689,15 @@ class Controller(PhaseReceipt):
             _write(self.dir, DEADLINE, _stamp(f"the session deadline ({self.seconds:g}s) passed; the controller "
                                               "collected and ends the other members\n" + "".join(
                                                   f"  {n}\n" for n in notes)))
+            if from_thread:  # pytest_sessionfinish never runs after this thread's exit: the finished tests' report,
+                # written before the running test's processes are ended, so that test cannot fail into it
+                lanes = self.config.pluginmanager.get_plugin("aew-lanes")
+                try:
+                    if lanes is not None:
+                        lanes.write_partial_report()
+                except Exception as exc:  # the marker, the ending and the exit still happen
+                    _write(self.dir, DEADLINE, f"the partial lane report failed: {type(exc).__name__}: {exc}\n",
+                           append=True)
             end = self.job.end if self.job is not None else proctree.end  # Windows: on one handle, in the job
             ended = [p.pid for p in proctree.children_first(set_now) if end(p.identity)]
             _write(self.dir, "controller-ended", _stamp(f"ended {len(ended)} of {len(set_now)} members: {ended}; "

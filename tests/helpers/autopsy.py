@@ -255,12 +255,13 @@ class AutopsyPlugin:
             return dest
 
     def _watchdog_dump(self, test_id: str, dest: Path, budget: hd.Budget) -> None:
-        import watchdog
+        from evidence_files import WATCHDOG_HEADER
 
         hang = _hang_dir(self.config)
         for path in sorted(hang.glob("hang-*.txt")) if hang.is_dir() else []:
             text = hd._read(path).decode("utf-8", "replace")
-            if text.startswith(f"{watchdog.HEADER}{test_id} "):
+            header = WATCHDOG_HEADER.match(text)
+            if header is not None and header[1] == test_id:
                 hd.write_text(dest, f"watchdog-dump-{path.stem}", text, budget=budget)
 
     def _processes(self) -> str:

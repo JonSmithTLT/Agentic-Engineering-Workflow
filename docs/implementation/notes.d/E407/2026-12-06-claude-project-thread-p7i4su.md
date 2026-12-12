@@ -1,6 +1,5 @@
-**The designer's ruling of 2026-12-06 (revision 3, signed) is recorded here; it is the hold's answer.** It is the
-file `wire-design-2026-11-30/E407-TIMED-OUT-SHELL-RULING-2026-12-06.md`, kept with the operator's design notes. By
-area:
+**The designer's ruling of 2026-12-06 (revision 3, signed) is recorded here; it is the hold's answer.** Its record
+in this repository is ADR-0017's amendment of 2026-12-06 to D8, and this note. By area:
 
 - **Worker messages hold.** The wait binding follows the call's events, so a wait whose call ended returns with no
   delivery, and `MAX_WAIT_S` (88 s) still fits 2.4.5 (default 120.01 s, safe maximum 89 s). Two residuals are accepted

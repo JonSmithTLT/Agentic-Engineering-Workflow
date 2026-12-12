@@ -190,6 +190,37 @@ def test_a_heartbeat_that_never_started_has_no_survival_reading(probe, tmp_path,
     assert not result["heartbeat_started"] and result["heartbeat_survived"] is None
 
 
+@pytest.mark.parametrize(("has_turn", "dead", "expected"),
+                         [(False, False, None), (True, True, None), (True, False, False)])
+def test_turn_completion_needs_a_turn_and_listener(probe, tmp_path, monkeypatch, has_turn, dead, expected):
+    import probe_cases as cases
+
+    server = Mock(read_error="closed" if dead else None)
+    server.request.return_value = {"result": {"turn": {"id": "one"}}} if has_turn else {}
+    server.p.poll.return_value = server.wait.return_value = None
+    lab = Mock(repo=tmp_path)
+    lab.start.return_value = server, {}
+    lab.thread.return_value = "thread", {}
+    monkeypatch.setattr(cases, "_wait_for_growth", lambda *_a, **_kw: False)
+    assert cases._heartbeat(lab, "exec.long_lived", "interrupt")["turn_completed"] is expected
+
+
+@pytest.mark.parametrize(("response", "expected"), [({}, None), ({"id": 1}, True)])
+def test_second_writer_needs_a_reply_after_initialize(probe, tmp_path, response, expected):
+    import probe_cases as cases
+
+    lab = Mock(repo=tmp_path, out=tmp_path, failed_stage=None)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "test-second-1.log").touch()
+    first, second = Mock(), Mock(initialized=True)
+    first.request.return_value = {"result": {"thread": {"id": "one"}}}
+    second.p.poll.return_value = None
+    second.request.return_value = {**response, "error": {"message": "failure"}}
+    lab.start.side_effect = [(first, {}), (second, {})]
+    lab.thread.side_effect = lambda server: probe.Lab.thread(lab, server)
+    assert cases.case_second_writer(lab, "test")["refused"] is expected
+
+
 @pytest.mark.parametrize(("posted", "dead", "seen"), [(False, False, None), (True, True, None), (True, False, False)])
 def test_routing_readings_need_a_post_and_a_live_listener(probe, tmp_path, monkeypatch, posted, dead, seen):
     import probe_lead
@@ -204,12 +235,13 @@ def test_routing_readings_need_a_post_and_a_live_listener(probe, tmp_path, monke
     b.p.poll.return_value = None
     b.read_error = "closed" if dead else None
     b.wait.return_value = None
-    b.request.return_value = {"error": "closed"}
+    b.request.return_value = {"error": "closed"} if dead else {"id": 1, "error": "rejected"}
     monkeypatch.setattr(probe, "AppServer", Mock(side_effect=clients))
     monkeypatch.setattr(probe_lead, "_connect", Mock())
     monkeypatch.setattr(probe_lead, "_remote", Mock())
     result = probe_lead.case_routing(lab, "lead.routing")
     assert result["thread_visible_to_b"] is None and result["b_saw_a_turn"] is seen
+    assert result["b_resume_accepted"] is (None if dead else False)
     assert result["tool_present_for_a"] is (False if posted else None)
     assert result["tool_present_for_b"] is (False if posted else None)
 

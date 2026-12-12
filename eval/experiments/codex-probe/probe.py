@@ -704,7 +704,8 @@ class Lab:
         keep = {k: res.get(k) for k in ("model", "modelProvider", "sandbox", "approvalPolicy", "reasoningEffort",
                                         "instructionSources") if k in res}
         return th.get("id"), ({"thread_start": keep, "cliVersion": th.get("cliVersion")} if res
-                              else {"thread_start_error": r.get("error")})
+                              else {"thread_start_error": r.get("error"),
+                                    "thread_start_rejected": "id" in r and "error" in r})
 
     def turn(self, srv: AppServer, tid: str, text: str, timeout: float = 60) -> dict[str, Any]:
         since = srv.mark()

@@ -132,7 +132,8 @@ def case_second_writer(lab: Lab, case: str) -> dict[str, Any]:
         try:
             tid2, result = lab.thread(second) if second.p.poll() is None else (None, {})
             code = second.p.poll()
-            refused = tid2 is None if second.initialized and result else None
+            observed = tid2 or result.get("thread_start_rejected")
+            refused = tid2 is None if second.initialized and observed else None
             out.update({"refused": refused, "exit_code": code, "second_thread": result})
             log = next((lab.out / "logs").glob(f"{label}-*.log"))
             message = log.read_text(encoding="utf-8", errors="replace").strip()
@@ -225,8 +226,12 @@ def _heartbeat(lab: Lab, case: str, action: str) -> dict[str, Any]:
         out["held_call_started"] = lab.model.held.wait(15)
         out["heartbeat_started"] = _wait_for_growth(heartbeat_file, timeout=3)
         if action == "interrupt":
-            out["interrupt_reply"] = srv.request("turn/interrupt", {"threadId": tid, "turnId": turn_id})
-            out["turn_completed"] = srv.wait("turn/completed", mark, 5) is not None
+            out["turn_completed"] = None
+            if turn_id:
+                out["interrupt_reply"] = srv.request("turn/interrupt", {"threadId": tid, "turnId": turn_id})
+                completed = srv.wait("turn/completed", mark, 5)
+                if completed is not None or (not srv.read_error and srv.p.poll() is None):
+                    out["turn_completed"] = completed is not None
         elif action == "eof":
             assert srv.p.stdin is not None
             srv.p.stdin.close()

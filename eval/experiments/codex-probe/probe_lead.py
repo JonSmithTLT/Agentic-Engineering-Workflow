@@ -122,7 +122,7 @@ def case_routing(lab: Lab, case: str) -> dict[str, Any]:
         threads = (listed.get("result") or {}).get("data")
         out["thread_visible_to_b"] = any(item.get("id") == tid for item in threads) if threads is not None else None
         resume = b.request("thread/resume", {"threadId": tid})
-        out["b_resume_accepted"] = "result" in resume
+        out["b_resume_accepted"] = "result" in resume if "id" in resume else None
         if "error" in resume:
             out["b_resume_error"] = resume["error"]
         # Reset per turn as a missing tool changes the number of follow-up model calls.

@@ -570,16 +570,27 @@ def test_the_reference_plan_sizes_each_platform_by_its_own_allowance():
 
 
 def test_the_reference_shards_never_take_more_jobs_than_the_nightly_leaves_them():
-    """The account's concurrent jobs less the nightly's other starting jobs is the bound: past it the runners share it
-    by their counts, with a warning, and never exceed it."""
-    tests = {f"tests/integration/test_x.py::t{i}": 100.0 for i in range(80)}
-    history = {**reference_history(tests, outside_s=0.0),
-               "variance": {"win32": {"all": [2.0]}, "linux": {"all": [2.0]}}}
+    """The account's concurrent jobs less the nightly's other starting jobs is the bound. Past it, a shard is taken away
+    one at a time from the runner whose slowest shard then stays furthest under its target, and the trimmed counts are
+    re-estimated, in the summary and the table alike. Here Windows (16000 s at 2.0, a 22.5 minute target) needs 13 and
+    Linux (8000 s at the floor, 41.3 minutes) 4: with 15 jobs Windows gives one (12 shards, 1.04x its target), then
+    Linux one (3 shards, 1.09x). A split by count would have left Windows 11 shards, 1.11x."""
+    linux = {f"tests/integration/test_x.py::t{i}": 100.0 for i in range(80)}
+    windows = {f"tests/integration/test_x.py::t{i}": 100.0 for i in range(160)}
+    history = {"schema": update_durations.HISTORY_SCHEMA, "runs": ["night"],
+               "platforms": {"linux": {n: [d] for n, d in linux.items()},
+                             "win32": {n: [d] for n, d in windows.items()}},
+               "lanes": {"linux": dict.fromkeys(linux, "integration"), "win32": dict.fromkeys(windows, "integration")},
+               "overhead": {"linux": {"all": [0.0]}, "win32": {"all": [0.0]}},
+               "variance": {"win32": {"all": [2.0]}, "linux": {"all": [1.0]}}}
     free = shard_plan.reference_plan(history, {}, REFERENCE_RUNNERS, jobs=40)[0]
-    assert [s.shards for s in free] == [7, 7]
-    sizings, _, _, warnings = shard_plan.reference_plan(history, {}, REFERENCE_RUNNERS, jobs=9)
-    assert sum(s.shards for s in sizings) == 9 and all(s.shards >= 4 for s in sizings)
-    assert any("need 14 jobs, more than the 9" in w for w in warnings), warnings
+    assert [s.shards for s in free] == [4, 13]
+    sizings, table, source, warnings = shard_plan.reference_plan(history, {}, REFERENCE_RUNNERS, jobs=15)
+    assert [(s.shards, s.slowest_s) for s in sizings] == [(3, 2700.0), (12, 1400.0)]
+    assert table["shards"] == {"linux": {"all": 3}, "win32": {"all": 12}}
+    assert any("need 17 jobs, more than the 15" in w and "win32 12, 1.04x its target" in w for w in warnings), warnings
+    text, _ = shard_plan.reference_summary(sizings, source, warnings, beside=25)
+    assert "| linux | 3 | 80 | 45.0 min | 41.3 min |" in text and "| win32 | 12 | 160 | 23.3 min | 22.5 min |" in text
 
 
 def test_a_pinned_skip_for_a_vanished_test_is_stale():

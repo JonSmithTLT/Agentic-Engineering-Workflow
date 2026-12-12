@@ -11,7 +11,9 @@ running test (``autopsy.py``) and exits with :data:`DEADLINE_EXIT`. Deadline lan
 (set here too), so xdist replaces no worker and the run ends; a crash is evidence, not something to route around. At
 the deadline plus one margin, the controller (or, without xdist, the one process, at the deadline itself):
 
-1. collects (its own autopsy, the session's process set, the file holders) and writes ``session-deadline``;
+1. collects (its own autopsy, the session's process set, the file holders) and writes ``session-deadline``; when it is
+   about to exit from its deadline thread, so that ``pytest_sessionfinish`` will not run, it has the lane plugin write
+   the ``partial`` lane report of the tests that finished (``lanes.LanePlugin.write_partial_report``);
 2. ends the **other** members of the session's process set, each re-checked by (pid, start time). It never ends its
    own job: it is a member;
 3. writes ``session-finished`` last, and exits with :data:`DEADLINE_EXIT`.

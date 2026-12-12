@@ -56,9 +56,10 @@ jobs:
     # (ci.yml, register E44), but from this lane's own history: one process per shard measures a test's serial time,
     # and the gate's xdist workers (with coverage, on Linux) put the suite at 1.4x (Windows) and 2.8x (Linux) of it.
     # The rule since E26 is to grow the count when a shard nears 45 minutes, never the timeout: each shard's estimate
-    # stays at most the rule less a night's measured variance (shard_plan.REFERENCE_TARGET_S, derived there), so a
-    # night that slow still ends it before 45. With no history yet, the runners share what the account's concurrent
-    # jobs leave beside this workflow's other jobs. Static counts
+    # stays at most the rule over how much slower than its estimate the platform's recent nights ran a shard
+    # (shard_plan.reference_allowance, derived there from the history), so a night that slow still ends it before 45.
+    # The shards never take more than the account's concurrent jobs leave beside this workflow's other jobs, with or
+    # without a history. Static counts
     # (4 Linux, 8 Windows, sized 2026-10-09)
     # ran out on 10-26 and 10-28. One table for the whole run: every shard of a runner must cut the same partition.
     name: reference shards (tools/ci/shard_plan.py --reference)

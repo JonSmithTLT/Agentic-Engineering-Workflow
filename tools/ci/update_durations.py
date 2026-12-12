@@ -19,8 +19,8 @@ The nightly keeps a history of its own the same way, from its reference shards (
 seed): one process per shard measures a test's serial time, which the merge gate's xdist workers (and coverage, on
 Linux) do not (``shard_plan.py --reference``). A shard the session deadline ended writes a ``partial`` report of the
 tests that finished; ``--partial`` adds their durations, never its time outside them. Each night also keeps, per
-platform and lane, the slowest session's measured test seconds over what the table it was planned on estimated for the
-same tests (``variance``), which ``shard_plan.py --reference`` sizes its allowance from.
+platform and lane, the largest ratio of any of its sessions: measured test seconds over what the table it was planned
+on estimated for the same tests (``variance``), which ``shard_plan.py --reference`` sizes its allowance from.
 
 Without ``--history``, it merges lane reports into the table at ``--out`` directly, for a table made from runs that are
 not `main`'s: its shard counts are kept and its ``sized_from`` dropped, and entries for tests no longer collected are

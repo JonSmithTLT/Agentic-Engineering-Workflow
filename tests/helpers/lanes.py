@@ -238,7 +238,7 @@ class LanePlugin:
         self.failures: dict[str, list[dict[str, str]]] = {}
         self.durations: dict[str, float] = {}
         self.cli_calls: dict[str, int] = {}
-        self.partial_written = False  # the deadline wrote the session's last report: nothing replaces it
+        self.partial_written = False  # set once the deadline's partial report is written: later writes are skipped
         self.started = time.perf_counter()
         # How much of the CI job's deadline was left as the session started: the job's setup came out of it, and the
         # shard sizer budgets for that setup on a slow runner (tools/ci/shard_plan.py; review of #235, F3).
@@ -418,8 +418,11 @@ class LanePlugin:
 
     def write_partial_report(self) -> None:
         """The report of a session the deadline ends before ``pytest_sessionfinish``: exit status ``DEADLINE_EXIT`` (so
-        not complete), ``partial``, and the results of the tests that finished; the running test is left out. It is the
-        session's last report: a later write (the running test failing as the deadline ends it) changes nothing."""
+        not complete), ``partial``, and the results of the tests that finished; the running test is left out. Once it is
+        written, ``_write_report`` writes nothing more. The flag is set after the write, without a lock, so a failure
+        record the main thread writes between the two replaces the partial report with its interim one (exit status
+        None, not partial). That is the safe direction: ``update_durations --partial`` ignores it, so the shard's
+        durations are lost, and no failure is hidden."""
         if self.report_path and not _is_worker(self.config):
             from session_deadline import DEADLINE_EXIT
 

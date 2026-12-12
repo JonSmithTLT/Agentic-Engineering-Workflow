@@ -592,6 +592,31 @@ def test_the_ci_jobs_deadline_caps_the_session_and_the_exit_names_it(tmp_path):
     assert "capped by the CI job's deadline" in texts(session, "session-started*")
 
 
+PARTIAL_REPORT_FAILS = '''
+
+def _refuse(self):
+    raise OSError("the report's disk is full")
+
+
+lanes.LanePlugin.write_partial_report = _refuse
+'''
+
+
+def test_a_partial_report_that_fails_leaves_the_marker_the_ending_and_the_exit(tmp_path):
+    """The deadline's partial lane report is best effort: when it raises, the controller says so in its
+    ``session-deadline`` marker, still ends the session's other members and still exits with ``DEADLINE_EXIT``."""
+    hangs = tmp_path / "hangs"
+    proc = inner(project(tmp_path, OUTLIVES, conftest_extra=PARTIAL_REPORT_FAILS), hangs, "--session-deadline", "5",
+                 "--session-deadline-margin", MARGIN, "-p", "no:xdist", f"--lane-report={hangs / 'report.json'}",
+                 extra_env={session_deadline.DEADLINE_GATE_ENV: str(tmp_path / "running")})
+    assert proc.returncode == DEADLINE_EXIT, proc.stdout + proc.stderr
+    session = session_dir(hangs)
+    sentinel_ends(session)
+    assert "the partial lane report failed: OSError: the report's disk is full" in texts(session, "session-deadline*")
+    assert "members:" in texts(session, "controller-ended*")  # the ending still ran
+    assert not (hangs / "report.json").exists()
+
+
 SESSION_SET = '''import os, subprocess, sys, threading
 from pathlib import Path
 

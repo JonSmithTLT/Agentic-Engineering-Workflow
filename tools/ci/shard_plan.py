@@ -356,10 +356,10 @@ REFERENCE_TARGET_S = REFERENCE_RULE_S / REFERENCE_NIGHT_VARIANCE
 
 
 def reference_allowance(history: Mapping[str, Any] | None, platform: str) -> float:
-    """How many times its estimate a reference shard on ``platform`` is allowed to run: the largest ratio of measured
-    test seconds over the estimate that the history kept for the platform's last nights' slowest shard
-    (``update_durations``' ``variance``), at least :data:`REFERENCE_NIGHT_VARIANCE` and at most
-    :data:`REFERENCE_VARIANCE_CEILING`; the floor plus :data:`REFERENCE_UNMEASURED_MARGIN` when none is kept."""
+    """How many times its estimate a reference shard on ``platform`` is allowed to run: the largest of the ratios the
+    history kept for the platform's last nights, each night's the largest ratio of measured test seconds over the
+    estimate of any of its shards (``update_durations``' ``variance``), at least :data:`REFERENCE_NIGHT_VARIANCE` and
+    at most :data:`REFERENCE_VARIANCE_CEILING`; the floor plus :data:`REFERENCE_UNMEASURED_MARGIN` when none is kept."""
     ratios = (((history or {}).get("variance") or {}).get(platform) or {}).get(REFERENCE_LANE) or []
     if not ratios:
         return REFERENCE_NIGHT_VARIANCE + REFERENCE_UNMEASURED_MARGIN
@@ -387,10 +387,10 @@ def reference_plan(history: Mapping[str, Any] | None, seed: Mapping[str, Any], r
     """Each reference runner's shards: the fewest whose slowest shard, estimated from the history's medians (its tests'
     seconds in one process, plus the session's time outside them), is at most ``target_s``, or by default the rule's 45
     minutes over the platform's :func:`reference_allowance`. Together they never take more than ``jobs`` (what the
-    account's concurrent jobs leave beside the nightly's others): past it the runners share ``jobs`` by their counts,
-    with a warning. With no usable history the runners share ``jobs`` by their minutes in the committed table,
-    balanced on it: measured under xdist, it cannot size a serial shard, but it splits the jobs, until a night's
-    passing shards are recorded."""
+    account's concurrent jobs leave beside the nightly's others): past it, shards are taken away one at a time from the
+    runner whose slowest shard then stays furthest under its target, and re-estimated, with a warning. With no usable
+    history the runners share ``jobs`` by their minutes in the committed table, balanced on it: measured under xdist,
+    it cannot size a serial shard, but it splits the jobs, until a night's passing shards are recorded."""
     platforms = [p for _, _, p in runners]
     tests = (history or {}).get("lanes") or {}
     if not history or not history.get("runs") or not all(tests.get(p) for p in platforms):
@@ -409,22 +409,30 @@ def reference_plan(history: Mapping[str, Any] | None, seed: Mapping[str, Any], r
     durations_table = update_durations.table(dict(history))
     lanes_module = _lanes_module()
     sizings, warnings = [], []
+    cut: dict[str, tuple[list[str], dict[str, float], float]] = {}  # what each platform's shards are estimated from
     for platform in platforms:
         kept = ((history.get("overhead") or {}).get(platform) or {}).get(REFERENCE_LANE) or []
-        s = size_lane(platform, REFERENCE_LANE, sorted(tests[platform]),
-                      lanes_module.durations_for(platform, durations_table), 1,
-                      statistics.median(kept) if kept else DEFAULT_OUTSIDE_S,
+        cut[platform] = (sorted(tests[platform]), lanes_module.durations_for(platform, durations_table),
+                         statistics.median(kept) if kept else DEFAULT_OUTSIDE_S)
+        nodeids, durations, outside = cut[platform]
+        s = size_lane(platform, REFERENCE_LANE, nodeids, durations, 1, outside,
                       target_s or REFERENCE_RULE_S / reference_allowance(history, platform))
         sizings.append(s)
         if s.warning:
             warnings.append(f"{platform} reference: {s.warning}")
-    if sum(s.shards for s in sizings) > jobs:
-        counts = fallback_split({s.platform: float(s.shards) for s in sizings}, jobs)
-        warnings.append(f"the reference shards need {sum(s.shards for s in sizings)} jobs, more than the {jobs} the "
-                        f"account's {CONCURRENT_JOBS} concurrent jobs leave beside the nightly's others: each runner "
-                        f"runs its share ({', '.join(f'{p} {n}' for p, n in counts.items())}), over its target")
-        for s in sizings:
-            s.shards = counts[s.platform]
+    need = sum(s.shards for s in sizings)
+    while sum(s.shards for s in sizings) > jobs and any(s.shards > 1 for s in sizings):
+        # one shard fewer where the slowest shard then stays furthest under its target
+        fewer = {s.platform: slowest_shard_s(cut[s.platform][0], cut[s.platform][1], s.shards - 1, 1,
+                                             cut[s.platform][2]) for s in sizings if s.shards > 1}
+        s = min((s for s in sizings if s.platform in fewer), key=lambda s: (fewer[s.platform] / s.budget_s, s.platform))
+        s.shards, s.need, s.slowest_s = s.shards - 1, s.shards - 1, fewer[s.platform]
+    if need > jobs:
+        warnings.append(f"the reference shards need {need} jobs, more than the {jobs} the account's {CONCURRENT_JOBS} "
+                        "concurrent jobs leave beside the nightly's others: each shard taken away came from the runner "
+                        "whose slowest shard then stayed furthest under its target ("
+                        + ", ".join(f"{s.platform} {s.shards}, {s.slowest_s / s.budget_s:.2f}x its target"
+                                    for s in sizings) + ")")
     runs = history["runs"]
     source = f"the median of {len(runs)} nightly reference run(s), the last {runs[-1]}"
     return sizings, run_table(durations_table["platforms"], sizings, source), source, warnings

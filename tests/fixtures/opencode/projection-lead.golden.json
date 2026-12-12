@@ -40,6 +40,206 @@
      "resource": "*.env.example"
     },
     {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/proc"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/proc/**"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/sys"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/sys/**"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/dev/fd"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/dev/fd/**"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/dev/std*"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "/dev/tty*"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/proc"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/proc/**"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/sys"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/sys/**"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/dev/fd"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/dev/fd/**"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/dev/std*"
+    },
+    {
+     "action": "glob",
+     "effect": "deny",
+     "resource": "/dev/tty*"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/proc"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/proc/**"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/sys"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/sys/**"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/dev/fd"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/dev/fd/**"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/dev/std*"
+    },
+    {
+     "action": "grep",
+     "effect": "deny",
+     "resource": "/dev/tty*"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/proc"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/proc/**"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/sys"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/sys/**"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/dev/fd"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/dev/fd/**"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/dev/std*"
+    },
+    {
+     "action": "external_directory",
+     "effect": "deny",
+     "resource": "/dev/tty*"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": ".aew/local"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": ".aew/local/**"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "*/.aew/local"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "*/.aew/local/**"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": ".aew\\local"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": ".aew\\local\\**"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "*\\.aew\\local"
+    },
+    {
+     "action": "read",
+     "effect": "deny",
+     "resource": "*\\.aew\\local\\**"
+    },
+    {
      "action": "shell",
      "effect": "ask",
      "resource": "*"
@@ -62,42 +262,82 @@
     {
      "action": "shell",
      "effect": "allow",
-     "resource": "git status*"
+     "resource": "git status"
     },
     {
      "action": "bash",
      "effect": "allow",
-     "resource": "git status*"
+     "resource": "git status"
     },
     {
      "action": "shell",
      "effect": "allow",
-     "resource": "git diff*"
+     "resource": "git status *"
     },
     {
      "action": "bash",
      "effect": "allow",
-     "resource": "git diff*"
+     "resource": "git status *"
     },
     {
      "action": "shell",
      "effect": "allow",
-     "resource": "git log*"
+     "resource": "git diff"
     },
     {
      "action": "bash",
      "effect": "allow",
-     "resource": "git log*"
+     "resource": "git diff"
     },
     {
      "action": "shell",
      "effect": "allow",
-     "resource": "git show*"
+     "resource": "git diff *"
     },
     {
      "action": "bash",
      "effect": "allow",
-     "resource": "git show*"
+     "resource": "git diff *"
+    },
+    {
+     "action": "shell",
+     "effect": "allow",
+     "resource": "git log"
+    },
+    {
+     "action": "bash",
+     "effect": "allow",
+     "resource": "git log"
+    },
+    {
+     "action": "shell",
+     "effect": "allow",
+     "resource": "git log *"
+    },
+    {
+     "action": "bash",
+     "effect": "allow",
+     "resource": "git log *"
+    },
+    {
+     "action": "shell",
+     "effect": "allow",
+     "resource": "git show"
+    },
+    {
+     "action": "bash",
+     "effect": "allow",
+     "resource": "git show"
+    },
+    {
+     "action": "shell",
+     "effect": "allow",
+     "resource": "git show *"
+    },
+    {
+     "action": "bash",
+     "effect": "allow",
+     "resource": "git show *"
     },
     {
      "action": "shell",
@@ -208,6 +448,56 @@
      "action": "bash",
      "effect": "ask",
      "resource": "git show*.env*"
+    },
+    {
+     "action": "shell",
+     "effect": "ask",
+     "resource": "git difftool*"
+    },
+    {
+     "action": "bash",
+     "effect": "ask",
+     "resource": "git difftool*"
+    },
+    {
+     "action": "shell",
+     "effect": "ask",
+     "resource": "git *--extcmd*"
+    },
+    {
+     "action": "bash",
+     "effect": "ask",
+     "resource": "git *--extcmd*"
+    },
+    {
+     "action": "shell",
+     "effect": "ask",
+     "resource": "git *-c *"
+    },
+    {
+     "action": "bash",
+     "effect": "ask",
+     "resource": "git *-c *"
+    },
+    {
+     "action": "shell",
+     "effect": "ask",
+     "resource": "git *>*"
+    },
+    {
+     "action": "bash",
+     "effect": "ask",
+     "resource": "git *>*"
+    },
+    {
+     "action": "shell",
+     "effect": "ask",
+     "resource": "git *<*"
+    },
+    {
+     "action": "bash",
+     "effect": "ask",
+     "resource": "git *<*"
     },
     {
      "action": "edit",
@@ -291,6 +581,8 @@
    }
   ]
  },
+ "formatter": false,
+ "lsp": false,
  "mcp": {
   "servers": {
    "aew-lead": {

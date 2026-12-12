@@ -767,9 +767,12 @@ def test_the_lead_projection_cannot_edit_the_runs_directory():
     shells = [r for r in rules if r["action"] == "shell"]
     assert shells[0] == {"action": "shell", "effect": "ask", "resource": "*"}
     allows = [r for r in shells[1:] if r["effect"] == "allow"]
-    assert {r["resource"] for r in allows} == {"aew *", "git status*", "git diff*", "git log*", "git show*"}
-    # A git read that writes a file or runs a program asks, after the allows so it wins (the designer, 2026-11-06).
+    assert {r["resource"] for r in allows} == {"aew *", "git status", "git status *", "git diff", "git diff *",
+                                               "git log", "git log *", "git show", "git show *"}
+    # A git read that writes a file or runs a program asks, after the allows so it wins (the designer, 2026-11-06),
+    # and so do `difftool`, `--extcmd`, a `-c` configuration and a redirect in a `git` command.
     asks = ("git diff*--output*", "git diff*--ext-diff*", "git log*--output*", "git log*--ext-diff*",
             "git show*--output*", "git show*--ext-diff*", "git diff*--no-index*", "git diff*/dev/null*",
-            "git diff*.env*", "git log*.env*", "git show*.env*")
+            "git diff*.env*", "git log*.env*", "git show*.env*", "git difftool*", "git *--extcmd*", "git *-c *",
+            "git *>*", "git *<*")
     assert shells[1 + len(allows):] == [{"action": "shell", "effect": "ask", "resource": p} for p in asks]

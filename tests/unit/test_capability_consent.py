@@ -1076,11 +1076,12 @@ def test_a_runs_results_need_no_register_to_be_read(reg, monkeypatch):
 def test_what_the_leads_system_text_says_of_its_rules_is_what_its_rules_hold():
     """The class behind the review of #353's m2 and m3: agent text that restates a fact owned elsewhere. The Lead's
     system text names the git reads its rules let it run without asking, pinned to their owner
-    (:data:`LEAD_GIT_READS`), and its contained line no longer repeats them (E367); the free tools are the guide's
+    (:data:`LEAD_GIT_SUBCOMMANDS`), and its contained line no longer repeats them (E367); the free tools are the guide's
     (the test above)."""
     from aew.harness.opencode import projection
 
-    reads = [p.removeprefix("git ").removesuffix("*") for p in projection.LEAD_GIT_READS]
+    reads = list(projection.LEAD_GIT_SUBCOMMANDS)
+    assert projection.LEAD_GIT_READS == tuple(p for r in reads for p in (f"git {r}", f"git {r} *"))
     assert f"`git {'|'.join(reads)}` directly" in projection.LEAD_SYSTEM
     contained = projection.lead_contained_text({"filesystem": "x", "network": {}})
     assert not any(f"`{r}`" in contained for r in reads)

@@ -369,26 +369,48 @@ def lead_mcp_environment() -> dict[str, str]:
     return procs.engine_imports({})
 
 
-# The read-only git commands the Lead runs without asking, and their options that write a file (`--output`) or run a
+# The read-only git subcommands the Lead runs without asking, and their options that write a file (`--output`) or run a
 # configured program (`--ext-diff`), which ask wherever they are in the command (the designer, 2026-11-06). OpenCode's
 # `*` matches any run of characters and the pattern is anchored, so `git diff*--output*` covers `--output=x` and
 # `--output x` anywhere after the subcommand; git takes no abbreviation of either (checked: `--outp=` and `--ext` are
 # refused). A global option before the subcommand (`git -C dir diff`) matches none of these allows, so it asks too.
-LEAD_GIT_READS = ("git status*", "git diff*", "git log*", "git show*")
+LEAD_GIT_SUBCOMMANDS = ("status", "diff", "log", "show")
+# Each allow matches a whole subcommand: the bare subcommand, or the subcommand, a space and its arguments (OpenCode
+# turns a pattern's trailing ` *` into an optional ` ` and the rest). No other subcommand that shares its first letters
+# matches.
+LEAD_GIT_READS = tuple(p for cmd in LEAD_GIT_SUBCOMMANDS for p in (f"git {cmd}", f"git {cmd} *"))
 # They also ask for a comparison outside the working tree and for a read naming a `.env` file (the designer,
 # 2026-11-06). Other spellings and shell globs aren't matched: containment hides the project's `.env` files present at
 # the launch (``layout.project_env_masks``), and these asks are defence in depth.
 LEAD_GIT_ASKS = (*(f"git {cmd}*{option}*" for cmd in ("diff", "log", "show") for option in ("--output", "--ext-diff")),
                  "git diff*--no-index*", "git diff*/dev/null*",
-                 *(f"git {cmd}*.env*" for cmd in ("diff", "log", "show")))
+                 *(f"git {cmd}*.env*" for cmd in ("diff", "log", "show")),
+                 # `difftool`, `--extcmd` and a `-c` configuration anywhere in a git command ask.
+                 "git difftool*", "git *--extcmd*", "git *-c *")
+# A redirect anywhere in a `git` command asks. An `aew` command's redirects are not asked about, so its free-text
+# frame, a quoted heredoc, runs without a prompt.
+LEAD_REDIRECT_ASKS = tuple(f"{cmd} *{op}*" for cmd in ("git",) for op in (">", "<"))
+
+# The host's process and device trees, which the Lead's file tools are denied, never asked about: each tree and
+# everything under it. The read rules, `read`, `glob` and `grep`, and `external_directory` all deny them.
+HOST_TREES = ("/proc", "/proc/**", "/sys", "/sys/**", "/dev/fd", "/dev/fd/**", "/dev/std*", "/dev/tty*")
+HOST_TREE_ACTIONS = (*LEAD_FREE_TOOLS, "external_directory")
+# The project's local state, which the Lead's `read` denies: `.aew/local` and everything under it, as a relative or an
+# absolute path, with either separator.
+LOCAL_STATE_READS = tuple(f"{lead}{sep.join(('.aew', 'local'))}{tail}" for sep in ("/", "\\")
+                          for lead in ("", f"*{sep}") for tail in ("", f"{sep}**"))
 
 LEAD_RULES = [
     rule("*", "ask"),
     *(rule(action, "allow") for action in LEAD_FREE_TOOLS),
     *ENV_READ_RULES,
+    # after the free tools' allows and the `.env` rules, so they win
+    *(rule(action, "deny", path) for action in HOST_TREE_ACTIONS for path in HOST_TREES),
+    *(rule("read", "deny", path) for path in LOCAL_STATE_READS),
     *shell_rule("ask"),
     *(r for pattern in ("aew *", *LEAD_GIT_READS) for r in shell_rule("allow", pattern)),
-    *(r for pattern in LEAD_GIT_ASKS for r in shell_rule("ask", pattern)),  # after the allows, so they win
+    # after the allows, so they win
+    *(r for pattern in (*LEAD_GIT_ASKS, *LEAD_REDIRECT_ASKS) for r in shell_rule("ask", pattern)),
     rule("edit", "deny"),
     rule("subagent", "deny"),
     rule("question", "allow"),
@@ -445,7 +467,7 @@ _LEAD_SYSTEM_TEMPLATE = "\n".join([
     # approves. The rules are unchanged (`LEAD_RULES`): a command that asks still waits on the operator. OpenCode's
     # prompt is the one approval; a yes typed in chat is not a second gate (#304 review, m2; the designer).
     "- The shell runs `aew` and "
-    f"`git {'|'.join(p.removeprefix('git ').removesuffix('*') for p in LEAD_GIT_READS)}` directly (a few of their "
+    f"`git {'|'.join(LEAD_GIT_SUBCOMMANDS)}` directly (a few of their "
     "options and paths ask, a `.env` file named among them). Leave `.env` files alone: your read tool refuses them "
     "(`.env.example` is readable). "
     "Any other command asks the operator's permission first: when the operator asks for one, such as running the "
@@ -601,11 +623,15 @@ def lead_skill_rules(exposed: list[str], skills_dir: SkillsAt, *, contained: boo
     """The Lead's skill rules, after :data:`LEAD_RULES` (last match wins). Contained (the designer, 2026-11-06, (a)):
     every other id is denied, so only AEW's copy is offered, as a run's rules do. Not contained, the operator's own
     skills stay where :data:`LEAD_RULES` leaves them, at ``ask``, and AEW's ids are allowed beside them. Either way the
-    copy is readable and never editable, the two rules together, as a run's (E127)."""
+    copy is readable and never editable, the two rules together, as a run's (E127). The copy is under the project's
+    `.aew/local`, whose `read` deny comes first in :data:`LEAD_RULES`, so its free tools are allowed again on exactly
+    the copy's folder, by the path the ``skills`` entry names, and on nothing else there."""
     rules = [rule("skill", "deny")] if contained else []
     rules += [rule("skill", "allow", name) for name in exposed]
     if exposed:
         rules += [rule("external_directory", "allow", skills_dir.pattern), rule("edit", "deny", skills_dir.pattern)]
+        rules += [rule(action, "allow", path) for action in LEAD_FREE_TOOLS
+                  for path in (skills_dir.folder, skills_dir.pattern)]
     return rules
 
 
@@ -675,7 +701,7 @@ def lead_config(guide: str = "", *, contained: Mapping[str, Any] | None = None,
                      **({"models": {m: {"settings": {"baseURL": url}} for m in named[p]}} if named.get(p) else {})}
                  for p, url in sorted((relays or {}).items())}
     return {**({"providers": providers} if providers else {}), **({"model": model} if model else {}),
-            "share": "disabled", "default_agent": LEAD_AGENT,
+            "share": "disabled", "default_agent": LEAD_AGENT, "lsp": False, "formatter": False,
             **CLOSED, "experimental": {"policies": lead_provider_policies(), **CLOSED_EXPERIMENTAL},
             # The typed surface's server: spawned by OpenCode in the session's curated environment, its own
             # `environment` only the import path of this process's `aew` (E180; it holds no credential), with Code

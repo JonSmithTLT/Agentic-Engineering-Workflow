@@ -1062,14 +1062,18 @@ def test_the_lead_rules_are_unchanged_a_command_still_asks_and_an_edit_or_a_suba
     assert {(r["action"], r["resource"]) for r in rules if r["effect"] == "allow"} == {
         ("read", "*"), ("glob", "*"), ("grep", "*"), ("question", "*"), (f"{projection.LEAD_MCP_SERVER}_*", "*"),
         *((shell, pattern) for shell in projection.SHELL_ACTIONS
-          for pattern in ("aew *", "git status*", "git diff*", "git log*", "git show*")), ("read", "*.env.example")}
+          for pattern in ("aew *", "git status", "git status *", "git diff", "git diff *", "git log", "git log *",
+                          "git show", "git show *")), ("read", "*.env.example")}
     assert {(r["action"], r["resource"]) for r in rules if r["effect"] == "deny"} == {
         ("edit", "*"), ("subagent", "*"), ("read", "*.env"), ("read", "*.env.*"), ("browser", "*"),
-        ("skill", "browser")}
+        ("skill", "browser"),
+        *((action, path) for action in projection.HOST_TREE_ACTIONS for path in projection.HOST_TREES),
+        *(("read", path) for path in projection.LOCAL_STATE_READS)}
     # The asks are AEW's own, never OpenCode's default for an unmatched action (#304 review, n1).
     assert {(r["action"], r["resource"]) for r in rules if r["effect"] == "ask"} == {
         ("*", "*"),
-        *((shell, pattern) for shell in projection.SHELL_ACTIONS for pattern in ("*", *projection.LEAD_GIT_ASKS))}
+        *((shell, pattern) for shell in projection.SHELL_ACTIONS for pattern in ("*", *projection.LEAD_GIT_ASKS,
+                                                                       *projection.LEAD_REDIRECT_ASKS))}
     for command in ("aew status", "git status --short", "git diff HEAD", "git log -1", "git show HEAD"):
         assert effect(rules, "shell", command) == "allow", command
     for command in ("python -m pytest -q", "bash scripts/check.sh", "git commit -m wip", "git push", "rm -rf build"):

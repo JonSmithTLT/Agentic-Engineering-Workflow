@@ -157,6 +157,97 @@ def test_a_call_to_bash_is_decided_as_a_call_to_shell(who):
     assert decided(rules, "shell", "aew status") == "allow"
 
 
+def lead_rule_sets() -> dict[str, list[dict[str, str]]]:
+    """The Lead's rules as each of its routes projects them: uncontained (Linux, Windows), contained, and with AEW's
+    skills, whose rules follow the Lead's own."""
+    def of(**kw: Any) -> list[dict[str, str]]:
+        return projection.lead_config(**kw)["agents"][projection.LEAD_AGENT]["permissions"]
+    return {"uncontained": of(), "windows": of(powershell=True),
+            "contained": of(contained={"filesystem": "x", "network": {}}),
+            "skills": of(skills_dir=AT, skills_planned={"exposed": ["aew-resume"]}),
+            "contained skills": of(contained={"filesystem": "x", "network": {}}, skills_dir=AT,
+                                   skills_planned={"exposed": ["aew-resume"]})}
+
+
+LEAD_SHELL_ALLOWED = ("git status", "git status --short", "git diff", "git diff --stat", "git diff HEAD -- src/aew",
+                      "git log", "git log -3", "git log --oneline -5", "git show", "git show HEAD", "aew status",
+                      "aew")
+LEAD_SHELL_NOT_ALLOWED = ("git difftool", "git difftool -y", "git diff-files", "git diff-index HEAD", "git diff-tree x",
+                          "git show-ref", "git show-branch", "git status-x", "git logx", "git log2",
+                          "git -c core.pager=x diff", "git show -c HEAD", "git log -c -1", "git diff --extcmd=x",
+                          "git diff > f", "git diff>f", "git diff >> f", "git log 2>f", "git log < f", "git show<f",
+                          "git status > f", "aew status > f", "aew status>f", "aew status < f",
+                          "aew ticket draft --fields - <<'EOF'\ntitle: x\nEOF", "git log --format='%an <%ae>' -1")
+
+
+@pytest.mark.parametrize("route", sorted(lead_rule_sets()))
+def test_the_leads_git_allows_match_whole_subcommands(route):
+    """The Lead's git allows match whole subcommands, decided with OpenCode's own matching (a trailing ` *` is an
+    optional space and the rest): each read-only subcommand runs without asking, bare or with arguments, and no other
+    subcommand that shares its first letters does. A `-c` configuration, `--extcmd` and `difftool` ask, and so does a
+    redirect in any command the Lead runs without asking, a quoted heredoc among them. Every route of the Lead
+    projects the same rules, under both shell action names. Nothing here runs git."""
+    rules = lead_rule_sets()[route]
+    for action in projection.SHELL_ACTIONS:
+        for command in LEAD_SHELL_ALLOWED:
+            assert decided(rules, action, command) == "allow", (action, command)
+        for command in LEAD_SHELL_NOT_ALLOWED:
+            assert decided(rules, action, command) == "ask", (action, command)
+
+
+def test_each_lead_shell_ask_is_what_stops_a_command_an_allow_matches():
+    """Each of the Lead's added shell asks decides at least one command that an allow matches, so none is idle; and
+    the git allows alone no longer match the other subcommands. `git difftool*` decides nothing an allow matches
+    today, so it is pinned by name: it keeps asking if an allow ever widens."""
+    assert {"git difftool*", "git *--extcmd*", "git *-c *"} <= set(projection.LEAD_GIT_ASKS)
+    assert set(projection.LEAD_REDIRECT_ASKS) == {"git *>*", "git *<*", "aew *>*", "aew *<*"}
+    allows = [r for p in ("aew *", *projection.LEAD_GIT_READS) for r in projection.shell_rule("allow", p)]
+    for command in ("git difftool", "git diff-files", "git diff-index", "git show-ref", "git status-x"):
+        assert decided(allows, "shell", command) == "ask", command
+    stopped = {"git *--extcmd*": "git diff --extcmd=x", "git *-c *": "git show -c HEAD", "git *>*": "git diff > f",
+               "git *<*": "git log < f", "aew *>*": "aew status > f", "aew *<*": "aew status < f"}
+    for pattern, command in stopped.items():
+        assert decided(allows, "shell", command) == "allow", command
+        assert decided(allows + projection.shell_rule("ask", pattern), "shell", command) == "ask", command
+
+
+HOST_TREE_PATHS = ("/proc", "/proc/1/status", "/proc/cpuinfo", "/sys", "/sys/kernel/x", "/dev/fd", "/dev/fd/0",
+                   "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/tty1", "/proc/1/.env.example")
+LOCAL_STATE_PATHS = (".aew/local", ".aew/local/x.json", "/work/proj/.aew/local", "/work/proj/.aew/local/maps/m.json",
+                     "C:\\work\\proj\\.aew\\local\\x.json", ".aew\\local\\x")
+
+
+@pytest.mark.parametrize("route", sorted(lead_rule_sets()))
+def test_the_leads_file_tools_deny_proc_sys_and_dev_and_its_read_denies_the_local_state(route):
+    """The Lead's file tools deny /proc, /sys and /dev's descriptor and terminal paths, never ask: `read`, `glob`,
+    `grep` and `external_directory`, after their allows and the `.env` rules, so they win. Its `read` denies
+    `.aew/local`, relative or absolute, with either separator. Other paths are unchanged."""
+    rules = lead_rule_sets()[route]
+    for action in (*projection.LEAD_FREE_TOOLS, "external_directory"):
+        for path in HOST_TREE_PATHS:
+            assert decided(rules, action, path) == "deny", (action, path)
+    for path in LOCAL_STATE_PATHS:
+        assert decided(rules, "read", path) == "deny", path
+    for action in projection.LEAD_FREE_TOOLS:
+        for path in ("/work/proj/src/a.py", "/work/proj/.aew/state.json", "/dev/null", "/proc-notes.md"):
+            assert decided(rules, action, path) == "allow", (action, path)
+
+
+def test_the_leads_local_state_read_deny_covers_its_skills_copy_under_the_aew_root():
+    """The Lead's skills copy is made under the project's `.aew/local` (``lead.lead_skills_at``), so the `read` deny on
+    `.aew/local` covers it: reading a file of the copy is denied, while the `skill` tool still offers it."""
+    at = projection.skills_at("/work/proj/.aew/local/harness/lead-skills/s1", "/")
+    rules = projection.lead_config(skills_dir=at, skills_planned={"exposed": ["engineering-planning"]})[
+        "agents"][projection.LEAD_AGENT]["permissions"]
+    assert decided(rules, "read", f"{at.folder}/engineering-planning/references/a.md") == "deny"
+    assert decided(rules, "skill", "engineering-planning") == "allow"
+
+
+def test_the_leads_configuration_turns_off_lsp_and_formatters_as_a_workers_does():
+    for name, config in (("lead", projection.lead_config()), ("worker", config_of(contract()))):
+        assert config["lsp"] is False and config["formatter"] is False, name
+
+
 def test_every_projection_closes_session_warming_and_image_generation():
     """The 2.2.6 bump: session warming sends model requests a provider's rate limit counts, and image generation
     offers a tool whenever a provider has an image model. Every worker's and the Lead's configuration turns both off."""

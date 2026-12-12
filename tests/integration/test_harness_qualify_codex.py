@@ -62,7 +62,9 @@ def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_r
     facts = record.facts
     assert facts["tools.lockdown"]["beyond_allowed"] == []
     assert facts["tools.lockdown"]["request_user_input_offered"] is True
-    assert facts["steer.next_step"]["cancels_in_flight"] is False
+    # The legacy key is derived from the surfaced text, with no HTTP or tool observation.
+    held_reply_surfaced = not facts["steer.next_step"]["cancels_in_flight"]
+    assert held_reply_surfaced is True
     assert facts["steer.next_step"]["busy_turn_start"] == "steers"
     assert facts["usage.token_usage"]["input_includes_cached"] is True
     assert facts["provider.request"]["compressed"] is False
@@ -77,6 +79,16 @@ def test_every_codex_check_passes_against_a_stand_in_that_behaves_as_the_probe_r
     assert plan["bearer_is_sentinel"] is True and plan["refresh_attempts"] == 1 and plan["side_calls"] == []
     assert plan["side_paths"] == [] and facts["login.plan_destination"]["side_paths"] == []
     assert plan["side_switches_off"] == ["plugins", "remote_plugin", "apps"]
+
+
+def test_the_steer_pin_only_measures_whether_the_held_reply_surfaced():
+    path = ROOT / "tests" / "fixtures" / "codex" / "facts-0.174.0.json"
+    pin = json.loads(path.read_bytes())
+    legacy = pin["facts"]["steer.next_step"]["cancels_in_flight"]
+    assert legacy is True
+    held_reply_surfaced = not legacy
+    assert held_reply_surfaced is False
+    assert "probe_observations" not in pin
 
 
 def test_a_codex_run_records_no_key_and_no_host_path(full_run, tmp_path):

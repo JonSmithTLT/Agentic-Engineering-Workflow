@@ -350,6 +350,32 @@ starts:
   classes: [not_agent_context]
   reason: the arm-host agent, eval's own code (the stand-in for its SSH transport); each arm it runs registers itself
     (RawArm.run)
+- site: eval/experiments/codex-probe/probe.py::Lab.launch
+  call: Popen
+  classes: [not_agent_context]
+  reason: Codex probe commands with a scripted loopback model; no model acts. Layout launches use the process tree.
+- site: eval/experiments/codex-probe/probe.py::main
+  call: call
+  classes: [not_agent_context]
+  reason: the probe itself re-runs with loopback as its only network interface
+- site: eval/experiments/codex-probe/probe_cases.py::_windows_tree
+  call: ProcessTree
+  classes: [not_agent_context]
+  reason: a Windows job around a scripted loopback model's synthetic heartbeat; no model acts
+- site: eval/experiments/codex-probe/probe_layout.py::layout_run
+  call: establish
+  classes: [contained]
+  reason: required layout for scripted confinement, custody and process observations
+  contained_by: [eval/experiments/codex-probe/probe_layout.py::layout_run]
+- site: eval/experiments/codex-probe/probe_layout.py::_tree
+  call: ProcessTree
+  classes: [contained]
+  reason: runs each preflight command and the app-server in a separate tree under the required layout
+  contained_by: [eval/experiments/codex-probe/probe_layout.py::layout_run]
+- site: eval/experiments/codex-probe/probe_support.py::NetworkSampler._read
+  call: run
+  classes: [not_agent_context]
+  reason: netstat samples the probe's Windows child connections; no sample program or model runs
 - site: eval/experiments/lower-bound-qualification/qualify.py::cmd_fetch
   call: run
   classes: [not_agent_context]
@@ -480,6 +506,10 @@ token_only:
     Validation.establish): a method, which the AST detector resolves by import only"
 
 handlers:
+- site: eval/experiments/codex-probe/probe_layout.py::layout_run
+  catches: [ContainmentUnavailable]
+  does: raises
+  reason: records the required-layout refusal and starts no app-server
 - site: src/aew/harness/opencode/adapter.py::OpenCodeAdapter._seed_plan_login
   catches: [ContainmentUnavailable]
   does: raises

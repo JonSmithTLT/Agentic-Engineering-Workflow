@@ -34,7 +34,7 @@ def _manifest():
 
 def test_the_vendored_o01_wire_is_byte_equal_to_a63():
     expected = {
-        Path(entry["path"]).name: (f"docs/contracts/{entry['path']}", entry["sha256"])
+        Path(entry["path"]).name: (entry["path"], entry["sha256"])
         for entry in _manifest()
         if (entry["position"] == "A-63" and not entry["path"].endswith(".md")) or entry["path"] == REGISTRY_08
     }
@@ -42,7 +42,7 @@ def test_the_vendored_o01_wire_is_byte_equal_to_a63():
     assert {path.name for path in adopted.HERE.iterdir()} == set(expected)
     for name, (contract_path, sha256) in expected.items():
         raw = (adopted.HERE / name).read_bytes()
-        assert raw == (REPO / contract_path).read_bytes(), name
+        assert raw == (CONTRACTS / contract_path).read_bytes(), name
         assert hashlib.sha256(raw).hexdigest() == sha256, name
         adopted.load(name)
 

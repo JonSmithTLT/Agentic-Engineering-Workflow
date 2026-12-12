@@ -12,30 +12,31 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
+from aew.util import load_yaml
+
 HERE = Path(__file__).resolve().parent / "adopted"
-# File name to (published contract path, SHA-256 of the published bytes).
+# File name to (manifest-relative path, SHA-256 of the published bytes).
 PINS: dict[str, tuple[str, str]] = {
     "action-registry-0.8.json": (
-        "docs/contracts/A-39/action-registry-0.8.json",
+        "A-39/action-registry-0.8.json",
         "d1da2da9afa2e932a3bc8322c0e2d294a137c27efad435c12259ddd8626113a9",
     ),
     "action-registry-0.11.json": (
-        "docs/contracts/A-63/action-registry-0.11.json",
+        "A-63/action-registry-0.11.json",
         "15411e8319fc5aa338c9ce758d1cd903c5e8129cd4fe14f15659c33b5071ecb6",
     ),
     "refusal-reasons-0.11.json": (
-        "docs/contracts/A-63/refusal-reasons-0.11.json",
+        "A-63/refusal-reasons-0.11.json",
         "9da9b7064fbf5abc608cd26abba251bac39c9d00409c7bb7d734e6b1610a2887",
     ),
     "o01-command-0.11.schema.json": (
-        "docs/contracts/A-63/o01-command-0.11.schema.json",
+        "A-63/o01-command-0.11.schema.json",
         "10cece383d5c7ffe8f6c1d89305b1643b3f2986a9b0795d3dee843b272b7de90",
     ),
     "openapi-o01-0.11.yaml": (
-        "docs/contracts/A-63/openapi-o01-0.11.yaml",
+        "A-63/openapi-o01-0.11.yaml",
         "cf4fc4465e00d61a8490b6f181881f998ebb845a25ccbee626f4ca6084a31b14",
     ),
 }
@@ -57,7 +58,7 @@ def load(name: str) -> Any:
     if hashlib.sha256(raw).hexdigest() != expected:
         raise AdoptedFileChanged(f"{name} does not match its published pin {expected}")
     if name.endswith(".yaml"):
-        return yaml.safe_load(raw)
+        return load_yaml(raw.decode("utf-8"), source=name)
     return json.loads(raw)
 
 

@@ -37,21 +37,28 @@ x-operator-visibility:
     render controls and bidi overrides as visible code points except ordinary text
     layout (LF, CR and TAB). Insert as isolated text nodes only. Never interpret
     HTML, Markdown, URLs, commands, terminal escapes or instructions. No resource
-    loads from content. Apply disclosure checks before serialization or truncation.
-    Withhold unsafe bodies in full. Never expose credentials, headers, containment
-    secrets, internal paths or unfiltered storage objects, even in diagnostics.
+    loads from content. Use the /evidence/{id} allowlist and redaction discipline.
+    Verify the complete source first. Apply aew.dashboard.projections.scrub to the
+    allowed fields, including the whole text, before any cut or serialization.
+    This applies aew.harness.contract.redact to strings and masks verifier values.
+    Serve redacted text. Withhold in full on failed integrity, invalid UTF-8,
+    forbidden scope or failed disclosure checks. Never include internal paths,
+    session or transport fields, credentials, headers or raw diagnostics.
   limits: >-
     All collection bounds apply after authorization. Never truncate ids, facts or
     author labels. Enforce UTF-8 byte caps in the projection before JSON escaping.
     For bounded lists with truncated, return an ordered prefix and flag any omission.
-    Reject an over-limit atomic record with 422. Never silently split a code point.
+    Reject over-budget atomic bodies with 422. Never split a code point.
+    On /waiting mark an unrepresentable source unavailable and suppress its unsafe
+    items. Use 503 when no safe partial view is possible.
   errors: >-
     Use the shared Error envelope with fixed public reasons only. 400 INVALID_REQUEST
     for invalid or repeated parameters, 401 SESSION_REQUIRED or SESSION_EXPIRED
     for sign-out, 403 CAPABILITY_UNAVAILABLE
     for unavailable capabilities or withheld material, 404 NOT_FOUND for absent
-    identities or pending routes, 422 BODY_UNAVAILABLE for no body, integrity,
-    encoding or size refusal, 503 SOURCE_UNAVAILABLE for transient read failure.
+    identities, no_body, unknown revisions or pending routes. Use 422 BODY_UNAVAILABLE
+    for integrity, encoding or atomic size refusal on body and conversation reads.
+    Use 503 SOURCE_UNAVAILABLE for transient failures including report_pending_apply.
     Reserve 500 PROJECTION_FAILED for unexpected
     failures. No text from exceptions. Never convert a failed source into an empty
     success. For /waiting use per-source outcomes when a safe partial view exists.
@@ -1966,11 +1973,11 @@ paths:
       Use the recorded containment owner's normalized values. Null means outside the
       closed vocabulary. No inferred connectivity, launch details, destinations, keys,
       headers, proxy or credential configuration. The list is a bounded prefix.
-      At the cap always label it as possibly incomplete, never a total.
+      Set truncated only when more runs exist, using the uncapped invocation list.
     get:
-      operationId: RunProviderRoutesResponse
+      operationId: runProviderRoutesResponse
       parameters: &RunProviderRoutesParams
-        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/OpaqueId'}}
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
         - {name: If-None-Match, in: header, schema: {type: string}}
       responses:
         '200':
@@ -2002,11 +2009,6 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
-        '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: Unexpected projection failure. Mark retained data stale.
           content:
@@ -2035,8 +2037,6 @@ paths:
           description: Capability or disclosure unavailable. Discard protected content.
         '404':
           description: No such visible record at this snapshot.
-        '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
         '500':
           description: Unexpected projection failure. Mark retained data stale.
         '503':
@@ -2045,13 +2045,13 @@ paths:
     x-capability: lead_reports
     description: >-
       Explicit operator read by report id at the committed snapshot. Use read_view,
-      including older reports known by id. No directory, index, author credential,
+      including older reports known by id from the terminal. No directory, index, author credential,
       evidence status or links. Enforce 120 single-line title characters and 8000
-      combined UTF-8 bytes before encoding. Withhold invalid or unsafe content in full.
+      combined UTF-8 bytes before encoding. A report pending publication returns 503.
     get:
-      operationId: LeadReportResponse
+      operationId: leadReportResponse
       parameters: &LeadReportParams
-        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/OpaqueId'}}
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
         - {name: If-None-Match, in: header, schema: {type: string}}
       responses:
         '200':
@@ -2084,7 +2084,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2117,7 +2117,7 @@ paths:
         '404':
           description: No such visible record at this snapshot.
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
         '500':
           description: Unexpected projection failure. Mark retained data stale.
         '503':
@@ -2129,14 +2129,22 @@ paths:
       or a decision. Bind plan to the work id. Preserve source line breaks. A bodyless
       decision uses its pinned record text and identifies that form. Return the longest
       complete Unicode prefix within 65536 UTF-8 bytes with truncated=true if shortened.
-      Verify the entire source and disclosure eligibility before truncation. No arbitrary
-      paths, credential, invocation, binary, private material or metadata dump. A missing
-      revision or unknown record returns 404. No fallback to another revision.
+      Apply projections.scrub to the entire verified text before taking this prefix.
+      When truncated show the CLI remedy "aew record body <id>" with "--plan <N>"
+      for the requested plan. Never run it. No arbitrary paths or private material.
+      No body, unknown record or missing revision returns 404. No fallback to another revision.
     get:
-      operationId: RecordBodyResponse
+      operationId: recordBodyResponse
       parameters: &RecordBodyParams
-        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/OpaqueId'}}
-        - {name: plan, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 2147483647}}
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
+        - name: plan
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            x-bound-source: 'Dashboard positive signed 32-bit revision budget for exact cross-client parsing.'
         - {name: If-None-Match, in: header, schema: {type: string}}
       responses:
         '200':
@@ -2164,12 +2172,12 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '404':
-          description: No such visible record at this snapshot.
+          description: No such visible record, revision or body at this snapshot.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2200,9 +2208,9 @@ paths:
         '403':
           description: Capability or disclosure unavailable. Discard protected content.
         '404':
-          description: No such visible record at this snapshot.
+          description: No such visible record, revision or body at this snapshot.
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
         '500':
           description: Unexpected projection failure. Mark retained data stale.
         '503':
@@ -2212,13 +2220,16 @@ paths:
     description: >-
       List threads of this work unit, including verified archive references, in the
       unit's invocation order. First 250 entries, truncated when more exist. Counts
-      only for verified threads. No message previews, actor credentials, seal paths,
+      only for verified threads. Mark a verified prefix with a torn tail truncated
+      on that row. Use integrity_failure for a broken chain or mismatched seal and
+      unavailable for a temporary per-thread read failure. Both have null counts.
+      No message previews, actor credentials, seal paths,
       diagnostic text or receipts. Unknown work returns 404. A known unit with no
       threads returns an empty list only when the read is supported.
     get:
-      operationId: WorkThreadsResponse
+      operationId: workThreadsResponse
       parameters: &WorkThreadsParams
-        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/OpaqueId'}}
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
         - {name: If-None-Match, in: header, schema: {type: string}}
       responses:
         '200':
@@ -2251,7 +2262,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2284,7 +2295,7 @@ paths:
         '404':
           description: No such visible record at this snapshot.
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
         '500':
           description: Unexpected projection failure. Mark retained data stale.
         '503':
@@ -2295,14 +2306,16 @@ paths:
       The id is the invocation. Resolve its owning unit and seal from the same snapshot.
       Read only the chain-verified thread in append order. Enforce the seal for ended
       threads including archives. An absent thread returns 404. Damaged chains and
-      unverifiable seals withhold all text. Ignore an incomplete final append on a
-      live thread and mark it incomplete. At most 200 messages, 4000 Unicode characters
+      unverifiable seals withhold all text with 422. Transient read failure is 503.
+      When only an incomplete final append follows the verified lines, return the
+      verified prefix with truncated=true. Keep sealed status for a matching seal.
+      At most 200 messages, 4000 Unicode characters
       each. Never return sender tokens, raw event lines, references, storage or seal
       paths. Never mark messages seen or delivered. No send, acknowledgement or repair.
     get:
-      operationId: ConversationThreadResponse
+      operationId: conversationThreadResponse
       parameters: &ConversationThreadParams
-        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/OpaqueId'}}
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
         - {name: If-None-Match, in: header, schema: {type: string}}
       responses:
         '200':
@@ -2335,7 +2348,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2368,7 +2381,7 @@ paths:
         '404':
           description: No such visible record at this snapshot.
         '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+          description: Integrity, text encoding or atomic size check failed.
         '500':
           description: Unexpected projection failure. Mark retained data stale.
         '503':
@@ -2383,7 +2396,7 @@ paths:
       notification, dismissal, or mutation. The Lead and notifier blocks are not items.
       A changed host fact must change the validator even at the same control revision.
     get:
-      operationId: WaitingResponse
+      operationId: waitingResponse
       parameters: &WaitingParams
         - {name: If-None-Match, in: header, schema: {type: string}}
       responses:
@@ -2411,8 +2424,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
-        '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+        '404':
+          description: Route pending implementation.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2442,8 +2455,8 @@ paths:
           description: Session missing or expired. Discard protected content.
         '403':
           description: Capability or disclosure unavailable. Discard protected content.
-        '422':
-          description: Known data has no readable body, fails integrity or exceeds a structural bound.
+        '404':
+          description: Route pending implementation.
         '500':
           description: Unexpected projection failure. Mark retained data stale.
         '503':
@@ -2461,17 +2474,20 @@ components:
       type: string
       minLength: 1
       maxLength: 256
+      x-bound-source: 'projections.check_id requires a nonempty OpaqueId of at most 256 characters.'
       pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
-      description: Opaque public identity. Never a path or an authorization input.
+      description: OpaqueId bounded as projections.check_id bounds it. Never a path or an authorization input.
     RunProviderRoutes:
       type: object
       additionalProperties: false
-      required: [invocation, runs]
+      required: [invocation, runs, truncated]
       properties:
         invocation: {$ref: '#/components/schemas/VisibilityId'}
+        truncated: {type: boolean, description: True only if the invocation contains more runs than returned.}
         runs:
           type: array
           maxItems: 250
+          x-bound-source: 'projections._bounded limits the invocation list to 250.'
           items:
             type: object
             additionalProperties: false
@@ -2487,8 +2503,16 @@ components:
       required: [id, title, body, format, label]
       properties:
         id: {$ref: '#/components/schemas/VisibilityId'}
-        title: {type: string, minLength: 1, maxLength: 120, pattern: '^[^\r\n\u000B\u000C\u001C-\u001E\u0085\u2028\u2029]+$'}
-        body: {type: string, maxLength: 8000}
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: '^[^\r\n\u000B\u000C\u001C-\u001E\u0085\u2028\u2029]+$'
+          x-bound-source: 'reports.MAX_TITLE and Reports.write require a nonempty single-line title.'
+        body:
+          type: string
+          maxLength: 8000
+          x-bound-source: 'reports.MAX_BYTES caps title plus body at 8000 UTF-8 bytes. Check the combined bytes before JSON encoding.'
         format: {const: text}
         label: {const: 'Lead-authored report (unreviewed, not evidence)'}
     RecordBody:
@@ -2497,19 +2521,50 @@ components:
       required: [id, kind, work_unit, archived, plan_revision, form, body, truncated]
       properties:
         id: {$ref: '#/components/schemas/VisibilityId'}
-        kind: {type: string, minLength: 1, maxLength: 96}
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 96
+          x-bound-source: 'Dashboard budget for a nonempty record kind token, never free text.'
         work_unit: {anyOf: [{$ref: '#/components/schemas/VisibilityId'}, {type: 'null'}]}
         archived: {type: boolean}
-        plan_revision: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        plan_revision:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 2147483647
+          x-bound-source: 'Dashboard positive signed 32-bit revision budget matches the plan parameter for exact parsing.'
+        source: {enum: [engine, model], description: Evidence only. Attribution does not confer trust.}
+        status:
+          type: [string, 'null']
+          maxLength: 64
+          description: Supplied plan status.
+          x-bound-source: 'Dashboard budget for one short plan status token.'
+        accepted: {type: boolean}
+        supersedes:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 2147483647
+          x-bound-source: 'Dashboard revision budget matches the plan parameter for exact parsing.'
         form: {enum: [body, decision_record]}
-        body: {type: string, maxLength: 65536, description: Plain text bounded by UTF-8 bytes before JSON escaping.}
+        body:
+          type: string
+          maxLength: 65536
+          description: Plain text bounded by UTF-8 bytes before JSON escaping.
+          x-bound-source: 'Dashboard 64 KiB preview budget keeps deep links bounded for large records. Check bytes after redaction.'
         truncated: {type: boolean}
       allOf:
         - if: {properties: {form: {const: decision_record}}}
           then: {properties: {kind: {const: decision}, plan_revision: {type: 'null'}}}
         - if: {properties: {kind: {const: plan}}}
-          then: {properties: {plan_revision: {type: integer}, work_unit: {type: string}}}
-          else: {properties: {plan_revision: {type: 'null'}}}
+          then:
+            required: [status, accepted, supersedes]
+            properties: {plan_revision: {type: integer}, work_unit: {type: string}}
+          else:
+            properties: {plan_revision: {type: 'null'}}
+            not: {anyOf: [{required: [status]}, {required: [accepted]}, {required: [supersedes]}]}
+        - if: {properties: {kind: {enum: [epic, story, ticket, plan, decision]}}}
+          then: {not: {required: [source]}}
+          else: {required: [source]}
     WorkThreads:
       type: object
       additionalProperties: false
@@ -2519,19 +2574,33 @@ components:
         threads:
           type: array
           maxItems: 250
+          x-bound-source: 'Dashboard budget per unit to cap thread lookups at projections.LIMIT_MAX. Coordination has no per-unit limit.'
           items:
             type: object
             additionalProperties: false
-            required: [thread, status, messages, lead, worker]
+            required: [thread, status, messages, lead, worker, truncated]
             properties:
               thread: {$ref: '#/components/schemas/VisibilityId'}
               status: {enum: [live, sealed, ended_unsealed, unavailable, integrity_failure]}
-              messages: {type: [integer, 'null'], minimum: 0, maximum: 200}
-              lead: {type: [integer, 'null'], minimum: 0, maximum: 200}
-              worker: {type: [integer, 'null'], minimum: 0, maximum: 200}
+              truncated: {type: [boolean, 'null'], description: True for a verified prefix with a torn tail. Null for a failed read.}
+              messages:
+                type: [integer, 'null']
+                minimum: 0
+                maximum: 200
+                x-bound-source: 'Zero through coordination.layout.MAX_THREAD_MESSAGES per thread.'
+              lead:
+                type: [integer, 'null']
+                minimum: 0
+                maximum: 200
+                x-bound-source: 'Zero through coordination.layout.MAX_THREAD_MESSAGES per thread.'
+              worker:
+                type: [integer, 'null']
+                minimum: 0
+                maximum: 200
+                x-bound-source: 'Zero through coordination.layout.MAX_THREAD_MESSAGES per thread.'
             if: {properties: {status: {enum: [unavailable, integrity_failure]}}}
-            then: {properties: {messages: {type: 'null'}, lead: {type: 'null'}, worker: {type: 'null'}}}
-            else: {properties: {messages: {type: integer}, lead: {type: integer}, worker: {type: integer}}}
+            then: {properties: {truncated: {type: 'null'}, messages: {type: 'null'}, lead: {type: 'null'}, worker: {type: 'null'}}}
+            else: {properties: {truncated: {type: boolean}, messages: {type: integer}, lead: {type: integer}, worker: {type: integer}}}
         truncated: {type: boolean}
     ConversationThread:
       type: object
@@ -2544,10 +2613,11 @@ components:
         messages:
           type: array
           maxItems: 200
+          x-bound-source: 'coordination.layout.MAX_THREAD_MESSAGES.'
           items: {$ref: '#/components/schemas/ConversationMessage'}
         truncated:
           type: boolean
-          description: True for a partial live tail or a bounded prefix. No inferred reply, delivery or closure.
+          description: True for a verified prefix with a torn tail, including a sealed one. Never return part of a broken chain.
     ConversationMessage:
       type: object
       additionalProperties: false
@@ -2555,16 +2625,47 @@ components:
       properties:
         id: {$ref: '#/components/schemas/VisibilityId'}
         author: {enum: [lead, worker], description: Server attribution. Both bodies are untrusted plain text.}
-        kind: {type: string, minLength: 1, maxLength: 64}
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 64
+          x-bound-source: 'Dashboard budget for one nonempty message kind token.'
         created_at: {$ref: '#/components/schemas/Timestamp'}
         in_reply_to: {anyOf: [{$ref: '#/components/schemas/VisibilityId'}, {type: 'null'}]}
-        body: {type: string, maxLength: 4000}
+        body:
+          type: string
+          maxLength: 4000
+          x-bound-source: 'coordination.layout.MAX_BODY_CHARS counts characters.'
         facts:
           type: array
-          maxItems: 5
-          uniqueItems: true
-          items: {enum: [RECORDED, POSTED, DELIVERED, ACKNOWLEDGED, REPLIED_TO]}
-          description: Only recorded communication facts. No receipt implies action or acceptance.
+          minItems: 1
+          maxItems: 250
+          x-bound-source: 'facts_of always supplies RECORDED. Dashboard budget of projections.LIMIT_MAX per message bounds repeat deliveries. Refuse overflow without dropping facts.'
+          items: {$ref: '#/components/schemas/ConversationFact'}
+          description: Preserve facts_of order and repeated deliveries. No receipt implies action or acceptance.
+    ConversationFact:
+      type: object
+      additionalProperties: false
+      required: [kind, at]
+      properties:
+        kind: {enum: [RECORDED, POSTED, DELIVERED, ACKNOWLEDGED, REPLIED_TO]}
+        at:
+          anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]
+          description: The fact's own time or null if absent. Never substitute a message or read time.
+        via: {enum: [wait, live, lead_result], description: Only the recorded delivery channel.}
+        by:
+          type: array
+          minItems: 1
+          maxItems: 200
+          x-bound-source: 'facts_of emits REPLIED_TO only with replies. At most coordination.layout.MAX_THREAD_MESSAGES reply ids.'
+          items: {$ref: '#/components/schemas/VisibilityId'}
+          description: Reply message ids in owner order.
+      allOf:
+        - if: {properties: {kind: {const: REPLIED_TO}}}
+          then: {required: [by]}
+          else: {not: {required: [by]}}
+        - if: {properties: {kind: {const: DELIVERED}}}
+          else: {not: {required: [via]}}
     Waiting:
       type: object
       additionalProperties: false
@@ -2573,6 +2674,7 @@ components:
         items:
           type: array
           maxItems: 250
+          x-bound-source: 'Dashboard uses projections.LIMIT_MAX after ordering to bound this polling read.'
           items: {$ref: '#/components/schemas/WaitingItem'}
         truncated:
           type: boolean
@@ -2580,22 +2682,36 @@ components:
         sources:
           type: object
           additionalProperties: false
-          required: [control, runs, approvals, steering, notifier]
+          required: [control, runs, approvals, steering, notifier, questions, observations, wis, missions]
           properties:
             control: {$ref: '#/components/schemas/WaitingSource'}
             runs: {$ref: '#/components/schemas/WaitingSource'}
             approvals: {$ref: '#/components/schemas/WaitingSource'}
             steering: {$ref: '#/components/schemas/WaitingSource'}
             notifier: {$ref: '#/components/schemas/WaitingSource'}
+            questions: {$ref: '#/components/schemas/WaitingSource'}
+            observations: {$ref: '#/components/schemas/WaitingSource'}
+            wis: {$ref: '#/components/schemas/WaitingSource'}
+            missions: {$ref: '#/components/schemas/WaitingSource'}
+          description: Report unsupported with fixed coverage for each unbuilt BOY-03.a source. Never synthesize items.
         notifier:
           type: object
           additionalProperties: false
-          required: [state, read_at, fix]
+          required: [state, fix]
           properties:
-            state: {enum: [available, unavailable, failed, endpoint_not_running, unknown]}
-            read_at: {$ref: '#/components/schemas/Timestamp'}
-            fix: {type: [string, 'null'], maxLength: 512, description: Fixed operator guidance only.}
-          description: Read time matches sources.notifier. Only failed raises the notifier item.
+            state:
+              type: string
+              minLength: 1
+              maxLength: 64
+              x-bound-source: 'Dashboard budget for a nonempty notifier state token.'
+              x-known-values: [available, unavailable, failed, endpoint_not_running, unknown]
+              description: Open notifier health label. Display unfamiliar labels as unknown with the raw value.
+            fix:
+              type: [string, 'null']
+              maxLength: 512
+              description: Fixed operator guidance only.
+              x-bound-source: 'Dashboard budget for one short remedy following the BOY-07 v1 payload limit.'
+          description: Use sources.notifier.read_at as the only read time. Only a confirmed delivery failure raises an item.
         lead: {$ref: '#/components/schemas/LeadWaiting'}
     WaitingSource:
       type: object
@@ -2604,7 +2720,11 @@ components:
       properties:
         outcome: {enum: [available, unknown, unavailable, unsupported]}
         read_at: {$ref: '#/components/schemas/Timestamp'}
-        coverage: {type: string, minLength: 1, maxLength: 512}
+        coverage:
+          type: string
+          minLength: 1
+          maxLength: 512
+          x-bound-source: 'Dashboard budget for a nonempty scope line following the BOY-07 v1 payload limit.'
       description: >-
         Time of this source observation and fixed coverage text, including when empty.
         Unknown and unavailable never assert zero. Unsupported describes scope.
@@ -2619,11 +2739,20 @@ components:
           type: string
           minLength: 1
           maxLength: 1024
+          x-bound-source: 'Dashboard budget for a nonempty compound occurrence key to bound comparisons. Never shorten it.'
           description: Opaque occurrence key from the attention owner. Never dismiss by id alone.
         tier: {enum: [blocked_on_you, attention, fyi]}
         lane: {enum: [owner, agent]}
-        what: {type: string, minLength: 1, maxLength: 1024}
-        who: {type: string, minLength: 1, maxLength: 256}
+        what:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          x-bound-source: 'Dashboard budget for a nonempty owner title with multiple validated action names.'
+        who:
+          type: string
+          minLength: 1
+          maxLength: 256
+          x-bound-source: 'Dashboard budget for a nonempty attributed role label instead of actor prose.'
         since: {anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]}
         where:
           enum: [aew_approvals, lead_terminal, g3_request, operator_endpoint, null]
@@ -2634,16 +2763,27 @@ components:
           additionalProperties: false
           required: [kind, id]
           properties:
-            kind: {type: string, minLength: 1, maxLength: 64}
+            kind:
+              type: string
+              minLength: 1
+              maxLength: 64
+              x-bound-source: 'Dashboard budget for one nonempty subject type token.'
             id: {$ref: '#/components/schemas/VisibilityId'}
-        state: {type: [string, 'null'], maxLength: 512}
+        state:
+          type: [string, 'null']
+          maxLength: 512
+          x-bound-source: 'Dashboard budget for a short state line following the BOY-07 v1 payload limit.'
         source:
           type: object
           additionalProperties: false
           required: [name, class, record, origin]
           properties:
-            name: {enum: [control, runs, approvals, steering, notifier]}
-            class: {type: string, minLength: 1, maxLength: 96}
+            name: {enum: [control, runs, approvals, steering, notifier, questions, observations, wis, missions]}
+            class:
+              type: string
+              minLength: 1
+              maxLength: 96
+              x-bound-source: 'Dashboard budget for a nonempty qualified attention source class.'
             record: {$ref: '#/components/schemas/VisibilityId'}
             origin: {enum: [committed, host]}
           description: Join name to sources. Record names a logical record, never its storage path.
@@ -2653,6 +2793,7 @@ components:
         narrative:
           type: string
           maxLength: 1024
+          x-bound-source: 'Dashboard budget for a short inert agent detail to bound repeated rows.'
           description: Optional attributed agent detail only. Never copied from a steering request.
       allOf:
         - if: {properties: {lane: {const: agent}}}
@@ -2670,11 +2811,16 @@ components:
           then:
             properties:
               lane: {const: owner}
-              where: {enum: [aew_approvals, null]}
+              where: {enum: [aew_approvals, g3_request, null]}
               source: {properties: {origin: {const: host}}}
+            if: {properties: {source: {properties: {class: {const: g3_approval.not_found}}}}}
+            then: {properties: {where: {const: g3_request}}}
+            else: {properties: {where: {enum: [aew_approvals, null]}}}
           else: {properties: {last_answered_at: {type: 'null'}}}
       description: >-
         Use the attention owner's tier, lane, order and occurrence key. FYI is not counted.
+        Use only owner-fixed wording and validated tokens for what, who and state (BOY-07).
+        Project title as what. Never copy summary, agent text, error detail or record paths.
         Use only the current generation's open steering requests and fixed server wording.
         Exact registered protected confirmations use g3_request, other confirmations
         use lead_terminal and raises use operator_endpoint. Never copy rationale,
@@ -2691,12 +2837,13 @@ components:
         live_runs:
           type: array
           maxItems: 250
+          x-bound-source: 'Dashboard uses projections.LIMIT_MAX to bound the live run list on each poll.'
           items: {$ref: '#/components/schemas/VisibilityId'}
           description: Live run ids from control state, never inferred from the broker watch list.
         truncated: {type: boolean}
         wait_in_flight:
           type: [boolean, 'null']
-          description: From the broker beat. Null when unsupported or unobserved.
+          description: Only from an explicit current broker wait observation. Null when unsupported or unobserved.
         outstanding:
           anyOf:
             - type: 'null'
@@ -2709,7 +2856,11 @@ components:
                 reasons:
                   type: array
                   maxItems: 32
-                  items: {type: string, maxLength: 64}
+                  x-bound-source: 'Dashboard budget for one compact wake reason list with room for all current WAKE_GUIDE keys.'
+                  items:
+                    type: string
+                    maxLength: 64
+                    x-bound-source: 'Dashboard budget for one registered reason token.'
                   description: Registered reason names only, never a wake body.
                 uncertain_until: {anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]}
         last_posted: {anyOf: [{$ref: '#/components/schemas/WakeReceipt'}, {type: 'null'}]}
@@ -2748,7 +2899,11 @@ components:
       properties:
         id: {$ref: '#/components/schemas/VisibilityId'}
         at: {$ref: '#/components/schemas/Timestamp'}
-        destination: {type: [string, 'null'], maxLength: 96, description: Safe display label only.}
+        destination:
+          type: [string, 'null']
+          maxLength: 96
+          description: Safe owner-supplied destination label only. Null when only session is known.
+          x-bound-source: 'Dashboard budget for a short destination label instead of a session identifier.'
       description: Delivery means taken into a turn, never proof of action.
     RunProviderRoutesResponse:
       type: object

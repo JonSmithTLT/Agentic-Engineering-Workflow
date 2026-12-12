@@ -415,9 +415,21 @@ class LanePlugin:
         if self.report_path:
             self._write_report(int(session.exitstatus))
 
-    def _write_report(self, exitstatus: int | None) -> None:
+    def write_partial_report(self) -> None:
+        """The report of a session the deadline ends before ``pytest_sessionfinish``: exit status ``DEADLINE_EXIT`` (so
+        not complete), ``partial``, and the results of the tests that finished; the running test is left out."""
+        if self.report_path and not _is_worker(self.config):
+            from session_deadline import DEADLINE_EXIT
+
+            self._write_report(DEADLINE_EXIT, partial=True)
+
+    def _write_report(self, exitstatus: int | None, *, partial: bool = False) -> None:
         from session_deadline import DEADLINE_EXIT
 
+        # a copy: the deadline's thread writes the partial report while the main thread may still be adding to them
+        phases = {n: p for n, p in list(self.phases.items()) if not partial or "teardown" in p}
+        failures = {n: f for n, f in list(self.failures.items()) if not partial or n in phases or n not in self.phases}
+        durations = dict(self.durations)
         xdist = self.config.getoption("numprocesses", None) if self.config.pluginmanager.hasplugin("xdist") else None
         report = {
             "schema": REPORT_SCHEMA,
@@ -435,11 +447,12 @@ class LanePlugin:
             "job_remaining_s": self.job_remaining_s,
             "collected": sorted(self.collected),
             "lanes": dict(sorted(self.lanes.items())),
-            "results": {nid: {"outcome": outcome_of(self.phases[nid]) if nid in self.phases else "error",
-                              "duration": round(self.durations.get(nid, 0.0), 3),
-                              **({"failures": self.failures[nid]} if nid in self.failures else {})}
-                        for nid in sorted(self.phases.keys() | self.failures.keys())},
+            "results": {nid: {"outcome": outcome_of(phases[nid]) if nid in phases else "error",
+                              "duration": round(durations.get(nid, 0.0), 3),
+                              **({"failures": failures[nid]} if nid in failures else {})}
+                        for nid in sorted(phases.keys() | failures.keys())},
             "cli_calls": dict(sorted(self.cli_calls.items())),
+            **({"partial": True} if partial else {}),
         }
         path = Path(self.report_path)
         path.parent.mkdir(parents=True, exist_ok=True)

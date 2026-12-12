@@ -546,6 +546,42 @@ def test_the_reference_target_is_the_rule_less_a_nights_measured_variance():
     assert shard_plan.REFERENCE_TARGET_S * shard_plan.REFERENCE_NIGHT_VARIANCE <= shard_plan.REFERENCE_RULE_S
 
 
+@pytest.mark.parametrize(("ratios", "allowance"), [
+    ([0.9, 1.05], 1.09), ([1.2, 1.534, 1.3], 1.534), ([1.4, 2.6], 2.0), ([], 1.55)],
+    ids=["floor", "mid", "ceiling", "no-history"])
+def test_a_reference_shards_allowance_is_its_platforms_slowest_measured_night_between_floor_and_ceiling(ratios,
+                                                                                                    allowance):
+    history = {"variance": {"win32": {"all": ratios}, "linux": {"all": [3.0]}}}
+    assert shard_plan.reference_allowance(history, "win32") == pytest.approx(allowance)
+    assert shard_plan.reference_allowance(None, "win32") == pytest.approx(
+        shard_plan.REFERENCE_NIGHT_VARIANCE + shard_plan.REFERENCE_UNMEASURED_MARGIN)
+    assert shard_plan.REFERENCE_VARIANCE_CEILING == shard_plan.RUNNER_VARIANCE
+
+
+def test_the_reference_plan_sizes_each_platform_by_its_own_allowance():
+    """8000 s of tests: at Windows' measured 1.6 its target is 28 minutes (five shards of 1600 s); Linux's 1.0 is held
+    at the floor, 41 minutes (four shards of 2000 s)."""
+    tests = {f"tests/integration/test_x.py::t{i}": 100.0 for i in range(80)}
+    history = {**reference_history(tests, outside_s=0.0),
+               "variance": {"win32": {"all": [1.6]}, "linux": {"all": [1.0]}}}
+    sizings, _, _, warnings = shard_plan.reference_plan(history, {}, REFERENCE_RUNNERS)
+    assert [(s.platform, s.shards) for s in sizings] == [("linux", 4), ("win32", 5)] and not warnings
+    assert [s.budget_s for s in sizings] == pytest.approx([2700.0 / 1.09, 2700.0 / 1.6])
+
+
+def test_the_reference_shards_never_take_more_jobs_than_the_nightly_leaves_them():
+    """The account's concurrent jobs less the nightly's other starting jobs is the bound: past it the runners share it
+    by their counts, with a warning, and never exceed it."""
+    tests = {f"tests/integration/test_x.py::t{i}": 100.0 for i in range(80)}
+    history = {**reference_history(tests, outside_s=0.0),
+               "variance": {"win32": {"all": [2.0]}, "linux": {"all": [2.0]}}}
+    free = shard_plan.reference_plan(history, {}, REFERENCE_RUNNERS, jobs=40)[0]
+    assert [s.shards for s in free] == [7, 7]
+    sizings, _, _, warnings = shard_plan.reference_plan(history, {}, REFERENCE_RUNNERS, jobs=9)
+    assert sum(s.shards for s in sizings) == 9 and all(s.shards >= 4 for s in sizings)
+    assert any("need 14 jobs, more than the 9" in w for w in warnings), warnings
+
+
 def test_a_pinned_skip_for_a_vanished_test_is_stale():
     expect = copy.deepcopy(EXPECT)
     expect["skipped"]["win32"]["tests/unit/test_gone.py::x"] = "old"
@@ -1155,7 +1191,7 @@ def test_the_jobs_that_start_with_the_run_are_counted_by_their_matrix(tmp_path):
         "after": {"needs": ["axes"]}}}), encoding="utf-8")
     assert shard_plan.starting_jobs(workflow, besides="reference-plan") == 1 + 6 + 2
     text, warnings = shard_plan.reference_summary([shard_plan.Sizing("linux", "all", 30, 1, 1.0, 2400.0)], "s", [],
-                                                  2400.0, beside=11)
+                                                  beside=11)
     assert any("concurrent jobs" in w for w in warnings) and "30 reference jobs beside at least 11" in text
 
 
@@ -1180,6 +1216,50 @@ def test_a_reference_night_records_only_its_passing_shards_and_their_time_under_
     history.unlink()
     assert update_durations.main([str(reports), "--history", str(history), "--out", str(out), "--passed-only"]) == 0
     assert not history.exists()  # no session passed: nothing to save
+
+
+def test_a_shard_the_deadline_ended_adds_its_finished_tests_but_never_its_outside_time_or_a_pass(tmp_path):
+    """The partial report of a session the deadline ended joins the history with ``--partial``: its finished tests'
+    durations and its measured-over-estimated ratio, never its time outside them (its wall clock holds the test the
+    deadline stopped). One with a failed test is left out, and assurance still fails the shard."""
+    lanes = {n: "fast" for n in ALL}
+    before = update_durations.merge_history(update_durations.seed_history({}), [
+        timed_report("win32", None, {ALL[0]: 10.0, ALL[1]: 20.0}, wall_s=40.0, workers=None, lanes=lanes, shard="1/2"),
+        timed_report("win32", None, {ALL[2]: 30.0}, wall_s=40.0, workers=None, lanes=lanes, shard="2/2")], "1/1 a")
+    green = timed_report("win32", None, {ALL[2]: 30.0}, wall_s=35.0, workers=None, lanes=lanes, shard="2/2")
+    cut = timed_report("win32", None, {ALL[0]: 15.0, ALL[1]: 30.0}, wall_s=3600.0, workers=None, lanes=lanes,
+                       shard="1/2")
+    cut.update(exitstatus=70, complete=False, partial=True)
+    reports = tmp_path / "reports"
+    for i, r in enumerate((green, cut)):
+        (reports / f"shard-{i}").mkdir(parents=True)
+        (reports / f"shard-{i}" / "reference.json").write_text(json.dumps(r), encoding="utf-8")
+    history, out = tmp_path / "h" / "history.json", tmp_path / "h" / "durations.json"
+
+    def record(*flags: str) -> dict:
+        history.parent.mkdir(exist_ok=True)
+        history.write_text(json.dumps(before), encoding="utf-8")
+        assert update_durations.main([str(reports), "--history", str(history), "--out", str(out), "--passed-only",
+                                      *flags, "--run-label", "2/1 b"]) == 0
+        return json.loads(history.read_text(encoding="utf-8"))
+
+    kept = record()  # without --partial: the green shard only
+    assert kept["platforms"]["win32"][ALL[0]] == [10.0] and kept["variance"]["win32"]["all"] == [1.0]
+    kept = record("--partial")
+    assert kept["platforms"]["win32"][ALL[0]] == [10.0, 15.0] and kept["platforms"]["win32"][ALL[1]] == [20.0, 30.0]
+    assert kept["variance"]["win32"]["all"] == [1.5]  # 45 s measured over the 30 s the table estimated
+    assert kept["overhead"]["win32"]["all"] == [10.0, 5.0]  # the green shard's alone
+    assert update_durations.history_problem(kept) is None
+    cut["results"][ALL[1]]["outcome"] = "failed"
+    (reports / "shard-1" / "reference.json").write_text(json.dumps(cut), encoding="utf-8")
+    assert record("--partial")["platforms"]["win32"][ALL[0]] == [10.0]  # a failed test: nothing of the shard's moves
+    steps = workflow_doc((ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8"))["jobs"][
+        "reference-assurance"]["steps"]
+    assert "--passed-only --partial" in next(s for s in steps if s.get("id") == "durations")["run"]
+    runs = sharded_reference_run(shards=2)
+    runs[2] = {**runs[2], "exitstatus": 70, "complete": False, "partial": True}  # win32 shard 1/2
+    assert any(p.startswith("win32: session win32/all shard 1/2 ended before its final lane report")
+               for p in problems(runs)), problems(runs)
 
 
 def test_the_sizer_reads_the_lanes_jobs_deadlines_where_ci_yml_sets_them_and_writes_what_the_run_needs(tmp_path):

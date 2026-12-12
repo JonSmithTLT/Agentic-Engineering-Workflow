@@ -693,6 +693,14 @@ class Controller(PhaseReceipt):
                                                         f"{self.since_deadline()}"))
             self.exit_status = DEADLINE_EXIT
             if from_thread:
+                # pytest_sessionfinish never runs after the exit below: the lane report of the tests that finished
+                lanes = self.config.pluginmanager.get_plugin("aew-lanes")
+                try:
+                    if lanes is not None:
+                        lanes.write_partial_report()
+                except Exception as exc:  # the marker, the ending and the exit still happen
+                    _write(self.dir, DEADLINE, f"the partial lane report failed: {type(exc).__name__}: {exc}\n",
+                           append=True)
                 self.finish()
                 say(self.config, f"aew session deadline: the session reached {self.cause} and ended with exit "
                     f"{DEADLINE_EXIT}, before pytest could print its summary; the running test's autopsy and the "

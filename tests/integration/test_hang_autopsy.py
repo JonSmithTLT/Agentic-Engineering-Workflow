@@ -10,6 +10,7 @@ wait is bounded and ends on an event (a file, a process's end), never on a sleep
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -540,9 +541,17 @@ def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_co
     hangs = tmp_path / "hangs"
     # The deadline acts once the test is running (the gate): it counts from configure, and on a loaded Windows runner
     # the 5 s once passed before the test began, which left no test autopsy to judge (#443, 2026-11-11)
-    proc = inner(project(tmp_path, OUTLIVES), hangs, "--session-deadline", "5", "--session-deadline-margin", MARGIN,
-                 "-p", "no:xdist", extra_env={session_deadline.DEADLINE_GATE_ENV: str(tmp_path / "running")})
+    report = tmp_path / "report.json"
+    finishes_first = "def test_finishes_first():\n    pass\n\n\n" + OUTLIVES
+    proc = inner(project(tmp_path, finishes_first), hangs, "--session-deadline", "5", "--session-deadline-margin",
+                 MARGIN, "-p", "no:xdist", f"--lane-report={report}",
+                 extra_env={session_deadline.DEADLINE_GATE_ENV: str(tmp_path / "running")})
     assert proc.returncode == DEADLINE_EXIT, proc.stdout + proc.stderr
+    # the lane report of the tests that finished, marked partial: the running test's time is not a duration
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert (written["partial"], written["complete"], written["exitstatus"]) == (True, False, DEADLINE_EXIT)
+    assert list(written["results"]) == ["tests/integration/test_x.py::test_finishes_first"], written["results"]
+    assert len(written["collected"]) == 2
     session = session_dir(hangs)
     sentinel_ends(session)
     names = {p.name for p in session.iterdir()}

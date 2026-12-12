@@ -40,11 +40,12 @@ Nothing here gates a change. A lane that cannot fit is a warning, and it gets th
 
 With ``--reference`` it sizes the nightly's reference lane instead (nightly.yml `reference`: the whole suite on each
 runner, one process per shard), from the nightly's own history of its shards: each runner gets the fewest shards whose
-slowest estimated shard is at most :data:`REFERENCE_TARGET_S` (``reference_matrix``). Never from the merge gate's
-history: there a test runs beside its platform's other xdist workers, and under coverage on Linux, so the gate's table
-put the 10-25 reference run's tests at 1.36x (Windows) and 2.8x (Linux) their serial time, and sized the lane at 15
-Linux and more than 16 Windows shards where 5 and 11 fit (measured 2026-10-28). With no history yet, the runners share
-what the account's concurrent jobs leave beside the nightly's other jobs, never more.
+slowest estimated shard is at most the 45-minute rule over its :func:`reference_allowance` (``reference_matrix``),
+and together they take no more of the account's concurrent jobs than the nightly's other jobs leave. Never from the
+merge gate's history: there a test runs beside its platform's other xdist workers, and under coverage on Linux, so the
+gate's table put the 10-25 reference run's tests at 1.36x (Windows) and 2.8x (Linux) their serial time, and sized the
+lane at 15 Linux and more than 16 Windows shards where 5 and 11 fit (measured 2026-10-28). With no history yet, the
+runners share what the account's concurrent jobs leave beside the nightly's other jobs, never more.
 
     python tools/ci/shard_plan.py --reference --history history.json --seed tests/durations.json \
         --durations-out durations.json --runner ubuntu-latest:3.13 --runner windows-latest:3.11 \
@@ -342,10 +343,27 @@ REFERENCE_LANE = update_durations.ALL_LANES  # the history keeps a reference ses
 # never the timeout.
 REFERENCE_RULE_S = 45 * 60.0
 # Measured: the same tests' time in each Windows reference shard, 2026-10-24 against 10-25 (two green nights' lane
-# reports), was 0.893 to 1.089 times as long: a night may run a shard 9% over its estimate.
+# reports), was 0.893 to 1.089 times as long. The least allowance (:func:`reference_allowance`): a night may run a
+# shard at least 9% over its estimate.
 REFERENCE_NIGHT_VARIANCE = 1.09
-# The most a reference shard's estimate may be: on a night that slow, it still ends before the rule's 45 minutes.
+# The most allowance: the runner-to-runner variation the strategy measured (:data:`RUNNER_VARIANCE`).
+REFERENCE_VARIANCE_CEILING = RUNNER_VARIANCE
+# Measured: the Windows shards the session deadline ended on 2026-12-07 and 12-09 ran their finished tests 1.534 and
+# 1.546 times the table's estimate. With no night's ratio kept, the allowance is the floor plus this, about 1.55.
+REFERENCE_UNMEASURED_MARGIN = 0.46
+# The most a reference shard's estimate may be, at the least allowance: it still ends before the rule's 45 minutes.
 REFERENCE_TARGET_S = REFERENCE_RULE_S / REFERENCE_NIGHT_VARIANCE
+
+
+def reference_allowance(history: Mapping[str, Any] | None, platform: str) -> float:
+    """How many times its estimate a reference shard on ``platform`` is allowed to run: the largest ratio of measured
+    test seconds over the estimate that the history kept for the platform's last nights' slowest shard
+    (``update_durations``' ``variance``), at least :data:`REFERENCE_NIGHT_VARIANCE` and at most
+    :data:`REFERENCE_VARIANCE_CEILING`; the floor plus :data:`REFERENCE_UNMEASURED_MARGIN` when none is kept."""
+    ratios = (((history or {}).get("variance") or {}).get(platform) or {}).get(REFERENCE_LANE) or []
+    if not ratios:
+        return REFERENCE_NIGHT_VARIANCE + REFERENCE_UNMEASURED_MARGIN
+    return min(REFERENCE_VARIANCE_CEILING, max(REFERENCE_NIGHT_VARIANCE, max(ratios)))
 
 
 def fallback_split(minutes: Mapping[str, float], jobs: int) -> dict[str, int]:
@@ -364,13 +382,15 @@ def fallback_split(minutes: Mapping[str, float], jobs: int) -> dict[str, int]:
 
 
 def reference_plan(history: Mapping[str, Any] | None, seed: Mapping[str, Any], runners: Sequence[tuple[str, str, str]],
-                   target_s: float = REFERENCE_TARGET_S, why: str = "", jobs: int = CONCURRENT_JOBS
+                   target_s: float | None = None, why: str = "", jobs: int = CONCURRENT_JOBS
                    ) -> tuple[list[Sizing], dict[str, Any], str, list[str]]:
     """Each reference runner's shards: the fewest whose slowest shard, estimated from the history's medians (its tests'
-    seconds in one process, plus the session's time outside them), is at most ``target_s``. With no usable history
-    the runners share ``jobs`` (what the account's concurrent jobs leave beside the nightly's others) by their minutes
-    in the committed table, balanced on it: measured under xdist, it cannot size a serial shard, but it splits the
-    jobs, until a night's passing shards are recorded."""
+    seconds in one process, plus the session's time outside them), is at most ``target_s``, or by default the rule's 45
+    minutes over the platform's :func:`reference_allowance`. Together they never take more than ``jobs`` (what the
+    account's concurrent jobs leave beside the nightly's others): past it the runners share ``jobs`` by their counts,
+    with a warning. With no usable history the runners share ``jobs`` by their minutes in the committed table,
+    balanced on it: measured under xdist, it cannot size a serial shard, but it splits the jobs, until a night's
+    passing shards are recorded."""
     platforms = [p for _, _, p in runners]
     tests = (history or {}).get("lanes") or {}
     if not history or not history.get("runs") or not all(tests.get(p) for p in platforms):
@@ -380,7 +400,7 @@ def reference_plan(history: Mapping[str, Any] | None, seed: Mapping[str, Any], r
             durations = lanes_module.durations_for(p, seed)
             minutes[p] = sum(lanes_module.weights(sorted(durations), durations).values()) / 60
         counts = fallback_split(minutes, jobs)
-        sizings = [Sizing(p, REFERENCE_LANE, counts[p], 0, 0.0, target_s) for p in platforms]
+        sizings = [Sizing(p, REFERENCE_LANE, counts[p], 0, 0.0, target_s or REFERENCE_TARGET_S) for p in platforms]
         split = ", ".join(f"{p} {counts[p]}" for p in platforms)
         source = (f"no usable reference history ({why or 'it has no tests for a platform the lane runs on'}): the "
                   f"{jobs} jobs the account's {CONCURRENT_JOBS} leave, split by tests/durations.json's minutes "
@@ -393,10 +413,18 @@ def reference_plan(history: Mapping[str, Any] | None, seed: Mapping[str, Any], r
         kept = ((history.get("overhead") or {}).get(platform) or {}).get(REFERENCE_LANE) or []
         s = size_lane(platform, REFERENCE_LANE, sorted(tests[platform]),
                       lanes_module.durations_for(platform, durations_table), 1,
-                      statistics.median(kept) if kept else DEFAULT_OUTSIDE_S, target_s)
+                      statistics.median(kept) if kept else DEFAULT_OUTSIDE_S,
+                      target_s or REFERENCE_RULE_S / reference_allowance(history, platform))
         sizings.append(s)
         if s.warning:
             warnings.append(f"{platform} reference: {s.warning}")
+    if sum(s.shards for s in sizings) > jobs:
+        counts = fallback_split({s.platform: float(s.shards) for s in sizings}, jobs)
+        warnings.append(f"the reference shards need {sum(s.shards for s in sizings)} jobs, more than the {jobs} the "
+                        f"account's {CONCURRENT_JOBS} concurrent jobs leave beside the nightly's others: each runner "
+                        f"runs its share ({', '.join(f'{p} {n}' for p, n in counts.items())}), over its target")
+        for s in sizings:
+            s.shards = counts[s.platform]
     runs = history["runs"]
     source = f"the median of {len(runs)} nightly reference run(s), the last {runs[-1]}"
     return sizings, run_table(durations_table["platforms"], sizings, source), source, warnings
@@ -425,14 +453,15 @@ def starting_jobs(workflow: Path, besides: str) -> int:
     return total
 
 
-def reference_summary(sizings: Sequence[Sizing], source: str, warnings: Sequence[str], target_s: float,
+def reference_summary(sizings: Sequence[Sizing], source: str, warnings: Sequence[str],
                       beside: int) -> tuple[str, list[str]]:
     jobs = sum(s.shards for s in sizings)
     lines = ["## Reference shards (tools/ci/shard_plan.py --reference)", "",
-             f"Sized from {source}. Each shard's estimate is at most {target_s / 60:.1f} minutes.", "",
-             "| Platform | Shards | Tests | Slowest shard (est.) |", "|---|---|---|---|"]
+             f"Sized from {source}. Each shard's estimate is at most its target: the rule's "
+             f"{REFERENCE_RULE_S / 60:g} minutes over how much slower than its estimate a night may run it.", "",
+             "| Platform | Shards | Tests | Slowest shard (est.) | Target |", "|---|---|---|---|---|"]
     lines += [f"| {s.platform} | {s.shards} | {s.tests or '-'} | "
-              f"{f'{s.slowest_s / 60:.1f} min' if s.tests else '-'} |" for s in sizings]
+              f"{f'{s.slowest_s / 60:.1f} min' if s.tests else '-'} | {s.budget_s / 60:.1f} min |" for s in sizings]
     out = list(warnings)
     if jobs + beside > CONCURRENT_JOBS:
         out.append(f"the nightly starts {jobs} reference jobs beside at least {beside} others, more than the account's "
@@ -533,7 +562,7 @@ def reference_main(args: argparse.Namespace, seed: Mapping[str, Any]) -> int:
     history, why = update_durations.read_history(args.history, of="the nightly's reference shards")
     workflow = args.workflows / "nightly.yml"
     beside = starting_jobs(workflow, besides="reference-plan")
-    sizings, durations_table, source, warnings = reference_plan(history, seed, runners, REFERENCE_TARGET_S, why,
+    sizings, durations_table, source, warnings = reference_plan(history, seed, runners, why=why,
                                                                 jobs=max(len(runners), CONCURRENT_JOBS - beside))
     import windows_selection
 
@@ -542,7 +571,7 @@ def reference_main(args: argparse.Namespace, seed: Mapping[str, Any]) -> int:
         resize_windows(sizings, durations_table, omitted, history)
         durations_table["windows_omitted"] = sorted(omitted)
     update_durations.write_json(args.durations_out, durations_table)
-    text, warnings = reference_summary(sizings, source, warnings, REFERENCE_TARGET_S, beside)
+    text, warnings = reference_summary(sizings, source, warnings, beside)
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as fh:
             matrix = reference_matrix(sizings, runners)

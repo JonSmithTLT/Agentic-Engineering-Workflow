@@ -185,8 +185,9 @@ jobs:
       # The reference shards' history, which `reference-plan` sizes the next night from: each shard whose session
       # passed adds its tests' times (each keeps its last five). A passing shard's durations are valid whatever the
       # other shards did, so a red night still records its green shards; a failed shard's session never moves a
-      # duration, and a shard the deadline ended writes no report, so it records nothing (`--passed-only`). It never
-      # fails the nightly, and is saved only when written, at the one path the plan restores it from.
+      # duration (`--passed-only`). A shard the deadline ended writes a partial report of the tests that finished,
+      # whose times are added unless one failed (`--partial`); assurance above still fails it. It never fails the
+      # nightly, and is saved only when written, at the one path the plan restores it from.
       - name: The reference shards' durations history so far
         if: success() || failure()
         continue-on-error: true
@@ -201,7 +202,7 @@ jobs:
         continue-on-error: true
         run: >-
           python tools/ci/update_durations.py reference-reports --history reference-history/history.json
-          --out reference-history/durations.json --passed-only
+          --out reference-history/durations.json --passed-only --partial
           --run-label "${{ github.run_id }}/${{ github.run_attempt }} ${{ github.sha }}"
       - name: Save the history for the next nights
         if: >-

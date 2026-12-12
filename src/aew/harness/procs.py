@@ -31,7 +31,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = 0x08000000
@@ -39,8 +39,18 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_SUSPENDED = 0x00000004
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
+_SessionStdKind = Literal["console", "redirected"] | None
+
+
+class _SessionStdKwargs(TypedDict, total=False):
+    stdin: int | None
+    stdout: int | None
+    stderr: int | None
+
+
 if sys.platform == "win32":  # pragma: windows-only
     import ctypes
+    import msvcrt
     from ctypes import wintypes
 
     class _ProcessEntry(ctypes.Structure):
@@ -81,6 +91,8 @@ if sys.platform == "win32":  # pragma: windows-only
     _k32.GetProcessTimes.restype = wintypes.BOOL
     _k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     _k32.WaitForSingleObject.restype = wintypes.DWORD
+    _k32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    _k32.GetConsoleMode.restype = wintypes.BOOL
     _ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
     _ntdll.NtSuspendProcess.argtypes = [wintypes.HANDLE]
 
@@ -132,6 +144,17 @@ if sys.platform == "win32":  # pragma: windows-only
             return (created.dwHighDateTime << 32) | created.dwLowDateTime
         finally:
             _k32.CloseHandle(h)
+
+    def _windows_std_kind(fd: int) -> _SessionStdKind:
+        """Classify the OS handle behind a standard descriptor."""
+        try:
+            handle = msvcrt.get_osfhandle(fd)
+        except OSError:
+            return None
+        if handle in (0, -1, -2):  # Null, invalid, or the CRT's unattached descriptor.
+            return None
+        mode = wintypes.DWORD()
+        return "console" if _k32.GetConsoleMode(handle, ctypes.byref(mode)) else "redirected"
 
 
 _SENTINEL = (
@@ -515,6 +538,18 @@ finish(rc if rc >= 0 else 128 - rc, drain=True)
 """.replace("__TERMINAL_LEAVE__", repr(TERMINAL_LEAVE))
 
 
+def _session_std_kwargs(stdin: _SessionStdKind, stdout: _SessionStdKind,
+                        stderr: _SessionStdKind) -> _SessionStdKwargs:
+    """Pass the standard descriptors explicitly when the caller redirected any of them."""
+    if "redirected" not in (stdin, stdout, stderr):
+        return {}
+    return {
+        "stdin": 0 if stdin is not None else None,
+        "stdout": 1 if stdout is not None else None,
+        "stderr": 2 if stderr is not None else None,
+    }
+
+
 def run_session_tree(argv: list[str], *, env: dict[str, str], cwd: str, relay: bool = False,
                      survivors: list[tuple[int, str | None]] | None = None) -> tuple[int, str]:
     """Run an interactive session's harness (the Lead's TUI, ADR-0009) on the caller's terminal or console, and own
@@ -526,6 +561,8 @@ def run_session_tree(argv: list[str], *, env: dict[str, str], cwd: str, relay: b
 
     * **Windows:** a kill-on-close job object; the harness is created suspended, assigned and resumed, and keeps the
       caller's console (it gets a hidden one only when the caller has none, so no window ever appears).
+      Standard handles redirected to files or pipes reach the harness. With console handles alone, the harness
+      uses the console as usual.
     * **Linux:** :data:`_SESSION_REAPER` (above) parents the harness as a child subreaper, so a descendant that
       detaches is still found and ended. Processes started through another service (cron, ``at``, a user systemd
       unit) are not descendants and are outside any process ownership (ADR-0009 residual).
@@ -546,8 +583,9 @@ def run_session_tree(argv: list[str], *, env: dict[str, str], cwd: str, relay: b
                                                 ctypes.sizeof(info)):
                 raise _winerr("SetInformationJobObject")
             console = bool(ctypes.windll.kernel32.GetConsoleWindow())
+            std = _session_std_kwargs(_windows_std_kind(0), _windows_std_kind(1), _windows_std_kind(2))
             proc = subprocess.Popen(argv, env=env, cwd=cwd,
-                                    creationflags=CREATE_SUSPENDED | (0 if console else CREATE_NO_WINDOW))
+                                    creationflags=CREATE_SUSPENDED | (0 if console else CREATE_NO_WINDOW), **std)
             if not _k32.AssignProcessToJobObject(job, int(proc._handle)):  # type: ignore[attr-defined]
                 err = _winerr("AssignProcessToJobObject")
                 proc.kill()

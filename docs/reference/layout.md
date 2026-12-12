@@ -713,6 +713,7 @@ Read sites whose path is not followed to a path under `.aew` or to a place outsi
 - `aew.maps.rules`: `load` (Path.read_bytes)
 - `aew.maps.semantic`: `definitions` (Path.open)
 - `aew.maps.store`: `find_structural` (Path.stat)
+- `aew.o01.adopted`: `load` (Path.read_bytes)
 - `aew.operator_adopt`: `adopt` (Path.exists), `adopt` (Path.is_file), `adopt` (Path.read_bytes)
 - `aew.policy.execution`: `load` (Path.exists), `load` (Path.read_bytes)
 - `aew.roles`: `archetype` (Path.read_text), `builtin_cards` (Path.iterdir), `builtin_cards` (Path.read_text), `load_catalog` (Path.glob), `load_catalog` (Path.is_dir), `load_catalog` (Path.read_bytes)

@@ -33,6 +33,7 @@ One page per second-level package of `src/aew` (and `aew.md` for the top and the
 - [packages/kit.md](packages/kit.md): Package `aew.kit`
 - [packages/knowledge.md](packages/knowledge.md): Package `aew.knowledge`
 - [packages/maps.md](packages/maps.md): Package `aew.maps`
+- [packages/o01.md](packages/o01.md): Package `aew.o01`
 - [packages/policy.md](packages/policy.md): Package `aew.policy`
 - [packages/roles.md](packages/roles.md): Package `aew.roles`
 - [packages/schemas.md](packages/schemas.md): Package `aew.schemas`

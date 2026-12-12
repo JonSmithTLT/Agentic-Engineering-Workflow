@@ -40,8 +40,39 @@ describe('C0 provisional contract conformance', () => {
     expect(approval.previous_reviews[0].disposition).toBe('AMEND');
   });
   it('exposes GET and HEAD only', () => {
-    for (const path of Object.values(contract.paths))
-      expect(Object.keys(path as object).sort()).toEqual(['get', 'head']);
+    for (const path of Object.values(contract.paths)) {
+      const operations = Object.keys(path as object).filter(
+        (key) => key !== 'description' && key !== 'x-capability',
+      );
+      expect(operations.sort()).toEqual(['get', 'head']);
+    }
+  });
+  it('pairs each visibility read with a bodyless HEAD and a declared capability', () => {
+    const paths = Object.keys(contract.paths).filter(
+      (path) => 'x-capability' in contract.paths[path],
+    );
+    expect(paths.sort()).toEqual([
+      '/records/{id}/body',
+      '/reports/{id}',
+      '/runs/{id}/provider-routes',
+      '/threads/{id}',
+      '/waiting',
+      '/work/{id}/threads',
+    ]);
+    for (const path of paths) {
+      const item = contract.paths[path];
+      const capabilities = contract.components.schemas.Capabilities.properties;
+      expect(Object.hasOwn(capabilities, item['x-capability']), path).toBe(true);
+      expect(item.head.parameters, path).toEqual(item.get.parameters);
+      expect(Object.keys(item.head.responses).sort(), path).toEqual(
+        Object.keys(item.get.responses).sort(),
+      );
+      for (const response of Object.values(item.head.responses))
+        expect(response, path).not.toHaveProperty('content');
+      const ref = item.get.responses['200'].content['application/json'].schema.$ref;
+      const model = contract.components.schemas[ref.split('/').at(-1)];
+      expect(model.properties.schema_version.const, path).toBe('0.1.4');
+    }
   });
   for (let n = 0; n <= 11; n++)
     it(`F${n} conforms to both contract and runtime schemas`, () => {
@@ -295,14 +326,9 @@ it('R2-1 requires unique parameter names and locations in every GET and HEAD ope
     const identities = params.map((p) => `${p.in}:${p.name}`);
     return new Set(identities).size === identities.length;
   };
-  for (const operations of Object.values(contract.paths))
-    for (const operation of Object.values(
-      operations as Record<
-        string,
-        { parameters: { name: string; in: string }[] }
-      >,
-    ))
-      expect(unique(operation.parameters)).toBe(true);
+  for (const path of Object.keys(contract.paths))
+    for (const method of ['get', 'head'])
+      expect(unique(contract.paths[path][method].parameters), path).toBe(true);
   expect(
     unique([
       { name: 'state', in: 'query' },

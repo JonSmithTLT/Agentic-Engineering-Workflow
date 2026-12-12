@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AEW Read-only Dashboard API — C0 PROVISIONAL
-  version: 0.1.3
+  version: 0.1.4
   description: Not approved for domain implementation. AEW main-line contracts remain authoritative.
     Every route is same-origin GET/HEAD with authenticated cookies; no durable storage layout
     exposed. Compatibility rule (from 0.1.3) - a minor version adds new paths and never changes what
@@ -13,12 +13,55 @@ servers:
 security:
 - session: []
 x-c0-review:
-  status: ACCEPTED
-  amends: 0.1.2
-  review_document: web/docs/c0-review-main-line-0.1.3.md
+  status: PENDING
+  amends: 0.1.3
+  review_packet: web/docs/c0-review-packet-0.1.4.md
   notes:
-  - Additive renewal against merged S0 Appendix A; existing response envelopes remain 0.1.2.
-  - Contract-only independent review; new routes await S1/S2 and live adoption remains pending.
+  - Draft for independent C0 review. No adoption or route availability is asserted.
+  - Existing envelope versions are unchanged. HarnessStatus remains an open string.
+x-operator-visibility:
+  scope: >-
+    New 0.1.4 operations only. Authenticated same-origin GET and bodyless HEAD,
+    including on errors. Each x-capability is optional on Capabilities. Absence
+    means not offered. Require AVAILABLE for use. Never infer authorization from it.
+    Only /waiting may poll in a hidden tab. No reads mark seen, repair, acknowledge,
+    contact a provider or change workflow state. All detail reads are explicit.
+  cache: >-
+    Use the existing project, route and normalized query validator scope plus the
+    authorized representation, including host facts and the exact selected identity.
+    Never reuse across sessions. A 304 has no body. Retain previous generation and
+    source times and advance only last checked. Never reuse content after a refusal.
+  text: >-
+    Strict UTF-8 only. Serialize as JSON strings, escaping quotes, backslashes and
+    controls. Escape bidi controls as Unicode escapes on the wire. After decoding,
+    render controls and bidi overrides as visible code points except ordinary text
+    layout (LF, CR and TAB). Insert as isolated text nodes only. Never interpret
+    HTML, Markdown, URLs, commands, terminal escapes or instructions. No resource
+    loads from content. Use the /evidence/{id} allowlist and redaction discipline.
+    Verify the complete source first. Apply aew.dashboard.projections.scrub to the
+    allowed fields, including the whole text, before any cut or serialization.
+    This applies aew.harness.contract.redact to strings and masks verifier values.
+    Serve redacted text. Withhold in full on failed integrity, invalid UTF-8,
+    forbidden scope or failed disclosure checks. Never include internal paths,
+    session or transport fields, credentials, headers or raw diagnostics.
+  limits: >-
+    All collection bounds apply after authorization. Never truncate ids, facts or
+    author labels. Enforce UTF-8 byte caps in the projection before JSON escaping.
+    For bounded lists with truncated, return an ordered prefix and flag any omission.
+    Reject over-budget atomic bodies with 422. Never split a code point.
+    On /waiting mark an unrepresentable source unavailable and suppress its unsafe
+    items. Use 503 when no safe partial view is possible.
+  errors: >-
+    Use the shared Error envelope with fixed public reasons only. 400 INVALID_REQUEST
+    for invalid or repeated parameters, 401 SESSION_REQUIRED or SESSION_EXPIRED
+    for sign-out, 403 CAPABILITY_UNAVAILABLE
+    for unavailable capabilities or withheld material, 404 NOT_FOUND for absent
+    identities, no_body, unknown revisions or pending routes. Use 422 BODY_UNAVAILABLE
+    for integrity, encoding or atomic size refusal on body and conversation reads.
+    Use 503 SOURCE_UNAVAILABLE for transient failures including report_pending_apply.
+    Reserve 500 PROJECTION_FAILED for unexpected
+    failures. No text from exceptions. Never convert a failed source into an empty
+    success. For /waiting use per-source outcomes when a safe partial view exists.
 paths:
   /project:
     get:
@@ -1922,6 +1965,502 @@ paths:
           description: The query exceeds the server's bounds.
         "500":
           description: Projection refresh failed.
+  /runs/{id}/provider-routes:
+    x-capability: run_provider_routes
+    description: >-
+      First 250 recorded runs in invocation detail order. The id names an invocation.
+      Unknown and custody invocations return 404. No runs yields an empty array.
+      Use the recorded containment owner's normalized values. Null means outside the
+      closed vocabulary. No inferred connectivity, launch details, destinations, keys,
+      headers, proxy or credential configuration. The list is a bounded prefix.
+      Set truncated only when more runs exist, using the uncapped invocation list.
+    get:
+      operationId: runProviderRoutesResponse
+      parameters: &RunProviderRoutesParams
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
+        - {name: If-None-Match, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunProviderRoutesResponse'}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Session missing or expired. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such visible record at this snapshot.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    head:
+      operationId: headRunProviderRoutesResponse
+      parameters: *RunProviderRoutesParams
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+        '401':
+          description: Session missing or expired. Discard protected content.
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+        '404':
+          description: No such visible record at this snapshot.
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+  /reports/{id}:
+    x-capability: lead_reports
+    description: >-
+      Explicit operator read by report id at the committed snapshot. Use read_view,
+      including older reports known by id from the terminal. No directory, index, author credential,
+      evidence status or links. Enforce 120 single-line title characters and 8000
+      combined UTF-8 bytes before encoding. A report pending publication returns 503.
+    get:
+      operationId: leadReportResponse
+      parameters: &LeadReportParams
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
+        - {name: If-None-Match, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LeadReportResponse'}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Session missing or expired. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such visible record at this snapshot.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    head:
+      operationId: headLeadReportResponse
+      parameters: *LeadReportParams
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+        '401':
+          description: Session missing or expired. Discard protected content.
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+        '404':
+          description: No such visible record at this snapshot.
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+  /records/{id}/body:
+    x-capability: record_bodies
+    description: >-
+      Read verified current or archived work, evidence, a numbered plan revision
+      or a decision. Bind plan to the work id. Preserve source line breaks. A bodyless
+      decision uses its pinned record text and identifies that form. Return the longest
+      complete Unicode prefix within 65536 UTF-8 bytes with truncated=true if shortened.
+      Apply projections.scrub to the entire verified text before taking this prefix.
+      When truncated show the CLI remedy "aew record body <id>" with "--plan <N>"
+      for the requested plan. Never run it. No arbitrary paths or private material.
+      No body, unknown record or missing revision returns 404. No fallback to another revision.
+    get:
+      operationId: recordBodyResponse
+      parameters: &RecordBodyParams
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
+        - name: plan
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            x-bound-source: 'Dashboard positive signed 32-bit revision budget for exact cross-client parsing.'
+        - {name: If-None-Match, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecordBodyResponse'}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Session missing or expired. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such visible record, revision or body at this snapshot.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    head:
+      operationId: headRecordBodyResponse
+      parameters: *RecordBodyParams
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+        '401':
+          description: Session missing or expired. Discard protected content.
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+        '404':
+          description: No such visible record, revision or body at this snapshot.
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+  /work/{id}/threads:
+    x-capability: conversations
+    description: >-
+      List threads of this work unit, including verified archive references, in the
+      unit's invocation order. First 250 entries, truncated when more exist. Counts
+      only for verified threads. Mark a verified prefix with a torn tail truncated
+      on that row. Use integrity_failure for a broken chain or mismatched seal and
+      unavailable for a temporary per-thread read failure. Both have null counts.
+      No message previews, actor credentials, seal paths,
+      diagnostic text or receipts. Unknown work returns 404. A known unit with no
+      threads returns an empty list only when the read is supported.
+    get:
+      operationId: workThreadsResponse
+      parameters: &WorkThreadsParams
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
+        - {name: If-None-Match, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkThreadsResponse'}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Session missing or expired. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such visible record at this snapshot.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    head:
+      operationId: headWorkThreadsResponse
+      parameters: *WorkThreadsParams
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+        '401':
+          description: Session missing or expired. Discard protected content.
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+        '404':
+          description: No such visible record at this snapshot.
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+  /threads/{id}:
+    x-capability: conversations
+    description: >-
+      The id is the invocation. Resolve its owning unit and seal from the same snapshot.
+      Read only the chain-verified thread in append order. Enforce the seal for ended
+      threads including archives. An absent thread returns 404. Damaged chains and
+      unverifiable seals withhold all text with 422. Transient read failure is 503.
+      When only an incomplete final append follows the verified lines, return the
+      verified prefix with truncated=true. Keep sealed status for a matching seal.
+      At most 200 messages, 4000 Unicode characters
+      each. Never return sender tokens, raw event lines, references, storage or seal
+      paths. Never mark messages seen or delivered. No send, acknowledgement or repair.
+    get:
+      operationId: conversationThreadResponse
+      parameters: &ConversationThreadParams
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/VisibilityId'}}
+        - {name: If-None-Match, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationThreadResponse'}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Session missing or expired. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such visible record at this snapshot.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    head:
+      operationId: headConversationThreadResponse
+      parameters: *ConversationThreadParams
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+        '401':
+          description: Session missing or expired. Discard protected content.
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+        '404':
+          description: No such visible record at this snapshot.
+        '422':
+          description: Integrity, text encoding or atomic size check failed.
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+  /waiting:
+    x-capability: waiting
+    description: >-
+      Return the attention owner's ordered items, host-wide for approvals and project
+      scoped otherwise. Cap at 250 after ordering. Truncation and partial sources
+      preclude an exact total. Every source is present even if empty or unsupported.
+      No approval service connection, command, steering rationale, approval action,
+      notification, dismissal, or mutation. The Lead and notifier blocks are not items.
+      A changed host fact must change the validator even at the same control revision.
+    get:
+      operationId: waitingResponse
+      parameters: &WaitingParams
+        - {name: If-None-Match, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WaitingResponse'}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Session missing or expired. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: Route pending implementation.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Source temporarily unreadable. No replacement data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    head:
+      operationId: headWaitingResponse
+      parameters: *WaitingParams
+      responses:
+        '200':
+          description: Bounded authenticated read.
+          headers: {ETag: {schema: {type: string}}}
+        '304':
+          description: Unchanged. Keep cached data and original read times.
+          headers: {ETag: {schema: {type: string}}}
+        '400':
+          description: Invalid id, unsupported, repeated or malformed parameter.
+        '401':
+          description: Session missing or expired. Discard protected content.
+        '403':
+          description: Capability or disclosure unavailable. Discard protected content.
+        '404':
+          description: Route pending implementation.
+        '500':
+          description: Unexpected projection failure. Mark retained data stale.
+        '503':
+          description: Source temporarily unreadable. No replacement data.
 components:
   securitySchemes:
     session:
@@ -1931,6 +2470,501 @@ components:
       description: Illustrative cookie name pending backend bootstrap/security review; frontend
         uses same-origin credentials.
   schemas:
+    VisibilityId:
+      type: string
+      minLength: 1
+      maxLength: 256
+      x-bound-source: 'projections.check_id requires a nonempty OpaqueId of at most 256 characters.'
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+      description: OpaqueId bounded as projections.check_id bounds it. Never a path or an authorization input.
+    RunProviderRoutes:
+      type: object
+      additionalProperties: false
+      required: [invocation, runs, truncated]
+      properties:
+        invocation: {$ref: '#/components/schemas/VisibilityId'}
+        truncated: {type: boolean, description: True only if the invocation contains more runs than returned.}
+        runs:
+          type: array
+          maxItems: 250
+          x-bound-source: 'projections._bounded limits the invocation list to 250.'
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, network_mode, provider_relay, relay_family]
+            properties:
+              id: {$ref: '#/components/schemas/VisibilityId'}
+              network_mode: {enum: [proxy_only, isolated, shared, not_provided, null]}
+              provider_relay: {enum: [configured, none, null]}
+              relay_family: {enum: [matches, unverified, null]}
+    LeadReport:
+      type: object
+      additionalProperties: false
+      required: [id, title, body, format, label]
+      properties:
+        id: {$ref: '#/components/schemas/VisibilityId'}
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: '^[^\r\n\u000B\u000C\u001C-\u001E\u0085\u2028\u2029]+$'
+          x-bound-source: 'reports.MAX_TITLE and Reports.write require a nonempty single-line title.'
+        body:
+          type: string
+          maxLength: 8000
+          x-bound-source: 'reports.MAX_BYTES caps title plus body at 8000 UTF-8 bytes. Check the combined bytes before JSON encoding.'
+        format: {const: text}
+        label: {const: 'Lead-authored report (unreviewed, not evidence)'}
+    RecordBody:
+      type: object
+      additionalProperties: false
+      required: [id, kind, work_unit, archived, plan_revision, form, body, truncated]
+      properties:
+        id: {$ref: '#/components/schemas/VisibilityId'}
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 96
+          x-bound-source: 'Dashboard budget for a nonempty record kind token, never free text.'
+        work_unit: {anyOf: [{$ref: '#/components/schemas/VisibilityId'}, {type: 'null'}]}
+        archived: {type: boolean}
+        plan_revision:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 2147483647
+          x-bound-source: 'Dashboard positive signed 32-bit revision budget matches the plan parameter for exact parsing.'
+        source: {enum: [engine, model], description: Evidence only. Attribution does not confer trust.}
+        status:
+          type: [string, 'null']
+          maxLength: 64
+          description: Supplied plan status.
+          x-bound-source: 'Dashboard budget for one short plan status token.'
+        accepted: {type: boolean}
+        supersedes:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 2147483647
+          x-bound-source: 'Dashboard revision budget matches the plan parameter for exact parsing.'
+        form: {enum: [body, decision_record]}
+        body:
+          type: string
+          maxLength: 65536
+          description: Plain text bounded by UTF-8 bytes before JSON escaping.
+          x-bound-source: 'Dashboard 64 KiB preview budget keeps deep links bounded for large records. Check bytes after redaction.'
+        truncated: {type: boolean}
+      allOf:
+        - if: {properties: {form: {const: decision_record}}}
+          then: {properties: {kind: {const: decision}, plan_revision: {type: 'null'}}}
+        - if: {properties: {kind: {const: plan}}}
+          then:
+            required: [status, accepted, supersedes]
+            properties: {plan_revision: {type: integer}, work_unit: {type: string}}
+          else:
+            properties: {plan_revision: {type: 'null'}}
+            not: {anyOf: [{required: [status]}, {required: [accepted]}, {required: [supersedes]}]}
+        - if: {properties: {kind: {enum: [epic, story, ticket, plan, decision]}}}
+          then: {not: {required: [source]}}
+          else: {required: [source]}
+    WorkThreads:
+      type: object
+      additionalProperties: false
+      required: [work_unit, threads, truncated]
+      properties:
+        work_unit: {$ref: '#/components/schemas/VisibilityId'}
+        threads:
+          type: array
+          maxItems: 250
+          x-bound-source: 'Dashboard budget per unit to cap thread lookups at projections.LIMIT_MAX. Coordination has no per-unit limit.'
+          items:
+            type: object
+            additionalProperties: false
+            required: [thread, status, messages, lead, worker, truncated]
+            properties:
+              thread: {$ref: '#/components/schemas/VisibilityId'}
+              status: {enum: [live, sealed, ended_unsealed, unavailable, integrity_failure]}
+              truncated: {type: [boolean, 'null'], description: True for a verified prefix with a torn tail. Null for a failed read.}
+              messages:
+                type: [integer, 'null']
+                minimum: 0
+                maximum: 200
+                x-bound-source: 'Zero through coordination.layout.MAX_THREAD_MESSAGES per thread.'
+              lead:
+                type: [integer, 'null']
+                minimum: 0
+                maximum: 200
+                x-bound-source: 'Zero through coordination.layout.MAX_THREAD_MESSAGES per thread.'
+              worker:
+                type: [integer, 'null']
+                minimum: 0
+                maximum: 200
+                x-bound-source: 'Zero through coordination.layout.MAX_THREAD_MESSAGES per thread.'
+            if: {properties: {status: {enum: [unavailable, integrity_failure]}}}
+            then: {properties: {truncated: {type: 'null'}, messages: {type: 'null'}, lead: {type: 'null'}, worker: {type: 'null'}}}
+            else: {properties: {truncated: {type: boolean}, messages: {type: integer}, lead: {type: integer}, worker: {type: integer}}}
+        truncated: {type: boolean}
+    ConversationThread:
+      type: object
+      additionalProperties: false
+      required: [work_unit, thread, status, messages, truncated]
+      properties:
+        work_unit: {$ref: '#/components/schemas/VisibilityId'}
+        thread: {$ref: '#/components/schemas/VisibilityId'}
+        status: {enum: [live, sealed, ended_unsealed]}
+        messages:
+          type: array
+          maxItems: 200
+          x-bound-source: 'coordination.layout.MAX_THREAD_MESSAGES.'
+          items: {$ref: '#/components/schemas/ConversationMessage'}
+        truncated:
+          type: boolean
+          description: True for a verified prefix with a torn tail, including a sealed one. Never return part of a broken chain.
+    ConversationMessage:
+      type: object
+      additionalProperties: false
+      required: [id, author, kind, created_at, in_reply_to, body, facts]
+      properties:
+        id: {$ref: '#/components/schemas/VisibilityId'}
+        author: {enum: [lead, worker], description: Server attribution. Both bodies are untrusted plain text.}
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 64
+          x-bound-source: 'Dashboard budget for one nonempty message kind token.'
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        in_reply_to: {anyOf: [{$ref: '#/components/schemas/VisibilityId'}, {type: 'null'}]}
+        body:
+          type: string
+          maxLength: 4000
+          x-bound-source: 'coordination.layout.MAX_BODY_CHARS counts characters.'
+        facts:
+          type: array
+          minItems: 1
+          maxItems: 250
+          x-bound-source: 'facts_of always supplies RECORDED. Dashboard budget of projections.LIMIT_MAX per message bounds repeat deliveries. Refuse overflow without dropping facts.'
+          items: {$ref: '#/components/schemas/ConversationFact'}
+          description: Preserve facts_of order and repeated deliveries. No receipt implies action or acceptance.
+    ConversationFact:
+      type: object
+      additionalProperties: false
+      required: [kind, at]
+      properties:
+        kind: {enum: [RECORDED, POSTED, DELIVERED, ACKNOWLEDGED, REPLIED_TO]}
+        at:
+          anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]
+          description: The fact's own time or null if absent. Never substitute a message or read time.
+        via: {enum: [wait, live, lead_result], description: Only the recorded delivery channel.}
+        by:
+          type: array
+          minItems: 1
+          maxItems: 200
+          x-bound-source: 'facts_of emits REPLIED_TO only with replies. At most coordination.layout.MAX_THREAD_MESSAGES reply ids.'
+          items: {$ref: '#/components/schemas/VisibilityId'}
+          description: Reply message ids in owner order.
+      allOf:
+        - if: {properties: {kind: {const: REPLIED_TO}}}
+          then: {required: [by]}
+          else: {not: {required: [by]}}
+        - if: {properties: {kind: {const: DELIVERED}}}
+          else: {not: {required: [via]}}
+    Waiting:
+      type: object
+      additionalProperties: false
+      required: [items, truncated, sources, notifier, lead]
+      properties:
+        items:
+          type: array
+          maxItems: 250
+          x-bound-source: 'Dashboard uses projections.LIMIT_MAX after ordering to bound this polling read.'
+          items: {$ref: '#/components/schemas/WaitingItem'}
+        truncated:
+          type: boolean
+          description: True when items are omitted. Never present a partial result as a complete count.
+        sources:
+          type: object
+          additionalProperties: false
+          required: [control, runs, approvals, steering, notifier, questions, observations, wis, missions]
+          properties:
+            control: {$ref: '#/components/schemas/WaitingSource'}
+            runs: {$ref: '#/components/schemas/WaitingSource'}
+            approvals: {$ref: '#/components/schemas/WaitingSource'}
+            steering: {$ref: '#/components/schemas/WaitingSource'}
+            notifier: {$ref: '#/components/schemas/WaitingSource'}
+            questions: {$ref: '#/components/schemas/WaitingSource'}
+            observations: {$ref: '#/components/schemas/WaitingSource'}
+            wis: {$ref: '#/components/schemas/WaitingSource'}
+            missions: {$ref: '#/components/schemas/WaitingSource'}
+          description: Report unsupported with fixed coverage for each unbuilt BOY-03.a source. Never synthesize items.
+        notifier:
+          type: object
+          additionalProperties: false
+          required: [state, fix]
+          properties:
+            state:
+              type: string
+              minLength: 1
+              maxLength: 64
+              x-bound-source: 'Dashboard budget for a nonempty notifier state token.'
+              x-known-values: [available, unavailable, failed, endpoint_not_running, unknown]
+              description: Open notifier health label. Display unfamiliar labels as unknown with the raw value.
+            fix:
+              type: [string, 'null']
+              maxLength: 512
+              description: Fixed operator guidance only.
+              x-bound-source: 'Dashboard budget for one short remedy following the BOY-07 v1 payload limit.'
+          description: Use sources.notifier.read_at as the only read time. Only a confirmed delivery failure raises an item.
+        lead: {$ref: '#/components/schemas/LeadWaiting'}
+    WaitingSource:
+      type: object
+      additionalProperties: false
+      required: [outcome, read_at, coverage]
+      properties:
+        outcome: {enum: [available, unknown, unavailable, unsupported]}
+        read_at: {$ref: '#/components/schemas/Timestamp'}
+        coverage:
+          type: string
+          minLength: 1
+          maxLength: 512
+          x-bound-source: 'Dashboard budget for a nonempty scope line following the BOY-07 v1 payload limit.'
+      description: >-
+        Time of this source observation and fixed coverage text, including when empty.
+        Unknown and unavailable never assert zero. Unsupported describes scope.
+        Authentication failure is HTTP 401, never an empty successful read.
+    WaitingItem:
+      type: object
+      additionalProperties: false
+      required: [id, key, tier, lane, what, who, since, where, expires_at, subject, state, source, last_answered_at]
+      properties:
+        id: {$ref: '#/components/schemas/VisibilityId'}
+        key:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          x-bound-source: 'Dashboard budget for a nonempty compound occurrence key to bound comparisons. Never shorten it.'
+          description: Opaque occurrence key from the attention owner. Never dismiss by id alone.
+        tier: {enum: [blocked_on_you, attention, fyi]}
+        lane: {enum: [owner, agent]}
+        what:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          x-bound-source: 'Dashboard budget for a nonempty owner title with multiple validated action names.'
+        who:
+          type: string
+          minLength: 1
+          maxLength: 256
+          x-bound-source: 'Dashboard budget for a nonempty attributed role label instead of actor prose.'
+        since: {anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]}
+        where:
+          enum: [aew_approvals, lead_terminal, g3_request, operator_endpoint, null]
+          description: Fixed answer home or null if none. No URL, launch or preselection.
+        expires_at: {anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]}
+        subject:
+          type: object
+          additionalProperties: false
+          required: [kind, id]
+          properties:
+            kind:
+              type: string
+              minLength: 1
+              maxLength: 64
+              x-bound-source: 'Dashboard budget for one nonempty subject type token.'
+            id: {$ref: '#/components/schemas/VisibilityId'}
+        state:
+          type: [string, 'null']
+          maxLength: 512
+          x-bound-source: 'Dashboard budget for a short state line following the BOY-07 v1 payload limit.'
+        source:
+          type: object
+          additionalProperties: false
+          required: [name, class, record, origin]
+          properties:
+            name: {enum: [control, runs, approvals, steering, notifier, questions, observations, wis, missions]}
+            class:
+              type: string
+              minLength: 1
+              maxLength: 96
+              x-bound-source: 'Dashboard budget for a nonempty qualified attention source class.'
+            record: {$ref: '#/components/schemas/VisibilityId'}
+            origin: {enum: [committed, host]}
+          description: Join name to sources. Record names a logical record, never its storage path.
+        last_answered_at:
+          anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]
+          description: Time G3 last answered, null if unknown or inapplicable.
+        narrative:
+          type: string
+          maxLength: 1024
+          x-bound-source: 'Dashboard budget for a short inert agent detail to bound repeated rows.'
+          description: Optional attributed agent detail only. Never copied from a steering request.
+      allOf:
+        - if: {properties: {lane: {const: agent}}}
+          then: {properties: {tier: {enum: [attention, fyi]}}}
+          else: {not: {required: [narrative]}}
+        - if: {properties: {source: {properties: {name: {const: steering}}}}}
+          then:
+            properties:
+              lane: {const: agent}
+              tier: {const: attention}
+              where: {enum: [lead_terminal, g3_request, operator_endpoint]}
+              source: {properties: {origin: {const: committed}}}
+            not: {required: [narrative]}
+        - if: {properties: {source: {properties: {name: {const: approvals}}}}}
+          then:
+            properties:
+              lane: {const: owner}
+              where: {enum: [aew_approvals, g3_request, null]}
+              source: {properties: {origin: {const: host}}}
+            if: {properties: {source: {properties: {class: {const: g3_approval.not_found}}}}}
+            then: {properties: {where: {const: g3_request}}}
+            else: {properties: {where: {enum: [aew_approvals, null]}}}
+          else: {properties: {last_answered_at: {type: 'null'}}}
+      description: >-
+        Use the attention owner's tier, lane, order and occurrence key. FYI is not counted.
+        Use only owner-fixed wording and validated tokens for what, who and state (BOY-07).
+        Project title as what. Never copy summary, agent text, error detail or record paths.
+        Use only the current generation's open steering requests and fixed server wording.
+        Exact registered protected confirmations use g3_request, other confirmations
+        use lead_terminal and raises use operator_endpoint. Never copy rationale,
+        action_ref, arbitrary actor text, work prose or approval payloads.
+    LeadWaiting:
+      type: object
+      additionalProperties: false
+      required: [read_at, route, posts_here, broker, live_runs, truncated, wait_in_flight, outstanding, last_posted, last_delivered, sources]
+      properties:
+        read_at: {$ref: '#/components/schemas/Timestamp'}
+        route: {enum: [wake, no_wake, 'off', unknown]}
+        posts_here: {type: [boolean, 'null']}
+        broker: {enum: [running, stopped, unknown, unsupported]}
+        live_runs:
+          type: array
+          maxItems: 250
+          x-bound-source: 'Dashboard uses projections.LIMIT_MAX to bound the live run list on each poll.'
+          items: {$ref: '#/components/schemas/VisibilityId'}
+          description: Live run ids from control state, never inferred from the broker watch list.
+        truncated: {type: boolean}
+        wait_in_flight:
+          type: [boolean, 'null']
+          description: Only from an explicit current broker wait observation. Null when unsupported or unobserved.
+        outstanding:
+          anyOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, phase, reasons, uncertain_until]
+              properties:
+                id: {$ref: '#/components/schemas/VisibilityId'}
+                phase: {enum: [pending, posting, posted]}
+                reasons:
+                  type: array
+                  maxItems: 32
+                  x-bound-source: 'Dashboard budget for one compact wake reason list with room for all current WAKE_GUIDE keys.'
+                  items:
+                    type: string
+                    maxLength: 64
+                    x-bound-source: 'Dashboard budget for one registered reason token.'
+                  description: Registered reason names only, never a wake body.
+                uncertain_until: {anyOf: [{$ref: '#/components/schemas/Timestamp'}, {type: 'null'}]}
+        last_posted: {anyOf: [{$ref: '#/components/schemas/WakeReceipt'}, {type: 'null'}]}
+        last_delivered: {anyOf: [{$ref: '#/components/schemas/WakeReceipt'}, {type: 'null'}]}
+        sources:
+          type: object
+          additionalProperties: false
+          required: [control, broker, wake, beat]
+          properties:
+            control: {$ref: '#/components/schemas/WaitingSource'}
+            broker: {$ref: '#/components/schemas/WaitingSource'}
+            wake: {$ref: '#/components/schemas/WaitingSource'}
+            beat: {$ref: '#/components/schemas/WaitingSource'}
+      allOf:
+        - if: {properties: {route: {const: wake}}}
+          then: {properties: {posts_here: {const: true}}}
+          else:
+            properties:
+              outstanding: {type: 'null'}
+              last_posted: {type: 'null'}
+              last_delivered: {type: 'null'}
+        - if: {properties: {route: {enum: [no_wake, 'off']}}}
+          then: {properties: {posts_here: {const: false}}}
+        - if: {properties: {route: {const: unknown}}}
+          then: {properties: {posts_here: {type: 'null'}}}
+      description: >-
+        Informational only. Adopted off takes precedence. Use route support even before
+        the first wake. For no_wake say no wakes post here and the Lead waits with
+        harness_wait. Ignore old queue files there. On a wake route retain the held
+        wake even with a stopped broker. Null does not establish absence when a source
+        failed. Never expose session keys, process details, prompts or wake text.
+    WakeReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, at, destination]
+      properties:
+        id: {$ref: '#/components/schemas/VisibilityId'}
+        at: {$ref: '#/components/schemas/Timestamp'}
+        destination:
+          type: [string, 'null']
+          maxLength: 96
+          description: Safe owner-supplied destination label only. Null when only session is known.
+          x-bound-source: 'Dashboard budget for a short destination label instead of a session identifier.'
+      description: Delivery means taken into a turn, never proof of action.
+    RunProviderRoutesResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, project_id, control_revision, generated_at, data]
+      properties:
+        schema_version: {type: string, const: 0.1.4}
+        project_id: {$ref: '#/components/schemas/OpaqueId'}
+        control_revision: {$ref: '#/components/schemas/ControlRevision'}
+        generated_at: {$ref: '#/components/schemas/Timestamp'}
+        data: {$ref: '#/components/schemas/RunProviderRoutes'}
+    LeadReportResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, project_id, control_revision, generated_at, data]
+      properties:
+        schema_version: {type: string, const: 0.1.4}
+        project_id: {$ref: '#/components/schemas/OpaqueId'}
+        control_revision: {$ref: '#/components/schemas/ControlRevision'}
+        generated_at: {$ref: '#/components/schemas/Timestamp'}
+        data: {$ref: '#/components/schemas/LeadReport'}
+    RecordBodyResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, project_id, control_revision, generated_at, data]
+      properties:
+        schema_version: {type: string, const: 0.1.4}
+        project_id: {$ref: '#/components/schemas/OpaqueId'}
+        control_revision: {$ref: '#/components/schemas/ControlRevision'}
+        generated_at: {$ref: '#/components/schemas/Timestamp'}
+        data: {$ref: '#/components/schemas/RecordBody'}
+    WorkThreadsResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, project_id, control_revision, generated_at, data]
+      properties:
+        schema_version: {type: string, const: 0.1.4}
+        project_id: {$ref: '#/components/schemas/OpaqueId'}
+        control_revision: {$ref: '#/components/schemas/ControlRevision'}
+        generated_at: {$ref: '#/components/schemas/Timestamp'}
+        data: {$ref: '#/components/schemas/WorkThreads'}
+    ConversationThreadResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, project_id, control_revision, generated_at, data]
+      properties:
+        schema_version: {type: string, const: 0.1.4}
+        project_id: {$ref: '#/components/schemas/OpaqueId'}
+        control_revision: {$ref: '#/components/schemas/ControlRevision'}
+        generated_at: {$ref: '#/components/schemas/Timestamp'}
+        data: {$ref: '#/components/schemas/ConversationThread'}
+    WaitingResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, project_id, control_revision, generated_at, data]
+      properties:
+        schema_version: {type: string, const: 0.1.4}
+        project_id: {$ref: '#/components/schemas/OpaqueId'}
+        control_revision: {$ref: '#/components/schemas/ControlRevision'}
+        generated_at: {$ref: '#/components/schemas/Timestamp'}
+        data: {$ref: '#/components/schemas/Waiting'}
     OpaqueId:
       type: string
       description: Server-declared path-safe opaque identity (including project/card slugs).
@@ -2014,6 +3048,16 @@ components:
     Capabilities:
       type: object
       properties:
+        run_provider_routes:
+          $ref: "#/components/schemas/Capability"
+        lead_reports:
+          $ref: "#/components/schemas/Capability"
+        record_bodies:
+          $ref: "#/components/schemas/Capability"
+        conversations:
+          $ref: "#/components/schemas/Capability"
+        waiting:
+          $ref: "#/components/schemas/Capability"
         maps:
           $ref: "#/components/schemas/Capability"
           description: The maps pages (from 0.1.3). AVAILABLE on every project; having no map is a state of
@@ -3082,6 +4126,7 @@ components:
       - terminated
       - unconfirmed
       - lost
+      - unreadable
       description: Open backend semantic value. Unknown values display their raw string with
         a warning; no client conclusion is inferred.
     DecisionType:

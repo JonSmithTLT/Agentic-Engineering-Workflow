@@ -115,6 +115,7 @@ def layout_run(lab: Lab, case: str) -> Iterator[tuple[dict[str, Any], Path, byte
         stack.callback(custody.close)
         env = agentenv.build(home_env, endpoint=custody.address, key_hex=custody.key_hex,
                              invocation="probe", run="probe", work_unit="probe", scratch=str(scratch))
+        # Establish masks for the launching process. The child's synthetic HOME is writable harness state.
         hide = [str(SYSTEM)] if os.path.lexists(SYSTEM) else []
         policy = {"containment": {"mode": "required", "network": {"mode": "isolated"}, "hide": hide}}
         try:
@@ -122,7 +123,7 @@ def layout_run(lab: Lab, case: str) -> Iterator[tuple[dict[str, Any], Path, byte
                 layout, label = containment.establish(role="implementer", scope="ticket", workspace=str(lab.repo),
                                                       run_dir=run, scratch=str(scratch), policy=policy,
                                                       project=str(project), bridge_dir=custody.private_dir,
-                                                      bridge=custody.address, env=home_env)
+                                                      bridge=custody.address, env=lab.isolation.parent)
             except ContainmentUnavailable as exc:
                 raise Refused(f"required AEW layout unavailable: {exc}") from exc
             require_layout(layout, label)

@@ -4365,6 +4365,7 @@ systems:
   register:
   - E113
   - F48
+  - E213
   - E222
   - E250
   as_built: []
@@ -4383,9 +4384,18 @@ systems:
     used_in_default_flow: 'no'
   finish_line: 'Windows contained as Linux is: F48''s backend, E222''s network containment with the Lead''s usage on Windows,
     and E250''s std handles, with Windows qualified in a real run; CS-4 addenda 12 to 14 filed as rows and built; E113''s
-    headless contained Lead exercising containment in the live lane. Until the operator places it, Windows keeps its label
-    and doctor''s UNQUALIFIED line.'
+    headless contained Lead exercising containment in the live lane. Until F48 is built and Windows is qualified in a real
+    run, Windows keeps its label and doctor''s UNQUALIFIED line.'
   remaining:
+  - slice: 'F48: the Windows containment backend, active at Internal alpha as the register places it (restored by the hold
+      match, main 5308bd8c). It comes first in the Windows order confirmed by the operator (2026-12-06,
+      2026-12-06-operator-windows-parity-direction.md). It starts with B5q, the measurement step that loosens nothing,
+      then B5a, B5 and B5b.'
+    row: F48
+    estimate: 5+ PRs (estimate; census)
+  - slice: Windows provider-route closure for real probe runs, placed with containment
+    row: E213
+    estimate: not sized (estimate)
   - slice: 'FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md):
       E113: a headless contained OpenCode Lead, so the live lane exercises containment'
     row: E113
@@ -4405,30 +4415,28 @@ systems:
       found)'
     row: row owed
     estimate: 1 PR (estimate; census)
-  - slice: 'FROZEN by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md):
-      F48: the Windows containment backend, restored as its own row by the hold match (main 5308bd8c)'
-    row: F48
-    estimate: 5+ PRs (estimate; census)
   - slice: Windows network containment, with the Lead's usage on Windows
     row: E222
     estimate: not sized (estimate)
-  - slice: run_session_tree's std handles on Windows
+  - slice: 'run_session_tree''s std handles on Windows: a fix, buildable now (fixes continue under the feature freeze)'
     row: E250
     estimate: 1 small PR (estimate)
   decision: 'decided: moved here from SYS-02, so that SYS-02 finishes on its Linux core (the operator, 2026-11-25: "yes
-    approve those four too", on the Lead''s finish plan of that day, finish-plan.md); its frozen slices stay frozen by
-    the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md), item 6'
+    approve those four too", on the Lead''s finish plan of that day, finish-plan.md); E113 and CS-4 addenda 12 to 14 stay
+    frozen by the reset of 2026-11-06 (design workspace record 2026-11-06-operator-reset-finish-and-switch-on.md), item 6.
+    F48 is active under the operator''s 2026-12-06 Windows parity direction (2026-12-06-operator-windows-parity-direction.md).'
   recommendation: keep
-  who: 'operator (places F48 and the Windows work, E222 and E250); Lead (places E113 when a headless Lead is needed);
+  who: 'F48 is placed at Internal alpha, first in the Windows order. E250 is first in the small-fixes lane.
+    The operator places E222 and the rest of the Windows work; Lead (places E113 when a headless Lead is needed);
     designer (the CS-4 addenda 12 to 14: their rows, and addendum 14 against SYS-42)'
   reason: 'Split from SYS-02 by the operator''s decision of 2026-11-25. None of it is built: Windows runs labelled allow_weaker
     with doctor''s UNQUALIFIED line, the addenda have no rows, and E113 is the Lead''s to place when a headless Lead is
-    needed. Addendum 14 may overlap SYS-42''s Lead small change, to settle when its row is filed. Kept, not counted, until
-    the operator places it.'
+    needed. Addendum 14 may overlap SYS-42''s Lead small change, to settle when its row is filed. Kept outside the WIP count:
+    the work is still unbuilt and F48 starts with B5q.'
   evidence:
-  - src/aew/harness/containment/__init__.py:59-61 supported() is Linux only; :77-78 win32 returns allow_weaker
+  - src/aew/harness/containment/__init__.py supported() is Linux only; mode() returns allow_weaker on win32 when unset
   - 'src/aew/doctor.py:29,42 doctor prints Windows: UNQUALIFIED'
-  - src/aew/harness/procs.py:494 run_session_tree (E250's std handles on Windows)
+  - src/aew/harness/procs.py run_session_tree (E250's std handles on Windows)
   - 'map v1.20:87 (design workspace): CS-4 done 2026-10-30 after the operator''s trial; addenda 12 to 14 open'
   - 'docs/implementation/future-work.yaml (row F48): restored from HOLD-06 by the hold match; Internal alpha'
 - id: SYS-50

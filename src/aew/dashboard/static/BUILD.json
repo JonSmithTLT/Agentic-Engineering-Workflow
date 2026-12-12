@@ -5,7 +5,7 @@
     "npm": "10.9.7",
     "procedure": "web/scripts/offline-gate.sh (npm run build), clean detached checkout"
   },
-  "built_at": "2026-12-06T22:02:25Z",
+  "built_at": "2026-12-12T17:15:27Z",
   "contract": {
     "path": "docs/design/dashboard-api-v1-provisional.yaml",
     "sha256": "417fa77739a006d65605737794efa6b957c68b6cecd9f6a4d0fd1869272187fb"
@@ -26,8 +26,8 @@
   },
   "schema": "aew/dashboard-build/v1",
   "source": {
-    "commit": "497d3a69c782a772a215581a9f71eb8202132016",
-    "tree": "cff91535572b47c353d46b394ca7c999b32a8da1",
-    "web_tree": "98f45e7c2c550a5d7c3daf47b8c95073bb77669c"
+    "commit": "5d7594eaf64d19066410c7fa3db741a41b5b4453",
+    "tree": "2c8ac5e937cd7df2509fc62c1653514f2b213f14",
+    "web_tree": "c7f740c32e77ab112c3bbd6dd9d421801bf8f29b"
   }
 }

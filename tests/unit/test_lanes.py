@@ -385,6 +385,32 @@ def test_then_exit(): os._exit(73)
     assert "retained before death" in failure["crash"]
 
 
+def test_the_deadlines_partial_report_leaves_out_the_running_test_and_nothing_replaces_it(tmp_path):
+    """The report the session deadline writes before its exit: the finished tests only, marked partial and not
+    complete. The running test then failing as the deadline ends its processes writes nothing over it."""
+    import time
+    from types import SimpleNamespace
+
+    done, running = "tests/unit/test_a.py::test_a1", "tests/unit/test_a.py::test_a2"
+    plugin = object.__new__(lanes.LanePlugin)
+    plugin.__dict__.update(
+        config=SimpleNamespace(getoption=lambda name, default=None: default,
+                               pluginmanager=SimpleNamespace(hasplugin=lambda name: False)),
+        lane=None, shard=(1, 2), report_path=str(tmp_path / "r.json"), collected=[done, running], lanes={},
+        phases={done: {"setup": "passed", "call": "passed", "teardown": "passed"}, running: {"setup": "passed"}},
+        failures={}, durations={done: 2.0, running: 0.5}, cli_calls={}, started=time.perf_counter(),
+        job_remaining_s=None, partial_written=False)
+    plugin.write_partial_report()
+    written = (tmp_path / "r.json").read_text(encoding="utf-8")
+    report = json.loads(written)
+    assert (report["partial"], report["complete"], report["exitstatus"]) == (True, False, 70)
+    assert report["results"] == {done: {"outcome": "passed", "duration": 2.0}}
+    plugin.phases[running]["call"] = "failed"
+    plugin.failures[running] = [{"phase": "call", "crash": "ended by the deadline"}]
+    plugin._write_report(None)  # what a failure's record does
+    assert (tmp_path / "r.json").read_text(encoding="utf-8") == written
+
+
 def test_the_lane_helper_loads_where_aew_is_not_installed():
     """The nightly's planning jobs (``shard_plan.py --reference``, the flake queue) import this module, the shard plan
     and the flake register with PyYAML and pytest alone; an import of ``aew`` at load time stopped every nightly from

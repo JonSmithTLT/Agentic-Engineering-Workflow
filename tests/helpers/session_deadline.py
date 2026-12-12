@@ -687,13 +687,8 @@ class Controller(PhaseReceipt):
             _write(self.dir, DEADLINE, _stamp(f"the session deadline ({self.seconds:g}s) passed; the controller "
                                               "collected and ends the other members\n" + "".join(
                                                   f"  {n}\n" for n in notes)))
-            end = self.job.end if self.job is not None else proctree.end  # Windows: on one handle, in the job
-            ended = [p.pid for p in proctree.children_first(set_now) if end(p.identity)]
-            _write(self.dir, "controller-ended", _stamp(f"ended {len(ended)} of {len(set_now)} members: {ended}; "
-                                                        f"{self.since_deadline()}"))
-            self.exit_status = DEADLINE_EXIT
-            if from_thread:
-                # pytest_sessionfinish never runs after the exit below: the lane report of the tests that finished
+            if from_thread:  # pytest_sessionfinish never runs after this thread's exit: the finished tests' report,
+                # written before the running test's processes are ended, so that test cannot fail into it
                 lanes = self.config.pluginmanager.get_plugin("aew-lanes")
                 try:
                     if lanes is not None:
@@ -701,6 +696,12 @@ class Controller(PhaseReceipt):
                 except Exception as exc:  # the marker, the ending and the exit still happen
                     _write(self.dir, DEADLINE, f"the partial lane report failed: {type(exc).__name__}: {exc}\n",
                            append=True)
+            end = self.job.end if self.job is not None else proctree.end  # Windows: on one handle, in the job
+            ended = [p.pid for p in proctree.children_first(set_now) if end(p.identity)]
+            _write(self.dir, "controller-ended", _stamp(f"ended {len(ended)} of {len(set_now)} members: {ended}; "
+                                                        f"{self.since_deadline()}"))
+            self.exit_status = DEADLINE_EXIT
+            if from_thread:
                 self.finish()
                 say(self.config, f"aew session deadline: the session reached {self.cause} and ended with exit "
                     f"{DEADLINE_EXIT}, before pytest could print its summary; the running test's autopsy and the "

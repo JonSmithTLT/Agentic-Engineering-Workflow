@@ -238,6 +238,7 @@ class LanePlugin:
         self.failures: dict[str, list[dict[str, str]]] = {}
         self.durations: dict[str, float] = {}
         self.cli_calls: dict[str, int] = {}
+        self.partial_written = False  # the deadline wrote the session's last report: nothing replaces it
         self.started = time.perf_counter()
         # How much of the CI job's deadline was left as the session started: the job's setup came out of it, and the
         # shard sizer budgets for that setup on a slow runner (tools/ci/shard_plan.py; review of #235, F3).
@@ -417,18 +418,22 @@ class LanePlugin:
 
     def write_partial_report(self) -> None:
         """The report of a session the deadline ends before ``pytest_sessionfinish``: exit status ``DEADLINE_EXIT`` (so
-        not complete), ``partial``, and the results of the tests that finished; the running test is left out."""
+        not complete), ``partial``, and the results of the tests that finished; the running test is left out. It is the
+        session's last report: a later write (the running test failing as the deadline ends it) changes nothing."""
         if self.report_path and not _is_worker(self.config):
             from session_deadline import DEADLINE_EXIT
 
             self._write_report(DEADLINE_EXIT, partial=True)
+            self.partial_written = True
 
     def _write_report(self, exitstatus: int | None, *, partial: bool = False) -> None:
         from session_deadline import DEADLINE_EXIT
 
+        if self.partial_written:
+            return
         # a copy: the deadline's thread writes the partial report while the main thread may still be adding to them
         phases = {n: p for n, p in list(self.phases.items()) if not partial or "teardown" in p}
-        failures = {n: f for n, f in list(self.failures.items()) if not partial or n in phases or n not in self.phases}
+        failures = dict(self.failures)  # a failure already recorded is kept, the running test's included
         durations = dict(self.durations)
         xdist = self.config.getoption("numprocesses", None) if self.config.pluginmanager.hasplugin("xdist") else None
         report = {

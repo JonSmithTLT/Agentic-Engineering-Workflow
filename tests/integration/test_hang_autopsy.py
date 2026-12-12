@@ -537,11 +537,12 @@ def test_outlives_the_session():
 '''
 
 
-def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_controller_exits_by_itself(tmp_path):
+def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_controller_exits_by_itself(tmp_path,
+                                                                                                         monkeypatch):
     hangs = tmp_path / "hangs"
     # The deadline acts once the test is running (the gate): it counts from configure, and on a loaded Windows runner
     # the 5 s once passed before the test began, which left no test autopsy to judge (#443, 2026-11-11)
-    report = tmp_path / "report.json"
+    report = hangs / "reference-Windows-1.json"  # beside the evidence, as the nightly's shards write it
     finishes_first = "def test_finishes_first():\n    pass\n\n\n" + OUTLIVES
     proc = inner(project(tmp_path, finishes_first), hangs, "--session-deadline", "5", "--session-deadline-margin",
                  MARGIN, "-p", "no:xdist", f"--lane-report={report}",
@@ -565,6 +566,15 @@ def test_a_test_that_outlives_the_session_deadline_leaves_its_autopsy_and_the_co
     said = proc.stdout + proc.stderr
     assert "aew session deadline: the session reached its --session-deadline (5s)" in said, said
     assert "before pytest could print its summary" in said, said
+    # the lane action's report staging carries it, and the durations history loads it
+    monkeypatch.syspath_prepend(str(Path(lanes.__file__).resolve().parents[2] / "tools" / "ci"))
+    import stage_evidence
+    import update_durations
+
+    monkeypatch.setattr(stage_evidence, "scan", lambda *args: {})
+    (tmp_path / "published").mkdir()
+    stage_evidence.stage(hangs, tmp_path / "published" / "nightly-reference-Windows-1", reports_only=True)
+    assert update_durations.load_reports([tmp_path / "published"]) == [written]
 
 
 def test_the_ci_jobs_deadline_caps_the_session_and_the_exit_names_it(tmp_path):

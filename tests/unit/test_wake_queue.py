@@ -707,6 +707,16 @@ def test_the_status_line_shows_an_outstanding_wake(lab: Lab) -> None:
     assert lines[1] == "  ! outstanding wake wake-1: pending (out_of_scope)"
 
 
+def test_the_no_wake_route_renders_one_status_line() -> None:
+    assert Q.render({"posts_here": False}) == [Q.NO_WAKE_LINE]
+    assert "none post on this route" in Q.NO_WAKE_LINE and "harness_wait" in Q.NO_WAKE_LINE
+
+
+def test_off_status_does_not_read_the_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(Q, "read", lambda root: pytest.fail("read a disabled queue"))
+    assert Q.status(tmp_path, off=True) == {"off": True}
+
+
 def test_a_failed_pass_shows_in_the_status_line_and_the_next_pass_clears_it(lab: Lab) -> None:
     lab.live()
     q = lab.queue()

@@ -11,23 +11,31 @@ import bounds
 import pytest
 from conftest import IS_WINDOWS
 
+from aew.errors import IntegrityError
 from aew.harness import contract as K
 from aew.harness import progress as P
 from aew.harness import runlog
 from aew.harness import wake_queue as Q
 
 
-def test_status_shows_an_outstanding_wake_and_says_nothing_before_any(project):
-    assert "lead_wakes" not in project.aew("status", "--json").json
-    assert "Lead wakes" not in project.aew("status").stdout
+def _plant_outstanding_wake(project) -> None:
     path = project.root / ".aew" / Q.WAKES_REL
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"schema": Q.SCHEMA, "marks": {"run-1": {}},
                                 "wake": {"id": "wake-1", "phase": Q.PENDING, "why": ["out_of_scope"]}}),
                     encoding="utf-8", newline="\n")
-    report = project.aew("status", "--json").json
+
+
+def test_status_shows_an_outstanding_wake_and_says_nothing_before_any(project, monkeypatch):
+    _wakes_are_posted_on_this_platform(monkeypatch)
+    engine = _engine_of(project)
+    report = engine.status()
+    assert "lead_wakes" not in report
+    assert "Lead wakes" not in engine.render_status(report)
+    _plant_outstanding_wake(project)
+    report = engine.status()
     assert report["lead_wakes"]["outstanding"] == {"id": "wake-1", "phase": Q.PENDING, "why": ["out_of_scope"]}
-    text = project.aew("status").stdout
+    text = engine.render_status(report)
     assert "Lead wakes: watching run-1; none posted yet; no broker is posting them" in text
     assert "! outstanding wake wake-1: pending (out_of_scope)" in text
 
@@ -38,6 +46,125 @@ def _wakes_are_posted_on_this_platform(monkeypatch) -> None:
     from aew.policy import execution as X
 
     monkeypatch.setattr(X, "sys", SimpleNamespace(platform="linux"))
+
+
+def _wakes_do_not_post_on_this_platform(monkeypatch) -> None:
+    from aew.policy import execution as X
+
+    monkeypatch.setattr(X, "sys", SimpleNamespace(platform="win32"))
+
+
+@pytest.mark.parametrize("has_queue", [False, True], ids=["no_queue", "outstanding_wake"])
+def test_status_says_no_wakes_post_on_this_route(project, monkeypatch, has_queue):
+    _wakes_do_not_post_on_this_platform(monkeypatch)
+    if has_queue:
+        _plant_outstanding_wake(project)
+
+    engine = _engine_of(project)
+    report = engine.status()
+    text = engine.render_status(report)
+    assert report["lead_wakes"] == {"posts_here": False}
+    assert Q.NO_WAKE_LINE in text.splitlines()
+    assert "Lead wakes: watching" not in text
+    assert "! outstanding wake" not in text
+
+
+@pytest.mark.parametrize("has_queue", [False, True], ids=["no_queue", "outstanding_wake"])
+@pytest.mark.parametrize("route", [_wakes_do_not_post_on_this_platform, _wakes_are_posted_on_this_platform])
+def test_status_shows_off_on_a_no_wake_route(project, monkeypatch, route, has_queue):
+    route(monkeypatch)
+    if has_queue:
+        _plant_outstanding_wake(project)
+    _write_wakes_off(project)
+    project.adopt_policy()
+
+    engine = _engine_of(project)
+    report = engine.status()
+    text = engine.render_status(report)
+    assert report["lead_wakes"] == {"off": True}
+    assert 'Lead wakes: off, by `lead.push_wake: "off"` in the execution policy' in text.splitlines()
+    assert Q.NO_WAKE_LINE not in text
+    assert "Lead wakes: watching" not in text
+    assert "! outstanding wake" not in text
+
+
+@pytest.mark.parametrize("route", [_wakes_do_not_post_on_this_platform, _wakes_are_posted_on_this_platform])
+def test_unadopted_policy_edit_blocks_posting_but_retains_a_held_wake(project, monkeypatch, route):
+    route(monkeypatch)
+    _write_wakes_off(project)
+
+    engine = _engine_of(project)
+    with pytest.raises(IntegrityError, match="modified outside AEW"):
+        engine.execution_policy()
+    report = engine.status()
+    assert report["lead_wakes"] == {"posts_here": False}
+    assert Q.NO_WAKE_LINE in engine.render_status(report).splitlines()
+    _plant_outstanding_wake(project)
+    report = engine.status()
+    assert report["lead_wakes"]["outstanding"]["id"] == "wake-1"
+    assert "! outstanding wake wake-1: pending (out_of_scope)" in engine.render_status(report)
+
+
+def test_status_shows_the_dead_broker_and_its_outstanding_wake(project, monkeypatch):
+    import subprocess
+    import sys
+
+    from aew.harness import broker_liveness
+    from aew.harness.lead_broker import POLL_S
+
+    _wakes_are_posted_on_this_platform(monkeypatch)
+    _plant_outstanding_wake(project)
+    engine = _engine_of(project)
+    generation = int(engine.store.current()["lead"]["generation"])
+    root = project.root / ".aew"
+    Q.mark_serving(root, generation)
+    beat = broker_liveness.Beat(root, generation=generation, poll_s=POLL_S, wedge_after_s=62)
+    beat.start()
+    try:
+        assert engine.status()["lead_wakes"]["broker_posting"] is True
+    finally:
+        beat.close()
+
+    # A short-lived process leaves a real heartbeat behind without writing a clean close.
+    child = ("from pathlib import Path; import sys; from aew.harness.broker_liveness import Beat; "
+             "Beat(Path(sys.argv[1]), generation=int(sys.argv[2]), poll_s=30, wedge_after_s=62).start()")
+    subprocess.run([sys.executable, "-B", "-c", child, str(root), str(generation)], check=True,
+                   timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    record = broker_liveness.read(root)
+    verdict = broker_liveness.judge(record, generation=generation, poll_s=POLL_S)
+    assert verdict is not None and verdict.reason == "crash"
+    report = engine.status()
+    text = engine.render_status(report)
+    assert report["lead_wakes"]["broker_posting"] is False
+    assert "no broker is posting them" in text
+    assert "! outstanding wake wake-1: pending (out_of_scope)" in text
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="requires the Windows status CLI route")
+def test_windows_status_cli_says_no_wakes_post_on_this_route(project):
+    for has_queue in (False, True):
+        if has_queue:
+            _plant_outstanding_wake(project)
+        text = project.aew("status")
+        assert text.returncode == 0, text.stderr
+        assert Q.NO_WAKE_LINE in text.stdout.splitlines()
+        assert "Lead wakes: watching" not in text.stdout
+        assert "! outstanding wake" not in text.stdout
+        assert project.ok("status", "--json")["lead_wakes"] == {"posts_here": False}
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="requires the native posting route")
+def test_linux_status_cli_shows_a_held_wake_only_after_it_exists(project):
+    before = project.aew("status")
+    assert before.returncode == 0, before.stderr
+    assert "Lead wakes" not in before.stdout
+    assert "lead_wakes" not in project.ok("status", "--json")
+    _plant_outstanding_wake(project)
+    after = project.aew("status")
+    assert after.returncode == 0, after.stderr
+    assert "Lead wakes: watching run-1; none posted yet; no broker is posting them" in after.stdout
+    assert "! outstanding wake wake-1: pending (out_of_scope)" in after.stdout
+    assert project.ok("status", "--json")["lead_wakes"]["outstanding"]["id"] == "wake-1"
 
 
 def _next_after_launch(project) -> str:
@@ -412,21 +539,27 @@ def test_broker_posting_does_not_age_its_snapshot_during_the_process_identity_ch
         Q.clear_serving(root, generation)
 
 
-def test_a_project_with_wakes_off_shows_only_that_and_no_stale_wake(project):
-    """Nothing runs the queue with the switch off, so what it last held isn't an alarm (review, m8)."""
+def _write_wakes_off(project) -> None:
     from aew.policy import execution as X
 
+    path = project.root / ".aew" / X.REL_PATH
+    path.write_bytes(path.read_bytes().rstrip(b"\n") + b'\nlead:\n  push_wake: "off"\n')
+
+
+def test_a_project_with_wakes_off_shows_only_that_and_no_stale_wake(project, monkeypatch):
+    """Nothing runs the queue with the switch off, so what it last held isn't an alarm (review, m8)."""
+    _wakes_are_posted_on_this_platform(monkeypatch)
+    engine = _engine_of(project)
     root = project.root / ".aew"
     queue = root / Q.WAKES_REL
     queue.parent.mkdir(parents=True, exist_ok=True)
     queue.write_text(json.dumps({"schema": Q.SCHEMA, "marks": {"run-1": {}},
                                  "wake": {"id": "wake-1", "phase": Q.POSTED, "why": ["quiet"]}}),
                      encoding="utf-8", newline="\n")
-    assert "! outstanding wake" in project.aew("status").stdout
-    path = root / X.REL_PATH
-    path.write_bytes(path.read_bytes().rstrip(b"\n") + b'\nlead:\n  push_wake: "off"\n')
+    assert "! outstanding wake" in engine.render_status(engine.status())
+    _write_wakes_off(project)
     project.adopt_policy()
-    text = project.aew("status").stdout
+    text = engine.render_status(engine.status())
     assert 'Lead wakes: off, by `lead.push_wake: "off"`' in text and "outstanding wake" not in text
 
 

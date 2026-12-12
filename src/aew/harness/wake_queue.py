@@ -83,6 +83,7 @@ COUNT_KEYS = ("steps", "files", "commands", "tests")
 SUMMARY_REDACTED = "(part of this summary was redacted in this wake; its record holds it whole)"
 SUMMARY_WITHHELD = "summary withheld: record no longer matches its digest"
 OFF_SWITCH = '`lead.push_wake: "off"` in the execution policy'
+NO_WAKE_LINE = "Lead wakes: none post on this route, so the Lead waits with `harness_wait`"
 
 
 class PostRejected(Exception):
@@ -240,15 +241,15 @@ def posted_messages(aew_root: Path, generation: int) -> set[str]:
 
 
 def status(aew_root: Path, *, generation: int | None = None, off: bool = False) -> dict[str, Any] | None:
-    """What the operator's status line shows (steering design §1), or None when no wake was ever recorded: the
+    """What the operator's status line shows (steering design §1), or None for an empty enabled route: the
     outstanding wake, the last posted and the last delivered, the runs being watched, and whether the broker posts
     wakes now (for ``generation``, the current Lead's). With wakes ``off`` nothing runs this queue, so what it last held
     is stale: only that they are off."""
+    if off:
+        return {"off": True}
     doc = read(aew_root)
     if doc is None:
         return None
-    if off:
-        return {"off": True}
     wake = doc["wake"]
     outstanding = None if wake is None else {k: wake.get(k) for k in ("id", "phase", "why")}
     if wake is not None and outstanding is not None and wake["phase"] == POSTING:
@@ -265,6 +266,8 @@ def render(status_: Mapping[str, Any]) -> list[str]:
     lands is visible."""
     if status_.get("off"):
         return [f"Lead wakes: off, by {OFF_SWITCH}"]
+    if status_.get("posts_here") is False:
+        return [NO_WAKE_LINE]
     last = status_.get("last_delivered") or status_.get("last_posted")
     said = "none posted yet"
     if last:

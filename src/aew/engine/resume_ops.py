@@ -802,11 +802,17 @@ class Resume:
             from aew.policy import execution as X
 
             try:
-                off = X.push_wake(self.k.execution_policy()[0]) == X.PUSH_WAKE_OFF
-            except AEWError:  # an edit not yet adopted: the status line's own failure says so
-                off = False
-            wakes = wake_queue.status(self.k.aew_root, generation=out["lead"]["generation"], off=off)
-            if wakes is not None:  # the operator always sees what the Lead is waiting on (steering design §1)
+                policy = self.k.execution_policy()[0]
+            except AEWError:
+                # An unadopted edit blocks posting. Keep any wake held for adoption visible.
+                wakes = wake_queue.status(self.k.aew_root) or {"posts_here": False}
+            else:
+                off = X.push_wake(policy) == X.PUSH_WAKE_OFF
+                if off or X.wakes_post_here(policy):
+                    wakes = wake_queue.status(self.k.aew_root, generation=out["lead"]["generation"], off=off)
+                else:
+                    wakes = {"posts_here": False}
+            if wakes is not None:
                 out["lead_wakes"] = wakes
         return out
 

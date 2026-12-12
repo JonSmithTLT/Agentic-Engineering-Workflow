@@ -261,7 +261,7 @@ def test_the_lead_projection_matches_the_pinned_opencode_configuration_schema():
 
     assert server == {"type": "local", "command": [sys.executable, *procs.ENGINE_PYTHON_FLAGS, "-m", "aew", "lead",
                                                    "mcp"], "environment": procs.engine_imports({}), "codemode": False,
-                      "pool": False}
+                      "pool": False, "timeout": {"execution": projection.LEAD_MCP_EXECUTION_MS}}
     # Over the curated session environment, only the import path of this `aew`: no credential, nothing else
     assert server["environment"] == {"PYTHONPATH": str(Path(aew_init).resolve().parent.parent), "PYTHONSAFEPATH": "1"}
     rules = config["agents"]["aew-lead"]["permissions"]
@@ -271,7 +271,8 @@ def test_the_lead_projection_matches_the_pinned_opencode_configuration_schema():
 def test_the_probe_fails_closed_on_a_release_that_respells_mcp_configuration():
     assert capabilities.problems(SPEC) == []
     for schema, field in (("Config.InfoEncoded", "mcp"), ("Mcp.LocalConfigEncoded", "codemode"),
-                          ("Mcp.LocalConfigEncoded", "command"), ("Mcp.LocalConfigEncoded", "environment")):
+                          ("Mcp.LocalConfigEncoded", "command"), ("Mcp.LocalConfigEncoded", "environment"),
+                          ("Mcp.LocalConfigEncoded", "timeout")):
         doctored = copy.deepcopy(SPEC)
         del doctored["components"]["schemas"][schema]["properties"][field]
         assert capabilities.problems(doctored), (schema, field)

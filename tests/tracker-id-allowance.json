@@ -98,7 +98,7 @@
     "src/aew/harness/desktop_notifier.py": 2,
     "src/aew/harness/event_spool.py": 6,
     "src/aew/harness/harness_capabilities.py": 2,
-    "src/aew/harness/lead_broker.py": 67,
+    "src/aew/harness/lead_broker.py": 65,
     "src/aew/harness/model_list.py": 11,
     "src/aew/harness/models.py": 10,
     "src/aew/harness/notify.py": 15,

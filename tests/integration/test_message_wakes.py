@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import threading
+import time
 
 import pytest
 from aewflow import complete_investigation, create_investigation, sample_project
@@ -254,7 +255,8 @@ def test_read_winning_the_final_check_prevents_the_post(w, route):
             poster.before_check = lambda: b._read_receipt(result, argparse.Namespace(command="status", work_id=w.wid))
         elif route == "typed":
             poster.before_check = lambda: bridge.call("lead.tool", {
-                "name": "status", "arguments": json.dumps({"work_id": w.wid}), "profile": "normal", "ingress": "mcp"},
+                "name": "status", "arguments": json.dumps({"work_id": w.wid}), "profile": "normal", "ingress": "mcp",
+                "started": time.time()},
                 endpoint=b.server.address, key=b.server.key_hex)
         else:
             def own_shell():
@@ -281,7 +283,8 @@ def test_post_selection_winning_the_race_records_only_its_frozen_ids(w):
 
             def read():
                 try:
-                    answers.append(bridge.call("lead.read", {"argv": ["status", w.wid, "--json"], "cwd": str(w.root)},
+                    answers.append(bridge.call("lead.read", {"argv": ["status", w.wid, "--json"], "cwd": str(w.root),
+                                                             "started": time.time()},
                                                endpoint=b.server.address, key=b.server.key_hex))
                 except Exception as exc:
                     errors.append(exc)

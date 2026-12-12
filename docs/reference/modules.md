@@ -278,6 +278,7 @@ None.
 - `aew.cli.fields`
 - `aew.cli.g3_commands`
 - `aew.cli.history_commands`
+- `aew.cli.main`
 - `aew.cli.map_commands`
 - `aew.cli.message_commands`
 - `aew.cli.notify_commands`
@@ -436,8 +437,13 @@ None.
 - `aew.harness.contract`
 - `aew.harness.delivery`
 - `aew.harness.event_spool`
+- `aew.harness.lead_broker`
+- `aew.harness.lead_wait`
+- `aew.harness.wait_binding`
 - `aew.operator`
+- `aew.policy.execution`
 - `aew.priority_levels`
+- `aew.process_kind`
 - `aew.surface.context`
 - `aew.surface.errors`
 - `aew.surface.run`
@@ -680,6 +686,7 @@ None.
 - `aew.harness.containment`
 - `aew.harness.contract`
 - `aew.harness.delivery`
+- `aew.harness.lead_wait`
 - `aew.harness.opencode.lead`
 - `aew.harness.operator_client`
 - `aew.harness.relay_status`
@@ -1032,6 +1039,7 @@ None.
 - `aew.harness.containment`
 - `aew.harness.contract`
 - `aew.harness.delivery`
+- `aew.harness.lead_wait`
 - `aew.harness.procs`
 - `aew.harness.progress`
 - `aew.harness.registry`
@@ -1865,6 +1873,7 @@ None.
 - `aew.harness.containment`
 - `aew.harness.contract`
 - `aew.harness.defects`
+- `aew.harness.lead_wait`
 - `aew.harness.procs`
 - `aew.harness.runlog`
 - `aew.harness.seat`
@@ -1884,6 +1893,15 @@ None.
 - `aew.surface.run`
 - `aew.surface.validate`
 - `aew.util`
+
+### `aew.harness.lead_wait`
+
+- `aew.errors`
+- `aew.harness.lead_broker`
+- `aew.harness.tool_calls`
+- `aew.harness.wait_binding`
+- `aew.policy.execution`
+- `aew.process_kind`
 
 ### `aew.harness.model_list`
 
@@ -2869,6 +2887,7 @@ None.
 - `aew.errors`
 - `aew.harness.contract`
 - `aew.harness.defects`
+- `aew.harness.lead_wait`
 - `aew.maps.query`
 - `aew.maps.service`
 - `aew.schemas`

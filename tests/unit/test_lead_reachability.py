@@ -130,29 +130,21 @@ def test_a_read_outside_the_relayed_set_or_with_another_option_or_value_is_refus
         assert "is not relayed to a contained Lead: the operator runs it in their own shell" in refused.value.message
 
 
-@pytest.mark.parametrize("timeout", ["inf", "nan", "1e7"])
-def test_a_relayed_wait_the_host_cannot_wait_out_is_refused_saying_what_to_pass(timeout):
-    """The review of #283 at b2dc3035, m1: a relayed `harness wait` whose --timeout is not finite, or longer than the
-    host can wait (``RELAYED_WAIT_MAX_S``), is refused before anything runs, naming the bound."""
+@pytest.mark.parametrize("timeout", ["inf", "nan"])
+def test_a_relayed_wait_with_a_non_finite_timeout_is_refused_saying_what_to_pass(timeout):
+    """A relayed `harness wait` whose --timeout is not finite is refused before anything runs. A finite one above the
+    Lead's cap is not refused: it runs at the cap (test_lead_wait_cap)."""
     with pytest.raises(errors.PermissionDenied) as refused:
         lead_broker.run_read(object(), ["harness", "wait", "R-INV-0001-1", "--timeout", timeout], ".")
     assert refused.value.details["reason"] == "relayed_value", refused.value.details
-    assert f"pass a finite number of seconds, at most {lead_broker.RELAYED_WAIT_MAX_S}" in refused.value.message
+    assert "pass a finite number of seconds" in refused.value.message
 
 
-def test_a_relayed_wait_at_the_stated_bound_passes_it_and_one_second_more_is_refused(tmp_path):
-    """Quick check of #283 at c307481a, m3: the bound a refusal states is whole seconds, and a request may pass it. At
-    the bound the wait passes the check and goes on to the next, the project check, which finds no project in an empty
-    directory (so nothing runs); one second above it is refused, naming the bound."""
-    bound = lead_broker.RELAYED_WAIT_MAX_S
-    assert isinstance(bound, int)
+def test_a_relayed_wait_with_a_large_finite_timeout_passes_the_value_check(tmp_path):
+    """A finite --timeout however large passes the value check and goes on to the project check, which finds no
+    project in an empty directory (so nothing runs): the cap lowers it there, never refuses it."""
     with pytest.raises(errors.ProjectNotFound):
-        lead_broker.run_read(object(), ["harness", "wait", "R-INV-0001-1", "--timeout", str(bound)], str(tmp_path))
-    with pytest.raises(errors.PermissionDenied) as refused:
-        lead_broker.run_read(object(), ["harness", "wait", "R-INV-0001-1", "--timeout", str(bound + 1)], str(tmp_path))
-    assert refused.value.details["reason"] == "relayed_value", refused.value.details
-    assert f"refuses --timeout {float(bound + 1)}: pass a finite number of seconds, at most {bound}" \
-        in refused.value.message
+        lead_broker.run_read(object(), ["harness", "wait", "R-INV-0001-1", "--timeout", "1e7"], str(tmp_path))
 
 
 @pytest.mark.parametrize("terms", [["subtract implemented"], ["two words", "x" * recall.MAX_QUERY_CHARS]])

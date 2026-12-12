@@ -1,0 +1,12 @@
+{
+  "source": "the bundled plugin opencode.provider.chatgpt in the OpenCode 2.4.5 Linux x64 binary (npm @opencode/cli-linux-x64@2.4.5, sha256 2447043d446e3de367d76f2b9b46983d317c53ec058e020178b13ec096c02181), read 2026-12-05: the same sign-in as v2.2.6's packages/core/src/plugin/provider/chatgpt.ts",
+  "method_id": "chatgpt-token-sharing",
+  "token_resource": "https://api.openai.com/v1",
+  "base_url": "https://api.openai.com/v1",
+  "models_path": "/models",
+  "models_path_note": "the plugin lists models at ${resource}/models when it loads a token-sharing login, at v2.4.5",
+  "legacy_method_id": "chatgpt-browser",
+  "legacy_migration_note": "at load, the plugin rewrites a stored chatgpt-browser login's methodID to chatgpt-token-sharing, as at v2.2.6",
+  "request_encoding_note": "the plugin defaults request bodies to zstd only when the openai provider's configuration names no baseURL, as at v2.2.6; AEW's projection names one for each relayed provider",
+  "legacy_upstream_answer": {"url": "https://chatgpt.com/backend-api/codex/responses", "status": 401, "type": "rejected_by_access_enforcement", "code": "no_matching_rule", "measured": "Rocky 8 VM, 2026-12-05, a 2.2.6 ChatGPT login through AEW's relay"}
+}

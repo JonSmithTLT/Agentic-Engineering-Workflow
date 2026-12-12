@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import threading
+import time
 from contextlib import contextmanager
 
 import pytest
@@ -42,8 +43,9 @@ def test_failed_bridge_result_send_consumes_no_live_or_sealed_body(w, sealed, ro
 
         b.server.handler = failing
         op, args = (("lead.tool", {"name": "status", "profile": "normal", "ingress": "mcp",
-                                  "arguments": json.dumps({"work_id": w.wid})}) if route == "typed" else
-                    ("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root)}))
+                                  "arguments": json.dumps({"work_id": w.wid}), "started": time.time()})
+                    if route == "typed" else
+                    ("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root), "started": time.time()}))
         with pytest.raises(AEWError, match="scripted result write failed") as failed:
             bridge.call(op, args, endpoint=b.server.address, key=b.server.key_hex)
         assert failed.value.code == "BRIDGE_ERROR"
@@ -141,7 +143,7 @@ def test_typed_broker_status_records_only_carried_messages_durably(w, sealed):
     revision = w.rev()
     with broker(w) as b:
         answer = bridge.call("lead.tool", {"name": "status", "profile": "normal", "ingress": "mcp",
-                                          "arguments": json.dumps({"work_id": w.wid})},
+                                          "arguments": json.dumps({"work_id": w.wid}), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
     assert answer["stage_result"]["ok"] is True
     assert [m["id"] for m in answer["stage_result"]["projection"]["coordination"]["awaiting_lead"]] == [mid]
@@ -317,7 +319,7 @@ def test_failed_typed_result_does_not_consume_its_attention_overlay(w):
     mid = reply(w)
     with broker(w) as b:
         answer = bridge.call("lead.tool", {"name": "work_show", "profile": "normal", "ingress": "mcp",
-                                          "arguments": json.dumps({"work_id": "T-9999"})},
+                                          "arguments": json.dumps({"work_id": "T-9999"}), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
     assert answer["stage_result"]["ok"] is False
     assert [m["id"] for m in w.e.message_attention()["awaiting_lead"]] == [mid]
@@ -420,7 +422,7 @@ def test_relayed_complete_bodies_write_only_local_receipts_and_never_durable_sho
         w.lead("invoke_cancel", invocation=w.inv, reason="read a sealed reply through the relay")
     with broker(w) as b:
         before = worker_surface.snapshot(w.root / ".aew")
-        answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root)},
+        answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
         assert answer["exit"] == 0, answer["stderr"]
         assert b.server.drain(10)
@@ -430,7 +432,7 @@ def test_relayed_complete_bodies_write_only_local_receipts_and_never_durable_sho
         assert T.read(w.root / ".aew", b.generation) == {mid}
         assert [m["id"] for m in w.e.message_attention()["awaiting_lead"]] == [mid]
         # A deliberate re-read re-lists the body without clearing the durable inbox or rewriting a thread/seen log.
-        again = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root)},
+        again = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root), "started": time.time()},
                             endpoint=b.server.address, key=b.server.key_hex)
         assert b.server.drain(10)
         assert again["exit"] == 0 and mid in again["stdout"]
@@ -440,7 +442,7 @@ def test_relayed_work_and_invocation_filters_cannot_consume_an_out_of_target_bod
     mid = reply(w)
     with broker(w) as b:
         for argv in (["status", "T-9999", "--json"], ["harness", "status", "INV-9999"]):
-            answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root)},
+            answer = bridge.call("lead.read", {"argv": argv, "cwd": str(w.root), "started": time.time()},
                                  endpoint=b.server.address, key=b.server.key_hex)
             assert mid not in answer["stdout"]
             assert T.read(w.root / ".aew", b.generation) == set()
@@ -467,3 +469,27 @@ def test_a_relayed_receipt_rejects_failed_partial_nested_out_of_target_or_stale_
             b._stop.set()
         b._read_receipt(result, ns)
         assert not (w.root / ".aew" / T.REL).exists()
+
+
+@pytest.mark.parametrize("route", ["typed_cli", "relayed"])
+def test_a_send_after_the_shell_call_may_have_ended_records_no_told_ids_and_leaves_the_message_awaiting(
+        w, monkeypatch, route):
+    """With messaging on, a status sent after its receipt deadline (its client's start plus the foreground call's
+    lifetime, less a grace) is still sent, but records no told message ids and consumes no body: the message still
+    awaits the Lead, so its wake stays armed. The answer is made in time; the deadline passes before the send."""
+    from aew.harness import lead_broker
+
+    mid = reply(w)
+    with broker(w) as b:
+        delivery = (b.handle("lead.tool", {"name": "status", "profile": "normal", "ingress": "cli",
+                                           "started": time.time(), "arguments": json.dumps({"work_id": w.wid})})
+                    if route == "typed_cli" else
+                    b.handle("lead.read", {"argv": ["status"], "cwd": str(w.root), "started": time.time()}))
+        monkeypatch.setattr(lead_broker.lead_wait, "receipt_deadline", lambda started: 0.0)  # it has passed
+        sent: list = []
+        delivery.deliver(sent.append)
+        shown = (sent[0]["stage_result"]["projection"]["coordination"]["awaiting_lead"] if route == "typed_cli"
+                 else sent[0]["stdout"])
+        assert mid in json.dumps(shown)
+        assert T.read(w.root / ".aew", b.generation) == set()
+        assert [m["id"] for m in w.e.message_attention()["awaiting_lead"]] == [mid]

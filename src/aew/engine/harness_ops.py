@@ -55,6 +55,7 @@ from aew.harness import delivery as L
 from aew.harness import progress as P
 from aew.harness.base import LAUNCH_REFUSALS, RELAY_FAMILY_SHOWN
 from aew.harness.bridge import MAP_OPERATIONS, MAP_SEMANTIC_OPERATIONS
+from aew.harness.lead_wait import Cap, capped_result
 from aew.knowledge import context as ctxmod
 from aew.knowledge import evidence as E
 from aew.policy import execution as X
@@ -603,7 +604,8 @@ class Harness:
 
     def harness_wait(self, runs: str | list[str], *, timeout: float = 600.0, any_: bool = False,
                      triggers: bool = False, lead: bool = False,
-                     message_after: dict[str, int] | None = None, record_return: bool = True) -> dict[str, Any]:
+                     message_after: dict[str, int] | None = None, record_return: bool = True,
+                     cap: Cap | None = None, lowered_from: float | None = None) -> dict[str, Any]:
         """Wait until a run is no longer running (it ended, failed, was never confirmed, or was lost); with several runs
         and ``any_``, until the first of them is (register E1; ADR-0012 D4, D5 and D8; M4 report §2.9).
 
@@ -634,7 +636,11 @@ class Harness:
 
         Every return carries the named runs' digests (`runs`; a timeout's statuses are `statuses`) and their recorded
         delivery (`run_capabilities`). A run's end always carries a `next_action`, even when `aew status` no longer
-        lists the run (E122 review, m1)."""
+        lists the run (E122 review, m1).
+
+        ``cap``: the Lead's wait runs to its cap (``aew.harness.lead_wait``; A-58 CL-04.c). Every return then states
+        it (`cap`, with ``lowered_from`` when the time asked for was more), and a return at it takes the route's step:
+        where wakes post, the turn's end; elsewhere, the wait again. Neither asks for a line to the operator."""
         names = [runs] if isinstance(runs, str) else list(runs)
         if not names:
             raise UsageError("name the run(s) to wait on")
@@ -741,13 +747,16 @@ class Harness:
             # A timeout is not an end: the runs still work, and `WAIT_TIMED_OUT` says what to do (E122). Text and the
             # runs' own files only, no state read: the broker's wait calls this with a timeout of 0 on every
             # observation.
-            woken = wake_queue.some_broker_posts(self.k.aew_root)
-            again = {"timed_out": True, "runs": digests(), "run_capabilities": capabilities(),
-                     "next_action": (K.wake_step(names) if woken
-                                     else K.wait_step(names, again=True, messaging=messaging))}
-            if len(names) == 1:
-                return {"run": names[0], "status": statuses[names[0]], **again}
-            return {"statuses": statuses, **again}
+            if cap is not None:  # the route was decided once, before the wait: no state read here
+                step = (K.wake_step(names, after_a_start=False) if cap.wake
+                        else K.wait_step(names, again=True, messaging=messaging, tell=False))
+            else:
+                step = (K.wake_step(names) if wake_queue.some_broker_posts(self.k.aew_root)
+                        else K.wait_step(names, again=True, messaging=messaging))
+            again = {"timed_out": True, "runs": digests(), "run_capabilities": capabilities(), "next_action": step}
+            timed_out = ({"run": names[0], "status": statuses[names[0]], **again} if len(names) == 1
+                         else {"statuses": statuses, **again})
+            return timed_out if cap is None else capped_result(timed_out, cap, lowered_from)
         run, status, record, control = found
         if woke:  # a trigger: the run still works, and the wake's shape says what it needs (steering PR 1)
             view = woke.get("messages")
@@ -763,7 +772,9 @@ class Harness:
                 result["coordination"] = view
             if record_return and process_kind.kind() == process_kind.STORE_WRITER:
                 record_told(self.k.aew_root, result, lead=lead)
-            return result
+            # A return before the cap states it only when the time asked for was lowered: otherwise it reads as at
+            # the operator's terminal.
+            return result if cap is None or lowered_from is None else capped_result(result, cap, lowered_from)
         inv = targets[run][1]
         out: dict[str, Any] = {}
         headline = _headline(run, status, record)
@@ -808,7 +819,7 @@ class Harness:
         if out.get("still_running"):  # the others still work: after this one, the wait goes on (E122)
             action = f"{action}; then {self._wait_on(out['still_running'], current)}"
         out["next_action"] = K.run_ended_step(action)
-        return out
+        return out if cap is None or lowered_from is None else capped_result(out, cap, lowered_from)
 
     @staticmethod
     def _unlisted_run(state: dict[str, Any], run: str, inv_id: str) -> str:

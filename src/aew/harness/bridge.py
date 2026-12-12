@@ -112,7 +112,8 @@ def validate_request(request: Any, operations: Operations = OPERATIONS) -> tuple
     for name, kind in spec.items():
         value = args[name]
         if not isinstance(value, kind) or (kind is list and not all(isinstance(v, str) for v in value)):
-            raise errors.UsageError(f"{op}: {name} must be {'a list of strings' if kind is list else 'a string'}")
+            what = {list: "a list of strings", str: "a string", int: "an integer", float: "a number"}.get(kind, "valid")
+            raise errors.UsageError(f"{op}: {name} must be {what}")
     return op, args
 
 

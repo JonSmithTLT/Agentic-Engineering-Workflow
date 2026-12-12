@@ -46,7 +46,7 @@ from aew.surface.scrubbing import scrub
 from aew.surface.stage import STAGES, run_stage
 from aew.surface.validate import check_call
 
-DEFAULT_WAIT_S = 600
+DEFAULT_WAIT_S = contract.WAIT_MAX_S
 OBSERVE_EVERY_S = 2.0  # a cooperative wait re-checks the runs at least this often, as the engine's own wait does
 TICK_S = 0.025
 
@@ -59,8 +59,12 @@ class Call:
 
     def __init__(self, engine: Any, ctx: SurfaceContext, arguments: dict[str, Any], token: str | None, *,
                  serial: Serial | None = None, cancelled: Callable[[], str | None] | None = None,
-                 run_cli: RunCli | None = None, auto_run: dict[str, Any] | None = None) -> None:
+                 run_cli: RunCli | None = None, auto_run: dict[str, Any] | None = None,
+                 started: float | None = None, told: list[dict[str, Any]] | None = None) -> None:
         self.engine, self.ctx, self.a, self._token = engine, ctx, arguments, token
+        # The CLI transport's wait (the broker's): when its client started, and where the wait leaves what it returned
+        # for the broker to record after the send, within the shell call's lifetime (lead_wait.receipt_deadline).
+        self.started, self.told = started, told
         self.auto_run = auto_run  # the steering loop's attribution of a stage it runs (M4-E E7b), else None
         self.serial: Serial = serial or contextlib.nullcontext
         self.cancelled = cancelled
@@ -124,11 +128,32 @@ def _harness_status(c: Call) -> Any:
 
 
 def _harness_wait(c: Call) -> Any:
+    """Outside a Lead session, the engine's own blocking wait for the time asked (``DEFAULT_WAIT_S`` unset). In one,
+    the broker's cooperative wait, bounded by the cap on its route (``aew.harness.lead_wait``): unset or longer is the
+    cap, decided once here, and a return at it is counted. The MCP transport, whose call timeout the Lead's projection
+    sets, keeps its own bound where no wake posts.
+
+    The CLI transport (``c.started`` set) is carried by a shell call: like a relayed wait it is given only the time
+    left of the cap since its client started (``lead_wait.remaining``), and the engine records nothing on return:
+    what it returned goes to ``c.told``, which the broker records after the send, while that call can still have it."""
+    from aew.harness import lead_wait
+
     runs = list(c.a["runs"])
     target: str | list[str] = runs[0] if len(runs) == 1 else runs
-    timeout = float(c.a.get("timeout_s") or DEFAULT_WAIT_S)
+    asked = c.a.get("timeout_s")
+    timeout = float(asked or DEFAULT_WAIT_S)
     if c.cancelled is None:  # no broker to keep free: the engine's own blocking wait
         return c.engine.harness_wait(target, timeout=timeout, any_=len(runs) > 1, triggers=True, lead=True)
+    bound = lead_wait.cap(c.engine, shell=c.ctx.ingress != "mcp")
+    capped: dict[str, Any] = {}
+    if bound is not None and c.started is not None:  # the CLI transport: the time left of its shell call's cap
+        left = lead_wait.remaining(bound, c.started)
+        if not asked or timeout >= left:
+            lowered = float(asked) if asked and timeout > bound.seconds else None
+            timeout, capped = left, {"cap": bound, "lowered_from": lowered}
+    elif bound is not None and (not asked or timeout >= bound.seconds):
+        lowered = float(asked) if asked and timeout > bound.seconds else None
+        timeout, capped = bound.seconds, {"cap": bound, "lowered_from": lowered}
     deadline = time.monotonic() + timeout
     wake_root = Path(c.engine.aew_root)
     while True:
@@ -136,9 +161,16 @@ def _harness_wait(c: Call) -> Any:
             why = c.cancelled()
             if why:
                 raise errors.StaleAuthority(f"this Lead session no longer holds Lead authority: {why}")
-            out = c.engine.harness_wait(target, timeout=0, any_=len(runs) > 1, triggers=True, lead=True,
+            out = c.engine.harness_wait(target, timeout=0, any_=len(runs) > 1, triggers=True, lead=True, **capped,
+                                        record_return=c.told is None,
                                         **({"message_after": {}} if contract.MESSAGING in c.ctx.switches else {}))
         if not out.get("timed_out") or time.monotonic() >= deadline:
+            if c.told is not None:
+                c.told.append(out)
+            if capped and out.get("timed_out"):
+                session = (c.ctx.lead_session or {}).get("session_id")
+                lead_wait.count(Path(c.engine.aew_root), out, transport=c.ctx.ingress, session=session,
+                                generation=c.ctx.generation)
             return out
         mark, since = outbox.wake_mark(wake_root), time.monotonic()  # block on the wake file alone: no engine state
         while time.monotonic() < min(deadline, since + OBSERVE_EVERY_S):
@@ -285,18 +317,20 @@ def _error(exc: errors.AEWError) -> dict[str, Any]:
 
 def run_tool(engine: Any, ctx: SurfaceContext, name: Any, arguments: Any, *, token: str | None = None,
              serial: Serial | None = None, cancelled: Callable[[], str | None] | None = None,
-             run_cli: RunCli | None = None, auto_run: dict[str, Any] | None = None) -> dict[str, Any]:
+             run_cli: RunCli | None = None, auto_run: dict[str, Any] | None = None,
+             started: float | None = None, told: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Run one typed tool call and return its ``StageResult`` (or raise ``AdapterInputError`` before anything runs).
 
-    ``serial`` and ``cancelled`` are the broker's hooks for a cooperative wait (module docstring); ``run_cli`` runs
-    the recovery escape's command with the broker's refusals. ``auto_run`` is the steering loop's attribution of the
+    ``serial`` and ``cancelled`` are the broker's hooks for a cooperative wait (module docstring); ``started`` and
+    ``told`` its CLI transport's (:func:`_harness_wait`); ``run_cli`` runs the recovery escape's command with the
+    broker's refusals. ``auto_run`` is the steering loop's attribution of the
     stage it runs (M4-E E7b): recorded on the intent, it changes nothing about the call."""
     op = "lead.tool"
     try:
         t = check_call(name, arguments, ctx.profile, ctx.switches)
         op = t.name
         return _run_tool(engine, ctx, t, arguments, token=token, serial=serial, cancelled=cancelled, run_cli=run_cli,
-                         auto_run=auto_run)
+                         auto_run=auto_run, started=started, told=told)
     except (AdapterInputError, errors.Defect):
         raise
     except Exception as exc:
@@ -309,9 +343,10 @@ _RETRY_DEFECT = "Call it again. If it fails the same way, give the operator defe
 
 def _run_tool(engine: Any, ctx: SurfaceContext, t: contract.Tool, arguments: Any, *, token: str | None,
               serial: Serial | None, cancelled: Callable[[], str | None] | None,
-              run_cli: RunCli | None, auto_run: dict[str, Any] | None = None) -> dict[str, Any]:
+              run_cli: RunCli | None, auto_run: dict[str, Any] | None = None, started: float | None = None,
+              told: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     call = Call(engine, ctx, copy.deepcopy(arguments), token, serial=serial, cancelled=cancelled, run_cli=run_cli,
-                auto_run=auto_run)
+                auto_run=auto_run, started=started, told=told)
     try:
         # A query's runner and projection share gate contexts. Waits and stages observe changing state.
         with engine.gate_memo() if t.kind == contract.QUERY else contextlib.nullcontext():

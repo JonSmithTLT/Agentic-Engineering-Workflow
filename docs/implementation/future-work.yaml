@@ -5521,6 +5521,98 @@ sections:
     Notes: Filed by the register PR of 2026-11-30. The record names batching the main lever against the operator's concern
       about approval fatigue (E381's note of 2026-11-30)
 
+  - '#': E407
+    Work: 'OpenCode 2.3.1 moves a shell command past its timeout to the background instead of stopping it, and removed the
+      experimental switch that turned this off. Measured once on 2.4.5 on Linux (`messaging.wait_binding`, the 2.4.5 bump,
+      2026-12-05): a shell call with a 1 s timeout ends at its timeout, and read once right after the call''s end, its command
+      and its shell were both alive (2.2.6: both dead); at the default timeout (about 120 s) the call ends. Not measured:
+      whether the command goes on writing or how long it lives, what happens to it at the default timeout, whether the run''s
+      tree kill ends it, the process group and session it runs in, what the model is shown when a call is moved to the background,
+      and whether a finished background shell job wakes its session. That it can keep running and writing rests on OpenCode''s
+      release note; that the run''s tree still kills it rests on AEW''s containment code. Inside the run, a command the
+      worker and the wait binding (F9-A, `wait_binding.MAX_WAIT_S`) read as timed out may still be running. The designer
+      rules whether that holds for the wait binding, a worker''s evidence and process ownership, or what closes it. Done
+      when the ruling is recorded and, if it asks for one, a test holds the measured behaviour'
+    Source: 'The OpenCode 2.4.5 bump (2026-12-05): `messaging.wait_binding`''s process observation (one reading at a 1 s
+      timeout), `false -> true` on 2.4.5, while `messaging.shell_timeout.foreground_default_ends_call` (the call ends at
+      the timeout) is true on both; `measurement.shell_timeout`''s `*_stopped_before_completion` means only that the call
+      ended before the command completed; OpenCode 2.3.1''s release notes ("Commands past timeout move to the background")'
+    When: '**Unscheduled**, a hold: before the 2.4.5 pin merges, the designer''s to rule'
+    Notes: Filed by the bump's builder. The probe records the observation as informative either way (it never assumes an
+      orphan outcome), so the qualification passes; this row carries the question it leaves
+
+  - '#': E421
+    Work: 'Bind a Lead read''s receipt to the Lead''s own shell call (R3, ranked first of E407''s follow-ups). The Lead''s
+      shell-carried waits and reads are capped and bounded in wall time from their client''s start (`aew.harness.lead_wait`),
+      but a Lead that gives one a shorter shell timeout than its cap, or chains a command in front of it, can still have
+      its call end before the result is sent; the broker then records a run''s end, a trigger or a message as told to a
+      Lead that never read it. The Lead''s text says to run `aew harness wait` alone with no shorter timeout. Binding the
+      receipt to the call needs a Lead-side event subscription, which does not exist: the Lead''s wake poster only makes
+      HTTP calls. Done when a Lead receipt is recorded only for a send its own call still reads, with a fake-harness test
+      for a short shell timeout and a chained command'
+    Source: 'E407, the designer''s ruling of 2026-12-06 (revision 3), §2.2 R3 and §3''s follow-up rows: R3 ranks ahead of
+      R2 because it can lose a run''s end'
+    When: '**Unscheduled**, ranked first of E407''s follow-ups'
+    Notes: Filed with the OpenCode 2.4.5 pin's E407 conditions, from the ruling's follow-up rows
+
+  - '#': E422
+    Work: Bind a worker's `aew message wait` to its own shell call (R2 of ADR-0017's amendment of 2026-12-06 to D8). A command
+      moved to the background that later runs the wait can bind to an unrelated open foreground call, since the binding
+      does not tie a wait to its caller, and its `DELIVERED` then names output the model may read late or never. Done when
+      a worker wait binds to its own call through OpenCode 2.4.5's shell and job events, with a fake-harness test
+    Source: E407, the designer's ruling of 2026-12-06 (revision 3), §2.1 R2 and §3's follow-up rows
+    When: '**Unscheduled**, after E421'
+    Notes: Filed with the OpenCode 2.4.5 pin's E407 conditions, from the ruling's follow-up rows
+
+  - '#': E423
+    Work: 'A fake-harness case for a worker message sent within the event stream''s latency between a shell call''s timeout
+      and its end frame (R1 of ADR-0017''s amendment of 2026-12-06 to D8): from OpenCode 2.3.1 the timed-out client lives,
+      so such a reply can reach a client the model no longer reads and be recorded `DELIVERED`. Done when the case pins
+      what is recorded'
+    Source: E407, the designer's ruling of 2026-12-06 (revision 3), §2.1 R1 and §3's follow-up rows
+    When: '**Unscheduled**'
+    Notes: Filed with the OpenCode 2.4.5 pin's E407 conditions, from the ruling's follow-up rows
+
+  - '#': E424
+    Work: Attribute a workspace write after a run's end to that run. From OpenCode 2.3.1 a command past its shell timeout
+      keeps running; a held run's background writer, or one outliving an uncontained run, can make a reader's evidence stale
+      or have the change blamed on the reader. Either a reader's dispatch for a Ticket waits until the implementer's run
+      has ended with its tree killed, or the run's end records the workspace fingerprint so a later write is attributed
+      to that run; the same while a Ticket's run is held. Done when one is built, with a test for a write after the run's
+      end
+    Source: E407, the designer's ruling of 2026-12-06 (revision 3), §2.4 (held runs) and §3's follow-up rows
+    When: '**Unscheduled**'
+    Notes: Filed with the OpenCode 2.4.5 pin's E407 conditions, from the ruling's follow-up rows
+
+  - '#': E425
+    Work: '`check_run`''s mutation diagnostic (`aew.engine.evidence_ops`) blames the check and can advise adding cache patterns
+      to policy. When the writer is a stray worker process, acting on that advice would widen the fingerprint''s exclusions
+      and hide the writer from evidence. Done when it says the workspace changed while the check ran, and suggests no policy
+      change unless the change is known to come from the check''s own tree'
+    Source: E407, the designer's ruling of 2026-12-06 (revision 3), §2.3 and §3's follow-up rows; reachable before through
+      a worker's own `&`, so not a merge condition
+    When: '**Unscheduled**'
+    Notes: Filed with the OpenCode 2.4.5 pin's E407 conditions, from the ruling's follow-up rows
+
+  - '#': E426
+    Work: 'List the Lead''s `aew` commands that change state with no prior-value or idempotency guard, against R01-32 (A-15:
+      unknown effects and protected retries). From OpenCode 2.3.1 such a command past the shell call''s timeout runs on
+      to completion while the call reports a timeout, and a Lead that retries can do the action twice; the guide''s steps
+      section now says to read the state first. Done when the list is recorded and each command has a guard or a row'
+    Source: E407, the designer's ruling of 2026-12-06 (revision 3), §2.7 and §3's follow-up rows
+    When: '**Unscheduled**'
+    Notes: Filed with the OpenCode 2.4.5 pin's E407 conditions, from the ruling's follow-up rows
+
+  - '#': E427
+    Work: 'Conditional: only if the qualifier''s leg 2b (`background.uncontained_kill`, the operator''s Linux VM run) shows
+      a timed-out command outliving an uncontained (`allow_weaker`) run''s tree kill. Then make that kill reach the command''s
+      session. Before the pin merges in that case, the run''s end report names the surviving process (HEB-07.a, HEB-07.h)
+      and the operator-facing `allow_weaker` text says a timed-out command can outlive the run. Done when the leg shows
+      no escape (the row closes) or the kill reaches it'
+    Source: E407, the designer's ruling of 2026-12-06 (revision 3), §2.4 and §3's follow-up rows
+    When: '**Unscheduled**, conditional on leg 2b''s result'
+    Notes: Filed with the OpenCode 2.4.5 pin's E407 conditions, from the ruling's follow-up rows
+
 - number: 7
   title: Operator acceptance session (UAT, 2026-09-30)
   columns:

@@ -10,9 +10,9 @@ How to install, configure and use OpenCode as AEW's harness. The design is ADR-0
 
 ## Requirements
 
-- **OpenCode V2, version 2.2.6.** It is the only version tested (`capabilities.TESTED_VERSIONS`). V1 is not supported, and a server that is not V2 is refused.
-- **Windows** is where real runs are tested. On Windows, AEW uses OpenCode Desktop's versioned CLI at `%APPDATA%\ai.opencode.desktop\cli\2.2.6-x64\opencode-cli.exe` (exactly that folder, or one named `2.2.6` alone, which is read first; no other name is read, so a pre-release or another architecture's folder needs `AEW_OPENCODE_BIN`). Elsewhere it uses `opencode-cli` (or `opencode`) on `PATH`. To use another copy, set `AEW_OPENCODE_BIN` to its path.
-- **Linux** is covered in CI by a fake V2 server that serves the real pinned API description, and the real binary passed the conformance suite on Windows and on the Rocky 8 VM, and the containment self-test on the VM except one host-scoped row (`host_tmp`, the VM's own X11 socket), when the pin moved to 2.2.6 (`tools/harness_qualify`).
+- **OpenCode V2, version 2.4.5.** It is the only version tested (`capabilities.TESTED_VERSIONS`). V1 is not supported, and a server that is not V2 is refused.
+- **Windows** is where real runs are tested. On Windows, AEW uses OpenCode Desktop's versioned CLI at `%APPDATA%\ai.opencode.desktop\cli\2.4.5-x64\opencode-cli.exe` (exactly that folder, or one named `2.4.5` alone, which is read first; no other name is read, so a pre-release or another architecture's folder needs `AEW_OPENCODE_BIN`). Elsewhere it uses `opencode-cli` (or `opencode`) on `PATH`. To use another copy, set `AEW_OPENCODE_BIN` to its path.
+- **Linux** is covered in CI by a fake V2 server that serves the real pinned API description, and the real binary passed the conformance suite on Windows and on the Rocky 8 VM, and the containment self-test on the VM except one host-scoped row (`host_tmp`, the VM's own X11 socket), when the pin moved to 2.2.6 (`tools/harness_qualify`). For 2.4.5 the qualification and the conformance suite ran on Linux in a cloud host (the same results as 2.2.6 there); the Windows run and the containment self-test on the VM are the bump's remaining checks, with a live model call for each login (`tools/live_reach`). **Windows is not qualified at 2.4.5** until a Windows Lead check passes for OpenCode 2.3.0's process daemon, which starts shells and tools from a long-lived helper: from the Lead's shell, `aew` reaches the Lead's broker, the shell is in the Lead's job, and nothing survives the Lead's exit.
 - A provider account for the models you configure.
 
 AEW never contacts OpenCode Desktop's own background service, and never writes to your OpenCode configuration or state.
@@ -177,7 +177,6 @@ is never asked.
 The Lead's stages launch a mutating Ticket's runs. From the shell, the Lead dispatches with `--launch` on `work assign`, `work dispatch`, `work redispatch` and `invoke create`. Each starts run 1 of the new invocation. Then:
 
 ```bash
-aew harness wait R-INV-0001-1 --timeout 110     # until the run stops; its evidence, each item's result, and the next action
 aew harness status [INV]                        # runs, their local status, and whether they still hold authority
 aew harness send R-INV-0001-1 --file nudge.md   # a message to a running agent, at its next step boundary
 aew harness interrupt R-INV-0001-1              # stop the current turn and keep the session
@@ -185,6 +184,7 @@ aew harness stop R-INV-0001-1 --reason "..."    # stop the harness; the invocati
 aew harness launch INV-0001      # a new run of the same invocation (rotates its credential)
 ```
 
+- **A Lead's wait is capped, so it ends before its shell call does.** `aew harness wait` on a run returns when the run stops, with its evidence, each item's result and the next action, or at the cap. In a Lead session, `aew harness wait` and `harness_wait` return within the cap: `lead.wake_route_wait_s` (default 60 s) where wakes post, with the step to end the turn, and otherwise 88 s, with the step to wait again. A longer `--timeout` is lowered to the cap, and the result's `cap` says so; each return at the cap is counted in `aew lead telemetry`. At the operator's own terminal an unset `--timeout` is still 600 s.
 - **A run's end moves nothing.** Whatever a run reports, the Ticket advances only when the Lead ingests evidence and makes the transition, as before.
 - **A run that ended without its expected output is not progress.** `aew harness wait` then exits 20 (every other ending, and a wait that timed out, exit 0) and its result starts with a one-line `headline`; the result is printed either way. A run whose provider rejected the key says so: `reason_code: provider_auth_failed`, with what to do in its next action.
 - **Relaunching** starts a fresh session with the same pack plus a continuation built from AEW's durable state: earlier runs, this invocation's evidence and the workspace's changes. It rotates the invocation's credential, so the old run, if it is still somewhere, has no authority. If the old run may still be alive, the launch refuses (`RUN_LIVE`) unless you add `--replace`.

@@ -86,6 +86,7 @@ from aew.workspace import git
 
 if TYPE_CHECKING:
     from aew.engine.first_configuration import FirstConfiguration
+    from aew.harness.lead_wait import Cap
 
 AEW_GITIGNORE = "# Rebuildable/runtime data (KC §5.3) and spent redo records.\nlocal/\nstate/txn/\n"
 AUTHORITY_CLASSES = ("contracts", "decisions", "schemas", "source", "orientation")
@@ -1162,9 +1163,11 @@ class Engine:
 
     def harness_wait(self, runs: str | list[str], *, timeout: float = 600.0, any_: bool = False,
                      triggers: bool = False, lead: bool = False,
-                     message_after: dict[str, int] | None = None, record_return: bool = True) -> dict[str, Any]:
+                     message_after: dict[str, int] | None = None, record_return: bool = True,
+                     cap: Cap | None = None, lowered_from: float | None = None) -> dict[str, Any]:
         return self._harness.harness_wait(runs, timeout=timeout, any_=any_, triggers=triggers, lead=lead,
-                                          message_after=message_after, record_return=record_return)
+                                          message_after=message_after, record_return=record_return, cap=cap,
+                                          lowered_from=lowered_from)
 
     def ingest_evidence_unit_report(self, *, token: str, work_id: str, evidence_id: str,
                                     kind: str) -> dict[str, Any]:

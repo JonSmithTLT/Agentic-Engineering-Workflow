@@ -161,10 +161,16 @@ approval_history:
 # the same 1130 B. The staffing pointer's planner trigger adds 7 B, on and off, in E160's allocation.
 # E158's consult adds the core's lines for `consult` and `consult_show`, 128 B, messaging on and off, to `after`; its
 # bytes are in the E158 allocation, and `before` stays, so the saving falls by the same 128 B.
+# The designer's ruling of 2026-12-06 on the OpenCode 2.4.5 pin: the core's rule to run `aew harness wait` alone, never
+# with a shorter shell timeout (a "never" line, so in the core), adds 75 B, messaging on and off, in before and after
+# alike, so E231's saving stands. Measured with the pool gate's own render on the pin's branch: on, guide 10738 B ->
+# 10813 B; off, 10518 B -> 10593 B; system, join and MCP unchanged. No allocation covers the 75 B and none is changed:
+# it sits in the room operator_reserve keeps under the 40000 B cap, so the pull request says so for the operator to
+# accept or to ask for a cut.
 guide_core:
   measured: '2026-12-06'
-  messaging_on: {before: 17713, after: 10738}
-  messaging_off: {before: 17535, after: 10518}
+  messaging_on: {before: 17788, after: 10813}
+  messaging_off: {before: 17610, after: 10593}
   saving_bytes: 6975
 # When approved, a raise takes the systems board's wip_allowance shape.
 # wip_allowance:

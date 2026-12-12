@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import pytest
 import test_lead_relayed_reads as R
@@ -110,7 +111,7 @@ def test_real_broker_message_receipts_satisfy_all_six_conditions_and_leave_all_o
         w.lead("invoke_cancel", invocation=w.inv, reason="sealed receipt oracle")
     with broker(w) as b:
         before = snapshot(w.root / ".aew")
-        answer = bridge.call("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root)},
+        answer = bridge.call("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
         assert answer["exit"] == 0
         assert b.server.drain(10)
@@ -212,7 +213,7 @@ def test_a_real_wrong_path_writer_plant_is_caught_without_widening_the_destinati
     with broker(w) as b:
         before = snapshot(w.root / ".aew")
         monkeypatch.setattr(told_messages, "REL", "work/escaped-told.json")
-        answer = bridge.call("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root)},
+        answer = bridge.call("lead.read", {"argv": ["status", "--json"], "cwd": str(w.root), "started": time.time()},
                              endpoint=b.server.address, key=b.server.key_hex)
         assert answer["exit"] == 0
         assert b.server.drain(10)

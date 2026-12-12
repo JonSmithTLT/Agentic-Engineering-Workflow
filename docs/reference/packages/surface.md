@@ -83,7 +83,7 @@ committed state); the broker being *unreachable* is an adapter error, ``BROKER_U
 state is claimed.
 ```
 
-- `def forward`: One call through the session's broker: its ``StageResult``, or ``AdapterInputError``.
+- `def forward`: One call through the session's broker: its ``StageResult``, or ``AdapterInputError``. ``started``: when this client started (else now), which bounds a call a shell carries (``aew.harness.lead_wait``).
 - `def in_session`: *No docstring.*
 
 ## `aew.surface.context`

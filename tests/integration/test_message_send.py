@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -59,7 +60,8 @@ def broker(w):
 def forwarded(b, w, *, ingress="mcp", **arguments):
     return bridge.call("lead.tool", {"name": "message_send", "profile": "normal", "ingress": ingress,
                                     "arguments": json.dumps({"to": w.inv,
-                                                             "body": "Check shutdown.", **arguments})},
+                                                             "body": "Check shutdown.", **arguments}),
+                                    "started": time.time()},
                        endpoint=b.server.address, key=b.server.key_hex)
 
 

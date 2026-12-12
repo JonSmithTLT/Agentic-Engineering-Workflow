@@ -40,6 +40,7 @@ MAX_FIELD = 128  # characters kept of a field the caller controls (the tool name
 MAX_LINE = 2048  # what a line can reach with every field at its bound (tested)
 INPUT_ERROR = "input_error"  # the boundary of a call that never reached the runner (an AdapterInputError)
 GUIDE, HELP = "guide", "help"  # the kinds of lookup line (:func:`lookup`)
+WAIT_CAPPED = "wait_capped"  # a Lead's wait that returned at its cap (:func:`wait_capped`; A-58 CL-04.c)
 DEFECT = "DEFECT"
 
 log = logging.getLogger(__name__)
@@ -130,7 +131,19 @@ def lookup(aew_root: Path, *, kind: str, session: str | None, generation: int | 
         log.warning("the typed-tool call log dropped a lookup: %s: %s", type(exc).__name__, exc)
 
 
-COUNTERS = ("typed_calls", "stopped", "defects", "invalid_arguments", "guide_reads", "help_lookups")
+def wait_capped(aew_root: Path, *, session: str | None, generation: int | None, route: str, transport: str,
+                seconds: Any) -> None:
+    """One line for a Lead's wait that returned at its cap (``aew.harness.lead_wait``): the route (``wake`` or
+    ``no_wake``), the transport that carried it, and the cap in seconds. Never raises, like :func:`record`."""
+    try:
+        append(aew_root, {"at": utc_now(), "session": _short(session), "generation": _int(generation),
+                          WAIT_CAPPED: _short(route), "transport": _short(transport),
+                          "seconds": seconds if isinstance(seconds, (int, float)) else None})
+    except Exception as exc:  # noqa: BLE001  telemetry: a defect here must never change or fail the wait
+        log.warning("the typed-tool call log dropped a capped wait: %s: %s", type(exc).__name__, exc)
+
+
+COUNTERS = ("typed_calls", "stopped", "defects", "invalid_arguments", "guide_reads", "help_lookups", "capped_waits")
 
 
 def counters(lines: list[dict[str, Any]]) -> dict[str | None, dict[str, Any]]:
@@ -145,10 +158,14 @@ def counters(lines: list[dict[str, Any]]) -> dict[str | None, dict[str, Any]]:
         session = line.get("session")
         row = out.setdefault(None if session is None else str(session), {
             **dict.fromkeys(COUNTERS, 0), "generation": line.get("generation"), "first_at": line.get("at"),
-            "last_at": None, "stopped_codes": {}, "guide_sections": {}, "help_commands": {}})
+            "last_at": None, "stopped_codes": {}, "guide_sections": {}, "help_commands": {}, "capped_routes": {}})
         row["last_at"] = line.get("at")
         kind = line.get("lookup")
-        if kind == GUIDE:
+        if WAIT_CAPPED in line:
+            row["capped_waits"] += 1
+            route = str(line.get(WAIT_CAPPED))
+            row["capped_routes"][route] = row["capped_routes"].get(route, 0) + 1
+        elif kind == GUIDE:
             row["guide_reads"] += 1
             name = line.get("section") or "(list)"
             row["guide_sections"][name] = row["guide_sections"].get(name, 0) + 1
@@ -185,7 +202,8 @@ def render_counters(sessions: dict[str | None, dict[str, Any]], skipped: int = 0
                     f"{row['stopped']} stopped{by(row['stopped_codes'])}, {row['defects']} defects, "
                     f"{row['invalid_arguments']} with invalid arguments; "
                     f"{row['guide_reads']} guide reads{by(row['guide_sections'])}; "
-                    f"{row['help_lookups']} help lookups{by(row['help_commands'])}."]
+                    f"{row['help_lookups']} help lookups{by(row['help_commands'])}; "
+                    f"{row['capped_waits']} waits returned at their cap{by(row['capped_routes'])}."]
     return "\n".join(out)
 
 

@@ -523,12 +523,22 @@ def _setup() -> Section:
                    "you start work in a project, or the operator asks how to classify its documents", tuple(lines))
 
 
+# A shell call past its timeout ends while its command runs on, on the pinned OpenCode: a state-changing command may
+# still complete. Where the Lead takes a step from the shell, it reads this; the rule for its wait is in the core.
+SHELL_TIMEOUT_LINES = (
+    "- A shell command past its timeout keeps running and may still complete: read `aew harness status` or the item's "
+    "state before you run a command that changes state again.",
+)
+
+
 def _steps(stages: Sequence[Stage], post_verify: bool) -> Section:
     lines = [
         "Each step names its tool, then the shell commands that take the step in its place; a step no tool covers "
         "names its shell command.",
         "",
         *_steps_text(stages, post_verify),
+        "",
+        *SHELL_TIMEOUT_LINES,
     ]
     return Section("steps", "A mutating Ticket, step by step", "Each step's notes and shell commands",
                    "a tool refuses, or you take a step from the shell", tuple(lines))
@@ -691,6 +701,8 @@ def _tool_rules() -> list[Rule]:
         Rule("`resolve` settles only what `resume` or a decision lists. Continuing an unfinished stage requires the "
              "shown approval digest. A changed item or approval subject calls for a new decision. Ended stages "
              "(COMPLETED, STOPPED_AT_BOUNDARY, REFUSED or ABANDONED) stay ended."),
+        # A wait cut short by its shell call records what it told a Lead that never read it (aew.harness.lead_wait).
+        Rule("Run `aew harness wait` alone, and never give it a shorter shell timeout."),
     ]
 
 

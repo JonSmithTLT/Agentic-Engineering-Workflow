@@ -795,7 +795,7 @@ def test_messaging_checks_fail_scripted_server_payload_and_admission_violations(
         assert result.facts["observation.prompt_identity"]["steer.admitted_created_time_preserved"] is False
 
 
-def test_messaging_semantics_render_pin_and_diff_without_overwriting_unrelated_fixtures(tmp_path):
+def test_messaging_semantics_render_pin_and_diff_without_overwriting_unrelated_fixtures(tmp_path, at_the_2_2_6_pin):
     fixtures = tmp_path / "fixtures"
     shutil.copytree(FIXTURES, fixtures)
     pack = OC.OpenCodePack(fixtures, platform="linux")
@@ -866,6 +866,17 @@ def test_the_corrected_linux_record_preserves_the_post_admission_response_contra
     assert not any(word in raw.decode() for word in ("/home/", "/mnt/", "C:\\Users", "AEW-plans", "AEW-reviews"))
 
 
+@pytest.fixture
+def at_the_2_2_6_pin(monkeypatch):
+    """The retained 2.2.6 messaging records, re-evaluated and rendered as they were made: with 2.2.6 as the pin, which
+    the pack reads when it is made (the 2.4.5 bump moved the pin; the records and their pin stay 2.2.6's), and without
+    the two keys the 2.4.5 bump closes, which 2.2.6 does not serve, so its API reads as it did when they were made."""
+    monkeypatch.setattr(OC.C, "TESTED_VERSIONS", ("2.2.6",))
+    info = {k: v for k, v in OC.C.REQUIRED_FIELDS["Config.InfoEncoded"].items()
+            if k not in ("automations", "experimental.video_generate")}
+    monkeypatch.setitem(OC.C.REQUIRED_FIELDS, "Config.InfoEncoded", info)
+
+
 def reevaluated(doc=None):
     from harness_qualify import reevaluate
 
@@ -874,7 +885,7 @@ def reevaluated(doc=None):
                                pack=OC.OpenCodePack(FIXTURES, platform="linux"), evaluator_revision="offline-test")
 
 
-def test_retained_reevaluation_and_semantic_pin_are_exact_qualifier_output(tmp_path):
+def test_retained_reevaluation_and_semantic_pin_are_exact_qualifier_output(tmp_path, at_the_2_2_6_pin):
     from harness_qualify import reevaluate
 
     published = json.loads((FIXTURES / "messaging-2.2.6-linux-reevaluated.json").read_bytes())
@@ -1032,7 +1043,7 @@ def test_offline_cli_refuses_an_import_from_another_checkout_before_writing(tmp_
     assert not out.exists()
 
 
-def test_messaging_pins_are_platform_scoped_and_live_render_always_keeps_the_tag(tmp_path):
+def test_messaging_pins_are_platform_scoped_and_live_render_always_keeps_the_tag(tmp_path, at_the_2_2_6_pin):
     fixtures = tmp_path / "fixtures"
     shutil.copytree(FIXTURES, fixtures)
     linux = OC.OpenCodePack(fixtures, platform="linux")
@@ -1073,7 +1084,7 @@ def test_replay_refuses_a_record_outside_the_ruled_platform_provenance_or_select
         reevaluated(source)
 
 
-def test_offline_cli_generates_only_the_messaging_pin_and_calls_no_runtime(tmp_path, monkeypatch):
+def test_offline_cli_generates_only_the_messaging_pin_and_calls_no_runtime(tmp_path, monkeypatch, at_the_2_2_6_pin):
     import hashlib
 
     from harness_qualify import reevaluate
@@ -1206,7 +1217,7 @@ def test_every_capability_opencode_declares_is_reported_and_the_checks_split_by_
     keyed = {c for check in checks for c in check.capabilities}
     assert keyed <= set(pack.declared())
     assert {"attach_to_operator_session", "mark_non_operator_input"} == set(pack.declared()) - keyed  # unchecked
-    assert [c.id for c in checks if c.platform == core.VM] == ["containment.self_test"]
+    assert [c.id for c in checks if c.platform == core.VM] == ["background.contained_kill", "containment.self_test"]
 
 
 # ----------------------------------------------------------------------------- the OpenCode pack, fake server
@@ -1557,3 +1568,41 @@ def test_a_verdict_outside_the_closed_set_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(verdicts, "HERE", tmp_path)
     with pytest.raises(ValueError, match="one of"):
         verdicts.load("opencode")
+
+
+@pytest.mark.parametrize(("bundle", "versions", "verdict"), [
+    (b'x="https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64.tar.gz"', ["14.1.1"],
+     core.PASS),
+    (b'Hf="16.0.0",Ia={"arm64-darwin":{platform:"aarch64-apple-darwin",extension:"tar.gz"}}', ["16.0.0"], core.PASS),
+    (b'ripgrep/releases/download/16.0.0/ ;Hf="16.0.0",$a={"arm64-darwin":{platform:"aarch64-apple-darwin"', ["16.0.0"],
+     core.PASS),
+    (b'ripgrep/releases/download/14.1.1/ ;Hf="16.0.0",$a={"arm64-darwin":{platform:"aarch64-apple-darwin"',
+     ["14.1.1", "16.0.0"], core.FAIL),
+    (b"no ripgrep here", [], core.FAIL),
+])
+def test_the_ripgrep_check_reads_each_bundle_shape_and_fails_when_they_disagree(tmp_path: Path, bundle: bytes,
+                                                                                versions: list[str],
+                                                                                verdict: str) -> None:
+    """The 2.2.6 shape (a release download URL) and the 2.4.5 shape (a version constant before the platform table) each
+    give the embedded ripgrep's version; two different versions in one bundle, or none, fail the check."""
+    binary = tmp_path / "opencode"
+    binary.write_bytes(bundle)
+    outcome = OC.check_ripgrep(core.Context(binary, tmp_path, {}, OC.C.TESTED_VERSIONS[0]))
+    assert outcome.facts["ripgrep.download_version"] == versions
+    assert outcome.status == verdict
+
+
+def test_the_shell_timeout_check_names_the_facts_the_pin_records(tmp_path: Path, monkeypatch) -> None:
+    """The probe's fact names and the pinned messaging fixture's agree, read offline from the pin's own measurement:
+    a rename in one without the other fails here, not at the next live qualification."""
+    from harness_qualify import messaging
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "opencode"
+    pin = OC.C.TESTED_VERSIONS[0]
+    recorded = json.loads((fixtures / f"messaging-{pin}-linux.json").read_text(encoding="utf-8"))["facts"]
+    measured = {k: v for k, v in recorded["measurement.shell_timeout"].items() if k != "maximum_safe_wait_seconds"}
+    monkeypatch.setattr(messaging, "timeout_measurement", lambda _ctx: dict(measured))
+    outcome = messaging.timeout_check(core.Context(tmp_path / "unused", tmp_path, {}, pin))
+    pinned = json.loads((fixtures / f"messaging-{pin}.json").read_text(encoding="utf-8"))["facts"]
+    assert outcome.facts["messaging.shell_timeout"] == pinned["messaging.shell_timeout"]
+    assert outcome.facts["measurement.shell_timeout"] == recorded["measurement.shell_timeout"]

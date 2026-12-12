@@ -11,6 +11,7 @@ import pytest
 from aew.harness import wait_binding
 from aew.harness.opencode import adapter as OC
 from aew.harness.opencode import waits
+from aew.harness.opencode.capabilities import TESTED_VERSIONS
 from aew.harness.opencode.client import EventStream
 
 
@@ -145,7 +146,8 @@ def test_tool_success_is_tracked_but_does_not_join_the_logged_event_vocabulary(t
 
 
 @pytest.mark.parametrize(("platform", "version", "supported"), [
-    ("linux", "2.2.6", True), ("linux", "2.0.18", False), ("win32", "2.2.6", False)])
+    ("linux", TESTED_VERSIONS[0], True), ("linux", "2.2.6", False), ("linux", "2.0.18", False),
+    ("win32", TESTED_VERSIONS[0], False)])
 def test_runtime_wait_reporting_is_enabled_only_for_the_measured_platform_and_version(
         tmp_path, monkeypatch, platform, version, supported):
     a, _ = adapter(tmp_path)
@@ -195,7 +197,9 @@ def test_event_stream_drop_notifies_before_reconnecting(tmp_path):
 
 
 def test_wait_maximum_is_no_larger_than_the_qualified_linux_margin():
-    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "opencode" / "messaging-2.2.6-linux.json"
+    # The pinned version's retained Linux record (the bump's qualification run).
+    fixture = (Path(__file__).resolve().parents[1] / "fixtures" / "opencode"
+               / f"messaging-{TESTED_VERSIONS[0]}-linux.json")
     observed = json.loads(fixture.read_bytes())["facts"]["measurement.shell_timeout"]
     assert 0 < wait_binding.MAX_WAIT_S <= min(90, observed["default_seconds"] - 30,
                                              observed["maximum_safe_wait_seconds"])

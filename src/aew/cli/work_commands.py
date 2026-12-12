@@ -118,6 +118,43 @@ def _execution(args: argparse.Namespace) -> dict[str, Any] | None:
 WAIT_NO_EVIDENCE_EXIT = 20
 
 
+def _harness_wait(a: argparse.Namespace) -> Any:
+    """``aew harness wait``: in a Lead session, bounded by the cap on its route (``aew.harness.lead_wait``), and a
+    return at the cap counted where this process writes; at the operator's terminal, unset is 600 s."""
+    from aew import process_kind
+    from aew.harness import lead_wait
+
+    lead_wait.refuse_non_finite(a.timeout)
+    if a.relayed_cap is not None or a.lowered_from is not None:  # the broker's own flags, for its relayed child only
+        from aew.harness import lead_broker
+
+        relayed_child = (bool(os.environ.get(process_kind.LEAD_CONTAINED_ENV))
+                         and not os.environ.get(lead_broker.ENV_ENDPOINT)
+                         and process_kind.kind() != process_kind.STORE_WRITER)
+        if not relayed_child or a.relayed_cap is None:
+            raise UsageError("--cap and --lowered-from are the Lead broker's, for the wait it relays (--cap with "
+                             "--lowered-from): wait without them", reason="relayed_option")
+    engine = _engine(a)
+    if a.relayed_cap is not None:  # its broker decided the cap and gave it the time left: one decision, the broker's
+        # Only in its relayed child, which writes nothing: never past the cap it names, nor that past MAX_WAIT_S or
+        # past this route's own cap.
+        bound, at_cap = lead_wait.parse_cap(a.relayed_cap), True
+        route = lead_wait.cap(engine)
+        if route is not None and route.seconds < bound.seconds:
+            bound = route
+        timeout, lowered = min(float(a.timeout or 0.0), bound.seconds), None
+    else:
+        bound = lead_wait.cap(engine) if lead_wait.in_lead_session() else None
+        timeout, lowered = lead_wait.resolve(a.timeout, bound)
+        at_cap = bound is not None and timeout >= bound.seconds
+    result = engine.harness_wait(a.run if len(a.run) > 1 else a.run[0], timeout=timeout, any_=a.any_, triggers=True,
+                                 cap=bound if at_cap else None,
+                                 lowered_from=a.lowered_from if a.lowered_from is not None else lowered)
+    if at_cap and process_kind.kind() == process_kind.STORE_WRITER:  # a relayed one: its broker counts it
+        lead_wait.count(engine.aew_root, result, transport="shell")
+    return result
+
+
 def _wait_exit_status(result: Any) -> int:
     if isinstance(result, dict) and not result.get("timed_out") and result.get("status") == ENDED_WITHOUT_EVIDENCE:
         return WAIT_NO_EVIDENCE_EXIT
@@ -540,11 +577,20 @@ def _register_later_steps(sub: argparse._SubParsersAction) -> Any:
     q.add_argument("--any", dest="any_", action="store_true",
                    help="wait on several runs and return the first to end, with its next action; a run whose "
                         "invocation is no longer active counts as ended, though its record may still say running")
-    q.add_argument("--timeout", type=float, default=600.0)
+    from aew.harness.lead_wait import OPERATOR_WAIT_S
+    from aew.harness.wait_binding import MAX_WAIT_S
+    from aew.policy.execution import wake_route_wait_s
+
+    q.add_argument("--timeout", type=float, default=None,
+                   help=f"seconds; in a Lead session, unset or longer is the cap (lead.wake_route_wait_s, default "
+                        f"{wake_route_wait_s(None)}, where wakes post, else {MAX_WAIT_S}); at the operator's own "
+                        f"terminal, unset is {OPERATOR_WAIT_S:.0f}")
+    # Set by the Lead broker on the wait it relays: the cap it decided (ROUTE:SECONDS), whose remainder --timeout is,
+    # and the time asked for when it lowered it. Never offered, and refused on a relayed request (not relayed options).
+    q.add_argument("--cap", dest="relayed_cap", default=None, help=argparse.SUPPRESS)
+    q.add_argument("--lowered-from", dest="lowered_from", type=float, default=None, help=argparse.SUPPRESS)
     # The same wait as the Lead's typed tool (#358 review, finding 5): the contained Lead's shell relays this command.
-    q.set_defaults(handler=lambda a: _engine(a).harness_wait(a.run if len(a.run) > 1 else a.run[0],
-                                                             timeout=a.timeout, any_=a.any_, triggers=True),
-                   exit_status=_wait_exit_status)
+    q.set_defaults(handler=_harness_wait, exit_status=_wait_exit_status)
     q = hsub.add_parser("stop", help="stop a run's harness; the invocation is unchanged (Lead)")
     q.add_argument("run")
     q.add_argument("--reason", required=True)

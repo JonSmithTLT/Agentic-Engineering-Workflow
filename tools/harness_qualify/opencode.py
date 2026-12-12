@@ -78,13 +78,14 @@ def command(binary: Path) -> list[str]:
 
 @contextlib.contextmanager
 def serve(binary: Path, work: Path, env: dict[str, str], config: dict[str, Any] | None = None,
-          extra_env: Mapping[str, str] | None = None) -> Iterator[Server]:
-    """A private server, ended (with everything it started) when the block ends."""
+          extra_env: Mapping[str, str] | None = None, *, layout: Any = None) -> Iterator[Server]:
+    """A private server, ended (with everything it started) when the block ends. ``layout``: a containment layout
+    (``aew.harness.containment``, Linux) every process of the server runs in, as a contained run's harness does."""
     work.mkdir(parents=True, exist_ok=True)
     full = {**env, **(extra_env or {}), "OPENCODE_CONFIG_CONTENT": json.dumps(config or server_config(),
                                                                                 sort_keys=True),
             "OPENCODE_PASSWORD": secrets.token_hex(16), **C.FIXED_SWITCHES}
-    tree = procs.ProcessTree()
+    tree = procs.ProcessTree(layout=layout)
     (work / "project").mkdir(exist_ok=True)
     try:
         server = Server.start(tree.spawn, command(binary), env=full, cwd=str(work / "project"),
@@ -483,8 +484,16 @@ def check_live_usage_citations(ctx: Context, fixtures: Path, pinned: str) -> Out
     return Outcome(FAIL if missing else PASS, {"live_usage.bundle_identifiers": found}, notes)
 
 
+# Where a build names the ripgrep it was built against. To 2.2.6 a literal download URL; from 2.4.5 (which embeds the
+# executable and downloads only where it has none) the version is a variable beside the platform table the URL is built
+# from (read in the 2.4.5 bundle, the bump, 2026-12-05).
+RIPGREP_VERSION_PATTERNS = (rb"ripgrep/releases/download/(\d+\.\d+\.\d+)/",
+                            rb'="(\d+\.\d+\.\d+)",[\w$]+=\{"arm64-darwin":\{platform:"aarch64-apple-darwin"')
+
+
 def check_ripgrep(ctx: Context) -> Outcome:
-    versions = sorted({m.decode() for m in re.findall(rb"ripgrep/releases/download/(\d+\.\d+\.\d+)/", _bundle(ctx))})
+    bundle = _bundle(ctx)
+    versions = sorted({m.decode() for pattern in RIPGREP_VERSION_PATTERNS for m in re.findall(pattern, bundle)})
     return Outcome(PASS if len(versions) == 1 else FAIL, {"ripgrep.download_version": versions},
                    [] if len(versions) == 1 else [f"download versions found: {versions}"])
 
@@ -554,6 +563,7 @@ class OpenCodePack:
         return read_version(binary, work, env)
 
     def checks(self) -> list[Check]:
+        from .background import checks as background_checks
         from .messaging import checks as messaging_checks
         from .worker_plan import FACT
         from .worker_plan import check as check_worker_plan
@@ -602,12 +612,12 @@ class OpenCodePack:
                   depth=CITATION, says="every bundled-code identifier probe P1 cites is in this binary",
                   measures=("live_usage.bundle_identifiers",)),
             Check("ripgrep.download", check_ripgrep, depth=CITATION,
-                  says="the ripgrep version OpenCode downloads when none is on PATH",
+                  says="the ripgrep version OpenCode was built against (it downloads or embeds it)",
                   measures=("ripgrep.download_version",)),
         ]
         # The live lane's driver cannot drive some actions (``harness_conformance``'s "cannot drive" skip): its
         # limits, not tests that went unrun.
-        return [*api, *messaging_checks(), *behaviour, *citations,
+        return [*api, *messaging_checks(), *background_checks(), *behaviour, *citations,
                 *neutral_checks(HARNESS, "AEW_OPENCODE_BIN", conformance=["tests/live/test_opencode_live.py"],
                                 allowed_skips={r"^opencode-live cannot drive \[": 1})]
 

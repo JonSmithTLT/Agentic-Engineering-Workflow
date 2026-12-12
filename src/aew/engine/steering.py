@@ -43,6 +43,7 @@ from aew.engine.base import POLICY_PINS, V2
 from aew.engine.store import Transition
 from aew.errors import (
     AEWError,
+    ChangedSinceRead,
     IllegalTransition,
     MigrationRequired,
     PermissionDenied,
@@ -55,6 +56,8 @@ from aew.knowledge.records import format_id
 from aew.util import utc_now
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from aew.engine.base import Kernel
 
 MODES = ("crawl", "walk", "run")
@@ -64,6 +67,7 @@ RANK = {None: 0, "crawl": 0, "walk": 1, "run": 2}
 GUARANTEE = "dev"  # until F18.6: the only label any operator record carries in M4-E (plan v3 §2.1, §7)
 MAX_REQUESTS = 8
 RECORDS_DIR = "records/steering"
+_GENERATION_REF_PREFIX = "gen:"
 RECORD_SCHEMA = "aew/steering-record/v1"
 
 
@@ -183,6 +187,75 @@ def effective(state: dict[str, Any]) -> dict[str, Any]:
     if override:
         out["ended"] = {"mode": override["mode"], "generation": override["generation"], "record": override["record"]}
     return out
+
+
+def generation_start(state: dict[str, Any]) -> dict[str, Any]:
+    """Allocate a Crawl record for the current generation in the caller's working state.
+
+    The inherited slot is reserved for the mission admission check, which refuses a mission while an inherited mode
+    is in force. A generation starts without inherited mode.
+    """
+    counters = state["counters"]
+    version = counters["steering_mode_version"] = counters.get("steering_mode_version", 0) + 1
+    return {
+        "generation": state["lead"]["generation"],
+        "mode": "crawl",
+        "mode_version": f"mode:{version}",
+        "by": "R-01",
+        "rev": state["revision"] + 1,
+        "inherited": None,
+    }
+
+
+def put_generation_start(state: dict[str, Any]) -> None:
+    """Place a fresh generation record in memory when steering is already present."""
+    if "steering" in state:
+        state["steering"]["generation_record"] = generation_start(state)
+
+
+def owner_check(state: dict[str, Any], target: dict[str, Any], *, project_ref: str, root: Path) -> str | None:
+    """Return the first reason for holding or refusing a mode change against the current generation and its record.
+
+    An unreadable Lead seat is a hold. The prior comparison receives the control root but does not read it
+    while its event is None.
+    """
+    project_id = str(state["project_id"])
+    project = "".join(c if c.isascii() and (c.isalnum() or c in "._/-") else "-" for c in project_id)[:96]
+    if project_ref != f"project:{project}":
+        return "PROJECT_MISMATCH"
+    lead = state.get("lead")
+    if not isinstance(lead, dict):
+        return "LEAD_STATE_UNAVAILABLE"
+    generation = lead.get("generation")
+    status = lead.get("status")
+    if type(generation) is not int or generation < 0 or status not in ("vacant", "active", "handoff_pending"):
+        return "LEAD_STATE_UNAVAILABLE"
+    if status == "vacant" or target["lead_generation_ref"] != f"{_GENERATION_REF_PREFIX}{generation}":
+        return "GENERATION_NOT_CURRENT"
+    owner_state = state.get("steering", {})
+    if not isinstance(owner_state, dict):
+        return "UNKNOWN_OWNER_STATE"
+    if "generation_record" not in owner_state:
+        return "MODE_STALE"
+    record = owner_state["generation_record"]
+    if not isinstance(record, dict):
+        return "UNKNOWN_OWNER_STATE"
+    record_generation = record.get("generation")
+    mode = record.get("mode")
+    version = record.get("mode_version")
+    if (type(record_generation) is not int or record_generation < 0 or mode not in MODES
+            or not isinstance(version, str) or not version):
+        return "UNKNOWN_OWNER_STATE"
+    if record_generation != generation or target["current_mode"].lower() != mode:
+        return "MODE_STALE"
+    try:
+        approval.prior("steering.set_mode", "Lead steering", "mode record", target.get("mode_version"), version,
+                       root=root, state=state, record=version)
+    except ChangedSinceRead:
+        return "MODE_STALE"
+    if target["mode"] == target["current_mode"]:
+        return "MODE_UNCHANGED"
+    return None
 
 
 # ---------------------------------------------------------------------------------------------- the loop's policy (E7b)

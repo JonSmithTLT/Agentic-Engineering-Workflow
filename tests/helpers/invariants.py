@@ -773,6 +773,15 @@ def steering_violations(root: Path, state: dict[str, Any]) -> list[str]:
     requests = steering["requests"]
     if len(requests) > 8 or any((r["kind"] == "raise") != bool(r.get("mode")) for r in requests):
         problems.append(f"steering requests are unbounded or malformed: {requests}")
+    # 68. A generation starts in Crawl with no inherited mode.
+    generation_record = steering.get("generation_record")
+    if generation_record is not None:
+        if generation_record["generation"] > state["lead"]["generation"]:
+            problems.append(f"steering generation record {generation_record['generation']} is ahead of the Lead")
+        if generation_record["mode"] != "crawl":
+            problems.append("steering generation record does not start in crawl")
+        if generation_record["inherited"] is not None:
+            problems.append("steering generation record starts with inherited mode")
     return problems
 
 

@@ -86,12 +86,26 @@ def _forward(stack: ExitStack, path: Path, port: int) -> None:
 
 
 @contextmanager
+def _tree(lab: Lab, layout: Any) -> Iterator[None]:
+    """A Linux process group ends with its last process. Give each independent launch its own tree."""
+    from aew.harness import procs
+
+    tree = procs.ProcessTree(layout, require_layout=True)
+    lab.tree = tree
+    try:
+        yield
+    finally:
+        tree.kill()
+        lab.tree = None
+
+
+@contextmanager
 def layout_run(lab: Lab, case: str) -> Iterator[tuple[dict[str, Any], Path, bytes]]:
     if sys.platform != "linux":
         raise Refused("the AEW layout is Linux-only")
     source_file = pinned_source(lab)
     from aew.errors import ContainmentUnavailable
-    from aew.harness import agentenv, bridge, containment, procs
+    from aew.harness import agentenv, bridge, containment
     from aew.harness.containment import netns
 
     work = lab.work / case
@@ -136,9 +150,6 @@ def layout_run(lab: Lab, case: str) -> Iterator[tuple[dict[str, Any], Path, byte
                 pipe = Path(layout.net_dir) / f"{name}.sock"
                 _forward(stack, pipe, outside)
                 outlegs.append(netns.relay_leg(inside, str(pipe)))
-            tree = procs.ProcessTree(layout, require_layout=True)
-            stack.callback(tree.kill)
-            lab.tree = tree
             lab.wrap = netns.shim_argv({"in": [], "out": outlegs}, [])
             lab.shell_set = {name: env[name] for name in (bridge.ENV_ENDPOINT, bridge.ENV_KEY)}
             lab.shell_set["PYTHONPATH"] = str(copy)
@@ -155,17 +166,20 @@ def layout_run(lab: Lab, case: str) -> Iterator[tuple[dict[str, Any], Path, byte
                 "sys.exit(int(interfaces != {'lo'} or not os.path.isfile(sys.argv[1]) "
                 "or any(os.path.lexists(p) for p in sys.argv[2:])))"
             )
-            health = lab.execute(home, [sys.executable, "-B", "-I", "-c", preflight, lab.codex, *checks])
+            with _tree(lab, layout):
+                health = lab.execute(home, [sys.executable, "-B", "-I", "-c", preflight, lab.codex, *checks])
             if health.returncode:
                 raise Refused("the layout preflight could not confirm the binary, login mask, and loopback network")
-            bwrap = lab.execute(home, [layout.bwrap, "--version"])
+            with _tree(lab, layout):
+                bwrap = lab.execute(home, [layout.bwrap, "--version"])
             rules = Path("/proc/sys/user/max_user_namespaces")
             facts = {"layout": label, "aew_file": str(source_file), "aew_source_placement": "workspace copy",
                      "codex_path": lab.codex, "kernel": os.uname().release, "bwrap": bwrap.stdout.strip(),
                      "max_user_namespaces": rules.read_text(encoding="ascii").strip() if rules.is_file() else None,
                      "network_mode": layout.network}
             lab.network.update(facts)
-            yield {"bridge": custody, "layout": label}, sentinel, expected
+            with _tree(lab, layout):
+                yield {"bridge": custody, "layout": label}, sentinel, expected
         finally:
             lab.repo, lab.wrap, lab.tree, lab.shell_set, lab.provider_url, lab.refusal_url, lab.exe = previous
             lab.case_home = None

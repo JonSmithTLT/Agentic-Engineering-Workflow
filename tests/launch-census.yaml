@@ -367,10 +367,10 @@ starts:
   classes: [contained]
   reason: required layout for scripted confinement, custody and process observations
   contained_by: [eval/experiments/codex-probe/probe_layout.py::layout_run]
-- site: eval/experiments/codex-probe/probe_layout.py::layout_run
+- site: eval/experiments/codex-probe/probe_layout.py::_tree
   call: ProcessTree
   classes: [contained]
-  reason: runs the probe's app-server and fixed preflight in the required layout
+  reason: runs each preflight command and the app-server in a separate tree under the required layout
   contained_by: [eval/experiments/codex-probe/probe_layout.py::layout_run]
 - site: eval/experiments/codex-probe/probe_support.py::NetworkSampler._read
   call: run

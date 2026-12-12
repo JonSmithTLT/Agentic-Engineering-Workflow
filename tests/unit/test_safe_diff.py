@@ -365,3 +365,14 @@ def test_aews_own_words_wrap_at_a_space(repo):
     while view.lines[at + len(rows)].startswith(SD.CONTINUED):
         rows.append(view.lines[at + len(rows)])
     assert len(rows) > 1 and all(row.endswith(" ") for row in rows[:-1]), rows
+
+
+def test_in_a_path_a_punctuation_look_alike_is_a_possible_confusable(repo):
+    """A fraction slash reads as ``/`` and a curly quote as the end of the path's own quotes: in a path every non-ASCII
+    character is a possible confusable, while the same characters in content are punctuation."""
+    path = f"docs{chr(0x2044)}{chr(0x201C)}notes.md".encode()
+    view = shown(repo, {**BASE, path: ("100644", f"a {chr(0x2044)} b\n".encode())})
+    assert_safe(view)
+    assert any(f"path: {SD.CONFUSABLE} U+201C U+2044" in f for f in flags(view)), flags(view)
+    assert not any(f"path: {SD.PUNCTUATION}" in f for f in flags(view))
+    assert any(f"{SD.PUNCTUATION} U+2044" in f and "path:" not in f for f in flags(view))

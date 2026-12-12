@@ -21,11 +21,12 @@ on the terminal that shows it:
   words wrap at a space. A path inside AEW's words is quoted, its ``"`` escaped as ``\\x22``.
 * **Flags.** An added, deleted or type-changed path; a mode change; an executable file; a symlink and its target; a
   gitlink (a submodule commit); a binary file (shown as text, escaped); and in a path or a content line, a control,
-  bidi, zero-width, default-ignorable or other format character, an invalid UTF-8 byte, a common non-ASCII punctuation
-  mark or symbol (:data:`PUNCTUATION_RANGES`), and any other non-ASCII character (a letter, mark, space or invisible:
-  a possible confusable), with up to :data:`MAX_LISTED` of its code points. Every flag is also listed in the view's
-  flags section, which no bound cuts: one row per path and flag, with the patch lines it is on as ranges, and the
-  punctuation and symbols after the rest, so an ordinary document's dashes and quotes do not hide a confusable letter.
+  bidi, zero-width, default-ignorable or other format character, an invalid UTF-8 byte, in a content line a common
+  non-ASCII punctuation mark or symbol (:data:`PUNCTUATION_RANGES`), and any other non-ASCII character (a letter,
+  mark, space or invisible, and in a path every one: a possible confusable), with up to :data:`MAX_LISTED` of its
+  code points. Every flag is also listed in the view's flags section, which no bound cuts: one row per path and flag,
+  with the patch lines it is on as ranges, and the punctuation and symbols after the rest, so an ordinary document's
+  dashes and quotes do not hide a confusable letter.
 * **Bounds.** Paths and flags are never cut. Content is bounded by :data:`MAX_BODY_LINES` and :data:`MAX_LINE_CHARS`,
   spent per file so that every file shows at least its first :data:`FILE_FLOOR` lines whatever the order; what a bound
   leaves out is named on a flagged line with the command that prints the whole view, and the view's digest binds the
@@ -229,7 +230,7 @@ def _char_flags(raw: bytes, *, path: bool) -> list[str]:
             kind = "default-ignorable character"
         elif code in _ESCAPED:
             kind = "format character"
-        elif code in _PUNCTUATION:
+        elif code in _PUNCTUATION and not path:  # in a path a dash, slash or quote look-alike is a confusable
             kind = PUNCTUATION
         else:
             kind = CONFUSABLE

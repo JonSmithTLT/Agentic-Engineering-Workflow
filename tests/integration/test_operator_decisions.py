@@ -361,7 +361,7 @@ def test_the_operator_reads_the_same_view_and_digest_with_aew_operator_view_and_
     wid, _ = to_commit_ready(project, tmp_path)
     before = run_aew("-C", str(project.root), "operator", "view", "publish", wid)
     assert before.returncode == 0 and "no publish view yet" in before.stdout, before.stderr
-    prepare_and_validate(project, wid)
+    integ = prepare_and_validate(project, wid)
     expected = Engine.discover(project.root).operator_confirmation_preview("publish", wid)
     rev = project.rev()
     res = run_aew("-C", str(project.root), "operator", "view", "publish", wid)
@@ -376,6 +376,11 @@ def test_the_operator_reads_the_same_view_and_digest_with_aew_operator_view_and_
     again = Engine.discover(project.root).operator_publish_view(wid, full=True)
     assert again["digest"] == expected["subject"]["view"] and again["lines"] == full["lines"]
     assert len(renders) == 1  # the bounded view and the uncut one come from one rendering
+    monkeypatch.setattr(safe_diff, "MAX_DIFF_BYTES", 16)
+    with pytest.raises(errors.IllegalTransition) as refused:  # over the size bound: this work's own command
+        Engine.discover(project.root).operator_publish_view(wid)
+    assert refused.value.details["reason"] == "publish_view_too_large"
+    assert f"`aew integrate publish {wid} --candidate {integ['candidate']}`" in refused.value.message
     refusal = lead_broker.refuses_locally(build_parser().parse_args(["operator", "view", "publish", wid]))
     assert refusal and "`aew operator view`" in refusal and "cannot run it" in refusal
 

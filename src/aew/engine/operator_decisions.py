@@ -160,7 +160,9 @@ def publish_rendering(k: Kernel, state: dict[str, Any], work_id: str) -> safe_di
     ticket = str(integ.get("ticket_commit") or "")
     member = safe_diff.Member(f"the candidate of {work_id}" + (f" (Ticket commit {ticket})" if ticket else ""),
                               str(integ["base"]), str(integ["candidate"]))
-    return safe_diff.render(k.repo_root, member, publish=transitions.operation_command("integrate.publish", work_id))
+    publish = transitions.operation_command("integrate.publish", work_id).replace("<shown candidate commit>",
+                                                                                   member.commit)
+    return safe_diff.render(k.repo_root, member, publish=publish)
 
 
 def read_publish_view(k: Kernel, work_id: str, *, full: bool = False) -> dict[str, Any]:

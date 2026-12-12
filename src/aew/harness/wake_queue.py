@@ -79,8 +79,8 @@ SESSION_GONE = "session_gone"
 # At expiry news can be repeated; no consumed/posted fact is invented. One deadline survives read/new/restart.
 UNCERTAIN_HOLD_S = 60.0
 COUNT_KEYS = ("steps", "files", "commands", "tests")
-NO_WAKE_LINE = "Lead wakes: none post on this route, so the Lead waits with `harness_wait`"
 OFF_SWITCH = '`lead.push_wake: "off"` in the execution policy'
+NO_WAKE_LINE = "Lead wakes: none post on this route, so the Lead waits with `harness_wait`"
 
 
 class PostRejected(Exception):

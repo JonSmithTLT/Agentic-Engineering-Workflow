@@ -622,11 +622,15 @@ def lead_skill_rules(exposed: list[str], skills_dir: SkillsAt, *, contained: boo
     """The Lead's skill rules, after :data:`LEAD_RULES` (last match wins). Contained (the designer, 2026-11-06, (a)):
     every other id is denied, so only AEW's copy is offered, as a run's rules do. Not contained, the operator's own
     skills stay where :data:`LEAD_RULES` leaves them, at ``ask``, and AEW's ids are allowed beside them. Either way the
-    copy is readable and never editable, the two rules together, as a run's (E127)."""
+    copy is readable and never editable, the two rules together, as a run's (E127). The copy is under the project's
+    `.aew/local`, whose `read` deny comes first in :data:`LEAD_RULES`, so its free tools are allowed again on exactly
+    the copy's folder, by the path the ``skills`` entry names, and on nothing else there."""
     rules = [rule("skill", "deny")] if contained else []
     rules += [rule("skill", "allow", name) for name in exposed]
     if exposed:
         rules += [rule("external_directory", "allow", skills_dir.pattern), rule("edit", "deny", skills_dir.pattern)]
+        rules += [rule(action, "allow", path) for action in LEAD_FREE_TOOLS
+                  for path in (skills_dir.folder, skills_dir.pattern)]
     return rules
 
 

@@ -233,14 +233,30 @@ def test_the_leads_file_tools_deny_proc_sys_and_dev_and_its_read_denies_the_loca
             assert decided(rules, action, path) == "allow", (action, path)
 
 
-def test_the_leads_local_state_read_deny_covers_its_skills_copy_under_the_aew_root():
-    """The Lead's skills copy is made under the project's `.aew/local` (``lead.lead_skills_at``), so the `read` deny on
-    `.aew/local` covers it: reading a file of the copy is denied, while the `skill` tool still offers it."""
-    at = projection.skills_at("/work/proj/.aew/local/harness/lead-skills/s1", "/")
-    rules = projection.lead_config(skills_dir=at, skills_planned={"exposed": ["engineering-planning"]})[
-        "agents"][projection.LEAD_AGENT]["permissions"]
-    assert decided(rules, "read", f"{at.folder}/engineering-planning/references/a.md") == "deny"
+@pytest.mark.parametrize("contained", [False, True])
+@pytest.mark.parametrize("root,sep", [("/work/proj/.aew", "/"), ("C:\\work\\proj\\.aew", "\\")])
+def test_the_leads_skills_copy_stays_readable_and_the_rest_of_the_local_state_stays_denied(contained, root, sep):
+    """The Lead's skills copy is made under the project's `.aew/local` (``lead.lead_skills_at``): its free tools read
+    exactly that folder, by the path the projection writes, and every other path under `.aew/local`, another start's
+    folder of the same name included, stays denied to `read`. The copy is still never editable."""
+    at = projection.skills_at(sep.join([root, "local", "harness", "lead-skills", "s1"]), sep)
+    config = projection.lead_config(skills_dir=at, skills_planned={"exposed": ["engineering-planning"]},
+                                    contained={"filesystem": "x", "network": {}} if contained else None)
+    rules = config["agents"][projection.LEAD_AGENT]["permissions"]
+    inside = sep.join([at.folder, "engineering-planning", "references", "a.md"])
+    for action in projection.LEAD_FREE_TOOLS:
+        assert decided(rules, action, inside) == "allow", action
+        assert decided(rules, action, at.folder) == "allow", action
+    for path in (sep.join([root, "local", "dashboard", "control.key"]), sep.join([root, "local", "harness", "x"]),
+                 sep.join([root, "local", "harness", "lead-skills", "s2", "skills", "a.md"]),
+                 sep.join([root, "local", "harness", "lead-skills", "s1", "other"])):
+        assert decided(rules, "read", path) == "deny", path
+    assert decided(rules, "edit", inside) == "deny"
     assert decided(rules, "skill", "engineering-planning") == "allow"
+    # `glob` and `grep` are not denied under `.aew/local` today; their allows on the copy are pinned by name, so the
+    # copy stays theirs if a deny ever covers them.
+    for action in projection.LEAD_FREE_TOOLS:
+        assert projection.rule(action, "allow", at.pattern) in rules, action
 
 
 def test_the_leads_configuration_turns_off_lsp_and_formatters_as_a_workers_does():

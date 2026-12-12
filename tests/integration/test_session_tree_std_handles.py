@@ -26,6 +26,17 @@ child = [sys.executable, "-I", "-c",
          "import os; os.write(1, b'harness stdout\\n'); os.write(2, b'harness stderr\\n')"]
 print(procs.run_session_tree(child, env=dict(os.environ), cwd=os.getcwd()))
 """
+MIXED_STREAMS = r"""
+if sys.platform == "win32":
+    # Only the windowless driver's own console. Leave stderr redirected to the test's file.
+    with open("CONIN$", "rb", buffering=0) as cin, open("CONOUT$", "wb", buffering=0) as cout:
+        os.dup2(cin.fileno(), 0)
+        os.dup2(cout.fileno(), 1)
+    assert [procs._windows_std_kind(i) for i in range(3)] == ["console", "console", "redirected"]
+os.write(2, b"driver stderr\n")
+child = [sys.executable, "-I", "-c", "import os; os.write(2, b'harness stderr\\n')"]
+print(procs.run_session_tree(child, env=dict(os.environ), cwd=os.getcwd()), file=sys.stderr)
+"""
 CHECK_INHERITANCE = r'''
 r, w = os.pipe()
 os.set_inheritable(w, True)
@@ -94,6 +105,13 @@ def test_redirected_output_reaches_both_harness_streams(tmp_path: Path, capture:
     assert b"(0, 'clean')" in stdout
     assert b"harness stdout" in stdout
     assert b"harness stderr" in stderr
+
+
+def test_redirected_stderr_reaches_the_file_with_console_input_and_output_on_windows(tmp_path: Path):
+    path = tmp_path / "stderr.txt"
+    with path.open("wb") as err:
+        _driver(tmp_path, MIXED_STREAMS, stderr=err)
+    assert path.read_bytes().splitlines() == [b"driver stderr", b"harness stderr", b"(0, 'clean')"]
 
 
 def test_an_unrelated_inheritable_handle_stays_outside_the_session_tree(tmp_path: Path):

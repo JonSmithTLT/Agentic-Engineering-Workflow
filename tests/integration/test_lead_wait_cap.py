@@ -197,6 +197,20 @@ def test_the_relayed_child_never_waits_past_the_cap_it_is_handed(lab, held, monk
     assert out["timed_out"] is True and out["cap"] == {"seconds": 0.3, "route": lead_wait.NO_WAKE}
 
 
+def test_the_relayed_child_never_waits_past_its_routes_own_cap(lab, held, monkeypatch):
+    """A relayed cap longer than the route's own (a no-wake 88 s on a wake route) is cut to the route's cap, with its
+    step: the flag can only shorten a wait."""
+    lab_env(lab, monkeypatch)
+    relayed_child(monkeypatch)
+    monkeypatch.setattr(lead_wait, "cap", lambda engine, shell=True: lead_wait.Cap(0.3, True))
+    given = waited(monkeypatch)
+    out = cli_wait(lab, monkeypatch, "--cap", f"{lead_wait.NO_WAKE}:{wait_binding.MAX_WAIT_S}",
+                   "--timeout", str(wait_binding.MAX_WAIT_S))
+    assert given == [0.3]
+    assert out["timed_out"] is True and out["cap"] == {"seconds": 0.3, "route": lead_wait.WAKE}
+    assert out["next_action"] == K.wake_step([RUN], after_a_start=False)
+
+
 @pytest.mark.parametrize("flag", [["--cap", "wake:1.0"], ["--lowered-from", "5"]])
 def test_a_relayed_wait_refuses_the_brokers_own_flags_from_its_client(lab, monkeypatch, flag):
     lab_env(lab, monkeypatch)

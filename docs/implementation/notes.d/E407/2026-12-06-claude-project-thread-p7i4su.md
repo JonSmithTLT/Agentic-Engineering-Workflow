@@ -31,4 +31,4 @@ operator wires up by hand gets no cap there; and `lead.tool`'s `ingress` is the 
 calls the bridge itself declaring `mcp` gets the MCP transport's bound on a call its shell carries; and
 `aew harness wait` takes the broker's `--cap` and `--lowered-from` in a process whose environment says it is the
 broker's relayed child, read from the environment only, so a process that sets those variables can pass them too.
-They can only shorten its wait, and they record nothing.
+The wait is cut to its route's own cap, so they can only shorten it, and they record nothing.

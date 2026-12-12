@@ -53,7 +53,8 @@ class Cap:
 
 def parse_cap(text: str) -> Cap:
     """The cap a broker handed a relayed wait (:meth:`Cap.spelled`). Refuses anything else, and any cap longer than
-    the shell wait's maximum: the flag is one a Lead's own shell can type, so it can only shorten a wait."""
+    the shell wait's maximum. The flag is one a Lead's own shell can type: its relayed child also cuts it to its
+    route's own cap (:func:`cap`), so it can only shorten a wait."""
     route, _, seconds = text.partition(":")
     try:
         value = float(seconds)

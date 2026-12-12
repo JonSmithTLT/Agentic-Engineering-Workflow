@@ -1132,7 +1132,7 @@ or read goes on and records what it would have told the Lead (a run's end, a tri
 - `def capped_result`: ``result`` with its cap stated: always the cap's route and seconds, and the time asked for when it was lowered.
 - `def count`: One telemetry line for a wait that returned at its cap (``timed_out`` with a ``cap``); anything else counts nothing. Never raises.
 - `def in_lead_session`: Whether this process runs for a Lead session: its broker's coordinates (``AEW_LEAD_BROKER``) or the contained Lead's marker (``AEW_LEAD_CONTAINED``), which contained and uncontained ``aew opencode`` sessions and ``aew lead session`` set, and a relayed read's process carries.
-- `def parse_cap`: The cap a broker handed a relayed wait (:meth:`Cap.spelled`). Refuses anything else, and any cap longer than the shell wait's maximum: the flag is one a Lead's own shell can type, so it can only shorten a wait.
+- `def parse_cap`: The cap a broker handed a relayed wait (:meth:`Cap.spelled`). Refuses anything else, and any cap longer than the shell wait's maximum. The flag is one a Lead's own shell can type: its relayed child also cuts it to its route's own cap (:func:`cap`), so it can only shorten a wait.
 - `def receipt_deadline`: The latest wall-clock time a relayed read's deferred receipt may be recorded: the client's start plus the foreground call's lifetime, less a grace. A send after it may have reached a call that already ended.
 - `def refuse_non_finite`: *No docstring.*
 - `def remaining`: The time a relayed wait's process may still wait: the cap, less what has passed since its client started.

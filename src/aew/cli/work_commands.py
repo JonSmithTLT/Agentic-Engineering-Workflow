@@ -136,8 +136,12 @@ def _harness_wait(a: argparse.Namespace) -> Any:
                              "--lowered-from): wait without them", reason="relayed_option")
     engine = _engine(a)
     if a.relayed_cap is not None:  # its broker decided the cap and gave it the time left: one decision, the broker's
-        # Only in its relayed child, which writes nothing: never past the cap it names, nor that past MAX_WAIT_S.
+        # Only in its relayed child, which writes nothing: never past the cap it names, nor that past MAX_WAIT_S or
+        # past this route's own cap.
         bound, at_cap = lead_wait.parse_cap(a.relayed_cap), True
+        route = lead_wait.cap(engine)
+        if route is not None and route.seconds < bound.seconds:
+            bound = route
         timeout, lowered = min(float(a.timeout or 0.0), bound.seconds), None
     else:
         bound = lead_wait.cap(engine) if lead_wait.in_lead_session() else None
